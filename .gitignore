@@ -1,0 +1,17 @@
+# 환경변수 / 비밀키
+.env
+.env.*
+
+# 의존성 / 캐시
+node_modules/
+__pycache__/
+.venv/
+
+# OS / 에디터
+.DS_Store
+.vscode/
+.idea/
+
+# CX 보고서 원본 (README.md만 포함)
+docs/00_source/*
+!docs/00_source/README.md
