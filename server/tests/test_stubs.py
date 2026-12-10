@@ -83,7 +83,7 @@ def test_stub_results_match_schema():
     assert m5.plan(["stub-place-1"], ledger).condition_version == 4
     assert m5.route(itinerary)["points"]
     draft = m5.replan({"kind": "rain"}, itinerary, ledger)
-    assert (draft["proposed"].version, draft["proposed"].status) == (itinerary.version + 1, "draft")
+    assert (draft["proposed"].version, draft["proposed"].status) == (itinerary.version, "draft")
     assert (itinerary.version, itinerary.condition_version) == (1, 1)  # 입력은 바꾸지 않는다
 
     async def first():

@@ -6,10 +6,12 @@
 실행: server/ 에서 `uvicorn app.main:app --reload`. 워커는 1개만 쓴다(--workers를 주지 않는다): 상태가 프로세스 메모리에 있다.
 """
 
-from typing import Annotated, Any, Dict, List
+import asyncio
+from typing import Annotated, Any, Dict, List, Set
 
 from fastapi import FastAPI, Form, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from starlette.exceptions import HTTPException
 
 from app import clock, ws
@@ -70,6 +72,15 @@ app = FastAPI(
     responses={code: {"model": ErrorResponse} for code in (404, 409, 422, 429, 500, 503)},
 )
 app.add_middleware(ContractMiddleware)
+# 화면을 다른 포트의 개발 서버에서 띄워도 부를 수 있게 localhost 출처만 허용한다.
+# 마지막에 더해 가장 바깥에 둔다: 500 응답에도 CORS 헤더가 붙고, 사전 요청(OPTIONS)은 지표에 남지 않는다.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?",
+    allow_methods=["*"],
+    allow_headers=["*"],
+    expose_headers=["contract_version"],
+)
 app.include_router(ws.router)
 
 state = MemoryStore()
@@ -245,12 +256,30 @@ async def end_trip(trip_id: str, body: TripEnd):
 
 
 # --- 대화 턴 ----------------------------------------------------------------
+# 대화 이해·응답 파이프라인(M2) 연결 전까지, 접수한 턴에 stub M2의 고정 응답을 잠시 뒤 반영한다.
+# 그사이 취소된 턴의 결과는 commit_turn이 버린다.
+
+STUB_REPLY_DELAY_S = 0.5
+_reply_tasks: Set["asyncio.Task"] = set()  # 참조를 잡아 두지 않으면 실행 전에 사라질 수 있다
+
+
+async def _reply_later(turn_id: str) -> None:
+    await asyncio.sleep(STUB_REPLY_DELAY_S)
+    try:
+        core.commit_turn(turn_id, None, load("reply", TurnReply))
+    except ApiError:
+        pass  # 그사이 취소됐거나 이미 반영된 턴
 
 
 @app.post("/v1/turns", status_code=202, response_model=Turn)
 async def create_turn(body: TurnCreate):
-    # 결과는 WS turn.state로 보낸다. 대화 이해·응답 파이프라인(M2)은 아직 연결하지 않았다.
-    return core.create_turn(body)
+    # 결과는 WS turn.state로 보낸다.
+    turn = core.create_turn(body)
+    if turn.state == "processing":
+        task = asyncio.create_task(_reply_later(turn.id))
+        _reply_tasks.add(task)
+        task.add_done_callback(_reply_tasks.discard)
+    return turn
 
 
 @app.post(
