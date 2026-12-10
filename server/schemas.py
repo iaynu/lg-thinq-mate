@@ -481,6 +481,7 @@ class ItineraryApprove(Contract):
     request_id: ID
     base_version: int
     proposal_id: ID  # 멱등 키
+    input_mode: Literal["voice", "touch", "text"]  # 승인 방식 기록(MetricEvent, D-6)
 
 
 class ProposalDecision(Contract):

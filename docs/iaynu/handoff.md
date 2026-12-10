@@ -4,7 +4,7 @@
 
 - 브랜치: `chore/iaynu/dev-a-setup` (로컬 커밋만, push·PR 전)
 - `server/CLAUDE.md`: A 파트 규칙 (팀 `AGENTS.md`가 우선)
-- `server/schemas.py`: 계약 v1 초안. Fable 검토의 필-1·3·4·7·8·9 반영 완료
+- `server/schemas.py`: 계약 v1 초안. Fable 검토의 필-1·3·4·7·8·9 반영 완료, 필-6 중 `ItineraryApprove.input_mode`만 추가
 - `docs/iaynu/day1-prompts.md`: 1일차 지시문 ①~⑥ (①은 완료)
 - `docs/iaynu/schema-v1-review.md`: Fable 검토 결과
 - Orca 봇 5개(Fable·Opus·Sonnet·Haiku 등)는 `lg-thinq-mate` 프로젝트에 연결함
