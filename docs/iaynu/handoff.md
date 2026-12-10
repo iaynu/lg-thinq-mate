@@ -3,7 +3,7 @@
 ## 지금 상태
 
 - 브랜치: `chore/iaynu/dev-a-setup` (로컬 커밋만, push·PR 전)
-- `server/CLAUDE.md`: A 파트 규칙 (팀 `AGENTS.md`가 우선)
+- `docs/iaynu/dev-a-rules.md`: A 파트 전용 규칙. 자동 적용되지 않으므로 A의 봇 설명란에 "작업 전에 이 파일을 읽고 따른다"를 넣는다
 - `server/schemas.py`: 계약 v1 초안. Fable 검토의 필-1·3·4·7·8·9 반영 완료, 필-6 중 `ItineraryApprove.input_mode`만 추가
 - `docs/iaynu/day1-prompts.md`: 1일차 지시문 ①~⑥ (①은 완료)
 - `docs/iaynu/schema-v1-review.md`: Fable 검토 결과

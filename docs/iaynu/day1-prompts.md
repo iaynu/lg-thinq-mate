@@ -19,7 +19,7 @@
 ## ① Fable — 스키마 v1 검토 (오전, 30~60분)
 
 ```
-server/schemas.py는 팀 전체 데이터 계약의 v1 초안이다. server/CLAUDE.md와 함께 읽고 검토해 줘.
+server/schemas.py는 팀 전체 데이터 계약의 v1 초안이다. docs/iaynu/dev-a-rules.md와 함께 읽고 검토해 줘.
 기준 문서: 「길목 → Travel 모드 개정안 v0.3」 4-3 데이터 계약, 4-4 API, 4-5 경계별 계약.
 (문서는 저장소에 없다. 개발 A의 PC에 있는 「길목 → Travel 모드 개정안 · 검증 · 레드팀 검토」 HTML을 사용한다.)
 
@@ -40,7 +40,7 @@ server/schemas.py는 팀 전체 데이터 계약의 v1 초안이다. server/CLAU
 ## ② Sonnet — 서버 뼈대 + 전 모듈 stub + 계약 자동 생성 (워크트리 `wt-core`)
 
 ```
-server/CLAUDE.md의 규칙을 따른다. server/schemas.py는 읽기만 하고 고치지 마.
+docs/iaynu/dev-a-rules.md의 규칙을 따른다. server/schemas.py는 읽기만 하고 고치지 마.
 
 Python FastAPI로 M6 서버 뼈대를 만들어 줘.
 1. server/pyproject.toml (fastapi, uvicorn, pydantic v2, pytest, httpx). Python 3.9에서도 동작할 것
@@ -51,12 +51,12 @@ Python FastAPI로 M6 서버 뼈대를 만들어 줘.
 3. WS 엔드포인트 /v1/ws: schemas.WsEvent 형식, seq 증가, fixtures/ws/*.jsonl 녹화 이벤트를 재생하는 모드
 4. server/stubs/: M2 understand/render, M3 analyze, M4 recommend/check/similar/should_suggest,
    M5 plan/route/replan/clock.now, M7 providers.search_places/route_matrix/weather/preloaded 를
-   server/CLAUDE.md와 개정안 4-5에 적힌 시그니처 그대로 stub으로. 설정값(STUB_MODE)으로 진짜/stub 전환
+   docs/iaynu/dev-a-rules.md와 개정안 4-5에 적힌 시그니처 그대로 stub으로. 설정값(STUB_MODE)으로 진짜/stub 전환
 5. 모든 API 호출마다 MetricEvent를 메모리 저장소에 기록
 6. server/scripts/export_contracts.py: schemas.py → contracts/openapi.json, contracts/types.ts, contracts/events.ts 생성
 7. tests/: 모든 엔드포인트가 스키마에 맞는 응답과 contract_version 헤더를 주는지 확인하는 계약 테스트
 
-끝나면 실행 명령어를 server/CLAUDE.md의 "명령어" 섹션에 실제 값으로 갱신하고, 만든 파일 목록과 테스트 결과를 보고해 줘.
+끝나면 실행 명령어를 docs/iaynu/dev-a-rules.md의 "명령어" 섹션에 실제 값으로 갱신하고, 만든 파일 목록과 테스트 결과를 보고해 줘.
 ```
 
 ---
@@ -64,7 +64,7 @@ Python FastAPI로 M6 서버 뼈대를 만들어 줘.
 ## ③ Sonnet — JS 브리지 계약 + 브라우저용 가짜 브리지 (워크트리 `wt-voice`)
 
 ```
-server/CLAUDE.md를 따른다. M1 JS 브리지의 계약을 만들어 줘(Android 구현은 아직 하지 않는다).
+docs/iaynu/dev-a-rules.md를 따른다. M1 JS 브리지의 계약을 만들어 줘(Android 구현은 아직 하지 않는다).
 
 1. contracts/bridge.d.ts
    - 함수 5개: startListening(), stopListening(), speak(text, turn_id), cancelSpeech(), pickVideo()
@@ -82,7 +82,7 @@ server/CLAUDE.md를 따른다. M1 JS 브리지의 계약을 만들어 줘(Androi
 ## ④ Opus — 턴 취소 + 승인 게이트 핵심 로직 (워크트리 `wt-core`, ② 이후)
 
 ```
-server/CLAUDE.md의 "절대 규칙" 7·8번과 "승인 규칙"을 구현해 줘. stub이 아닌 진짜 로직이다.
+docs/iaynu/dev-a-rules.md의 "절대 규칙" 7·8번과 "승인 규칙"을 구현해 줘. stub이 아닌 진짜 로직이다.
 
 1. 턴 관리: POST /v1/turns, POST /v1/turns/{id}/cancel
    - supersedes가 있는 새 턴이 오면 이전 턴을 cancelled로 표시
@@ -133,7 +133,7 @@ server/CLAUDE.md의 "절대 규칙" 7·8번과 "승인 규칙"을 구현해 줘.
 1. contracts/의 자동 생성물이 schemas.py와 일치하는지
 2. stub 시그니처가 개정안 4-5 모듈 표와 일치하는지 (B, C가 이걸 보고 일을 시작한다)
 3. ④ 승인 게이트·턴 취소 로직에 레이스 조건이 남아 있는지
-4. server/CLAUDE.md 규칙 위반(숫자 생성, 상태 보관, datetime.now() 직접 사용 등)
+4. docs/iaynu/dev-a-rules.md 규칙 위반(숫자 생성, 상태 보관, datetime.now() 직접 사용 등)
 결과를 "공유 전 반드시 수정 / 내일 해도 됨" 두 묶음으로.
 ```
 
