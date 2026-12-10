@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "travel-mate-server"
+version = "0.1.0"
+description = "Travel 모드 M6 코어 백엔드"
+requires-python = ">=3.9"
+dependencies = [
+    "fastapi>=0.115,<1",
+    "pydantic>=2.7,<3",
+    "uvicorn[standard]>=0.30,<1",
+    "python-multipart>=0.0.9",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8,<9",
+    "httpx>=0.27,<1",
+]
+
+[tool.setuptools]
+packages = ["app"]
+py-modules = ["schemas"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

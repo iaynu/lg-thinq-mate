@@ -1,0 +1,228 @@
+"""4-4 API 계약 테스트: 모든 엔드포인트의 응답 스키마, contract_version 헤더, 오류 형식, WS, MetricEvent."""
+
+import json
+
+import pytest
+from fastapi.routing import APIRoute
+from fastapi.testclient import TestClient
+from pydantic import TypeAdapter
+from starlette.websockets import WebSocketDisconnect
+
+import schemas as s
+from app import ws
+from app.errors import HTTP_STATUS, ApiError
+from app.main import app
+from app.metrics import store
+
+client = TestClient(app)
+
+REQ = {"request_id": "req-1"}
+VERSIONED = {"request_id": "req-1", "base_version": 3}
+TURN = {
+    "id": "turn-1", "session_id": "s1", "request_id": "req-1", "input_mode": "voice",
+    "text": "카페 말고 전시로", "barge_in": False,
+}
+LOGS = {"batch_id": "b1", "session_id": "s1", "events": [{"name": "mate:wake", "t_device": 1}]}
+
+# (메서드, 라우트 경로, 요청 인자, 상태 코드, 응답 모델)
+CASES = [
+    ("POST", "/v1/contents", {"files": {"file": ("a.mp4", b"x")}, "data": REQ}, 200, s.SavedContent),
+    ("GET", "/v1/contents/{content_id}", {}, 200, s.SavedContent),
+    ("GET", "/v1/places", {}, 200, s.PlaceList),
+    ("POST", "/v1/places/{place_id}/confirm", {"json": {**REQ, "decision": "confirm"}}, 200, s.ExtractedPlace),
+    ("DELETE", "/v1/places/{place_id}", {}, 204, None),
+    ("POST", "/v1/trips", {"json": {**REQ, "session_id": "s1"}}, 200, s.Trip),
+    ("GET", "/v1/trips/{trip_id}/conditions", {}, 200, s.ConditionLedger),
+    ("PATCH", "/v1/trips/{trip_id}/conditions", {"json": VERSIONED}, 200, s.ConditionLedger),
+    ("POST", "/v1/trips/{trip_id}/recommend", {"json": VERSIONED}, 200, s.RecommendResponse),
+    ("POST", "/v1/itineraries",
+     {"json": {**REQ, "trip_id": "t1", "candidate_ids": ["c1"], "list_version": 1}}, 200, s.ProposalResult),
+    ("POST", "/v1/itineraries/{itinerary_id}/approve",
+     {"json": {**VERSIONED, "proposal_id": "p1", "input_mode": "touch"}}, 200, s.DecisionResult),
+    ("POST", "/v1/proposals/{proposal_id}/decision",
+     {"json": {**VERSIONED, "decision": "hold", "input_mode": "voice"}}, 200, s.DecisionResult),
+    ("POST", "/v1/trips/{trip_id}/revert", {"json": VERSIONED}, 200, s.ProposalResult),
+    ("POST", "/v1/trips/{trip_id}/end", {"json": REQ}, 200, s.TripSummary),
+    ("POST", "/v1/turns", {"json": TURN}, 202, s.Turn),
+    ("POST", "/v1/turns/{turn_id}/cancel", {"json": {"reason": "barge_in"}}, 200, s.Turn),
+    ("POST", "/v1/eval/text-turn",
+     {"json": {**REQ, "session_id": "s1", "text": "추천해 줘"}}, 200, s.TurnResult),
+    ("POST", "/v1/demo/inject", {"json": {**REQ, "kind": "rain"}}, 200, s.DemoInjectResult),
+    ("POST", "/v1/memory", {"json": {**REQ, "kind": "explicit", "content": "조용한 곳"}}, 200, s.MemoryItem),
+    ("GET", "/v1/memory", {}, 200, s.MemoryList),
+    ("PATCH", "/v1/memory/{memory_id}", {"json": {**REQ, "content": "수정"}}, 200, s.MemoryItem),
+    ("DELETE", "/v1/memory/{memory_id}", {}, 200, s.MemoryItem),
+    ("GET", "/v1/metrics/events", {}, 200, s.MetricEventList),
+    ("GET", "/v1/metrics/summary", {}, 200, s.MetricsSummary),
+    ("POST", "/v1/metrics/device-logs", {"json": LOGS}, 200, s.DeviceLogAck),
+]
+
+
+def url(path):
+    return path.replace("{", "").replace("}", "")
+
+
+def check_headers(response):
+    assert response.headers["contract_version"] == s.CONTRACT_VERSION
+
+
+def check_error(response, code):
+    check_headers(response)
+    assert response.status_code == HTTP_STATUS[code]
+    error = s.ErrorResponse.model_validate(response.json())
+    assert error.code == code
+    return error
+
+
+@pytest.fixture(autouse=True)
+def clean_metrics():
+    store.clear()
+
+
+@pytest.mark.parametrize(
+    "method,path,kwargs,status,model", CASES, ids=[c[0] + " " + c[1] for c in CASES]
+)
+def test_endpoint_matches_schema(method, path, kwargs, status, model):
+    response = client.request(method, url(path), **kwargs)
+    assert response.status_code == status, response.text
+    check_headers(response)
+    if model is None:
+        assert response.content == b""
+    else:
+        model.model_validate(response.json())
+
+    [event] = store.all()
+    assert (event.type, event.result) == ("api_call", "ok")
+    assert event.payload["method"] == method
+    assert event.payload["path"] == path
+
+
+def test_every_route_is_covered_and_declares_its_model():
+    routes = {
+        (method, route.path): route.response_model
+        for route in app.routes
+        if isinstance(route, APIRoute)
+        for method in route.methods
+    }
+    assert routes == {(method, path): model for method, path, _, _, model in CASES}
+
+
+def test_openapi_uses_error_response_for_errors():
+    document = client.get("/openapi.json")
+    check_headers(document)
+    responses = document.json()["paths"]["/v1/turns"]["post"]["responses"]
+    schema = responses["422"]["content"]["application/json"]["schema"]
+    assert schema["$ref"].endswith("/ErrorResponse")
+    assert "202" in responses
+
+
+def test_request_values_are_echoed():
+    turn = client.post("/v1/turns", json=TURN).json()
+    assert (turn["id"], turn["session_id"], turn["state"]) == ("turn-1", "s1", "processing")
+
+    approved = client.post(
+        "/v1/proposals/p9/decision",
+        json={**VERSIONED, "decision": "approve", "input_mode": "touch"},
+    ).json()
+    assert approved["proposal"]["id"] == "p9"
+    assert approved["proposal"]["status"] == "approved"
+    assert approved["itinerary"]["status"] == "confirmed"
+    assert approved["itinerary"]["version"] == 4
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"json": {"session_id": "s1"}},
+        {"content": b"{", "headers": {"content-type": "application/json"}},
+    ],
+    ids=["missing_field", "broken_json"],
+)
+def test_validation_error(kwargs):
+    check_error(client.post("/v1/trips", **kwargs), s.ErrorCode.VALIDATION_ERROR)
+    [event] = store.all()
+    assert event.result == "fail"
+    assert event.payload["error_code"] == "VALIDATION_ERROR"
+
+
+def test_validation_error_keeps_request_id():
+    error = check_error(client.post("/v1/trips", json=REQ), s.ErrorCode.VALIDATION_ERROR)
+    assert error.request_id == "req-1"
+
+
+@pytest.mark.parametrize("method,path", [("GET", "/v1/nope"), ("PUT", "/v1/trips")])
+def test_unknown_route_or_method(method, path):
+    check_error(client.request(method, path), s.ErrorCode.NOT_FOUND)
+
+
+def test_every_error_code_has_a_status_except_shortage():
+    assert set(s.ErrorCode) - set(HTTP_STATUS) == {s.ErrorCode.INSUFFICIENT_CANDIDATES}
+
+
+@pytest.mark.parametrize(
+    "error,code",
+    [
+        (ApiError(s.ErrorCode.STALE_VERSION, "old", current_version=7), s.ErrorCode.STALE_VERSION),
+        (RuntimeError("secret detail"), s.ErrorCode.INTERNAL),
+    ],
+    ids=["api_error", "unhandled"],
+)
+def test_raised_errors(monkeypatch, error, code):
+    def boom():
+        raise error
+
+    monkeypatch.setattr(store, "all", boom)
+    response = client.get("/v1/metrics/events")
+    body = check_error(response, code)
+    assert "secret" not in response.text
+    if code == s.ErrorCode.STALE_VERSION:
+        assert body.current_version == 7
+
+
+def test_metric_event_carries_request_fields():
+    client.post("/v1/turns", json=TURN)
+    client.get("/v1/memory")
+    client.post("/v1/demo/inject", json={**REQ, "kind": "rain"})
+    turn, memory, inject = store.all()
+    assert (turn.session_id, turn.request_id, turn.input_mode) == ("s1", "req-1", "voice")
+    assert memory.session_id == "unknown" and memory.payload["input_mode_assumed"] is True
+    assert inject.simulated is True and turn.simulated is False
+
+
+def receive_all(socket, count):
+    events = TypeAdapter(s.WsEvent)
+    return [events.validate_json(socket.receive_text()) for _ in range(count)]
+
+
+def recording_lines(name):
+    return (ws.FIXTURES_DIR / "ws" / (name + ".jsonl")).read_text(encoding="utf-8").splitlines()
+
+
+@pytest.mark.parametrize("name", ws.recordings())
+def test_ws_replay(name):
+    count = len(recording_lines(name))
+    address = "/v1/ws?session_id=ws-" + name + "&replay=" + name
+    with client.websocket_connect(address) as socket:
+        assert (b"contract_version", s.CONTRACT_VERSION.encode()) in socket.extra_headers
+        first = receive_all(socket, count)
+    with client.websocket_connect(address) as socket:
+        second = receive_all(socket, count)
+    assert [e.seq for e in first + second] == list(range(1, count * 2 + 1))
+    assert {e.session_id for e in first} == {"ws-" + name}
+    assert [e.session_id for e in store.all()] == ["ws-" + name] * 2
+
+
+def test_demo_recording_covers_every_event_type():
+    types = {json.loads(line)["type"] for line in recording_lines("demo02")}
+    union = s.WsEvent.__origin__.__args__
+    assert types == {c.model_fields["type"].annotation.__args__[0] for c in union}
+
+
+@pytest.mark.parametrize(
+    "query", ["", "?session_id=s1&replay=../api", "?session_id=s1&interval_ms=x"]
+)
+def test_ws_rejects_bad_query(query):
+    with pytest.raises(WebSocketDisconnect) as closed:
+        with client.websocket_connect("/v1/ws" + query):
+            pass
+    assert closed.value.code == 1008

@@ -75,14 +75,23 @@ S1·S2 실험이 미달하면 C-4 대체 모드(음성 감지 즉시 중단 + �
 - 골든 시나리오(DEMO-02 축약, 찜 0개 DEMO-04)를 깨는 변경은 머지하지 않는다.
 - 브랜치·커밋·PR·리뷰는 저장소 루트의 `AGENTS.md`(팀 규칙)를 따른다. 커밋·PR에는 관련 FR/K/C 번호를 적는다.
 
-## 명령어 (1일차 세팅 후 실제 값으로 갱신)
+## 명령어
+
+Python 3.9 이상. 저장소 루트에서 시작한다.
 
 ```bash
-cd server && pip install -e .[dev]          # 의존성
-uvicorn app.main:app --reload               # 서버 실행
-pytest                                      # 테스트
-python -m scripts.export_contracts          # schemas.py → contracts/ 자동 생성
+cd server
+python -m venv .venv
+source .venv/Scripts/activate                  # Windows Git Bash (PowerShell: .venv\Scripts\Activate.ps1, macOS·Linux: .venv/bin/activate)
+python -m pip install --upgrade pip            # Python 3.9 기본 pip은 editable 설치에 실패한다
+python -m pip install -e ".[dev]"              # 의존성
+python -m uvicorn app.main:app --reload        # 서버 실행 (http://127.0.0.1:8000, API 문서 /docs)
+python -m pytest                               # 테스트
 ```
+
+- REST는 `/v1/...`이고 지금은 `fixtures/api/stub_data.json`의 고정 데이터를 돌려준다.
+- WS: `ws://127.0.0.1:8000/v1/ws?session_id=<세션>` 이 `fixtures/ws/demo02.jsonl`을 재생한다. `replay=<파일 이름>`, `interval_ms=<간격>`을 줄 수 있다.
+- `python -m scripts.export_contracts`(schemas.py → contracts/)는 아직 없다(1일차 2번 작업).
 
 ## 봇 역할
 
