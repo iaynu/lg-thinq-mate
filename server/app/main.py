@@ -3,12 +3,12 @@
 여행·조건 원장·후보 목록 버전·일정·변경안·턴은 app/core.py가 메모리 저장소(app/store.py)에 보관하고
 버전 검사·멱등·승인 게이트·턴 취소를 한다. 추천 후보와 코스 내용(M4·M5 몫)은 아직 고정 데이터다.
 영상·장소·기억·지표·평가 API는 아직 고정 데이터만 돌려준다.
-실행: server/ 에서 `uvicorn app.main:app --reload`
+실행: server/ 에서 `uvicorn app.main:app --reload`. 워커는 1개만 쓴다(--workers를 주지 않는다): 상태가 프로세스 메모리에 있다.
 """
 
-from typing import Optional
+from typing import Annotated, Any, Dict, List
 
-from fastapi import FastAPI, File, Form, Request, Response, UploadFile
+from fastapi import FastAPI, Form, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException
 
@@ -22,9 +22,10 @@ from app.store import MemoryStore
 from app.middleware import ContractMiddleware
 from schemas import (
     CONTRACT_VERSION,
-    ChangeProposal,
+    Candidate,
     ConditionLedger,
     ConditionPatch,
+    ContentCreate,
     DecisionResult,
     DemoInject,
     DemoInjectResult,
@@ -113,22 +114,22 @@ async def on_http_error(request: Request, exc: HTTPException):
 # --- 영상·장소 --------------------------------------------------------------
 
 
+class ContentUpload(ContentCreate):
+    """multipart 폼 전체. 파일과 ContentCreate를 따로 받으면 422가 나서 상속으로 합친다."""
+
+    file: UploadFile
+
+
 @app.post("/v1/contents", response_model=SavedContent)
-async def create_content(
-    request: Request,
-    file: UploadFile = File(...),
-    request_id: str = Form(...),
-    title: Optional[str] = Form(None),
-    source_url: Optional[str] = Form(None),
-):
-    request.state.request_id = request_id
+async def create_content(request: Request, body: Annotated[ContentUpload, Form()]):
+    request.state.request_id = body.request_id
     # 파일은 저장하지 않는다(M3·저장소 연결 전).
     return load(
         "content",
         SavedContent,
-        file_ref=file.filename or "upload",
-        title=title,
-        source_url=source_url,
+        file_ref=body.file.filename or "upload",
+        title=body.title,
+        source_url=body.source_url,
         job={"status": "queued"},
     )
 
@@ -180,8 +181,32 @@ async def patch_conditions(trip_id: str, body: ConditionPatch):
 
 @app.post("/v1/trips/{trip_id}/recommend", response_model=RecommendResponse)
 async def recommend(trip_id: str, body: RecommendRequest):
-    # 후보 내용은 M4 연결 전까지 고정 데이터. 5개 미만이어도 오류가 아니라 shortage=true(R-16).
-    return core.recommend(trip_id, body, lambda record: load("recommend", RecommendResponse))
+    # 5개 미만이어도 오류가 아니라 shortage=true(R-16).
+    return await core.recommend(trip_id, body, fixed_recommend)
+
+
+# --- 계산 콜백 --------------------------------------------------------------
+# M4·M5 연결 전까지 고정 데이터. 모양은 server/stubs의 m4.recommend, m5.plan, m5.replan과 같다
+# (M4의 saved·prefs 인자는 찜·기억 저장소가 생기면 넘긴다).
+
+
+def fixed_recommend(snapshot: ConditionLedger) -> List[Candidate]:
+    return load("recommend", RecommendResponse).candidates
+
+
+def fixed_plan(stops: List[str], snapshot: ConditionLedger) -> Itinerary:
+    return load("itinerary", Itinerary, condition_version=snapshot.version)
+
+
+def fixed_replan(event: Dict[str, Any], itinerary: Itinerary, snapshot: ConditionLedger) -> Dict[str, Any]:
+    # stub replan과 같이 옛 일정을 복사한다. 실제 재계산(지금 위치·시각, 지난 방문 제외)은 M5 몫.
+    proposed = itinerary.model_copy(update={"status": "draft", "condition_version": snapshot.version}, deep=True)
+    return {"proposed": proposed, "reason": "예시 재계획", "diff": {}, "violations": []}
+
+
+def fixed_summary(trip: Trip) -> TripSummary:
+    # 방문 요약·조건 만료·visit_record는 아직 없다(3주차 기억·종료 작업).
+    return load("trip_summary", TripSummary)
 
 
 # --- 일정·승인 --------------------------------------------------------------
@@ -189,8 +214,7 @@ async def recommend(trip_id: str, body: RecommendRequest):
 
 @app.post("/v1/itineraries", response_model=ProposalResult)
 async def create_itinerary(body: ItineraryCreate):
-    # 코스 내용은 M5 연결 전까지 고정 데이터. 버전·ID는 core가 채운다.
-    return core.create_itinerary(body, lambda record: load("itinerary", Itinerary))
+    return await core.create_itinerary(body, fixed_plan)
 
 
 @app.post("/v1/itineraries/{itinerary_id}/approve", response_model=DecisionResult)
@@ -212,15 +236,12 @@ async def decide_proposal(request: Request, proposal_id: str, body: ProposalDeci
 
 @app.post("/v1/trips/{trip_id}/revert", response_model=ProposalResult)
 async def revert(trip_id: str, body: RevertRequest):
-    return core.revert(trip_id, body)
+    return await core.revert(trip_id, body, fixed_replan)
 
 
 @app.post("/v1/trips/{trip_id}/end", response_model=TripSummary)
 async def end_trip(trip_id: str, body: TripEnd):
-    # 종료 요청의 버전 검사·방문 요약은 아직 정하지 않았다. 여행 상태만 바꾸고 요약은 고정 데이터.
-    summary = load("trip_summary", TripSummary)
-    summary.trip = core.end_trip(trip_id)
-    return summary
+    return core.end_trip(trip_id, body, fixed_summary)
 
 
 # --- 대화 턴 ----------------------------------------------------------------
@@ -232,12 +253,15 @@ async def create_turn(body: TurnCreate):
     return core.create_turn(body)
 
 
-@app.post("/v1/turns/{turn_id}/cancel", response_model=Turn)
+@app.post(
+    "/v1/turns/{turn_id}/cancel",
+    response_model=Turn,
+    responses={202: {"description": "아직 생성 요청이 오지 않은 턴. 취소를 기록했고, 뒤늦은 생성 요청은 TURN_CANCELLED로 거절한다. 본문 없음."}},
+)
 async def cancel_turn(turn_id: str, body: TurnCancel):
     turn = core.cancel_turn(turn_id, body)
     if turn is None:
-        # 생성 요청보다 취소가 먼저 왔다. 기록은 했고, 뒤늦은 생성 요청은 TURN_CANCELLED로 거절한다.
-        raise ApiError(ErrorCode.NOT_FOUND, "아직 없는 턴입니다. 취소를 기록했습니다")
+        return Response(status_code=202)
     return turn
 
 

@@ -8,13 +8,14 @@ from fastapi.testclient import TestClient
 
 from app.core import Core
 from app.events import EventBus
-from app.main import app
+from app.main import app, fixed_plan, fixed_recommend
 from app.metrics import MetricStore
 from app.store import MemoryStore
-from schemas import ConditionPatch, ItineraryCreate, RecommendRequest, TripConditionInput, TripCreate
+from schemas import ItineraryCreate, RecommendRequest, TripConditionInput, TripCreate, TurnReply
 
 client = TestClient(app)
 _ids = itertools.count(1)
+REPLY = TurnReply(template_id="t", text="네")
 
 
 def rid(prefix="r"):
@@ -52,6 +53,10 @@ def patch_body(base_version, key="place_type", value="전시", request_id=None):
             "set": [{"key": key, "value": value, "scope": "trip", "source": "utterance"}]}
 
 
+def condition(key, value=True):
+    return TripConditionInput(key=key, value=value, scope="trip", source="utterance")
+
+
 def gather(*requests):
     """여러 요청을 한 이벤트 루프에서 동시에 보낸다. requests: (method, url, json)."""
 
@@ -73,28 +78,13 @@ def events(session, type_=None):
 
 
 def fresh_core():
-    from app.fixtures import load
-    from schemas import RecommendResponse
-
     core = Core(MemoryStore(), EventBus(), MetricStore())
     trip = core.create_trip(TripCreate(request_id="t", session_id="s"))
-    core.recommend(trip.id, RecommendRequest(request_id="rec", base_version=1),
-                   lambda r: load("recommend", RecommendResponse))
+    asyncio.run(core.recommend(trip.id, RecommendRequest(request_id="rec", base_version=1), fixed_recommend))
     return core, trip
 
 
-def plan(core, trip, request_id, created_by=None):
-    from app.fixtures import load
-    from schemas import Itinerary
-
+def plan(core, trip, request_id):
     body = ItineraryCreate(request_id=request_id, trip_id=trip.id,
                            candidate_ids=["candidate-stub-1"], list_version=1)
-    return core.create_itinerary(body, lambda r: load("itinerary", Itinerary), created_by).proposal
-
-
-def set_condition(core, trip_id, key, request_id):
-    """지금 원장 버전으로 조건 하나를 바꾼다(턴 결과를 흉내 낸다)."""
-    version = core.get_ledger(trip_id).version
-    body = ConditionPatch(request_id=request_id, base_version=version, set=[
-        TripConditionInput(key=key, value=True, scope="trip", source="utterance")])
-    return core.patch_conditions(trip_id, body)
+    return asyncio.run(core.create_itinerary(body, fixed_plan)).proposal

@@ -137,7 +137,8 @@ def test_endpoint_matches_schema(method, path, kwargs, status, model):
     else:
         model.model_validate(response.json())
 
-    [event] = store.all()
+    # world()의 처리 중 턴 때문에 POST /v1/turns는 turn_without_supersedes 지표도 남긴다.
+    [event] = [e for e in store.all() if e.type == "api_call"]
     assert (event.type, event.result) == ("api_call", "ok")
     assert event.payload["method"] == method
     assert event.payload["path"] == path
@@ -190,6 +191,24 @@ def test_validation_error(kwargs):
     [event] = store.all()
     assert event.result == "fail"
     assert event.payload["error_code"] == "VALIDATION_ERROR"
+
+
+@pytest.mark.parametrize(
+    "kwargs,field",
+    [
+        ({"files": {"file": ("a.mp4", b"x")}, "data": {"title": "t"}}, "request_id"),
+        ({"data": REQ}, "file"),
+        ({"files": {"file": ("a.mp4", b"x")}, "data": {**REQ, "extra": "1"}}, "extra"),
+        (
+            {"files": {"file": ("a.mp4", b"x"), "other": ("b.mp4", b"y")}, "data": REQ},
+            "other",
+        ),
+    ],
+    ids=["missing_request_id", "missing_file", "unknown_field", "unknown_file_part"],
+)
+def test_content_upload_validation(kwargs, field):
+    error = check_error(client.post("/v1/contents", **kwargs), s.ErrorCode.VALIDATION_ERROR)
+    assert "body.{}:".format(field) in error.message
 
 
 def test_validation_error_keeps_request_id():
@@ -273,3 +292,12 @@ def test_ws_rejects_bad_query(query):
         with client.websocket_connect("/v1/ws" + query):
             pass
     assert closed.value.code == 1008
+
+
+def test_cancel_of_unknown_turn_is_accepted_without_body():
+    response = client.post("/v1/turns/not-yet/cancel", json={"reason": "barge_in"})
+    assert response.status_code == 202 and response.content == b""
+    check_headers(response)
+    responses = client.get("/openapi.json").json()["paths"]["/v1/turns/{turn_id}/cancel"]["post"]["responses"]
+    assert "202" in responses and "content" not in responses["202"]
+    assert responses["200"]["content"]["application/json"]["schema"]["$ref"].endswith("/Turn")

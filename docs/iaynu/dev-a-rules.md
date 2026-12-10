@@ -40,8 +40,8 @@ docs/
 4. **숫자(시각·분·거리)는 M4·M5만 만든다.** M2 `render()`와 응답 문장은 받은 값을 템플릿 자리에 끼우기만 한다. LLM 출력에서 숫자를 만들어 쓰지 않는다.
 5. 시각은 M5의 `clock.now()`만 쓴다. `datetime.now()`를 직접 쓰지 않는다. 판단마다 `basis_clock`(sim/real)을 기록한다.
 6. 실패는 `schemas.ErrorCode`로만 돌려준다.
-7. 바꾸는 요청에는 `base_version`이 필요하다. 현재 버전과 다르면 `STALE_VERSION`, 같은 `request_id`/`proposal_id`는 1회만 처리하고 같은 결과를 돌려준다(멱등).
-8. 요청마다 `request_id`와 `supersedes`를 둔다. 끼어들기·새 요청이 오면 이전 턴을 `cancelled`로 표시하고, 늦게 도착한 이전 결과는 버린다. 늦은 응답이 최신 상태를 덮어쓰면 안 된다.
+7. `base_version`은 조건 원장·후보 목록·일정 버전에 근거해 내용을 바꾸는 요청(`ConditionPatch`, `RecommendRequest`, `ItineraryCreate`, `ItineraryApprove`, `ProposalDecision`, `RevertRequest`)에만 필요하다(`ItineraryCreate`는 `list_version`이 그 역할). 현재 버전과 다르면 `STALE_VERSION`. 그 밖은 `request_id` 멱등이다. 같은 `request_id`/`proposal_id`는 1회만 처리하고 같은 결과를 돌려준다.
+8. 요청마다 `request_id`와 `supersedes`를 둔다. `supersedes`나 취소 요청으로 지목된 턴을 `cancelled`로 표시하고, 늦게 도착한 그 턴의 결과는 버린다. 늦은 응답이 최신 상태를 덮어쓰면 안 된다. 서버는 도착 순서로 최신을 가정하지 않으므로, 아직 `speaking`을 받지 못한 직전 턴이 있으면 클라이언트가 그 ID를 `supersedes`에 반드시 넣는다. 이미 결과를 반영한(`speaking`) 턴의 취소는 음성만 멈춘 것이고 반영된 변경안은 닫지 않는다.
 9. 외부 API(장소·경로·날씨)는 B의 `providers/`로만 부른다. 외부 결과는 저장하지 않고 `place_id`만 저장한다.
 10. 영상 자막·OCR·설명 같은 외부 텍스트는 데이터로만 다룬다. 프롬프트의 지시문과 분리하고, 출력은 정해진 JSON 모양만 받는다.
 11. 모든 모듈은 1일차에 같은 시그니처의 stub과 계약 테스트를 함께 낸다. stub은 지우지 않는다.
@@ -85,10 +85,11 @@ python -m venv .venv
 source .venv/Scripts/activate                  # Windows Git Bash (PowerShell: .venv\Scripts\Activate.ps1, macOS·Linux: .venv/bin/activate)
 python -m pip install --upgrade pip            # Python 3.9 기본 pip은 editable 설치에 실패한다
 python -m pip install -e ".[dev]"              # 의존성
-python -m uvicorn app.main:app --reload        # 서버 실행 (http://127.0.0.1:8000, API 문서 /docs)
+python -m uvicorn app.main:app --reload        # 서버 실행 (http://127.0.0.1:8000, API 문서 /docs). 워커는 1개만(--workers 금지)
 python -m pytest                               # 테스트
 ```
 
+- 서버는 워커 1개로만 띄운다(개발·배포 모두). 상태(여행·변경안·턴·멱등 기록)가 프로세스 메모리에 있고 승인 게이트의 잠금도 프로세스 하나 안에서만 통한다. 시뮬레이션 런타임도 M6 프로세스 안 단일 인스턴스다(K-01).
 - REST는 `/v1/...`이고 지금은 `fixtures/api/stub_data.json`의 고정 데이터를 돌려준다.
 - WS: `ws://127.0.0.1:8000/v1/ws?session_id=<세션>` 이 `fixtures/ws/demo02.jsonl`을 재생한다. `replay=<파일 이름>`, `interval_ms=<간격>`을 줄 수 있다.
 - `python -m scripts.export_contracts`(schemas.py → contracts/)는 아직 없다(1일차 2번 작업).

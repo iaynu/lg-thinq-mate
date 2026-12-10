@@ -15,7 +15,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 CONTRACT_VERSION = "1.1.0-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
 
@@ -218,7 +218,9 @@ class ChangeProposal(Contract):
     id: ID
     trip_id: ID
     itinerary_id: ID  # base_version이 가리키는 일정
-    created_by_request_id: ID  # 만든 요청. 그 턴이 취소되면 cancelled로 돌린다
+    created_by_request_id: ID  # 만든 요청(REST 요청 또는 턴의 request_id). 턴이 결과를 반영하기 전에
+    # 취소되면 변경안은 생기지 않는다. 반영 뒤(speaking)의 취소는 음성만 멈춘 것이라 변경안을 닫지 않는다.
+    # 변경안은 결정, 조건·일정 버전 변경(stale), 여행 종료(cancelled)로만 닫힌다
     base_version: int  # 확정본이 없는 첫 초안은 0
     condition_version: int
     trigger: Literal["user", "rain", "delay", "hours", "rest", "revert"]
@@ -416,7 +418,10 @@ BridgeEvent = Annotated[
 
 # ---------------------------------------------------------------------------
 # REST 요청·응답 [주인: A / M6]
-# 바꾸는 요청은 base_version을 함께 보낸다: 다르면 STALE_VERSION, 같으면 1회만 처리.
+# base_version은 조건 원장·후보 목록·일정 버전에 근거해 내용을 바꾸는 요청(ConditionPatch,
+# RecommendRequest, ItineraryCreate, ItineraryApprove, ProposalDecision, RevertRequest)에만 필요,
+# 그 밖은 request_id 멱등. ItineraryCreate는 list_version이 base_version 역할을 한다.
+# base_version이 현재 버전과 다르면 STALE_VERSION, 같으면 1회만 처리.
 # 멱등 판정 순서(버전 검사보다 먼저 본다):
 #   같은 request_id·같은 본문         → 처음 응답 그대로(replayed=true)
 #   같은 request_id·다른 본문         → REQUEST_ID_REUSED
@@ -437,7 +442,8 @@ class Observed(Contract):
 
 class TurnCancel(Contract):
     """POST /v1/turns/{id}/cancel 본문. 서버는 모르는 ID의 취소도 기록하고,
-    뒤늦게 도착한 같은 ID의 생성 요청은 TURN_CANCELLED로 거절한다."""
+    뒤늦게 도착한 같은 ID의 생성 요청은 TURN_CANCELLED로 거절한다.
+    응답: 아는 턴이면 200 + Turn, 아직 모르는 턴이면 202(본문 없음, 기록했고 생성이 오면 적용)."""
 
     reason: Literal["barge_in", "new_request", "user"]
     t_speech_start: Optional[int] = None  # 단말 시각(ms)
@@ -445,7 +451,11 @@ class TurnCancel(Contract):
 
 class TurnCreate(Contract):
     """승인 의도는 observed.proposal_id가 유일하게 열린 변경안과 같을 때만 게이트로 넘긴다.
-    다르면 되묻는다. barge_in인 승인 발화는 재확인한다."""
+    다르면 되묻는다. barge_in인 승인 발화는 재확인한다.
+
+    클라이언트 의무: 아직 speaking을 받지 못한 직전 턴이 있으면 그 ID를 supersedes에 반드시 넣는다.
+    서버는 도착 순서로 최신을 판단하지 않으므로 supersedes 없는 새 턴은 이전 턴을 취소하지 않는다
+    (같은 세션에 처리 중 턴이 있으면 지표 turn_without_supersedes만 남긴다)."""
 
     id: ID  # 턴 ID는 클라이언트가 만든다(UUID). 응답 전에도 취소할 수 있어야 한다(K-03 ③)
     session_id: ID
@@ -611,6 +621,15 @@ class PlaceList(Contract):
     places: List[ExtractedPlace]
 
 
+class ContentCreate(Contract):
+    """POST /v1/contents의 파일 외 필드(multipart). 영상 파일은 별도 `file` 파트로 받는다.
+    응답은 SavedContent."""
+
+    request_id: ID
+    title: Optional[str] = None
+    source_url: Optional[str] = None
+
+
 class RevertRequest(Contract):
     """POST /v1/trips/{id}/revert 본문. 응답은 ProposalResult(trigger="revert")."""
 
@@ -620,7 +639,17 @@ class RevertRequest(Contract):
 
 
 class TripEnd(Contract):
-    """POST /v1/trips/{id}/end 본문. 평가는 여기 넣지 않는다(요약을 본 뒤에 하고, 건너뛸 수 있다)."""
+    """POST /v1/trips/{id}/end 본문. 평가는 여기 넣지 않는다(요약을 본 뒤에 하고, 건너뛸 수 있다).
+    base_version은 받지 않는다.
+
+    종료 규칙
+    - 같은 요청, 또는 이미 끝난 여행의 종료 요청: 같은 TripSummary를 replayed=true로 돌려준다.
+    - 진행 중인 턴은 취소한다.
+    - 열린 변경안은 cancelled로 돌린다.
+    - scope == "trip"인 조건은 만료한다.
+    - 방문마다 visit_record 기억을 만든다.
+    - 종료 뒤 승인은 PROPOSAL_NOT_OPEN, 그 밖의 바꾸는 요청은 INVALID_STATE.
+    """
 
     request_id: ID
 
@@ -712,8 +741,16 @@ class TurnStateData(Contract):
 
     turn_id: ID
     state: TurnState
-    reply: Optional[TurnReply] = None      # state == "speaking": 이 문장을 말하기 시작한다
-    error: Optional[ErrorResponse] = None  # state == "failed"
+    reply: Optional[TurnReply] = None      # state == "speaking"일 때만, 필수: 이 문장을 말하기 시작한다
+    error: Optional[ErrorResponse] = None  # state == "failed"일 때만, 필수
+
+    @model_validator(mode="after")
+    def _match_payload_to_state(self) -> TurnStateData:
+        if (self.state == "speaking") != (self.reply is not None):
+            raise ValueError('reply는 state == "speaking"일 때만 넣고, 그때는 반드시 넣는다')
+        if (self.state == "failed") != (self.error is not None):
+            raise ValueError('error는 state == "failed"일 때만 넣고, 그때는 반드시 넣는다')
+        return self
 
 
 class ContentJobData(Contract):

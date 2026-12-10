@@ -4,6 +4,8 @@
 DB로 바꿀 때는 `Store`를 구현하고 `transaction()`을 DB 트랜잭션(행 잠금)으로 만든다.
 게이트·턴 로직(app/core.py)은 읽기·검사·쓰기를 모두 `transaction()` 안에서 하므로
 같은 자원에 대한 요청이 겹쳐도 검사와 쓰기 사이에 다른 요청이 끼어들지 않는다.
+쓰기는 app/core.py의 Work에 모았다가 검사가 모두 끝난 뒤에만 여기로 옮긴다(일부만 남지 않는다).
+잠금은 프로세스 하나 안에서만 통한다. 서버는 워커 1개로 띄운다.
 """
 
 from abc import ABC, abstractmethod
@@ -12,21 +14,28 @@ from dataclasses import dataclass, field
 from threading import RLock
 from typing import Any, Dict, Iterator, List, Optional
 
-from schemas import ChangeProposal, ConditionLedger, Itinerary, Trip, Turn
+from schemas import Candidate, ChangeProposal, ConditionLedger, Itinerary, Trip, Turn
 
 
 @dataclass
 class TripRecord:
     trip: Trip
     ledger: ConditionLedger
-    candidate_ids: List[str] = field(default_factory=list)  # 최신 후보 목록(list_version)의 후보 ID
+    candidates: List[Candidate] = field(default_factory=list)  # 최신 후보 목록(list_version)
     itineraries: Dict[int, Itinerary] = field(default_factory=dict)  # 확정 버전 → 확정 일정
+
+    def copy(self) -> "TripRecord":
+        return TripRecord(self.trip, self.ledger, list(self.candidates), dict(self.itineraries))
 
 
 @dataclass
 class TurnRecord:
     turn: Turn
     cancel_reason: Optional[str] = None
+    applied: bool = False  # 결과를 반영했는지. 반영 뒤의 취소는 음성만 멈춘 것이다
+
+    def copy(self) -> "TurnRecord":
+        return TurnRecord(self.turn, self.cancel_reason, self.applied)
 
 
 @dataclass
@@ -67,6 +76,9 @@ class Store(ABC):
 
     @abstractmethod
     def put_turn(self, record: TurnRecord) -> None: ...
+
+    @abstractmethod
+    def turns_for_session(self, session_id: str) -> List[TurnRecord]: ...
 
     @abstractmethod
     def tombstone_turn(self, turn_id: str, reason: str) -> None:
@@ -125,6 +137,9 @@ class MemoryStore(Store):
 
     def put_turn(self, record):
         self._turns[record.turn.id] = record
+
+    def turns_for_session(self, session_id):
+        return [r for r in self._turns.values() if r.turn.session_id == session_id]
 
     def tombstone_turn(self, turn_id, reason):
         self._tombstones.setdefault(turn_id, reason)
