@@ -1,12 +1,12 @@
 """서버의 시각 출처. 다른 파일은 datetime.now()를 부르지 않고 now()만 쓴다.
 
-M5 clock stub(day1-prompts ②번 4번)이 생기기 전까지의 임시 자리다. 그때 이 구현을 M5 호출로 바꾼다.
+M5의 clock.now()를 그대로 부른다. STUB_MODE에 따라 stub이나 진짜 M5가 된다.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 
-KST = timezone(timedelta(hours=9))
+import stubs
 
 
 def now() -> datetime:
-    return datetime.now(KST)
+    return stubs.load("m5").clock.now()
