@@ -13,7 +13,13 @@
 
 - WS 이벤트는 REST 엔드포인트가 참조하지 않아 FastAPI의 `openapi.json`에 들어가지 않는다.
 - `events.ts`는 `TypeAdapter(WsEvent).json_schema()`에서 따로 만든다.
-- 생성 도구에서 합집합 타입(`oneOf` 9개 + `discriminator`)이 어떻게 나오는지는 아직 확인하지 않았다.
+- `scripts/export_contracts.py`는 합집합(`oneOf` 9개)을 `export type WsEvent = ... | ...`로 만들고, 각 이벤트의 `type`이 리터럴이라 TS에서 좁혀진다.
+- 기본값이 있는 필드(`contract_version`, `shortage` 등)는 TS에서 선택(`?`)으로 나온다.
+
+## stub의 임시 타입
+
+- `schemas.py`에 없는 타입(`Geometry`, `ProposalDraft`, `Point`)은 `server/stubs/types.py`에 임시로 뒀다.
+- `area`, `state`, `stops`, M7 반환 dict의 모양과 M3·M4·M5 진짜 모듈의 경로(`video`, `recommend`, `planner`)도 임시다. 개발 B·C가 확정한다.
 
 ## 턴 응답
 

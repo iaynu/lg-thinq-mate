@@ -87,12 +87,15 @@ python -m pip install --upgrade pip            # Python 3.9 기본 pip은 editab
 python -m pip install -e ".[dev]"              # 의존성
 python -m uvicorn app.main:app --reload        # 서버 실행 (http://127.0.0.1:8000, API 문서 /docs). 워커는 1개만(--workers 금지)
 python -m pytest                               # 테스트
+python -m scripts.export_contracts             # schemas.py → contracts/ (openapi.json, types.ts, events.ts)
 ```
 
 - 서버는 워커 1개로만 띄운다(개발·배포 모두). 상태(여행·변경안·턴·멱등 기록)가 프로세스 메모리에 있고 승인 게이트의 잠금도 프로세스 하나 안에서만 통한다. 시뮬레이션 런타임도 M6 프로세스 안 단일 인스턴스다(K-01).
 - REST는 `/v1/...`이고 지금은 `fixtures/api/stub_data.json`의 고정 데이터를 돌려준다.
 - WS: `ws://127.0.0.1:8000/v1/ws?session_id=<세션>` 이 `fixtures/ws/demo02.jsonl`을 재생한다. `replay=<파일 이름>`, `interval_ms=<간격>`을 줄 수 있다.
-- `python -m scripts.export_contracts`(schemas.py → contracts/)는 아직 없다(1일차 2번 작업).
+- `schemas.py`나 API 선언을 바꾸면 `export_contracts`를 다시 실행해 `contracts/`를 같이 커밋한다. 안 하면 테스트가 실패한다. `bridge.d.ts`는 손으로 관리하며 이 명령이 건드리지 않는다.
+- `STUB_MODE`: 없음/`1`이면 모든 모듈 stub(기본), `0`이면 전부 진짜 구현, `m4,m5`처럼 적으면 그 모듈만 stub. 다른 코드는 `stubs.load("m4")`로 모듈을 가져온다.
+  진짜 구현은 아직 하나도 없어서 지금은 `0`이나 `m5`를 뺀 값으로 서버를 띄우면 시각을 읽지 못해 요청이 실패한다.
 
 ## 봇 역할
 

@@ -21,7 +21,7 @@ dev = [
 ]
 
 [tool.setuptools]
-packages = ["app"]
+packages = ["app", "stubs", "stubs.m5", "scripts"]
 py-modules = ["schemas"]
 
 [tool.pytest.ini_options]

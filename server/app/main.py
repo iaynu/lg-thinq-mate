@@ -121,7 +121,7 @@ class ContentUpload(ContentCreate):
 
 
 @app.post("/v1/contents", response_model=SavedContent)
-async def create_content(request: Request, body: Annotated[ContentUpload, Form()]):
+async def create_content(request: Request, body: Annotated[ContentUpload, Form(media_type="multipart/form-data")]):
     request.state.request_id = body.request_id
     # 파일은 저장하지 않는다(M3·저장소 연결 전).
     return load(
