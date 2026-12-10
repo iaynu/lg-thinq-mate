@@ -21,7 +21,7 @@
 ```
 server/schemas.py는 팀 전체 데이터 계약의 v1 초안이다. server/CLAUDE.md와 함께 읽고 검토해 줘.
 기준 문서: 「길목 → Travel 모드 개정안 v0.3」 4-3 데이터 계약, 4-4 API, 4-5 경계별 계약.
-(문서 위치: C:\Users\user\Documents\카카오톡 받은 파일\길목 → Travel 모드 개정안 · 검증 · 레드팀 검토 v0.1.html)
+(문서는 저장소에 없다. 개발 A의 PC에 있는 「길목 → Travel 모드 개정안 · 검증 · 레드팀 검토」 HTML을 사용한다.)
 
 확인할 것:
 1. 4-3·4-4의 필드, API, WS 이벤트 중 빠졌거나 다르게 옮긴 것
@@ -92,7 +92,7 @@ server/CLAUDE.md의 "절대 규칙" 7·8번과 "승인 규칙"을 구현해 줘.
    - 다르면 STALE_VERSION + current_version
    - 같은 request_id / proposal_id 재요청은 1회만 처리하고 같은 결과를 반환
 3. 승인 게이트: POST /v1/itineraries/{id}/approve, POST /v1/proposals/{id}/decision
-   - 음성·터치 같은 경로. 변경안 ID와 기반 버전만 확인. moving은 보지 않는다
+   - 음성·터치 같은 경로. 변경안 ID·기반 버전·condition_version을 확인. moving은 보지 않는다
    - open이 아닌 변경안은 PROPOSAL_NOT_OPEN
    - 승인 직전 새 요청으로 기반 버전이 바뀐 경우 승인 거부(R-15)
 4. 테스트: 요청 순서를 뒤섞는 동시성 테스트, 늦은 응답 테스트, 같은 승인 2번 테스트,

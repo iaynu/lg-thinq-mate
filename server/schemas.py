@@ -37,7 +37,8 @@ class Contract(BaseModel):
 class ErrorCode(str, Enum):
     STALE_VERSION = "STALE_VERSION"          # 기반 버전이 현재 버전과 다름
     TURN_CANCELLED = "TURN_CANCELLED"        # 끼어들기·새 요청으로 취소된 턴의 늦은 결과
-    PROPOSAL_NOT_OPEN = "PROPOSAL_NOT_OPEN"  # 이미 처리됐거나 stale/cancelled인 변경안
+    PROPOSAL_NOT_OPEN = "PROPOSAL_NOT_OPEN"  # stale·cancelled 변경안, 또는 처리된 것과 반대 결정
+    REQUEST_ID_REUSED = "REQUEST_ID_REUSED"  # 같은 request_id인데 본문이 다름
     AMBIGUOUS_TARGET = "AMBIGUOUS_TARGET"    # 열린 변경안이 여러 개라 승인 대상 불명확 → 되묻기
     NOT_FOUND = "NOT_FOUND"
     VALIDATION_ERROR = "VALIDATION_ERROR"
@@ -202,6 +203,7 @@ class Itinerary(Contract):
     version: int
     status: Literal["draft", "confirmed", "superseded"]
     stops: List[Stop]
+    condition_version: int  # 계산에 쓴 조건 원장 버전
     return_eta: datetime
     checks: List[ConditionCheck]
     route_ref: Optional[str] = None
@@ -213,6 +215,7 @@ ProposalStatus = Literal["open", "approved", "rejected", "stale", "cancelled"]
 class ChangeProposal(Contract):
     id: ID
     base_version: int
+    condition_version: int  # 계산에 쓴 조건 원장 버전. 현재 원장과 다르면 승인 불가(stale)
     trigger: Literal["user", "rain", "delay", "hours", "rest", "revert"]
     reason: str
     diff: Any  # TBD(0일차): 전후 차이 구조는 C(M5)와 UI-2가 확정
@@ -303,6 +306,9 @@ class IntentType(str, Enum):
     STOP_SUGGESTIONS = "stop_suggestions"  # "추천 그만"
     MORE_DETAILS = "more_details"          # 상위 2개 이후 나머지 요청(V-05) — TBD(0일차)
     REMEMBER = "remember"                  # 명시 기억 저장
+    FORGET = "forget"                      # "그거 잊어줘"
+    FIND_SIMILAR = "find_similar"          # "비슷한 곳 없을까"
+    REQUEST_REST = "request_rest"          # "좀 쉬었다 가고 싶어"
     END_TRIP = "end_trip"
     UNKNOWN = "unknown"
 
@@ -315,6 +321,18 @@ class Intent(Contract):
     clarify_question_id: Optional[str] = None  # render()에 넘길 되묻기 템플릿 ID
 
 
+class PendingQuestion(Contract):
+    """시스템이 방금 물은 것. "응" 같은 긍정 답은 이 질문에 묶는다.
+    kind가 approve_proposal일 때만 긍정 답이 approve가 된다."""
+
+    question_id: str
+    kind: Literal[
+        "approve_proposal", "more_candidates", "keep_attrs",
+        "destination_choice", "memory_scope", "other",
+    ]
+    options: List[str] = Field(default_factory=list)
+
+
 class UnderstandContext(Contract):
     """understand()의 ctx. 읽기 전용 스냅샷만 넘긴다(M2는 상태가 없다)."""
 
@@ -323,7 +341,8 @@ class UnderstandContext(Contract):
     conditions: List[TripCondition] = Field(default_factory=list)
     open_proposal_ids: List[ID] = Field(default_factory=list)
     candidate_ids: List[ID] = Field(default_factory=list)  # 순위 순서
-    tts_active: bool = False  # TTS 중 승인 발화는 중단 후 재확인(5장 7번)
+    tts_active: bool = False  # TTS 중 승인 발화는 중단 후 재확인(5장 7번). TurnCreate.barge_in으로 채운다
+    pending_question: Optional[PendingQuestion] = None
 
 
 # ---------------------------------------------------------------------------
@@ -372,16 +391,45 @@ class WsEvent(Contract):
 # ---------------------------------------------------------------------------
 # REST 요청·응답 [주인: A / M6]
 # 바꾸는 요청은 base_version을 함께 보낸다: 다르면 STALE_VERSION, 같으면 1회만 처리.
+# 멱등 판정 순서(버전 검사보다 먼저 본다):
+#   같은 request_id·같은 본문         → 처음 응답 그대로(replayed=true)
+#   같은 request_id·다른 본문         → REQUEST_ID_REUSED
+#   다른 request_id, 같은 결정이 처리됨 → 성공, 같은 결과(replayed=true)
+#   다른 request_id, 반대 결정         → PROPOSAL_NOT_OPEN
+#   stale·cancelled 변경안            → PROPOSAL_NOT_OPEN
 # ---------------------------------------------------------------------------
 
 
+class Observed(Contract):
+    """턴을 보낼 때 사용자가 화면·음성으로 보고 들은 것. 승인과 번호 선택은 여기에 묶는다."""
+
+    proposal_id: Optional[ID] = None
+    itinerary_version: Optional[int] = None
+    list_version: Optional[int] = None
+    condition_version: Optional[int] = None
+
+
+class TurnCancel(Contract):
+    """POST /v1/turns/{id}/cancel 본문. 서버는 모르는 ID의 취소도 기록하고,
+    뒤늦게 도착한 같은 ID의 생성 요청은 TURN_CANCELLED로 거절한다."""
+
+    reason: Literal["barge_in", "new_request", "user"]
+    t_speech_start: Optional[int] = None  # 단말 시각(ms)
+
+
 class TurnCreate(Contract):
+    """승인 의도는 observed.proposal_id가 유일하게 열린 변경안과 같을 때만 게이트로 넘긴다.
+    다르면 되묻는다. barge_in인 승인 발화는 재확인한다."""
+
+    id: ID  # 턴 ID는 클라이언트가 만든다(UUID). 응답 전에도 취소할 수 있어야 한다(K-03 ③)
     session_id: ID
     request_id: ID
     supersedes: Optional[ID] = None
     input_mode: Literal["voice", "touch", "text"]
     text: Optional[str] = None
     t_utterance_end: Optional[datetime] = None
+    observed: Observed = Field(default_factory=Observed)
+    barge_in: bool  # 발화 시작 때 TTS가 재생 중이었는지(터치·텍스트는 false)
 
 
 class TripCreate(Contract):
@@ -389,10 +437,25 @@ class TripCreate(Contract):
     request_id: ID
 
 
+class TripConditionInput(Contract):
+    """클라이언트 입력용. updated_at·version은 M6가 clock.now()와 원장 버전으로 채운다."""
+
+    key: ConditionKey
+    value: Any
+    scope: Literal["trip", "long_term"]
+    source: Literal["utterance", "touch", "location", "api", "injected", "profile"]
+    stated_unlimited: Optional[bool] = None
+    margin_min: Optional[int] = None  # key == 'return_by'일 때만
+
+
 class ConditionPatch(Contract):
+    """응답은 ConditionLedger. 바뀐 조건만 보낸다. 원장 버전이 오르면 M6는
+    열린 변경안을 stale로 돌린다."""
+
     request_id: ID
     base_version: int
-    conditions: List[TripCondition]
+    set: List[TripConditionInput] = Field(default_factory=list)
+    remove: List[ConditionKey] = Field(default_factory=list)
 
 
 class RecommendRequest(Contract):
@@ -402,6 +465,7 @@ class RecommendRequest(Contract):
 
 class RecommendResponse(Contract):
     list_version: int
+    condition_version: int  # 계산에 쓴 조건 원장 버전
     candidates: List[Candidate]  # 최대 5개, 모자라면 실제 개수만
     shortage: bool = False
 
@@ -426,13 +490,23 @@ class ProposalDecision(Contract):
     input_mode: Literal["voice", "touch", "text"]
 
 
+class DecisionResult(Contract):
+    """승인·결정 API의 응답."""
+
+    proposal: ChangeProposal
+    itinerary: Optional[Itinerary] = None
+    replayed: bool = False
+
+
 class DemoInject(Contract):
+    request_id: ID  # 두 번 탭·재전송으로 같은 상황이 두 번 들어가지 않게 한다
     kind: Literal["rain", "delay", "hours", "rest"]
     params: Dict[str, Any] = Field(default_factory=dict)
     simulated: Literal[True] = True
 
 
 class DeviceLogBatch(Contract):
+    batch_id: ID  # 재전송 중복 집계 방지
     session_id: ID
     events: List[BridgeEvent]
 
