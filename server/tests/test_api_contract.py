@@ -145,6 +145,24 @@ def test_validation_error(kwargs):
     assert event.payload["error_code"] == "VALIDATION_ERROR"
 
 
+@pytest.mark.parametrize(
+    "kwargs,field",
+    [
+        ({"files": {"file": ("a.mp4", b"x")}, "data": {"title": "t"}}, "request_id"),
+        ({"data": REQ}, "file"),
+        ({"files": {"file": ("a.mp4", b"x")}, "data": {**REQ, "extra": "1"}}, "extra"),
+        (
+            {"files": {"file": ("a.mp4", b"x"), "other": ("b.mp4", b"y")}, "data": REQ},
+            "other",
+        ),
+    ],
+    ids=["missing_request_id", "missing_file", "unknown_field", "unknown_file_part"],
+)
+def test_content_upload_validation(kwargs, field):
+    error = check_error(client.post("/v1/contents", **kwargs), s.ErrorCode.VALIDATION_ERROR)
+    assert "body.{}:".format(field) in error.message
+
+
 def test_validation_error_keeps_request_id():
     error = check_error(client.post("/v1/trips", json=REQ), s.ErrorCode.VALIDATION_ERROR)
     assert error.request_id == "req-1"

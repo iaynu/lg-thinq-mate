@@ -4,9 +4,9 @@
 실행: server/ 에서 `uvicorn app.main:app --reload`
 """
 
-from typing import Optional
+from typing import Annotated
 
-from fastapi import FastAPI, File, Form, Request, Response, UploadFile
+from fastapi import FastAPI, Form, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException
 
@@ -20,6 +20,7 @@ from schemas import (
     ChangeProposal,
     ConditionLedger,
     ConditionPatch,
+    ContentCreate,
     DecisionResult,
     DemoInject,
     DemoInjectResult,
@@ -129,22 +130,22 @@ def _decision(proposal_id: str, base_version: int, decision: str, **overrides) -
 # --- 영상·장소 --------------------------------------------------------------
 
 
+class ContentUpload(ContentCreate):
+    """multipart 폼 전체. 파일과 ContentCreate를 따로 받으면 422가 나서 상속으로 합친다."""
+
+    file: UploadFile
+
+
 @app.post("/v1/contents", response_model=SavedContent)
-async def create_content(
-    request: Request,
-    file: UploadFile = File(...),
-    request_id: str = Form(...),
-    title: Optional[str] = Form(None),
-    source_url: Optional[str] = Form(None),
-):
-    request.state.request_id = request_id
+async def create_content(request: Request, body: Annotated[ContentUpload, Form()]):
+    request.state.request_id = body.request_id
     # 파일은 저장하지 않는다(M3·저장소 연결 전).
     return load(
         "content",
         SavedContent,
-        file_ref=file.filename or "upload",
-        title=title,
-        source_url=source_url,
+        file_ref=body.file.filename or "upload",
+        title=body.title,
+        source_url=body.source_url,
         job={"status": "queued"},
     )
 

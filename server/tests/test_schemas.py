@@ -73,3 +73,41 @@ def test_bridge_rejects_other_events_field():
         bridge.validate_python(event)
     with pytest.raises(ValidationError):
         DeviceLogBatch.model_validate(batch(event))
+
+
+REPLY = {"template_id": "tpl-1", "text": "안내 문장"}
+ERROR = {"code": "INTERNAL", "message": "실패"}
+
+
+def turn_state(**data):
+    return {"type": "turn.state", "session_id": "s1", "seq": 1, "data": {"turn_id": "t1", **data}}
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"state": "speaking", "reply": REPLY},
+        {"state": "failed", "error": ERROR},
+        {"state": "processing"},
+        {"state": "cancelled"},
+    ],
+)
+def test_turn_state_valid(data):
+    assert ws.validate_python(turn_state(**data)).data.state == data["state"]
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"state": "speaking"},
+        {"state": "speaking", "reply": None},
+        {"state": "speaking", "error": ERROR},
+        {"state": "failed"},
+        {"state": "failed", "reply": REPLY},
+        {"state": "processing", "reply": REPLY},
+        {"state": "cancelled", "error": ERROR},
+    ],
+)
+def test_turn_state_payload_mismatch_rejected(data):
+    with pytest.raises(ValidationError):
+        ws.validate_python(turn_state(**data))
