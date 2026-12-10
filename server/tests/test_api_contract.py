@@ -11,13 +11,17 @@ from starlette.websockets import WebSocketDisconnect
 import schemas as s
 from app import ws
 from app.errors import HTTP_STATUS, ApiError
-from app.main import app
+from app.events import bus
+from app.main import app, state
 from app.metrics import store
 
 client = TestClient(app)
 
 REQ = {"request_id": "req-1"}
 VERSIONED = {"request_id": "req-1", "base_version": 3}
+# 상태가 있는 API는 world()가 만든 여행에 맞춘 값이 필요하다. 확정 일정 2개 + 열린 변경안 1개.
+W_CONDITION = {"request_id": "req-1", "base_version": 1}
+W_ITINERARY = {"request_id": "req-1", "base_version": 2}
 TURN = {
     "id": "turn-1", "session_id": "s1", "request_id": "req-1", "input_mode": "voice",
     "text": "카페 말고 전시로", "barge_in": False,
@@ -33,15 +37,16 @@ CASES = [
     ("DELETE", "/v1/places/{place_id}", {}, 204, None),
     ("POST", "/v1/trips", {"json": {**REQ, "session_id": "s1"}}, 200, s.Trip),
     ("GET", "/v1/trips/{trip_id}/conditions", {}, 200, s.ConditionLedger),
-    ("PATCH", "/v1/trips/{trip_id}/conditions", {"json": VERSIONED}, 200, s.ConditionLedger),
-    ("POST", "/v1/trips/{trip_id}/recommend", {"json": VERSIONED}, 200, s.RecommendResponse),
+    ("PATCH", "/v1/trips/{trip_id}/conditions", {"json": W_CONDITION}, 200, s.ConditionLedger),
+    ("POST", "/v1/trips/{trip_id}/recommend", {"json": W_CONDITION}, 200, s.RecommendResponse),
     ("POST", "/v1/itineraries",
-     {"json": {**REQ, "trip_id": "t1", "candidate_ids": ["c1"], "list_version": 1}}, 200, s.ProposalResult),
+     {"json": {**REQ, "trip_id": "{trip_id}", "candidate_ids": ["candidate-stub-1"], "list_version": 1}},
+     200, s.ProposalResult),
     ("POST", "/v1/itineraries/{itinerary_id}/approve",
-     {"json": {**VERSIONED, "proposal_id": "p1", "input_mode": "touch"}}, 200, s.DecisionResult),
+     {"json": {**W_ITINERARY, "proposal_id": "{proposal_id}", "input_mode": "touch"}}, 200, s.DecisionResult),
     ("POST", "/v1/proposals/{proposal_id}/decision",
-     {"json": {**VERSIONED, "decision": "hold", "input_mode": "voice"}}, 200, s.DecisionResult),
-    ("POST", "/v1/trips/{trip_id}/revert", {"json": VERSIONED}, 200, s.ProposalResult),
+     {"json": {**W_ITINERARY, "decision": "hold", "input_mode": "voice"}}, 200, s.DecisionResult),
+    ("POST", "/v1/trips/{trip_id}/revert", {"json": W_ITINERARY}, 200, s.ProposalResult),
     ("POST", "/v1/trips/{trip_id}/end", {"json": REQ}, 200, s.TripSummary),
     ("POST", "/v1/turns", {"json": TURN}, 202, s.Turn),
     ("POST", "/v1/turns/{turn_id}/cancel", {"json": {"reason": "barge_in"}}, 200, s.Turn),
@@ -58,8 +63,44 @@ CASES = [
 ]
 
 
-def url(path):
-    return path.replace("{", "").replace("}", "")
+def world():
+    """여행 1개: 조건 원장 v1, 후보 목록 v1, 확정 일정 v2, 열린 변경안 1개, 진행 중 턴 1개."""
+    post = client.post
+    trip = post("/v1/trips", json={"request_id": "w-trip", "session_id": "s1"}).json()
+    trip_id = trip["id"]
+    post("/v1/trips/" + trip_id + "/recommend", json={"request_id": "w-rec", "base_version": 1})
+    proposal_id = None
+    for n in range(3):
+        proposal_id = post("/v1/itineraries", json={
+            "request_id": "w-plan-%d" % n, "trip_id": trip_id,
+            "candidate_ids": ["candidate-stub-1"], "list_version": 1,
+        }).json()["proposal"]["id"]
+        if n < 2:
+            post("/v1/proposals/" + proposal_id + "/decision", json={
+                "request_id": "w-ok-%d" % n, "base_version": n, "decision": "approve", "input_mode": "touch",
+            }).raise_for_status()
+    post("/v1/turns", json={**TURN, "id": "w-turn", "request_id": "w-turn"}).raise_for_status()
+    store.clear()
+    return {
+        "trip_id": trip_id, "itinerary_id": trip["itinerary_id"],
+        "proposal_id": proposal_id, "turn_id": "w-turn",
+    }
+
+
+def fill(value, ids):
+    if isinstance(value, str):
+        for key, real in ids.items():
+            value = value.replace("{" + key + "}", real)
+        return value
+    if isinstance(value, dict):
+        return {k: fill(v, ids) for k, v in value.items()}
+    if isinstance(value, list):
+        return [fill(v, ids) for v in value]
+    return value
+
+
+def url(path, ids=None):
+    return fill(path, ids or {}).replace("{", "").replace("}", "")
 
 
 def check_headers(response):
@@ -76,6 +117,8 @@ def check_error(response, code):
 
 @pytest.fixture(autouse=True)
 def clean_metrics():
+    state.clear()
+    bus.clear()
     store.clear()
 
 
@@ -83,7 +126,10 @@ def clean_metrics():
     "method,path,kwargs,status,model", CASES, ids=[c[0] + " " + c[1] for c in CASES]
 )
 def test_endpoint_matches_schema(method, path, kwargs, status, model):
-    response = client.request(method, url(path), **kwargs)
+    ids = world()
+    if "json" in kwargs:
+        kwargs = {**kwargs, "json": fill(kwargs["json"], ids)}
+    response = client.request(method, url(path, ids), **kwargs)
     assert response.status_code == status, response.text
     check_headers(response)
     if model is None:
@@ -120,14 +166,15 @@ def test_request_values_are_echoed():
     turn = client.post("/v1/turns", json=TURN).json()
     assert (turn["id"], turn["session_id"], turn["state"]) == ("turn-1", "s1", "processing")
 
+    ids = world()
     approved = client.post(
-        "/v1/proposals/p9/decision",
-        json={**VERSIONED, "decision": "approve", "input_mode": "touch"},
+        "/v1/proposals/" + ids["proposal_id"] + "/decision",
+        json={**W_ITINERARY, "request_id": "req-2", "decision": "approve", "input_mode": "touch"},
     ).json()
-    assert approved["proposal"]["id"] == "p9"
+    assert approved["proposal"]["id"] == ids["proposal_id"]
     assert approved["proposal"]["status"] == "approved"
     assert approved["itinerary"]["status"] == "confirmed"
-    assert approved["itinerary"]["version"] == 4
+    assert approved["itinerary"]["version"] == 3
 
 
 @pytest.mark.parametrize(
