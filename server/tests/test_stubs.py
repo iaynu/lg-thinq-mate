@@ -42,7 +42,7 @@ SIGNATURES = {
 
 @pytest.fixture(autouse=True)
 def default_mode(monkeypatch):
-    monkeypatch.delenv("STUB_MODE", raising=False)
+    monkeypatch.setenv("STUB_MODE", "1")  # stub 계약을 본다(기본값은 M2가 진짜)
 
 
 @pytest.mark.parametrize(
@@ -102,7 +102,8 @@ def test_stub_results_match_schema():
 @pytest.mark.parametrize(
     "value,expected",
     [
-        (None, set(stubs.REAL_MODULES)),
+        (None, set(stubs.REAL_MODULES) - {"m2"}),  # 기본: 진짜 구현이 있는 m2만 진짜
+        ("", set(stubs.REAL_MODULES) - {"m2"}),
         ("1", set(stubs.REAL_MODULES)),
         ("TRUE", set(stubs.REAL_MODULES)),
         ("0", set()),
@@ -111,9 +112,17 @@ def test_stub_results_match_schema():
     ],
 )
 def test_stub_mode_values(monkeypatch, value, expected):
-    if value is not None:
+    if value is None:
+        monkeypatch.delenv("STUB_MODE", raising=False)
+    else:
         monkeypatch.setenv("STUB_MODE", value)
     assert stubs.stubbed() == expected
+
+
+def test_default_mode_uses_real_m2_and_stub_rest(monkeypatch):
+    monkeypatch.delenv("STUB_MODE", raising=False)
+    assert stubs.load("m2").__name__ == "nlu"
+    assert stubs.load("m5").__name__ == "stubs.m5"
 
 
 def test_stub_mode_rejects_unknown_value(monkeypatch):

@@ -49,9 +49,14 @@ CONFIRM_COURSE = "ask.confirm_course"        # 승인 재확인: "이 코스로 
 ASK_WHICH = "error.ambiguous_target"         # "어느 변경안인지 알려 주세요."(질문 유지)
 ALREADY_DONE = "error.proposal_not_open"     # "그 변경안은 이미 처리됐어요."(질문 지움)
 CANNOT_NOW = "error.invalid_state"           # "지금은 그 요청을 할 수 없어요."(질문 지움)
+PRESS_CONFIRM = "ask.press_confirm"          # 같은 대상 재확인 반복(본 것 다름·빔): "화면에서 확정을 눌러 주세요."
+AFTER_QUESTION = "ask.after_question"        # 같은 대상 재확인 반복(끼어들기): "질문이 끝난 뒤에 말씀해 주세요."
+REREAD_LIST = "clarify.reread_list"          # 번호 선택인데 본 목록 버전이 다르거나 빔: 목록을 다시 보게 한다
+CLARIFY_DECISION = "clarify.decision"        # 확신도 낮은 거절·보류: 어떻게 할지 확실하지 않다
 ACK = {"approve": "ack.approved", "reject": "ack.rejected", "hold": "ack.held"}
 TEMPLATE_IDS = (CLARIFY_UNKNOWN, NEED_TRIP, NOT_READY, SORRY_RETRY, CLARIFY_REPEAT, CLARIFY_NO_QUESTION,
-                CONFIRM_COURSE, ASK_WHICH, ALREADY_DONE, CANNOT_NOW, *ACK.values())  # 파이프라인이 쓰는 모든 템플릿 ID
+                CONFIRM_COURSE, ASK_WHICH, ALREADY_DONE, CANNOT_NOW, PRESS_CONFIRM, AFTER_QUESTION, REREAD_LIST,
+                CLARIFY_DECISION, *ACK.values())  # 파이프라인이 쓰는 모든 템플릿 ID
 
 # 신뢰도 기준. 미달이면 되묻고 상태를 바꾸지 않는다. 규칙(source=rule)은 M2가 confidence 1.0으로 낸다.
 MIN_CONFIDENCE_APPROVE = 0.9  # 승인
@@ -98,8 +103,24 @@ class Plan:
     apply: Optional[Callable[[TurnOps, Any], Any]] = None    # ⑥ commit_turn 안에서 (ops, 계산 결과)로 실행
 
 
+def question_for(planned: Any, ctx: TurnContext) -> Optional[PendingQuestion]:
+    """응답에 실을 직전 질문(Plan.pending_question 규칙). KEEP이면 지금 질문, None이면 지운다.
+    규칙: 열린 변경안이 있으면 승인 질문이 아닌 새 질문(예: 추천 응답의 "더 볼까요?")은 싣지 않는다.
+    승인 질문을 덮어쓰지 않도록 지금의 승인 질문을 그대로 두고, 없으면 질문 없이 말한다."""
+    if planned == KEEP:
+        return ctx.pending_question
+    if isinstance(planned, PendingQuestion) and planned.kind != "approve_proposal" and ctx.open_proposals:
+        current = ctx.pending_question
+        return current if current is not None and current.kind == "approve_proposal" else None
+    return planned
+
+
 def route(intent: Intent, ctx: TurnContext) -> Plan:
     """순수 함수. 상태를 읽거나 바꾸지 않는다(바꾸는 일은 Plan.apply가 commit_turn 안에서 한다)."""
+    if ctx.dropped_question == "proposal_closed" and _answers_question(intent):
+        # 질문의 변경안이 그사이 화면 등에서 처리됐다: "모르겠어요"가 아니라 이미 처리됐다고 말한다.
+        return Plan(ALREADY_DONE, pending_question=None, outcome="refused",
+                    spoken_error=ErrorCode.PROPOSAL_NOT_OPEN.value)
     if intent.type == IntentType.UNKNOWN or intent.needs_clarification:
         return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
     if ctx.trip is None and intent.type != IntentType.START_TRAVEL:
@@ -110,7 +131,20 @@ def route(intent: Intent, ctx: TurnContext) -> Plan:
         if intent.type in READ_INTENTS:
             return Plan(CLARIFY_REPEAT, pending_question=KEEP, outcome="clarified")
         return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
+    if intent.type == IntentType.SELECT_CANDIDATE and not _saw_current_list(ctx):
+        # 번호는 사용자가 본 목록에 묶는다. 본 목록 버전이 지금과 다르거나 비면 받지 않고 목록을 다시 보게 한다.
+        return Plan(REREAD_LIST, pending_question=KEEP, outcome="clarified")
     return Plan(NOT_READY, pending_question=KEEP)  # 의도별 처리는 다음 단위에서 더한다
+
+
+def _answers_question(intent: Intent) -> bool:
+    """직전 질문에 대한 짧은 답(응·아니·보류)으로 보이는가. M2가 질문 없음으로 되물은 경우 포함."""
+    return intent.type in DECISION_INTENTS or intent.clarify_question_id == CLARIFY_NO_QUESTION
+
+
+def _saw_current_list(ctx: TurnContext) -> bool:
+    current = ctx.basis.list_version if ctx.basis else None
+    return current is not None and ctx.observed.list_version == current
 
 
 def _decision(intent: Intent, ctx: TurnContext) -> Plan:
@@ -134,12 +168,22 @@ def _decision(intent: Intent, ctx: TurnContext) -> Plan:
         return Plan(ALREADY_DONE, pending_question=None, outcome="refused",
                     spoken_error=ErrorCode.PROPOSAL_NOT_OPEN.value)
     if decision == "approve":  # low_confidence, barge_in, observed_mismatch: 다시 확인한다
-        return Plan(CONFIRM_COURSE, pending_question=_confirm_question(intent, ctx), outcome="clarified")
-    return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
+        question = _confirm_question(intent, ctx)
+        if question is None:  # 대상을 정할 수 없다: "이 코스로"라고 묻지 않는다
+            return Plan(ASK_WHICH, pending_question=KEEP, outcome="clarified")
+        current = ctx.pending_question
+        if (current is not None and current.question_id == CONFIRM_COURSE
+                and current.proposal_id == question.proposal_id and value in ("barge_in", "observed_mismatch")):
+            # 같은 대상을 또 재확인하게 됐다: 문장만 바꾸고 질문은 유지한다(그 뒤의 올바른 "응"은 승인된다).
+            template_id = AFTER_QUESTION if value == "barge_in" else PRESS_CONFIRM
+            return Plan(template_id, pending_question=KEEP, outcome="clarified")
+        return Plan(CONFIRM_COURSE, pending_question=question, outcome="clarified")
+    # 확신도 낮은 거절·보류: 잘 못 들은 것이 아니라 어떻게 할지 확실하지 않다(상태는 바꾸지 않는다).
+    return Plan(CLARIFY_DECISION, pending_question=KEEP, outcome="clarified")
 
 
-def _confirm_question(intent: Intent, ctx: TurnContext) -> PendingQuestion:
-    """"이 코스로 확정할까요?"가 묻는 변경안. 정할 수 없으면 proposal_id 없이 묻는다(다음 "응"은 다시 되묻기)."""
+def _confirm_question(intent: Intent, ctx: TurnContext) -> Optional[PendingQuestion]:
+    """"이 코스로 확정할까요?"가 묻는 변경안. 정할 수 없으면 None(대신 "어느 변경안인지" 되묻는다)."""
     open_ids = [p.id for p in ctx.open_proposals]
     named = intent.slots.get("proposal_id")
     if named in open_ids:
@@ -148,6 +192,8 @@ def _confirm_question(intent: Intent, ctx: TurnContext) -> PendingQuestion:
         target = open_ids[0]
     else:
         target = ctx.pending_question.proposal_id if ctx.pending_question else None
+    if target is None:
+        return None
     return PendingQuestion(question_id=CONFIRM_COURSE, kind="approve_proposal", proposal_id=target)
 
 
@@ -332,7 +378,7 @@ class Pipeline:
                 raise _M2Failed("render_invalid")
         finally:
             run.add("render", t)
-        question = ctx.pending_question if plan.pending_question == KEEP else plan.pending_question
+        question = question_for(plan.pending_question, ctx)
         return TurnReply(template_id=plan.template_id, values=plan.values, text=text, pending_question=question)
 
     async def _render_clarify(self, run: _Run, m2: Any, ctx: TurnContext) -> TurnReply:

@@ -29,6 +29,10 @@ _TEMPLATES: Dict[str, str] = {
     "error.ambiguous_target": "어느 변경안인지 알려 주세요.",
     "error.proposal_not_open": "그 변경안은 이미 처리됐어요.",
     "error.invalid_state": "지금은 그 요청을 할 수 없어요.",
+    "ask.press_confirm": "화면에서 확정을 눌러 주세요.",
+    "ask.after_question": "질문이 끝난 뒤에 말씀해 주세요.",
+    "clarify.reread_list": "목록이 바뀌었을 수 있어요. 화면의 목록을 다시 보고 번호를 말씀해 주세요.",
+    "clarify.decision": "어떻게 할지 확실히 알아듣지 못했어요. 한 번 더 말씀해 주세요.",
 }
 
 TEMPLATE_IDS = tuple(_TEMPLATES)
