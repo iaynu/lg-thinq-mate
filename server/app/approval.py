@@ -21,7 +21,11 @@ def resolve_approval_target(
     pending_question: Optional[PendingQuestion],
     barge_in: bool,
     min_confidence: float,
+    check_observed: bool = True,
 ) -> Target:
+    """대상을 먼저 정하고(지정이 있으면 그것, 없으면 열린 1개), 승인은 observed.proposal_id가 그 대상과
+    같을 때만 넘긴다. 예외 없음: 다르거나 비어 있으면 observed_mismatch로 재확인한다.
+    check_observed=False는 거절·보류 전용(resolve_decision_target)."""
     if intent.type != IntentType.APPROVE:
         return ("ignore", "not_approve")
     if pending_question is None or pending_question.kind != "approve_proposal":
@@ -34,9 +38,36 @@ def resolve_approval_target(
     open_ids = [p.id for p in open_proposals if p.status == "open"]
     named = intent.slots.get(TARGET_SLOT)
     if named is not None:
-        return ("approve", named) if named in open_ids else ("clarify", "target_not_open")
-    if len(open_ids) != 1:
+        if named not in open_ids:
+            return ("clarify", "target_not_open")
+        target = named
+    elif len(open_ids) != 1:
         return ("clarify", "ambiguous_target")  # AMBIGUOUS_TARGET: "어느 쪽이요?"
-    if observed.proposal_id != open_ids[0]:
-        return ("clarify", "observed_mismatch")  # 사용자가 본 변경안과 열린 변경안이 다르다
-    return ("approve", open_ids[0])
+    else:
+        target = open_ids[0]
+    if check_observed and observed.proposal_id != target:
+        return ("clarify", "observed_mismatch")  # 사용자가 보거나 들은 변경안이 대상과 다르다(비어 있어도)
+    return ("approve", target)
+
+
+DECISION_INTENTS = (IntentType.APPROVE, IntentType.REJECT, IntentType.HOLD)
+
+
+def resolve_decision_target(
+    intent: Intent,
+    observed: Observed,
+    open_proposals: Sequence[ChangeProposal],
+    pending_question: Optional[PendingQuestion],
+    barge_in: bool,
+    min_confidence: float,
+) -> Target:
+    """승인·거절·보류의 대상 정하기. 승인은 resolve_approval_target 그대로다.
+    거절·보류도 같은 대상 규칙(직전 질문·지정 또는 열린 변경안 1개)을 따르되, observed 확인과
+    끼어들기 재확인은 승인에만 한다(되돌릴 수 있는 결정이라 재확인 없이 성립한다)."""
+    if intent.type not in DECISION_INTENTS:
+        return ("ignore", "not_decision")
+    if intent.type == IntentType.APPROVE:
+        return resolve_approval_target(intent, observed, open_proposals, pending_question, barge_in, min_confidence)
+    as_approve = intent.model_copy(update={"type": IntentType.APPROVE})
+    return resolve_approval_target(as_approve, observed, open_proposals, pending_question, False, min_confidence,
+                                   check_observed=False)

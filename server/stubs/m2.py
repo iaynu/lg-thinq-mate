@@ -17,6 +17,15 @@ TEMPLATES = {
     "need_trip": "먼저 여행 모드를 시작해 주세요.",
     "not_ready": "아직 그 요청은 처리할 수 없어요.",
     "sorry.retry": "죄송해요, 그사이 상황이 바뀌어서 처리하지 못했어요. 다시 말씀해 주세요.",
+    "clarify.repeat": "다시 말씀해 주세요.",
+    "clarify.no_question": "어떤 말씀에 대한 답인지 모르겠어요. 다시 말씀해 주세요.",
+    "ask.confirm_course": "이 코스로 확정할까요?",
+    "error.ambiguous_target": "어느 변경안인지 알려 주세요.",
+    "error.proposal_not_open": "그 변경안은 이미 처리됐어요.",
+    "error.invalid_state": "지금은 그 요청을 할 수 없어요.",
+    "ack.approved": "알겠어요, 그렇게 진행할게요.",
+    "ack.rejected": "알겠어요, 그 안은 접어 둘게요.",
+    "ack.held": "알겠어요, 결정은 나중에 해요.",
 }
 
 

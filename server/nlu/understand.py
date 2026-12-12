@@ -21,7 +21,7 @@ def _clarify(question_id: str) -> Intent:
     return _rule(IntentType.UNKNOWN, needs_clarification=True, clarify_question_id=question_id)
 
 
-def _answer(norms, pending: Optional[PendingQuestion]) -> Optional[Intent]:
+def _answer(norms, pending: Optional[PendingQuestion], open_proposals=()) -> Optional[Intent]:
     """긍정·부정·보류. 직전 질문 종류로 뜻을 정한다. 이 계층의 문구가 아니면 None."""
     for kind, phrases in (("yes", rules.YES), ("no", rules.NO), ("hold", rules.HOLD)):
         if any(n in phrases for n in norms):
@@ -29,6 +29,10 @@ def _answer(norms, pending: Optional[PendingQuestion]) -> Optional[Intent]:
     else:
         return None
     if pending is None:
+        if open_proposals:
+            # 질문은 없지만 열린 변경안이 있다: 대상 없는 결정으로 낸다. 승인으로 볼지는 M6가 정한다.
+            type_ = {"yes": IntentType.APPROVE, "no": IntentType.REJECT, "hold": IntentType.HOLD}[kind]
+            return _rule(type_, {})
         return _clarify("clarify.no_question")
     if pending.kind == "approve_proposal":
         slots = {"proposal_id": pending.proposal_id} if pending.proposal_id else {}
@@ -61,7 +65,7 @@ def understand_rules(text: str, ctx: UnderstandContext) -> Optional[Intent]:
         if n in rules.CONTROLS:
             type_, slots = rules.CONTROLS[n]
             return _rule(type_, dict(slots))
-    return _answer(norms, ctx.pending_question) or _select(norms, ctx)
+    return _answer(norms, ctx.pending_question, ctx.open_proposals) or _select(norms, ctx)
 
 
 async def understand(text: str, ctx: UnderstandContext) -> Intent:

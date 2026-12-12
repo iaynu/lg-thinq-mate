@@ -208,7 +208,12 @@ def intent(confidence=0.9, **slots):
     ("one_open_seen", dict(), ("approve", "p1")),
     ("one_open_not_seen", dict(observed=s.Observed(proposal_id="p0")), ("clarify", "observed_mismatch")),
     ("two_open", dict(open=["p1", "p2"]), ("clarify", "ambiguous_target")),
-    ("two_open_named", dict(open=["p1", "p2"], intent=intent(proposal_id="p2")), ("approve", "p2")),
+    ("two_open_named", dict(open=["p1", "p2"], intent=intent(proposal_id="p2")), ("clarify", "observed_mismatch")),
+    ("named_seen", dict(open=["p1", "p2"], intent=intent(proposal_id="p2"), observed=s.Observed(proposal_id="p2")),
+     ("approve", "p2")),
+    ("observed_empty", dict(observed=s.Observed()), ("clarify", "observed_mismatch")),
+    ("named_observed_empty", dict(intent=intent(proposal_id="p1"), observed=s.Observed()),
+     ("clarify", "observed_mismatch")),
     ("named_not_open", dict(intent=intent(proposal_id="p9")), ("clarify", "target_not_open")),
 ])
 def test_resolve_approval_target(case, args, expected):

@@ -132,6 +132,12 @@ Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.
 - stub 모드에서는 `processing`→`speaking`이 약 3밀리초라, 처리 중 취소를 손으로 시험할 수 없다(취소는 테스트의 지연 주입으로 확인한다).
 - 접수 단계에서 알 수 있는 오류(검증 실패, 취소된 ID, `REQUEST_ID_REUSED`)는 202 대신 `ErrorResponse`로 바로 온다.
 
+## 본 것 보내기(`TurnCreate.observed`)
+
+- `observed.proposal_id`에는 사용자에게 가장 최근에 보여 주거나 들려준 변경안의 ID를 넣는다.
+- `speaking` 응답의 `reply.pending_question.proposal_id`가 있으면 화면은 그 변경안을 앞에 띄우고, 이후 턴의 `observed.proposal_id`에 그 ID를 넣는다.
+- 서버는 음성 승인을 `observed.proposal_id`가 승인 대상과 같을 때만 받는다. UI가 위 두 규칙을 넣기 전에는 음성 승인이 "이 코스로 확정할까요?" 재확인만 반복되고, 터치 승인은 그대로 된다.
+
 ## 이벤트 순서도
 
 보통 흐름:
