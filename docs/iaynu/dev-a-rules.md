@@ -59,7 +59,9 @@ S1·S2 실험이 미달하면 C-4 대체 모드(음성 감지 즉시 중단 + �
 ## 승인 규칙
 
 - 음성과 터치는 **같은 승인 게이트**를 거친다. 게이트는 변경안 ID와 기반 버전을 확인하고, 변경안의 `condition_version`이 현재 조건 원장과 다르면 거부한다(조건이 바뀌면 열린 변경안은 `stale`). 주행 상태(`moving`)는 승인 판단에 쓰지 않는다.
-- 직전 질문(`pending_question`)이 변경안 승인 요청이 아니면 "응"은 승인이 아니다. 승인은 `observed.proposal_id`가 열린 변경안과 같을 때만 게이트로 넘긴다.
+- 직전 질문(`pending_question`)이 변경안 승인 요청이 아니면 "응"은 승인이 아니다. 다만 열린 변경안이 정확히 1개이고 `observed.proposal_id`가 그것과 같으면 "이 코스로 확정할까요?"로 묻는다.
+- 승인은 대상이 어떻게 정해졌든(발화·질문의 지정 또는 열린 1개) `observed.proposal_id`가 그 대상과 같을 때만 게이트로 넘긴다. 예외 없음. 다르거나 비어 있으면 대상 ID를 넣어 다시 확인한다(재확인 뒤의 "응"도 같은 검사). 거절·보류는 이 검사를 하지 않는다.
+- 화면 의무(contracts/BRIDGE.md "본 것 보내기"): `observed.proposal_id`에 가장 최근에 보여 주거나 들려준 변경안 ID를 넣고, `speaking`의 `pending_question.proposal_id`가 있으면 그 변경안을 앞에 띄운 뒤 그 ID를 보낸다.
 - 음성 승인은 다음을 모두 만족할 때만 성립한다: 열린 변경안이 정확히 1개, 의도가 승인, 확신도가 기준 이상. 여러 개면 "어느 쪽이요?"로 되묻는다(`AMBIGUOUS_TARGET`). 침묵은 미승인이다.
 - 스피커 출력이 사용자 발화로 처리되면 안 된다. TTS 재생 중의 승인 발화는 끼어들기로 음성을 멈춘 뒤 다시 확인한다.
 
@@ -70,6 +72,7 @@ S1·S2 실험이 미달하면 C-4 대체 모드(음성 감지 즉시 중단 + �
 
 - 지표 `turn_completed`의 `t_first_response`는 서버가 `speaking`을 반영한 시각이지 첫 소리가 난 시각이 아니다. 3초 판정은 기기 시각(브리지 이벤트의 `t_device`)끼리만 뺀다.
 - 턴 성공률은 `payload.outcome`으로 계산하고, 취소(`cancelled`)는 분모에서 뺀다.
+- 집계는 `result`가 아니라 `outcome` 기준이다. 분모는 `cancelled`를 뺀 전체이고, `refused`(상태 때문에 받아들이지 않은 요청, `payload.spoken_error`에 이유)는 성공에 넣지 않고 따로 센다.
 
 ## 작업 방식
 
@@ -103,7 +106,7 @@ python -m scripts.export_contracts             # schemas.py → contracts/ (open
 - 화면이 지켜야 하는 규칙(예: `turn.state`가 `speaking`이면 `reply` 필수, 가진 것보다 낮은 version의 이벤트는 버림)은 `#` 주석이 아니라 `Field(description=...)`나 클래스 설명(독스트링)에 쓴다. 그래야 `types.ts`·`events.ts`에 나온다.
 - `schemas.py`나 API 선언을 바꾸면 `export_contracts`를 다시 실행해 `contracts/`를 같이 커밋한다. 안 하면 테스트가 실패한다. `bridge.d.ts`는 손으로 관리하며 이 명령이 건드리지 않는다.
 - `STUB_MODE`: 없음/`1`이면 모든 모듈 stub(기본), `0`이면 전부 진짜 구현, `m4,m5`처럼 적으면 그 모듈만 stub. 다른 코드는 `stubs.load("m4")`로 모듈을 가져온다.
-  진짜 구현은 아직 하나도 없어서 지금은 `0`이나 `m5`를 뺀 값으로 서버를 띄우면 시각을 읽지 못해 요청이 실패한다.
+  진짜 구현은 `m2`(`server/nlu`)만 있다. `m3`·`m4`·`m5`·`m7`은 stub뿐이라 `0`이나 `m5`를 뺀 값으로 서버를 띄우면 시각을 읽지 못해 요청이 실패한다. 진짜 M2만 켜려면 `STUB_MODE=m3,m4,m5,m7`.
 
 ## 봇 역할
 

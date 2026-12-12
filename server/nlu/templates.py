@@ -24,6 +24,11 @@ _TEMPLATES: Dict[str, str] = {
     "clarify.unsupported_answer": "그 질문에는 다른 말로 답해 주세요.",
     "clarify.no_candidates": "고를 후보가 아직 없어요. 먼저 추천을 받아 볼까요?",
     "clarify.rank_out_of_range": "그 번호의 후보는 없어요. 다시 말씀해 주세요.",
+    "clarify.repeat": "다시 말씀해 주세요.",
+    "ask.confirm_course": "이 코스로 확정할까요?",
+    "error.ambiguous_target": "어느 변경안인지 알려 주세요.",
+    "error.proposal_not_open": "그 변경안은 이미 처리됐어요.",
+    "error.invalid_state": "지금은 그 요청을 할 수 없어요.",
 }
 
 TEMPLATE_IDS = tuple(_TEMPLATES)

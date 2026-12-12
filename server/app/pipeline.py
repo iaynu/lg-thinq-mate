@@ -27,6 +27,7 @@ from typing import Any, Callable, Dict, Optional
 
 import stubs
 from app import clock
+from app.approval import DECISION_INTENTS, resolve_decision_target
 from app.core import Core, TurnContext, TurnOps, _call
 from app.errors import ApiError
 from schemas import ErrorCode, Intent, IntentType, MetricEvent, PendingQuestion, TurnReply
@@ -42,7 +43,38 @@ CLARIFY_UNKNOWN = "clarify.unknown"  # "잘 못 들었어요. 다시 말씀해 �
 NEED_TRIP = "need_trip"              # 진행 중 여행이 없는데 start_travel이 아닌 요청
 NOT_READY = "not_ready"              # 의도별 처리가 아직 없는 요청(다음 단위에서 채운다)
 SORRY_RETRY = "sorry.retry"          # 다시 해도 버전이 맞지 않을 때의 사과
-TEMPLATE_IDS = (CLARIFY_UNKNOWN, NEED_TRIP, NOT_READY, SORRY_RETRY)  # 파이프라인이 쓰는 모든 템플릿 ID
+CLARIFY_REPEAT = "clarify.repeat"            # 읽기 요청의 신뢰도 미달: "다시 말씀해 주세요."
+CLARIFY_NO_QUESTION = "clarify.no_question"  # 직전 질문이 승인 요청이 아닌데 온 "응"
+CONFIRM_COURSE = "ask.confirm_course"        # 승인 재확인: "이 코스로 확정할까요?"(approve_proposal 질문)
+ASK_WHICH = "error.ambiguous_target"         # "어느 변경안인지 알려 주세요."(질문 유지)
+ALREADY_DONE = "error.proposal_not_open"     # "그 변경안은 이미 처리됐어요."(질문 지움)
+CANNOT_NOW = "error.invalid_state"           # "지금은 그 요청을 할 수 없어요."(질문 지움)
+ACK = {"approve": "ack.approved", "reject": "ack.rejected", "hold": "ack.held"}
+TEMPLATE_IDS = (CLARIFY_UNKNOWN, NEED_TRIP, NOT_READY, SORRY_RETRY, CLARIFY_REPEAT, CLARIFY_NO_QUESTION,
+                CONFIRM_COURSE, ASK_WHICH, ALREADY_DONE, CANNOT_NOW, *ACK.values())  # 파이프라인이 쓰는 모든 템플릿 ID
+
+# 신뢰도 기준. 미달이면 되묻고 상태를 바꾸지 않는다. 규칙(source=rule)은 M2가 confidence 1.0으로 낸다.
+MIN_CONFIDENCE_APPROVE = 0.9  # 승인
+MIN_CONFIDENCE_CHANGE = 0.7   # 그 밖의 상태 변경(거절·보류, 조건, 번호 선택, 되돌리기, 종료 등)
+MIN_CONFIDENCE_READ = 0.5     # 읽기(추천 요청, 자세히, 비슷한 곳, 쉬기)
+READ_INTENTS = (IntentType.RECOMMEND, IntentType.MORE_DETAILS, IntentType.FIND_SIMILAR, IntentType.REQUEST_REST)
+
+# 반영(commit_turn) 중 오류를 말로 바꾸는 표. 아무것도 반영하지 않고 한 번 말한다. (템플릿, 직전 질문 유지)
+SPOKEN_ERRORS = {
+    ErrorCode.AMBIGUOUS_TARGET: (ASK_WHICH, True),
+    ErrorCode.PROPOSAL_NOT_OPEN: (ALREADY_DONE, False),
+    ErrorCode.INVALID_STATE: (CANNOT_NOW, False),
+}
+
+KEEP = "keep"  # Plan.pending_question: 직전 질문을 그대로 싣는다
+
+
+def min_confidence(intent_type: IntentType) -> float:
+    if intent_type == IntentType.APPROVE:
+        return MIN_CONFIDENCE_APPROVE
+    if intent_type in READ_INTENTS:
+        return MIN_CONFIDENCE_READ
+    return MIN_CONFIDENCE_CHANGE
 
 
 def fallback_intent() -> Intent:
@@ -57,19 +89,66 @@ class Plan:
 
     template_id: str
     values: Dict[str, Any] = field(default_factory=dict)  # 숫자는 compute 결과에서만 넣는다
-    pending_question: Optional[PendingQuestion] = None
-    outcome: str = "spoken"  # spoken | clarified
+    # 응답에 실을 직전 질문. KEEP이면 문맥의 직전 질문을 그대로(되묻기·사과·처리 불가),
+    # None이면 지운다(그 밖의 응답), PendingQuestion이면 새로 묻는다.
+    pending_question: Any = None
+    outcome: str = "spoken"  # spoken | clarified | refused
+    spoken_error: Optional[str] = None  # refused일 때 거절 이유(ErrorCode 값). 지표 payload.spoken_error
     compute: Optional[Callable[[TurnContext], Any]] = None   # ④ 잠금 밖 계산(동기·비동기 모두)
     apply: Optional[Callable[[TurnOps, Any], Any]] = None    # ⑥ commit_turn 안에서 (ops, 계산 결과)로 실행
 
 
 def route(intent: Intent, ctx: TurnContext) -> Plan:
-    """순수 함수. 상태를 읽거나 바꾸지 않는다. 의도별 처리는 다음 단위에서 더한다."""
+    """순수 함수. 상태를 읽거나 바꾸지 않는다(바꾸는 일은 Plan.apply가 commit_turn 안에서 한다)."""
     if intent.type == IntentType.UNKNOWN or intent.needs_clarification:
-        return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, outcome="clarified")
+        return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
     if ctx.trip is None and intent.type != IntentType.START_TRAVEL:
-        return Plan(NEED_TRIP, outcome="clarified")
-    return Plan(NOT_READY)
+        return Plan(NEED_TRIP, pending_question=KEEP, outcome="clarified")
+    if intent.type in DECISION_INTENTS:
+        return _decision(intent, ctx)
+    if intent.confidence < min_confidence(intent.type):
+        if intent.type in READ_INTENTS:
+            return Plan(CLARIFY_REPEAT, pending_question=KEEP, outcome="clarified")
+        return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
+    return Plan(NOT_READY, pending_question=KEEP)  # 의도별 처리는 다음 단위에서 더한다
+
+
+def _decision(intent: Intent, ctx: TurnContext) -> Plan:
+    """승인·거절·보류. 대상은 approval.resolve_decision_target이 정하고, 게이트(ops.decide)는 반영 때 부른다."""
+    decision = {IntentType.APPROVE: "approve", IntentType.REJECT: "reject", IntentType.HOLD: "hold"}[intent.type]
+    kind, value = resolve_decision_target(intent, ctx.observed, ctx.open_proposals, ctx.pending_question,
+                                          ctx.barge_in, min_confidence(intent.type))
+    if kind == "approve":
+        return Plan(ACK[decision], pending_question=None,
+                    apply=lambda ops, _computed: ops.decide(value, decision))
+    if kind == "ignore":  # 직전 질문이 승인 요청이 아니다: "응"은 승인이 아니다
+        open_ids = [p.id for p in ctx.open_proposals]
+        if decision == "approve" and len(open_ids) == 1 and ctx.observed.proposal_id == open_ids[0]:
+            # 다만 열린 1개를 보고 있는 긍정이면 그 변경안으로 확정할지 묻는다(승인은 다음 "응"에서).
+            question = PendingQuestion(question_id=CONFIRM_COURSE, kind="approve_proposal", proposal_id=open_ids[0])
+            return Plan(CONFIRM_COURSE, pending_question=question, outcome="clarified")
+        return Plan(CLARIFY_NO_QUESTION, pending_question=KEEP, outcome="clarified")
+    if value == "ambiguous_target":
+        return Plan(ASK_WHICH, pending_question=KEEP, outcome="clarified")
+    if value == "target_not_open":
+        return Plan(ALREADY_DONE, pending_question=None, outcome="refused",
+                    spoken_error=ErrorCode.PROPOSAL_NOT_OPEN.value)
+    if decision == "approve":  # low_confidence, barge_in, observed_mismatch: 다시 확인한다
+        return Plan(CONFIRM_COURSE, pending_question=_confirm_question(intent, ctx), outcome="clarified")
+    return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
+
+
+def _confirm_question(intent: Intent, ctx: TurnContext) -> PendingQuestion:
+    """"이 코스로 확정할까요?"가 묻는 변경안. 정할 수 없으면 proposal_id 없이 묻는다(다음 "응"은 다시 되묻기)."""
+    open_ids = [p.id for p in ctx.open_proposals]
+    named = intent.slots.get("proposal_id")
+    if named in open_ids:
+        target = named
+    elif len(open_ids) == 1:
+        target = open_ids[0]
+    else:
+        target = ctx.pending_question.proposal_id if ctx.pending_question else None
+    return PendingQuestion(question_id=CONFIRM_COURSE, kind="approve_proposal", proposal_id=target)
 
 
 class _Stop(Exception):
@@ -89,10 +168,11 @@ class _Run:
     stage_ms: Dict[str, Optional[int]] = field(default_factory=lambda: {k: None for k in STAGES})
     intent: Optional[Intent] = None
     retried: bool = False
-    outcome: Optional[str] = None  # spoken | clarified | fallback | apologized | cancelled | failed
+    outcome: Optional[str] = None  # spoken | clarified | refused | fallback | apologized | cancelled | failed
     result: Optional[str] = None   # ok | fail | timeout | unknown(취소)
     fallback_reason: Optional[str] = None  # M2 폴백 이유. 폴백하지 않았으면 None
     llm_timeout: bool = False
+    spoken_error: Optional[str] = None  # 말로 바꾼 반영 오류 코드
     t_first_response: Any = None
 
     def add(self, stage: str, start: float) -> None:
@@ -152,7 +232,8 @@ class Pipeline:
         for attempt in range(2):
             t = clock.monotonic()                                    # ③
             # 이해에 실패했으면 경로와 무관하게 되묻기만 한다(상태를 바꾸지 않는다).
-            plan = Plan(CLARIFY_UNKNOWN, outcome="clarified") if run.fallback_reason else self.route(intent, ctx)
+            plan = (Plan(CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified") if run.fallback_reason
+                    else self.route(intent, ctx))
             run.add("route", t)
 
             computed = None
@@ -163,11 +244,11 @@ class Pipeline:
             self._check_cancel(run)
 
             try:
-                reply = await self._render(run, m2, plan)            # ⑤
+                reply = await self._render(run, m2, plan, ctx)       # ⑤
             except _M2Failed as failure:
                 # 문장을 만들 수 없다: 반영하지 않고 되묻는다. 되묻기 문장도 실패하면 failed.
                 run.fallback_reason = run.fallback_reason or failure.reason
-                reply = await self._render_clarify(run, m2)
+                reply = await self._render_clarify(run, m2, ctx)
                 self._commit(run, None, reply, None)
                 run.outcome, run.result = "fallback", "ok"
                 return
@@ -178,6 +259,19 @@ class Pipeline:
             try:
                 self._commit(run, ctx, reply, apply)                 # ⑥
             except ApiError as error:
+                if error.code in SPOKEN_ERRORS:
+                    # 반영 중 오류를 말로 바꾼다. apply가 쓴 것은 버려졌고, 말만 한 번 반영한다.
+                    template_id, keep = SPOKEN_ERRORS[error.code]
+                    spoken = Plan(template_id, pending_question=KEEP if keep else None)
+                    try:
+                        reply = await self._render(run, m2, spoken, ctx)
+                    except _M2Failed as failure:
+                        run.fallback_reason = run.fallback_reason or failure.reason
+                        reply = await self._render_clarify(run, m2, ctx)
+                    self._commit(run, None, reply, None)
+                    run.outcome, run.result = "refused", "ok"
+                    run.spoken_error = error.code.value
+                    return
                 if error.code != ErrorCode.STALE_VERSION:
                     raise
                 if attempt == 0:
@@ -186,14 +280,15 @@ class Pipeline:
                     continue
                 # 다시 해도 버전이 맞지 않는다: 아무것도 반영하지 않고 사과한다.
                 try:
-                    sorry = await self._render(run, m2, Plan(SORRY_RETRY))
+                    sorry = await self._render(run, m2, Plan(SORRY_RETRY, pending_question=KEEP), ctx)
                 except _M2Failed as failure:
                     run.fallback_reason = run.fallback_reason or failure.reason
-                    sorry = await self._render_clarify(run, m2)
+                    sorry = await self._render_clarify(run, m2, ctx)
                 self._commit(run, None, sorry, None)
                 run.outcome, run.result = "apologized", "fail"
                 return
             run.outcome = "fallback" if run.fallback_reason else plan.outcome
+            run.spoken_error = plan.spoken_error
             run.result = "ok"
             return
 
@@ -227,21 +322,23 @@ class Pipeline:
         except Exception:
             raise _M2Failed("understand_invalid")
 
-    async def _render(self, run: _Run, m2: Any, plan: Plan) -> TurnReply:
+    async def _render(self, run: _Run, m2: Any, plan: Plan, ctx: TurnContext) -> TurnReply:
+        """문장은 M2가 만들고(문자열 또는 TurnReply), 직전 질문은 파이프라인이 정한다(Plan.pending_question)."""
         t = clock.monotonic()
         try:
-            text = await self._m2_call("render", m2.render, plan.template_id, plan.values)
+            rendered = await self._m2_call("render", m2.render, plan.template_id, plan.values)
+            text = rendered.text if isinstance(rendered, TurnReply) else rendered
             if not isinstance(text, str) or not text:
                 raise _M2Failed("render_invalid")
         finally:
             run.add("render", t)
-        return TurnReply(template_id=plan.template_id, values=plan.values, text=text,
-                         pending_question=plan.pending_question)
+        question = ctx.pending_question if plan.pending_question == KEEP else plan.pending_question
+        return TurnReply(template_id=plan.template_id, values=plan.values, text=text, pending_question=question)
 
-    async def _render_clarify(self, run: _Run, m2: Any) -> TurnReply:
-        """폴백 되묻기 문장. 이것마저 실패하면 예외가 올라가 failed로 끝난다."""
+    async def _render_clarify(self, run: _Run, m2: Any, ctx: TurnContext) -> TurnReply:
+        """폴백 되묻기 문장(직전 질문 유지). 이것마저 실패하면 예외가 올라가 failed로 끝난다."""
         try:
-            return await self._render(run, m2, Plan(CLARIFY_UNKNOWN))
+            return await self._render(run, m2, Plan(CLARIFY_UNKNOWN, pending_question=KEEP), ctx)
         except _M2Failed as failure:
             raise ApiError(ErrorCode.INTERNAL, "응답 문장을 만들 수 없습니다: " + failure.reason)
 
@@ -272,7 +369,7 @@ class Pipeline:
             run.outcome, run.result = "cancelled", "unknown"
         elif run.outcome is None:  # 예상 밖의 종료(작업 취소 등)
             run.outcome = "failed"
-        result = run.result or ("ok" if run.outcome in ("spoken", "clarified", "fallback") else "fail")
+        result = run.result or ("ok" if run.outcome in ("spoken", "clarified", "refused", "fallback") else "fail")
         turn = record.turn
         self.core.metrics.add(MetricEvent(
             session_id=turn.session_id, request_id=turn.request_id, type="turn_completed",
@@ -288,5 +385,6 @@ class Pipeline:
                 "retried": run.retried,
                 "outcome": run.outcome,
                 "fallback_reason": run.fallback_reason,
+                "spoken_error": run.spoken_error,
             },
         ))

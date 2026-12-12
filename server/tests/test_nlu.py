@@ -209,37 +209,36 @@ def test_every_unknown_clarify_id_has_a_template():
 # --- 파이프라인 주입(app/*을 바꾸지 않는다) ------------------------------------------------
 
 def test_nlu_injected_into_pipeline_ends_with_normal_sentence():
-    """직전 질문이 approve_proposal일 때 "응 그렇게 해"는 규칙으로 approve가 되고,
-    render가 str을 돌려주므로 render_invalid 폴백 없이 정상 문장으로 끝난다."""
+    """직전 질문이 approve_proposal일 때 "응 그렇게 해"는 규칙으로 approve가 되고, 화면이 본 변경안과 같으면
+    승인 게이트를 지난다. render가 str을 돌려주므로 render_invalid 폴백 없이 정상 문장으로 끝난다."""
     import nlu
-    from app.core import Core
-    from app.events import EventBus
-    from app.metrics import MetricStore
-    from app.pipeline import NOT_READY, Pipeline, Plan
-    from app.store import MemoryStore
+    from app.pipeline import Pipeline, Plan
+    from gate_helpers import fresh_core, plan
 
-    core = Core(MemoryStore(), EventBus(), MetricStore())
-    core.create_trip(s.TripCreate(request_id="trip", session_id="s"))
+    core, trip = fresh_core()
+    proposal = plan(core, trip, "plan-1")
+    question = APPROVE_Q.model_copy(update={"proposal_id": proposal.id})
 
     def make_turn(turn_id, text):
         body = s.TurnCreate(id=turn_id, session_id="s", request_id="req-" + turn_id, input_mode="voice",
-                            text=text, barge_in=False)
+                            text=text, barge_in=False, observed=s.Observed(proposal_id=proposal.id))
         core.create_turn(body)
 
     # 1턴: 승인 질문을 한다(질문은 파이프라인이 Plan.pending_question으로 붙인다)
-    ask = Plan("ask.approve_proposal", pending_question=APPROVE_Q)
+    ask = Plan("ask.approve_proposal", pending_question=question)
     make_turn("a", "여행 모드")
     asyncio.run(Pipeline(core, m2=lambda: nlu, route=lambda intent, ctx: ask).run("a"))
     first = core.bus.history("s")[-1].data
     assert first.state == "speaking" and first.reply.text == "이대로 확정할까요?"
-    assert first.reply.pending_question.proposal_id == "pr-1"
+    assert first.reply.pending_question.proposal_id == proposal.id
 
-    # 2턴: 같은 문장이 그 질문에 묶여 approve가 된다
+    # 2턴: 같은 문장이 그 질문에 묶여 approve가 되고 승인된다
     make_turn("b", "응 그렇게 해")
     asyncio.run(Pipeline(core, m2=lambda: nlu).run("b"))
     last = core.bus.history("s")[-1].data
     assert last.state == "speaking"
-    assert last.reply.template_id == NOT_READY and last.reply.text == "아직 그 요청은 처리할 수 없어요."
+    assert last.reply.template_id == "ack.approved" and last.reply.text == "알겠어요, 그렇게 진행할게요."
+    assert core.store.get_proposal(proposal.id).status == "approved"
     [_, metric] = [e for e in core.metrics.all() if e.type == "turn_completed"]
     assert metric.payload["intent_type"] == "approve"
     assert metric.payload["understand_source"] == "rule"

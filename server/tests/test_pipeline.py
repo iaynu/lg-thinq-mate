@@ -136,12 +136,12 @@ def test_metric_shape_and_stage_lengths():
     assert metric.input_mode == "voice" and metric.simulated is False
     payload = metric.payload
     assert set(payload) == {"turn_id", "intent_type", "understand_source", "stage_ms", "llm_timeout",
-                            "retried", "outcome", "fallback_reason"}
+                            "retried", "outcome", "fallback_reason", "spoken_error"}
     assert set(payload["stage_ms"]) == set(STAGES)
     assert all(isinstance(v, int) and v >= 0 for v in payload["stage_ms"].values())
     assert payload == {**payload, "turn_id": "a", "intent_type": "recommend", "understand_source": "rule",
                        "llm_timeout": False, "retried": False, "outcome": "spoken",
-                       "fallback_reason": None}
+                       "fallback_reason": None, "spoken_error": None}
 
 
 def test_elapsed_ms_uses_monotonic_clock():
@@ -554,7 +554,7 @@ def test_turn_context_carries_create_values_and_last_pending_question():
     assert ctx.observed == observed and ctx.barge_in is False and ctx.pending_question is None
     assert ctx.basis.trip_id == trip.id and ctx.basis.condition_version == 1
 
-    asked = s.PendingQuestion(question_id="q1", kind="approve_proposal", proposal_id="p1")
+    asked = s.PendingQuestion(question_id="q1", kind="approve_proposal")  # 변경안에 묶인 질문은 test_pipeline_approve
     core.commit_turn("a", None, s.TurnReply(template_id="ask", text="할까요?", pending_question=asked))
     turn(core, "b")
     core.commit_turn("b", None, s.TurnReply(template_id="ok", text="네"))

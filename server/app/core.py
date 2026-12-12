@@ -729,12 +729,18 @@ class Core:
                 candidates = list(trip.candidates)
             applied = [r for r in w.turns_for_session(session_id) if r.applied_seq is not None]
             last = max(applied, key=lambda r: r.applied_seq, default=None)
+            pending = last.reply.pending_question if last and last.reply else None
+            if pending is not None and pending.proposal_id is not None:
+                # 변경안에 묶인 질문은 그 변경안이 열려 있는 동안만 유효하다(화면에서 먼저 처리됐으면 버린다).
+                asked = w.proposal(pending.proposal_id)
+                if asked is None or asked.status != "open":
+                    pending = None
             return TurnContext(
                 turn=record.turn, observed=record.observed, barge_in=record.barge_in,
                 t_utterance_end=record.t_utterance_end, accepted_at=record.accepted_at,
                 trip=trip.trip if trip else None, basis=basis, open_proposals=proposals,
                 candidates=candidates,
-                pending_question=last.reply.pending_question if last and last.reply else None,
+                pending_question=pending,
             )
 
     def snapshot(self, trip_id: str) -> Basis:
