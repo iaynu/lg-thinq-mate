@@ -1,15 +1,30 @@
-"""M2 대화 이해 stub (개발 A). 입력과 상관없이 고정 의도·문장을 돌려준다."""
+"""M2 대화 이해 stub (개발 A). LLM 없이 고정 규칙만 쓴다.
+
+understand: "추천"이 들어 있으면 고정 의도(recommend, source=rule), 아니면 unknown(source=fallback)으로 되묻는다.
+render: 아는 템플릿이면 그 문장, 모르면 고정 문장. 숫자를 만들지 않는다(통합 규칙 4).
+source는 항상 명시한다(기본값 llm에 기대지 않는다).
+"""
 
 from typing import Any, Dict
 
 from app.fixtures import load
-from schemas import Intent, TurnReply, UnderstandContext
+from schemas import Intent, IntentType, TurnReply, UnderstandContext
+
+CLARIFY_UNKNOWN = "clarify.unknown"
+TEMPLATES = {
+    CLARIFY_UNKNOWN: "잘 못 들었어요. 다시 말씀해 주세요.",
+    "need_trip": "먼저 여행 모드를 시작해 주세요.",
+    "not_ready": "아직 그 요청은 처리할 수 없어요.",
+    "sorry.retry": "죄송해요, 그사이 상황이 바뀌어서 처리하지 못했어요. 다시 말씀해 주세요.",
+}
 
 
 def understand(text: str, ctx: UnderstandContext) -> Intent:
-    return load("intent", Intent)
+    if text and "추천" in text:
+        return load("intent", Intent, source="rule")
+    return Intent(type=IntentType.UNKNOWN, confidence=0.0, needs_clarification=True,
+                  clarify_question_id=CLARIFY_UNKNOWN, source="fallback")
 
 
 def render(template_id: str, values: Dict[str, Any]) -> str:
-    # 숫자를 만들지 않는다(통합 규칙 4).
-    return load("reply", TurnReply).text
+    return TEMPLATES.get(template_id) or load("reply", TurnReply).text

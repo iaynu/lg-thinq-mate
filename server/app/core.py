@@ -17,6 +17,7 @@
 """
 
 import inspect
+import itertools
 import json
 import uuid
 from dataclasses import dataclass, field
@@ -38,6 +39,9 @@ from schemas import (
     Itinerary,
     ItineraryCreate,
     MetricEvent,
+    Observed,
+    PendingQuestion,
+    ProposalSummary,
     ProposalResult,
     RecommendRequest,
     RecommendResponse,
@@ -52,6 +56,7 @@ from schemas import (
     TurnCancel,
     TurnCreate,
     TurnReply,
+    UnderstandContext,
 )
 
 LIVE_TURN_STATES = ("processing", "speaking")
@@ -107,6 +112,11 @@ class Work:
 
     def put_trip(self, record: TripRecord) -> None:
         self._trips[record.trip.id] = record.copy()
+
+    def trips_for_session(self, session_id: str) -> List[TripRecord]:
+        merged = {r.trip.id: r.copy() for r in self.store.trips_for_session(session_id)}
+        merged.update({k: r.copy() for k, r in self._trips.items() if r.trip.session_id == session_id})
+        return list(merged.values())
 
     def proposal(self, proposal_id: str) -> Optional[ChangeProposal]:
         return self._proposals.get(proposal_id) or self.store.get_proposal(proposal_id)
@@ -185,6 +195,12 @@ def _require_trip(w: Work, trip_id: str, request_id: Optional[str], active: bool
     if active and record.trip.status != "active":
         raise ApiError(ErrorCode.INVALID_STATE, "끝난 여행입니다", request_id)
     return record
+
+
+def _active_trip(w: Work, session_id: str) -> Optional[TripRecord]:
+    """세션의 진행 중 여행. 세션당 1개 규칙이라 많아야 하나다."""
+    active = [r for r in w.trips_for_session(session_id) if r.trip.status == "active"]
+    return active[0] if active else None
 
 
 def _set_trip(w: Work, record: TripRecord, **update: Any) -> None:
@@ -422,6 +438,37 @@ class Basis:
     ledger: ConditionLedger
 
 
+@dataclass(frozen=True)
+class TurnContext:
+    """대화 파이프라인이 턴 처리를 시작할 때 한 번의 잠금으로 읽는 값(core.turn_context).
+
+    여행이 없으면 trip·basis가 None이다(진행 중 여행이 없으면 start_travel만 받는다)."""
+
+    turn: Turn
+    observed: Observed
+    barge_in: bool
+    t_utterance_end: Any
+    accepted_at: Optional[float]
+    trip: Optional[Trip]
+    basis: Optional[Basis]
+    open_proposals: List[ChangeProposal]
+    candidates: List[Candidate]
+    pending_question: Optional[PendingQuestion]
+
+    def understand_context(self) -> UnderstandContext:
+        """M2 understand()에 넘기는 읽기 전용 스냅샷."""
+        return UnderstandContext(
+            session_id=self.turn.session_id,
+            trip_id=self.trip.id if self.trip else None,
+            conditions=list(self.basis.ledger.conditions) if self.basis else [],
+            open_proposals=[ProposalSummary(id=p.id, trigger=p.trigger, reason=p.reason)
+                            for p in self.open_proposals],
+            candidate_ids=[c.id for c in self.candidates],
+            tts_active=self.barge_in,
+            pending_question=self.pending_question,
+        )
+
+
 @dataclass
 class TurnOps:
     """commit_turn 안에서만 쓰는 내부 연산 묶음. origin은 턴의 request_id, 버전은 Basis에서 시작한다."""
@@ -481,6 +528,7 @@ class Core:
         self.store = store
         self.bus = bus
         self.metrics = metrics
+        self._applied_seq = itertools.count(1)  # 턴 반영 순서(잠금 안에서만 올린다)
 
     def _work(self) -> Work:
         return Work(self.store)
@@ -523,6 +571,9 @@ class Core:
 
     def create_trip(self, body: TripCreate) -> Trip:
         def op(w: Work) -> Trip:
+            # 세션당 진행 중 여행 1개. 턴은 세션으로 여행을 찾는다(turn_context).
+            if _active_trip(w, body.session_id) is not None:
+                raise ApiError(ErrorCode.INVALID_STATE, "이 세션에 이미 진행 중인 여행이 있습니다", body.request_id)
             trip_id = "trip-" + uuid.uuid4().hex
             trip = Trip(id=trip_id, session_id=body.session_id, status="active", condition_version=1,
                         itinerary_id="itinerary-" + trip_id[5:], itinerary_version=0, started_at=clock.now())
@@ -607,7 +658,8 @@ class Core:
 
     # --- 턴 -------------------------------------------------------------------
 
-    def create_turn(self, body: TurnCreate) -> Turn:
+    def create_turn(self, body: TurnCreate) -> Tuple[Turn, bool]:
+        """(턴, 새로 만들었는지). 재전송·이미 있는 턴이면 False: 파이프라인을 다시 시작하지 않는다."""
         fp = fingerprint("turn.create", body)
         with self.store.transaction():
             w = self._work()
@@ -615,7 +667,7 @@ class Core:
             if seen is not None:
                 if seen.fingerprint != fp:
                     raise ApiError(ErrorCode.REQUEST_ID_REUSED, "같은 request_id에 다른 요청", body.request_id)
-                return w.turn(body.id).turn  # 지금 상태(취소됐으면 cancelled)
+                return w.turn(body.id).turn, False  # 지금 상태(취소됐으면 cancelled)
             if w.tombstone(body.id) is not None:
                 # 거절하더라도 이 요청이 지목한 턴은 취소한다(레이스 B: 건너뛴 턴의 supersedes).
                 if body.supersedes:
@@ -632,11 +684,12 @@ class Core:
                 _cancel(w, body.supersedes, "barge_in" if body.barge_in else "new_request", body.request_id)
             else:
                 self._note_missing_supersedes(w, body)
-            w.put_turn(TurnRecord(turn=turn))
+            w.put_turn(TurnRecord(turn=turn, observed=body.observed, barge_in=body.barge_in,
+                                  t_utterance_end=body.t_utterance_end, accepted_at=clock.monotonic()))
             w.put_idempotent("request:" + body.request_id, Idempotent(fp, turn))
             _publish_turn(w, turn, body.request_id)
             self._commit(w)
-            return turn
+            return turn, True
 
     def _note_missing_supersedes(self, w: Work, body: TurnCreate) -> None:
         """처리 중 턴이 있는데 supersedes 없이 새 턴이 왔다. 서버는 취소하지 않고(순서를 모른다) 지표만 남긴다."""
@@ -655,6 +708,34 @@ class Core:
             turn = _cancel(w, turn_id, body.reason, None)
             self._commit(w)
             return turn
+
+    def turn_context(self, turn_id: str) -> Optional[TurnContext]:
+        """파이프라인 ① 단계. 잠금 한 번으로 턴·여행·Basis·열린 변경안·후보·직전 질문을 읽는다.
+        턴이 이미 processing이 아니면(그사이 취소 등) None."""
+        with self.store.transaction():
+            w = self._work()
+            record = w.turn(turn_id)
+            if record is None or record.turn.state != "processing":
+                return None
+            session_id = record.turn.session_id
+            trip = _active_trip(w, session_id)
+            basis = None
+            proposals: List[ChangeProposal] = []
+            candidates: List[Candidate] = []
+            if trip is not None:
+                basis = Basis(trip.trip.id, trip.ledger.version, trip.trip.list_version,
+                              trip.trip.itinerary_version, trip.ledger)
+                proposals = [p for p in w.proposals_for_trip(trip.trip.id) if p.status == "open"]
+                candidates = list(trip.candidates)
+            applied = [r for r in w.turns_for_session(session_id) if r.applied_seq is not None]
+            last = max(applied, key=lambda r: r.applied_seq, default=None)
+            return TurnContext(
+                turn=record.turn, observed=record.observed, barge_in=record.barge_in,
+                t_utterance_end=record.t_utterance_end, accepted_at=record.accepted_at,
+                trip=trip.trip if trip else None, basis=basis, open_proposals=proposals,
+                candidates=candidates,
+                pending_question=last.reply.pending_question if last and last.reply else None,
+            )
 
     def snapshot(self, trip_id: str) -> Basis:
         """턴 처리를 시작할 때 부른다. 돌려받은 Basis를 commit_turn에 그대로 넘긴다."""
@@ -687,10 +768,16 @@ class Core:
             if apply is not None:
                 if basis is None:
                     raise ApiError(ErrorCode.INVALID_STATE, "상태를 바꾸는 턴 결과에는 basis가 필요합니다")
+                trip = w.trip(basis.trip_id)
+                if trip is None or trip.trip.session_id != record.turn.session_id:
+                    raise ApiError(ErrorCode.INVALID_STATE, "턴의 세션과 여행의 세션이 다릅니다",
+                                   record.turn.request_id)
                 result = apply(TurnOps(w, record.turn, basis))
             record = w.turn(turn_id)  # end_trip 같은 연산이 바꿨을 수 있다
             record.turn = record.turn.model_copy(update={"state": "speaking"})
             record.applied = True
+            record.reply = reply
+            record.applied_seq = next(self._applied_seq)
             w.put_turn(record)
             _publish_turn(w, record.turn, record.turn.request_id, reply=reply)
             self._commit(w)
@@ -726,6 +813,11 @@ class Core:
     def turn(self, turn_id: str) -> Optional[Turn]:
         record = self.store.get_turn(turn_id)
         return record.turn if record else None
+
+    def turn_record(self, turn_id: str) -> Optional[TurnRecord]:
+        with self.store.transaction():
+            record = self.store.get_turn(turn_id)
+            return record.copy() if record else None
 
     def proposals(self, trip_id: str) -> List[ChangeProposal]:
         return self.store.proposals_for_trip(trip_id)
