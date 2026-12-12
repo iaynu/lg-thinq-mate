@@ -103,7 +103,8 @@ Android 셸은 아직 없다. 나중에 같은 모양의 `window.mateBridge`를 
     }
   };
 
-  mateBridge.startListening();
+  // 서버는 WS를 구독하기 전에 발행한 이벤트를 보내 주지 않으므로, 연결이 열린 뒤에 듣기를 시작한다.
+  ws.onopen = () => mateBridge.startListening();
 </script>
 ```
 

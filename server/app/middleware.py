@@ -5,6 +5,7 @@ import logging
 import uuid
 from typing import Any, Dict
 
+import stubs
 from app import clock
 from app.errors import error_response
 from app.metrics import store
@@ -17,6 +18,17 @@ INPUT_MODES = ("voice", "touch", "text")
 MAX_BODY_FOR_METRICS = 256 * 1024  # 큰 본문은 이 크기를 넘으면 더 모으지 않는다
 
 
+def _source() -> str:
+    """이 호출이 거친 모듈 구현: 전부 stub이면 stub, 전부 진짜면 real, 섞이면 mixed."""
+    try:
+        stubbed = stubs.stubbed()
+    except ValueError:
+        return "unknown"
+    if len(stubbed) == len(stubs.REAL_MODULES):
+        return "stub"
+    return "real" if not stubbed else "mixed"
+
+
 class ContractMiddleware:
     def __init__(self, app) -> None:
         self.app = app
@@ -27,13 +39,12 @@ class ContractMiddleware:
             return
 
         is_api = scope["path"].startswith("/v1/")
-        started_at = clock.now()
         state: Dict[str, Any] = scope.setdefault("state", {})
         body = bytearray()
         is_json = any(
             k == b"content-type" and v.startswith(b"application/json") for k, v in scope["headers"]
         )
-        sent = {"status": None, "recorded": False}
+        sent = {"status": None, "recorded": False, "first_response": None}
 
         async def receive_wrapper():
             message = await receive()
@@ -46,9 +57,11 @@ class ContractMiddleware:
             if kind in ("http.response.start", "websocket.accept"):
                 message = {**message, "headers": [*message.get("headers", []), VERSION_HEADER]}
                 sent["status"] = message.get("status", 101)
+                if sent["first_response"] is None:
+                    sent["first_response"] = clock.now()  # 응답이 실제로 시작되는 시각
                 if kind == "websocket.accept" and is_api:
                     # 연결이 오래 유지되므로 접속 시점에 기록한다.
-                    self._record(scope, state, body, 101, started_at)
+                    self._record(scope, state, body, 101, sent["first_response"])
                     sent["recorded"] = True
             elif kind == "websocket.close" and sent["status"] is None:
                 sent["status"] = 403
@@ -65,9 +78,9 @@ class ContractMiddleware:
             await response(scope, receive, send_wrapper)
         finally:
             if is_api and not sent["recorded"]:
-                self._record(scope, state, body, sent["status"] or 500, started_at)
+                self._record(scope, state, body, sent["status"] or 500, sent["first_response"])
 
-    def _record(self, scope, state, body, status, started_at) -> None:
+    def _record(self, scope, state, body, status, first_response) -> None:
         try:
             data = json.loads(bytes(body)) if body else {}
         except ValueError:
@@ -84,7 +97,7 @@ class ContractMiddleware:
             "method": scope.get("method", "WS"),
             "path": getattr(route, "path", scope["path"]),
             "status": status,
-            "source": "stub",
+            "source": _source(),
         }
         if state.get("error_code"):
             payload["error_code"] = state["error_code"]
@@ -93,6 +106,7 @@ class ContractMiddleware:
             input_mode = "touch"  # 입력 방식이 없는 API. MetricEvent에 '없음' 값이 없다
             payload["input_mode_assumed"] = True
 
+        t_result = clock.now()
         store.add(
             MetricEvent(
                 session_id=text("session_id") or "unknown",
@@ -101,8 +115,8 @@ class ContractMiddleware:
                 input_mode=input_mode,
                 simulated=scope["path"] == "/v1/demo/inject",
                 result="ok" if status < 400 else "fail",
-                t_first_response=started_at,
-                t_result=clock.now(),
+                t_first_response=first_response or t_result,
+                t_result=t_result,
                 payload=payload,
             )
         )
