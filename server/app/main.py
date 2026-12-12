@@ -7,6 +7,7 @@
 """
 
 import asyncio
+import os
 from typing import Annotated, Any, Dict, List, Set
 
 from fastapi import FastAPI, Form, Request, Response, UploadFile
@@ -67,16 +68,22 @@ from schemas import (
     TurnResult,
 )
 
+def cors_origins() -> List[str]:
+    """CORS_ALLOW_ORIGINS(쉼표로 구분한 출처)에 적은 출처를 localhost 외에 더 허용한다. 비우면 localhost만."""
+    return [o.strip().rstrip("/") for o in os.environ.get("CORS_ALLOW_ORIGINS", "").split(",") if o.strip()]
+
+
 app = FastAPI(
     title="Travel Mate Core API",
     version=CONTRACT_VERSION,
     responses={code: {"model": ErrorResponse} for code in (404, 409, 422, 429, 500, 503)},
 )
 app.add_middleware(ContractMiddleware)
-# 화면을 다른 포트의 개발 서버에서 띄워도 부를 수 있게 localhost 출처만 허용한다.
+# 화면을 다른 포트의 개발 서버에서 띄워도 부를 수 있게 localhost 출처를 허용하고, 배포 화면 출처는 환경변수 CORS_ALLOW_ORIGINS로 더한다.
 # 마지막에 더해 가장 바깥에 둔다: 500 응답에도 CORS 헤더가 붙고, 사전 요청(OPTIONS)은 지표에 남지 않는다.
 app.add_middleware(
     CORSMiddleware,
+    allow_origins=cors_origins(),
     allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?",
     allow_methods=["*"],
     allow_headers=["*"],

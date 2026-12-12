@@ -41,3 +41,12 @@ def test_contract_version_header_is_exposed(path, status):
     assert response.headers["access-control-allow-origin"] == ORIGIN
     assert response.headers["access-control-expose-headers"] == "contract_version"
     assert response.headers["contract_version"] == s.CONTRACT_VERSION
+
+
+def test_cors_origins_from_env(monkeypatch):
+    from app.main import cors_origins
+
+    monkeypatch.delenv("CORS_ALLOW_ORIGINS", raising=False)
+    assert cors_origins() == []
+    monkeypatch.setenv("CORS_ALLOW_ORIGINS", " https://a.example.com/ ,https://b.example.com,, ")
+    assert cors_origins() == ["https://a.example.com", "https://b.example.com"]
