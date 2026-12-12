@@ -16,6 +16,7 @@ from starlette.exceptions import HTTPException
 
 from app import clock, ws
 from app.core import Core, fingerprint
+from app.pipeline import Pipeline
 from app.errors import ApiError, error_response
 from app.events import bus
 from app.fixtures import load
@@ -85,6 +86,7 @@ app.include_router(ws.router)
 
 state = MemoryStore()
 core = Core(state, bus, store)
+pipeline = Pipeline(core)
 
 
 # --- 오류 ------------------------------------------------------------------
@@ -256,29 +258,23 @@ async def end_trip(trip_id: str, body: TripEnd):
 
 
 # --- 대화 턴 ----------------------------------------------------------------
-# 대화 이해·응답 파이프라인(M2) 연결 전까지, 접수한 턴에 stub M2의 고정 응답을 잠시 뒤 반영한다.
-# 그사이 취소된 턴의 결과는 commit_turn이 버린다.
+# 접수한 턴은 대화 파이프라인(app/pipeline.py)이 백그라운드에서 처리하고 결과를 WS turn.state로 보낸다.
+# 새로 만든 턴에만 1번 시작한다(재전송된 생성 요청은 다시 시작하지 않는다).
 
-STUB_REPLY_DELAY_S = 0.5
-_reply_tasks: Set["asyncio.Task"] = set()  # 참조를 잡아 두지 않으면 실행 전에 사라질 수 있다
+_turn_tasks: Set["asyncio.Task"] = set()  # 참조를 잡아 두지 않으면 실행 전에 사라질 수 있다
 
 
-async def _reply_later(turn_id: str) -> None:
-    await asyncio.sleep(STUB_REPLY_DELAY_S)
-    try:
-        core.commit_turn(turn_id, None, load("reply", TurnReply))
-    except ApiError:
-        pass  # 그사이 취소됐거나 이미 반영된 턴
+def start_pipeline(turn_id: str) -> None:
+    task = asyncio.create_task(pipeline.run(turn_id))
+    _turn_tasks.add(task)
+    task.add_done_callback(_turn_tasks.discard)
 
 
 @app.post("/v1/turns", status_code=202, response_model=Turn)
 async def create_turn(body: TurnCreate):
-    # 결과는 WS turn.state로 보낸다.
-    turn = core.create_turn(body)
-    if turn.state == "processing":
-        task = asyncio.create_task(_reply_later(turn.id))
-        _reply_tasks.add(task)
-        task.add_done_callback(_reply_tasks.discard)
+    turn, created = core.create_turn(body)
+    if created:
+        start_pipeline(turn.id)
     return turn
 
 

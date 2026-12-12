@@ -6,9 +6,15 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
-@pytest.fixture(autouse=True)
-def no_stub_reply(monkeypatch):
-    """stub 응답이 테스트 도중에 끼어들지 않게 미룬다. 응답을 보는 테스트는 지연을 다시 줄인다."""
-    from app import main
+def pytest_configure(config):
+    config.addinivalue_line("markers", "pipeline: POST /v1/turns가 대화 파이프라인을 실제로 시작한다")
 
-    monkeypatch.setattr(main, "STUB_REPLY_DELAY_S", 3600)
+
+@pytest.fixture(autouse=True)
+def no_pipeline(request, monkeypatch):
+    """REST로 만든 턴을 파이프라인이 바로 처리하지 않게 한다(턴 상태를 직접 다루는 테스트용).
+    파이프라인까지 보는 테스트는 @pytest.mark.pipeline을 붙인다."""
+    if request.node.get_closest_marker("pipeline") is None:
+        from app import main
+
+        monkeypatch.setattr(main, "start_pipeline", lambda turn_id: None)

@@ -35,7 +35,7 @@ CASES = [
     ("GET", "/v1/places", {}, 200, s.PlaceList),
     ("POST", "/v1/places/{place_id}/confirm", {"json": {**REQ, "decision": "confirm"}}, 200, s.ExtractedPlace),
     ("DELETE", "/v1/places/{place_id}", {}, 204, None),
-    ("POST", "/v1/trips", {"json": {**REQ, "session_id": "s1"}}, 200, s.Trip),
+    ("POST", "/v1/trips", {"json": {**REQ, "session_id": "s-new"}}, 200, s.Trip),
     ("GET", "/v1/trips/{trip_id}/conditions", {}, 200, s.ConditionLedger),
     ("PATCH", "/v1/trips/{trip_id}/conditions", {"json": W_CONDITION}, 200, s.ConditionLedger),
     ("POST", "/v1/trips/{trip_id}/recommend", {"json": W_CONDITION}, 200, s.RecommendResponse),

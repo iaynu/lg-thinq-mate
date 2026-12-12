@@ -38,7 +38,7 @@ docs/
 2. 모든 API 응답 헤더에 `contract_version`을 넣는다.
 3. **상태(DB)는 M6만 가진다.** M2~M5는 순수 함수나 작업(job)으로만 결과를 돌려준다. 예외: M5 시뮬레이션 런타임은 M6 프로세스 안 단일 인스턴스이고 다른 모듈은 읽기만 한다.
 4. **숫자(시각·분·거리)는 M4·M5만 만든다.** M2 `render()`와 응답 문장은 받은 값을 템플릿 자리에 끼우기만 한다. LLM 출력에서 숫자를 만들어 쓰지 않는다.
-5. 시각은 M5의 `clock.now()`만 쓴다. `datetime.now()`를 직접 쓰지 않는다. 판단마다 `basis_clock`(sim/real)을 기록한다.
+5. 시각은 M5의 `clock.now()`만 쓴다. `datetime.now()`를 직접 쓰지 않는다. 판단마다 `basis_clock`(sim/real)을 기록한다. 예외(길이 측정 전용): 지연 구간의 길이는 `app/clock.py`의 `monotonic()`·`elapsed_ms()`(단조 시계, `time.perf_counter`)로 잰다. 이 값은 두 값의 차이로만 쓰고 시각으로 저장하거나 판단에 쓰지 않는다.
 6. 실패는 `schemas.ErrorCode`로만 돌려준다.
 7. `base_version`은 조건 원장·후보 목록·일정 버전에 근거해 내용을 바꾸는 요청(`ConditionPatch`, `RecommendRequest`, `ItineraryCreate`, `ItineraryApprove`, `ProposalDecision`, `RevertRequest`)에만 필요하다(`ItineraryCreate`는 `list_version`이 그 역할). 현재 버전과 다르면 `STALE_VERSION`. 그 밖은 `request_id` 멱등이다. 같은 `request_id`/`proposal_id`는 1회만 처리하고 같은 결과를 돌려준다.
 8. 요청마다 `request_id`와 `supersedes`를 둔다. `supersedes`나 취소 요청으로 지목된 턴을 `cancelled`로 표시하고, 늦게 도착한 그 턴의 결과는 버린다. 늦은 응답이 최신 상태를 덮어쓰면 안 된다. 서버는 도착 순서로 최신을 가정하지 않으므로, 아직 `speaking`을 받지 못한 직전 턴이 있으면 클라이언트가 그 ID를 `supersedes`에 반드시 넣는다. 이미 결과를 반영한(`speaking`) 턴의 취소는 음성만 멈춘 것이고 반영된 변경안은 닫지 않는다.

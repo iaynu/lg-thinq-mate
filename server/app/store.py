@@ -10,11 +10,12 @@ DB로 바꿀 때는 `Store`를 구현하고 `transaction()`을 DB 트랜잭션(�
 
 from abc import ABC, abstractmethod
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from datetime import datetime
 from threading import RLock
 from typing import Any, Dict, Iterator, List, Optional
 
-from schemas import Candidate, ChangeProposal, ConditionLedger, Itinerary, Trip, Turn
+from schemas import Candidate, ChangeProposal, ConditionLedger, Itinerary, Observed, Trip, Turn, TurnReply
 
 
 @dataclass
@@ -33,9 +34,16 @@ class TurnRecord:
     turn: Turn
     cancel_reason: Optional[str] = None
     applied: bool = False  # 결과를 반영했는지. 반영 뒤의 취소는 음성만 멈춘 것이다
+    # 생성 요청에서 받은 값. 대화 파이프라인이 턴을 처리할 때 읽는다(승인 대상 정하기·지표).
+    observed: Observed = field(default_factory=Observed)
+    barge_in: bool = False
+    t_utterance_end: Optional[datetime] = None
+    accepted_at: Optional[float] = None  # 접수한 순간의 단조 시계 값(clock.monotonic). 대기 구간 길이 측정용
+    reply: Optional[TurnReply] = None    # 반영한 응답. 직전 질문(pending_question)을 여기서 찾는다
+    applied_seq: Optional[int] = None    # 반영 순서. "가장 최근에 반영된 턴"을 고를 때 쓴다
 
     def copy(self) -> "TurnRecord":
-        return TurnRecord(self.turn, self.cancel_reason, self.applied)
+        return replace(self)
 
 
 @dataclass
@@ -56,6 +64,9 @@ class Store(ABC):
 
     @abstractmethod
     def put_trip(self, record: TripRecord) -> None: ...
+
+    @abstractmethod
+    def trips_for_session(self, session_id: str) -> List[TripRecord]: ...
 
     # 변경안
     @abstractmethod
@@ -119,6 +130,9 @@ class MemoryStore(Store):
 
     def put_trip(self, record):
         self._trips[record.trip.id] = record
+
+    def trips_for_session(self, session_id):
+        return [r for r in self._trips.values() if r.trip.session_id == session_id]
 
     def get_proposal(self, proposal_id):
         return self._proposals.get(proposal_id)
