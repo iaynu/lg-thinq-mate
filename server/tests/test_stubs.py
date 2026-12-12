@@ -68,6 +68,7 @@ def test_stub_results_match_schema():
     place = load("place", s.ExtractedPlace)
     itinerary = load("itinerary", s.Itinerary)
 
+    assert m2.understand("추천해 줘", s.UnderstandContext(session_id="s1")).source == "rule"
     valid(s.Intent, m2.understand("추천해 줘", s.UnderstandContext(session_id="s1")))
     assert isinstance(m2.render("stub.recommend", {}), str)
     [analyzed] = asyncio.run(m3.analyze("content-9"))

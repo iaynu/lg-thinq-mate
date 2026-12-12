@@ -1,5 +1,5 @@
 // 자동 생성: server/ 에서 `python -m scripts.export_contracts`. 손으로 고치지 않는다.
-// contract_version: 1.2.0-draft
+// contract_version: 1.3.0-draft
 
 export interface BridgeErrorEvent {
   t_device: number;
@@ -154,6 +154,8 @@ export interface Intent {
   confidence: number;
   needs_clarification?: boolean;
   clarify_question_id?: string | null;
+  /** 의도를 만든 방식. rule=규칙·사전 매칭, llm=LLM 해석, fallback=규칙·LLM 모두 실패해 대체 경로(예: unknown)로 돌린 결과. 필드가 없는 기존 값은 llm으로 읽는다. */
+  source?: "rule" | "llm" | "fallback";
 }
 
 export type IntentType = "start_travel" | "recommend" | "set_condition" | "set_destination" | "set_margin" | "select_candidate" | "approve" | "reject" | "hold" | "revert" | "stop_suggestions" | "more_details" | "remember" | "forget" | "find_similar" | "request_rest" | "end_trip" | "unknown";
@@ -258,6 +260,8 @@ export interface PendingQuestion {
   question_id: string;
   kind: "approve_proposal" | "more_candidates" | "keep_attrs" | "destination_choice" | "memory_scope" | "other";
   options?: string[];
+  /** kind가 approve_proposal일 때 이 질문이 묻는 변경안 ID. "응"이 어느 변경안에 대한 답인지 보여준다. */
+  proposal_id?: string | null;
 }
 
 /** POST /v1/places/{id}/confirm 본문. 응답은 ExtractedPlace. */

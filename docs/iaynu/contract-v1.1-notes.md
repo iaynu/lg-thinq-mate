@@ -45,3 +45,13 @@
 - 화면 규칙을 `#` 주석에서 `Field(description=...)`·독스트링으로 옮겨 `types.ts`·`events.ts`에 나온다(`TurnStateData`의 `reply`·`error`, `seq`, 낮은 version 버림 등).
 - `fastapi==0.128.1`, `pydantic==2.12.5`로 고정.
 - `fixtures/ws/demo02.jsonl`은 실제 서버 순서(`itinerary.updated` → `proposal.resolved`)다.
+
+## v1.3.0-draft 변경 (M2 계약 3건)
+
+계약 변경이다. `CONTRACT_VERSION`은 `1.3.0-draft`.
+
+- `Intent.source: "rule" | "llm" | "fallback"` 추가. 기본값 `"llm"`이라 이 필드가 없는 기존 값·fixture도 그대로 검증되고, 생성 타입에서는 선택(`source?`)이다. 의도를 만든 방식을 지표·디버깅에 쓰려는 값이다. stub m2는 `"rule"`을 돌려준다(`fixtures/api/stub_data.json`).
+- `PendingQuestion.proposal_id: Optional[ID] = None` 추가. `kind`가 `approve_proposal`일 때 "응"이 어느 변경안에 대한 답인지 가리킨다. 기존 클라이언트는 그대로 동작한다.
+- `UnderstandContext.open_proposal_ids: List[ID]`를 `open_proposals: List[ProposalSummary]`로 바꿨다. `ProposalSummary`는 `id`, `trigger`, `reason`이다(`trigger`는 `ChangeProposal.trigger`와 같은 `ProposalTrigger`). **이름이 바뀌어 호환이 깨진다.** 모델이 `extra="forbid"`라 옛 `open_proposal_ids`를 보내면 거부된다. 저장소 안에서 이 필드를 쓰는 곳은 없었다(core·approval·테스트 모두). `UnderstandContext`는 REST·WS에 나오지 않아 `contracts/`에는 나타나지 않는다.
+- `contracts/`는 `python -m scripts.export_contracts`로 다시 만들었다(fastapi 0.128.1, pydantic 2.12.5). `Intent.source`는 `types.ts`, `PendingQuestion.proposal_id`는 `types.ts`·`events.ts`에 반영된다.
+- 하지 않은 것: `tts_started` 브리지 이벤트(제외), `core.py` 파이프라인 구조 변경.

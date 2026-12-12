@@ -17,7 +17,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "1.2.0-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
+CONTRACT_VERSION = "1.3.0-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
 
 ID = str
 
@@ -214,6 +214,9 @@ class Itinerary(Contract):
 ProposalStatus = Literal["open", "approved", "rejected", "stale", "cancelled"]
 
 
+ProposalTrigger = Literal["user", "rain", "delay", "hours", "rest", "revert"]
+
+
 class ChangeProposal(Contract):
     id: ID
     trip_id: ID
@@ -223,7 +226,7 @@ class ChangeProposal(Contract):
     # 변경안은 결정, 조건·일정 버전 변경(stale), 여행 종료(cancelled)로만 닫힌다
     base_version: int  # 확정본이 없는 첫 초안은 0
     condition_version: int
-    trigger: Literal["user", "rain", "delay", "hours", "rest", "revert"]
+    trigger: ProposalTrigger
     reason: str
     diff: Any  # TBD(0일차): 화면 표시용 전후 차이. C(M5)와 UI-2가 확정
     violations: List[ConditionCheck]
@@ -329,6 +332,13 @@ class Intent(Contract):
     confidence: float = Field(ge=0.0, le=1.0)
     needs_clarification: bool = False
     clarify_question_id: Optional[str] = None  # render()에 넘길 되묻기 템플릿 ID
+    source: Literal["rule", "llm", "fallback"] = Field(
+        default="llm",
+        description=(
+            "의도를 만든 방식. rule=규칙·사전 매칭, llm=LLM 해석, fallback=규칙·LLM 모두 실패해 "
+            "대체 경로(예: unknown)로 돌린 결과. 필드가 없는 기존 값은 llm으로 읽는다."
+        ),
+    )
 
 
 class PendingQuestion(Contract):
@@ -341,6 +351,18 @@ class PendingQuestion(Contract):
         "destination_choice", "memory_scope", "other",
     ]
     options: List[str] = Field(default_factory=list)
+    proposal_id: Optional[ID] = Field(
+        default=None,
+        description="kind가 approve_proposal일 때 이 질문이 묻는 변경안 ID. \"응\"이 어느 변경안에 대한 답인지 보여준다.",
+    )
+
+
+class ProposalSummary(Contract):
+    """understand()에 넘기는 열린 변경안 요약. 전체 ChangeProposal은 넘기지 않는다."""
+
+    id: ID
+    trigger: ProposalTrigger
+    reason: str
 
 
 class UnderstandContext(Contract):
@@ -349,7 +371,10 @@ class UnderstandContext(Contract):
     session_id: ID
     trip_id: Optional[ID] = None
     conditions: List[TripCondition] = Field(default_factory=list)
-    open_proposal_ids: List[ID] = Field(default_factory=list)
+    open_proposals: List[ProposalSummary] = Field(
+        default_factory=list,
+        description="열린 변경안 요약(id, trigger, reason). 1.2의 open_proposal_ids를 대체한다.",
+    )
     candidate_ids: List[ID] = Field(default_factory=list)  # 순위 순서
     tts_active: bool = False  # TTS 중 승인 발화는 중단 후 재확인(5장 7번). TurnCreate.barge_in으로 채운다
     pending_question: Optional[PendingQuestion] = None

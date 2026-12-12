@@ -1,7 +1,16 @@
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from schemas import CONTRACT_VERSION, BridgeEvent, DeviceLogBatch, ErrorCode, WsEvent
+from schemas import (
+    CONTRACT_VERSION,
+    BridgeEvent,
+    DeviceLogBatch,
+    ErrorCode,
+    Intent,
+    PendingQuestion,
+    UnderstandContext,
+    WsEvent,
+)
 
 bridge = TypeAdapter(BridgeEvent)
 ws = TypeAdapter(WsEvent)
@@ -32,7 +41,7 @@ def batch(event):
 
 
 def test_contract_version_and_error_code():
-    assert CONTRACT_VERSION == "1.2.0-draft"
+    assert CONTRACT_VERSION == "1.3.0-draft"
     assert ErrorCode.INVALID_STATE.value == "INVALID_STATE"
 
 
@@ -120,3 +129,31 @@ def test_turn_state_valid(data):
 def test_turn_state_payload_mismatch_rejected(data):
     with pytest.raises(ValidationError):
         ws.validate_python(turn_state(**data))
+
+
+def test_intent_source_default_and_values():
+    assert Intent(type="recommend", confidence=1.0).source == "llm"  # 필드 없는 기존 값은 llm
+    for source in ("rule", "llm", "fallback"):
+        assert Intent(type="unknown", confidence=0.0, source=source).source == source
+    with pytest.raises(ValidationError):
+        Intent(type="unknown", confidence=0.0, source="regex")
+
+
+def test_pending_question_proposal_id():
+    assert PendingQuestion(question_id="q", kind="approve_proposal").proposal_id is None
+    q = PendingQuestion(question_id="q", kind="approve_proposal", proposal_id="pr-1")
+    assert q.proposal_id == "pr-1"
+
+
+def test_understand_context_open_proposals_summary():
+    ctx = UnderstandContext(
+        session_id="s1",
+        open_proposals=[{"id": "pr-1", "trigger": "rain", "reason": "비 예보"}],
+    )
+    [summary] = ctx.open_proposals
+    assert (summary.id, summary.trigger, summary.reason) == ("pr-1", "rain", "비 예보")
+    assert UnderstandContext(session_id="s1").open_proposals == []
+    with pytest.raises(ValidationError):  # 1.2의 open_proposal_ids는 더 받지 않는다
+        UnderstandContext(session_id="s1", open_proposal_ids=["pr-1"])
+    with pytest.raises(ValidationError):  # 요약 항목은 trigger·reason이 필수
+        UnderstandContext(session_id="s1", open_proposals=[{"id": "pr-1"}])
