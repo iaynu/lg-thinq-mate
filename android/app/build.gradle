@@ -1,0 +1,34 @@
+plugins {
+    id 'com.android.application'
+}
+
+// 화면 기본 주소. 빌드 때 바꾸려면: ./gradlew assembleDebug -PmateUrl=http://10.0.2.2:5173/
+// 기본값은 앱에 들어 있는 개발용 페이지(app/src/main/assets/dev.html).
+def mateUrl = (project.findProperty('mateUrl') ?: 'file:///android_asset/dev.html').toString()
+
+android {
+    namespace 'com.lgmate.travel.shell'
+    compileSdk 33
+
+    defaultConfig {
+        applicationId 'com.lgmate.travel.shell'
+        minSdk 26
+        targetSdk 33
+        versionCode 1
+        versionName '0.1.0'
+        buildConfigField 'String', 'DEFAULT_URL', "\"${mateUrl}\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+dependencies {
+    // 페이지의 첫 스크립트보다 먼저 브리지를 넣기 위한 것(WebViewCompat.addDocumentStartJavaScript). 기기·WebView가 지원하지 않으면 onPageStarted 주입으로 대체한다.
+    implementation "androidx.webkit:webkit:1.7.0"
+}

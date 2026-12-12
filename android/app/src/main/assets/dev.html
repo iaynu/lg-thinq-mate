@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mate Shell dev</title>
+<style>
+  body { font: 14px sans-serif; margin: 8px; }
+  button { margin: 2px; padding: 8px 10px; }
+  #log { white-space: pre-wrap; font: 12px monospace; background: #111; color: #9f9; padding: 6px; height: 45vh; overflow: auto; }
+</style>
+</head>
+<body>
+<b>개발용 페이지</b> (기본 화면 주소) — <span id="state"></span><br>
+<button id="listen">듣기 시작</button>
+<button id="unlisten">듣기 중지</button>
+<button id="speak">읽기(긴 문장)</button>
+<button id="cancel">읽기 중지</button>
+<button id="pick">영상 선택</button>
+<button id="clear">로그 지움</button>
+<div id="log"></div>
+<script>
+  const log = document.getElementById("log");
+  const out = (s) => { log.textContent += s + "\n"; log.scrollTop = log.scrollHeight; console.log(s); };
+  const present = !!window.mateBridge; // 페이지 첫 스크립트 시점에 이미 있어야 한다
+  document.getElementById("state").textContent = present ? "window.mateBridge 있음" : "window.mateBridge 없음";
+  out("mateBridge at first script: " + present);
+  addEventListener("mate:bridge", (e) => out("EVENT " + JSON.stringify(e.detail)));
+  const on = (id, fn) => document.getElementById(id).addEventListener("click", fn);
+  on("listen", () => mateBridge.startListening());
+  on("unlisten", () => mateBridge.stopListening());
+  on("speak", () => mateBridge.speak("이 문장은 재생 시간이 몇 초 정도 걸리는 긴 안내 문장입니다. 중간에 끼어들어 보세요.", "dev-turn"));
+  on("cancel", () => mateBridge.cancelSpeech());
+  on("pick", async () => out("PICK " + JSON.stringify(await mateBridge.pickVideo())));
+  on("clear", () => { log.textContent = ""; });
+</script>
+</body>
+</html>
