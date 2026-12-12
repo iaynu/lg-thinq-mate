@@ -36,7 +36,9 @@ import java.nio.charset.StandardCharsets;
 /**
  * 화면(WebView) 하나를 띄우고 window.mateBridge 를 붙인다.
  *
- * 화면 주소 우선순위: 실행 인텐트의 url 추가값(저장됨) > 저장된 설정 > 빌드 기본값(BuildConfig.DEFAULT_URL).
+ * 화면 주소: 디버그 빌드는 실행 인텐트의 url 추가값(저장됨) > 저장된 설정 > 빌드 기본값(BuildConfig.DEFAULT_URL).
+ * 릴리스 빌드는 인텐트·저장값을 모두 무시하고 빌드 기본값만 쓴다. 이 액티비티는 런처 때문에 exported라서
+ * 다른 앱이 보낸 url로 임의 페이지에 브리지(마이크)를 열어 주면 안 된다.
  * 디버그 빌드에는 아래쪽에 확인용 버튼 줄이 있고, 인텐트 sample 추가값으로도 샘플 이벤트를 낼 수 있다.
  */
 public class MainActivity extends Activity {
@@ -75,6 +77,10 @@ public class MainActivity extends Activity {
         if (BuildConfig.DEBUG) root.addView(buildDebugBar());
         setContentView(root);
 
+        if (!BuildConfig.DEBUG) {
+            // 디버그 빌드에서 저장됐거나 이전 버전이 남긴 값이 릴리스에서 쓰이지 않게 지운다.
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(PREF_URL).apply();
+        }
         handleIntent(getIntent());
         loadConfiguredUrl();
     }
@@ -86,8 +92,9 @@ public class MainActivity extends Activity {
         if (handleIntent(intent)) loadConfiguredUrl();
     }
 
-    /** url 추가값이 있으면 저장한다(true). 디버그 빌드는 sample 추가값도 처리한다. */
+    /** 디버그 빌드만: url 추가값이 있으면 저장한다(true), sample 추가값도 처리한다. 릴리스는 둘 다 무시. */
     private boolean handleIntent(Intent intent) {
+        if (!BuildConfig.DEBUG) return false;
         boolean urlChanged = false;
         String url = intent.getStringExtra("url");
         if (url != null) {
@@ -104,12 +111,14 @@ public class MainActivity extends Activity {
     // ---- 화면 주소 설정 --------------------------------------------------------------
 
     private String currentUrl() {
+        if (!BuildConfig.DEBUG) return BuildConfig.DEFAULT_URL; // 릴리스는 고정 주소만
         String saved = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_URL, null);
         return saved != null && !saved.isEmpty() ? saved : BuildConfig.DEFAULT_URL;
     }
 
     /** 빈 문자열이나 "default"면 저장값을 지워 빌드 기본값으로 돌아간다. */
     private void saveUrl(String url) {
+        if (!BuildConfig.DEBUG) return;
         SharedPreferences.Editor e = getSharedPreferences(PREFS, MODE_PRIVATE).edit();
         if (url.trim().isEmpty() || url.trim().equals("default")) e.remove(PREF_URL);
         else e.putString(PREF_URL, url.trim());

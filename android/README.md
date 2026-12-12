@@ -20,7 +20,11 @@ adb shell am start -n com.lgmate.travel.shell/.MainActivity
 
 ## 화면 주소 설정
 
-우선순위: 실행 인텐트 `url` > 앱에 저장된 값 > 빌드 기본값. 기본값은 앱에 든 개발용 페이지 `file:///android_asset/dev.html`이다.
+**디버그 빌드**: 실행 인텐트 `url` > 앱에 저장된 값 > 빌드 기본값. 기본값은 앱에 든 개발용 페이지 `file:///android_asset/dev.html`이다.
+**릴리스 빌드**: 인텐트 `url`, 저장값, `URL` 버튼을 모두 무시하고 빌드 기본값(`-PmateUrl`로 정한 고정 주소)만 쓴다. 시작할 때 저장값을 지워, 디버그 빌드가 남긴 값이 릴리스에서 쓰이지 않는다.
+이유: `MainActivity`는 런처 때문에 `exported`라서 다른 앱이 `url`로 임의 페이지를 열게 하면 그 페이지가 마이크를 쓰는 브리지를 얻는다(PR #6 Codex 지적). 인텐트 입력 `url`·`sample`은 둘 다 디버그에서만 처리한다.
+
+아래 표에서 "빌드 기본값 바꾸기"만 릴리스에도 적용된다. 나머지는 디버그 빌드 전용이다.
 
 | 방법 | 명령 |
 |---|---|
@@ -74,4 +78,4 @@ adb shell am start -n com.lgmate.travel.shell/.MainActivity
 - 스피커 소리가 마이크로 들어가는 것(반향)은 처리하지 않는다. TTS 중 STT를 켜 두면 자기 목소리를 들을 수 있다.
 - `SpeechRecognizer`는 기기의 음성 서비스에 달려 있어 한 번 끝날 때마다 다시 시작한다. 끊기는 틈과 지연은 실기기에서 재야 한다.
 - 문서 시작 시점 주입은 `androidx.webkit`의 `DOCUMENT_START_SCRIPT`가 있어야 한다. 없는 WebView에서는 `onPageStarted` 주입으로 대체되어 첫 스크립트가 `window.mateBridge`를 못 볼 수 있다(화면은 `DOMContentLoaded` 뒤에 쓰면 안전하다).
-- 서명·릴리스 빌드와 cleartext 제한은 아직 없다.
+- 서명·릴리스 배포와 cleartext 제한은 아직 없다. `assembleRelease`는 서명 안 된 APK를 만든다.
