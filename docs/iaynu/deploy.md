@@ -1,0 +1,64 @@
+# 서버 실행과 배포 설정
+
+M6 코어 서버(`server/`)를 띄우는 방법이다. 워커는 항상 1개다: 여행·변경안·턴·멱등 기록이 프로세스 메모리에 있고 승인 게이트의 잠금도 프로세스 안에서만 통한다. 서버를 여러 개 띄우거나 `--workers`를 주지 않는다.
+
+## 로컬 실행
+
+Python 3.9 이상. `server/`에서(처음 한 번만 환경을 만든다. 자세한 것은 `dev-a-rules.md`의 명령어 절):
+
+```bash
+python -m scripts.serve                  # http://127.0.0.1:8000
+PORT=8001 python -m scripts.serve        # 포트 바꾸기
+python -m uvicorn app.main:app --reload  # 개발 중 자동 재시작(워커 1개)
+```
+
+`scripts.serve`는 `HOST`(기본 `127.0.0.1`), `PORT`(기본 `8000`)만 읽고 워커를 1개로 고정한다.
+
+## 환경 변수
+
+`.env.example`을 복사해 `.env`로 쓴다(비밀값 없음). 서버는 `.env` 파일을 직접 읽지 않으므로 셸에서 `export`하거나 `docker run --env-file .env`로 넘긴다.
+
+| 이름 | 기본값 | 뜻 |
+|---|---|---|
+| `HOST` | `127.0.0.1` | `scripts.serve`가 묶는 주소. 컨테이너는 `0.0.0.0` |
+| `PORT` | `8000` | `scripts.serve`가 여는 포트 |
+| `STUB_MODE` | 비움(=전부 stub) | `0`=전부 진짜 구현, `m4,m5`처럼 쓰면 그 모듈만 stub. 진짜 구현이 아직 없어 지금은 비우거나 `1` |
+| `CORS_ALLOW_ORIGINS` | 비움 | `localhost`·`127.0.0.1`(포트 무관)은 항상 허용. 배포한 화면 출처를 쉼표로 더한다(예: `https://travel.example.com`). 끝의 `/`는 무시 |
+| `TRAVEL_MATE_FIXTURES` | 비움 | REST 고정 데이터·WS 녹화 폴더. 비우면 wheel에 든 `app/fixtures_data` 또는 저장소 `fixtures/` |
+
+CORS: 출처는 스킴·호스트·포트가 모두 같아야 한다(`https://a.com`과 `https://a.com:8443`은 다르다). 허용 목록에 없는 출처의 사전 요청(OPTIONS)은 400이다. WS(`/v1/ws`)에는 출처 검사를 두지 않았다.
+
+## Docker
+
+저장소 루트에서(wheel이 루트의 `fixtures/`를 함께 넣는다):
+
+```bash
+docker build -f server/Dockerfile -t travel-mate-server .
+docker run --rm -p 8000:8000 --env-file .env travel-mate-server
+```
+
+작성한 환경에 Docker가 없어 `Dockerfile`은 아직 빌드해 보지 못했다. 같은 명령(`python -m scripts.serve`)은 로컬에서 확인했다. 첫 빌드에서 문제가 나면 고친다.
+
+## 상태 확인
+
+별도 `/health` 엔드포인트는 없다(서버 로직을 늘리지 않았다). 대신 아래가 응답하면 떠 있는 것이다. 모든 응답에 `contract_version` 헤더가 붙는다.
+
+```bash
+curl -i http://127.0.0.1:8000/v1/metrics/summary    # 200, {"metrics":{}}
+curl -s http://127.0.0.1:8000/openapi.json | head -c 80
+# 브라우저: http://127.0.0.1:8000/docs
+```
+
+CORS 확인:
+
+```bash
+curl -i -X OPTIONS http://127.0.0.1:8000/v1/turns \
+  -H 'Origin: https://travel.example.com' -H 'Access-Control-Request-Method: POST'
+# 허용된 출처면 200과 access-control-allow-origin 헤더
+```
+
+## 알려진 한계
+
+- 상태가 메모리에만 있어 서버를 다시 띄우면 사라진다.
+- HTTPS와 도메인은 서버 앞단(프록시·플랫폼)에서 처리한다. 서버는 HTTP만 연다.
+- `usesCleartextTraffic`(Android)와 릴리스 서명은 이 문서의 범위 밖이다(`android/README.md`).
