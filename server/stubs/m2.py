@@ -3,6 +3,7 @@
 understand: "추천"이 들어 있으면 고정 의도(recommend, source=rule), 아니면 unknown(source=fallback)으로 되묻는다.
 render: 아는 템플릿이면 그 문장, 모르면 고정 문장. 숫자를 만들지 않는다(통합 규칙 4).
 source는 항상 명시한다(기본값 llm에 기대지 않는다).
+호출 규약(파이프라인이 받는 것): understand는 동기·비동기 모두 가능, render는 str을 돌려준다(TurnReply는 파이프라인이 조립한다).
 """
 
 from typing import Any, Dict
