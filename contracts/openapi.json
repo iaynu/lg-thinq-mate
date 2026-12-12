@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Travel Mate Core API",
-    "version": "1.2.0-draft"
+    "version": "1.3.0-draft"
   },
   "paths": {
     "/v1/contents": {
@@ -3079,6 +3079,17 @@
               }
             ],
             "title": "Clarify Question Id"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "rule",
+              "llm",
+              "fallback"
+            ],
+            "title": "Source",
+            "description": "의도를 만든 방식. rule=규칙·사전 매칭, llm=LLM 해석, fallback=규칙·LLM 모두 실패해 대체 경로(예: unknown)로 돌린 결과. 필드가 없는 기존 값은 llm으로 읽는다.",
+            "default": "llm"
           }
         },
         "additionalProperties": false,
@@ -3634,6 +3645,18 @@
             },
             "type": "array",
             "title": "Options"
+          },
+          "proposal_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal Id",
+            "description": "kind가 approve_proposal일 때 이 질문이 묻는 변경안 ID. \"응\"이 어느 변경안에 대한 답인지 보여준다."
           }
         },
         "additionalProperties": false,

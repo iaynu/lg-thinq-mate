@@ -1,5 +1,5 @@
 // 자동 생성: server/ 에서 `python -m scripts.export_contracts`. 손으로 고치지 않는다.
-// contract_version: 1.2.0-draft
+// contract_version: 1.3.0-draft
 
 export interface Candidate {
   id: string;
@@ -151,6 +151,8 @@ export interface PendingQuestion {
   question_id: string;
   kind: "approve_proposal" | "more_candidates" | "keep_attrs" | "destination_choice" | "memory_scope" | "other";
   options?: string[];
+  /** kind가 approve_proposal일 때 이 질문이 묻는 변경안 ID. "응"이 어느 변경안에 대한 답인지 보여준다. */
+  proposal_id?: string | null;
 }
 
 export interface ProposalOpenData {
