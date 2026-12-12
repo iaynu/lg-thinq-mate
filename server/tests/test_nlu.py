@@ -180,24 +180,20 @@ def test_golden_non_rule_types_are_not_rule_matched():
 
 # --- 응답 템플릿 -------------------------------------------------------------------
 
-def test_render_all_templates():
+def test_render_returns_nonempty_str_for_all_templates():
     for template_id in TEMPLATE_IDS:
-        values = {"rank": 2, "proposal_id": "pr-1"}
-        reply = render(template_id, values)
-        assert reply.template_id == template_id and reply.text and "{" not in reply.text
-        s.TurnReply.model_validate(reply.model_dump())
+        text = render(template_id, {"rank": 2})
+        assert isinstance(text, str) and text and "{" not in text
 
 
-def test_render_question_carries_pending_question():
-    reply = render("ask.approve_proposal", {"proposal_id": "pr-1"})
-    assert reply.pending_question.kind == "approve_proposal"
-    assert reply.pending_question.proposal_id == "pr-1"
-    assert render("ask.more_candidates", {}).pending_question.kind == "more_candidates"
-    assert render("ack.approved", {}).pending_question is None
+def test_render_covers_pipeline_templates():
+    from app.pipeline import TEMPLATE_IDS as PIPELINE_IDS
+
+    assert set(PIPELINE_IDS) <= set(TEMPLATE_IDS)
 
 
 def test_render_inserts_given_values_only():
-    assert render("ack.selected", {"rank": 3}).text == "3번으로 할게요."
+    assert render("ack.selected", {"rank": 3}) == "3번으로 할게요."
     with pytest.raises(ValueError):
         render("ack.selected", {})
     with pytest.raises(KeyError):
@@ -208,3 +204,43 @@ def test_every_unknown_clarify_id_has_a_template():
     for text, context in (("응", ctx()), ("2번", ctx()), ("5번", ctx(None, 1)), ("아니", ctx(MORE_Q))):
         assert run(text, context).clarify_question_id in TEMPLATE_IDS
     assert run("몰라 뭐라는지").clarify_question_id in TEMPLATE_IDS
+
+
+# --- 파이프라인 주입(app/*을 바꾸지 않는다) ------------------------------------------------
+
+def test_nlu_injected_into_pipeline_ends_with_normal_sentence():
+    """직전 질문이 approve_proposal일 때 "응 그렇게 해"는 규칙으로 approve가 되고,
+    render가 str을 돌려주므로 render_invalid 폴백 없이 정상 문장으로 끝난다."""
+    import nlu
+    from app.core import Core
+    from app.events import EventBus
+    from app.metrics import MetricStore
+    from app.pipeline import NOT_READY, Pipeline, Plan
+    from app.store import MemoryStore
+
+    core = Core(MemoryStore(), EventBus(), MetricStore())
+    core.create_trip(s.TripCreate(request_id="trip", session_id="s"))
+
+    def make_turn(turn_id, text):
+        body = s.TurnCreate(id=turn_id, session_id="s", request_id="req-" + turn_id, input_mode="voice",
+                            text=text, barge_in=False)
+        core.create_turn(body)
+
+    # 1턴: 승인 질문을 한다(질문은 파이프라인이 Plan.pending_question으로 붙인다)
+    ask = Plan("ask.approve_proposal", pending_question=APPROVE_Q)
+    make_turn("a", "여행 모드")
+    asyncio.run(Pipeline(core, m2=lambda: nlu, route=lambda intent, ctx: ask).run("a"))
+    first = core.bus.history("s")[-1].data
+    assert first.state == "speaking" and first.reply.text == "이대로 확정할까요?"
+    assert first.reply.pending_question.proposal_id == "pr-1"
+
+    # 2턴: 같은 문장이 그 질문에 묶여 approve가 된다
+    make_turn("b", "응 그렇게 해")
+    asyncio.run(Pipeline(core, m2=lambda: nlu).run("b"))
+    last = core.bus.history("s")[-1].data
+    assert last.state == "speaking"
+    assert last.reply.template_id == NOT_READY and last.reply.text == "아직 그 요청은 처리할 수 없어요."
+    [_, metric] = [e for e in core.metrics.all() if e.type == "turn_completed"]
+    assert metric.payload["intent_type"] == "approve"
+    assert metric.payload["understand_source"] == "rule"
+    assert metric.payload["outcome"] == "spoken"  # fallback(render_invalid 등)이 아니다

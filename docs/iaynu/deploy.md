@@ -20,7 +20,7 @@ python -m uvicorn app.main:app --reload  # 개발 중 자동 재시작(워커 1�
 
 | 이름 | 기본값 | 뜻 |
 |---|---|---|
-| `HOST` | `127.0.0.1` | `scripts.serve`가 묶는 주소. 컨테이너는 `0.0.0.0` |
+| `HOST` | `127.0.0.1` | `scripts.serve`가 묶는 주소. `.env.example`에는 적지 않았다. 컨테이너 이미지는 `0.0.0.0`으로 정해 둔다 |
 | `PORT` | `8000` | `scripts.serve`가 여는 포트 |
 | `STUB_MODE` | 비움(=전부 stub) | `0`=전부 진짜 구현, `m4,m5`처럼 쓰면 그 모듈만 stub. 진짜 구현이 아직 없어 지금은 비우거나 `1` |
 | `CORS_ALLOW_ORIGINS` | 비움 | `localhost`·`127.0.0.1`(포트 무관)은 항상 허용. 배포한 화면 출처를 쉼표로 더한다(예: `https://travel.example.com`). 끝의 `/`는 무시 |
@@ -36,6 +36,8 @@ CORS: 출처는 스킴·호스트·포트가 모두 같아야 한다(`https://a.
 docker build -f server/Dockerfile -t travel-mate-server .
 docker run --rm -p 8000:8000 --env-file .env travel-mate-server
 ```
+
+**Docker에서는 `HOST`를 env 파일에 넣지 않는다.** `--env-file`의 값이 이미지의 `ENV HOST=0.0.0.0`을 덮어써서 컨테이너 밖에서 접속할 수 없게 된다. 이 값은 로컬 실행에서만 바꾼다(`HOST=0.0.0.0 python -m scripts.serve`).
 
 작성한 환경에 Docker가 없어 `Dockerfile`은 아직 빌드해 보지 못했다. 같은 명령(`python -m scripts.serve`)은 로컬에서 확인했다. 첫 빌드에서 문제가 나면 고친다.
 
