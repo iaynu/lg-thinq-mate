@@ -17,7 +17,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "1.1.0-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
+CONTRACT_VERSION = "1.2.0-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
 
 ID = str
 
@@ -394,10 +394,12 @@ class SpeechStartEvent(BridgeEventBase):
 
 class TtsDoneEvent(BridgeEventBase):
     name: Literal["tts_done"]
+    turn_id: ID  # 필수: speak(text, turn_id)에 넘긴 값을 그대로 돌려준다
 
 
 class TtsStoppedEvent(BridgeEventBase):
     name: Literal["tts_stopped"]
+    turn_id: ID  # 필수: speak(text, turn_id)에 넘긴 값을 그대로 돌려준다
     t_stopped: int
 
 
@@ -729,20 +731,30 @@ class MetricsSummary(Contract):
 
 
 class WsEnvelope(Contract):
+    """모든 WS 이벤트의 공통 봉투.
+    화면 규칙: 같은 자원(조건 원장·후보 목록·일정)에서 이미 가진 version보다 낮은 이벤트·응답은 버린다.
+    서버 규칙: 한 턴이 만든 상태 이벤트(candidates.ready 등)를 그 턴의 turn.state(speaking)보다 먼저 보낸다."""
+
     session_id: ID
-    seq: int  # 재연결 시 누락 복구용 순번. 발행 순서일 뿐 계산의 최신 여부는 아니다
+    seq: int = Field(description="재연결 시 누락 복구용 순번. 발행 순서일 뿐 계산의 최신 여부는 아니다. 최신 여부는 자원의 version으로 판단한다.")
     request_id: Optional[ID] = None
     contract_version: str = CONTRACT_VERSION
 
 
 class TurnStateData(Contract):
     """서버가 보내는 상태는 processing → speaking | failed | cancelled.
-    listening·done은 단말만 안다. TBD(0일차): UI-1과 보고 방식 확정."""
+    listening·done은 단말만 안다. TBD(0일차): UI-1과 보고 방식 확정.
+    화면 규칙: state가 speaking이면 reply가 반드시 있고 그 문장을 말하기 시작한다.
+    failed이면 error가 반드시 있다. 그 밖의 상태에는 reply·error가 없다.
+    한 턴이 만든 상태 이벤트(candidates.ready 등)는 그 턴의 speaking보다 먼저 도착한다.
+    cancelled 턴의 늦은 결과는 반영하지 않는다."""
 
     turn_id: ID
     state: TurnState
-    reply: Optional[TurnReply] = None      # state == "speaking"일 때만, 필수: 이 문장을 말하기 시작한다
-    error: Optional[ErrorResponse] = None  # state == "failed"일 때만, 필수
+    reply: Optional[TurnReply] = Field(
+        default=None, description='state == "speaking"일 때만 있고, 그때는 필수. 이 문장을 말하기 시작한다.')
+    error: Optional[ErrorResponse] = Field(
+        default=None, description='state == "failed"일 때만 있고, 그때는 필수.')
 
     @model_validator(mode="after")
     def _match_payload_to_state(self) -> TurnStateData:
@@ -765,7 +777,7 @@ class CandidatesReadyData(RecommendResponse):
 
 class ItineraryUpdatedData(Contract):
     trip_id: ID
-    itinerary: Itinerary  # id, version, condition_version 포함
+    itinerary: Itinerary = Field(description="id, version, condition_version 포함. 가진 일정 version보다 낮으면 버린다.")
 
 
 class ProposalOpenData(Contract):
@@ -778,12 +790,14 @@ class ProposalResolvedData(Contract):
     trip_id: ID
     proposal_id: ID
     status: Literal["approved", "rejected", "stale", "cancelled"]
-    itinerary_version: Optional[int] = None  # approved면 새 확정 버전
+    itinerary_version: Optional[int] = Field(
+        default=None, description="status == approved이면 새 확정 일정 버전. 이 버전보다 낮은 일정 이벤트는 버린다.")
     input_mode: Optional[Literal["voice", "touch", "text"]] = None
 
 
 class ConditionUpdatedData(Contract):
-    ledger: ConditionLedger  # trip_id, version 포함. 통째로 바꿔 끼운다
+    ledger: ConditionLedger = Field(
+        description="trip_id, version 포함. 부분 갱신이 아니라 통째로 바꿔 끼운다. 가진 version보다 낮으면 버린다.")
     changed_keys: List[ConditionKey]
 
 
