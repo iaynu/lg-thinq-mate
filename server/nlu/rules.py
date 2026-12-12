@@ -1,0 +1,92 @@
+"""규칙 목록. 여기에 없는 말은 규칙이 아니다(남는 말이 있으면 LLM 자리로 간다).
+
+목록의 문구는 normalize()를 거쳐 비교하므로 공백·문장부호 차이는 신경 쓰지 않아도 된다.
+슬롯 키는 Fable 규칙표를 따른다: select_candidate{ranks}, revert{which}, more_details{what},
+approve/reject/hold{proposal_id?}.
+"""
+
+import re
+from typing import Dict, Optional, Tuple
+
+from nlu.normalize import normalize
+from schemas import IntentType
+
+
+def _table(mapping: Dict[str, Tuple[IntentType, Dict[str, str]]]) -> Dict[str, Tuple[IntentType, Dict[str, str]]]:
+    return {normalize(phrase): value for phrase, value in mapping.items()}
+
+
+# --- 직전 질문에 묶는 짧은 답: 긍정·부정·보류 ------------------------------------------
+
+YES = {normalize(p) for p in (
+    "응", "네", "예", "좋아", "그래", "그래요", "오케이", "좋아요", "그걸로 해", "그걸로 해줘", "응 그렇게 해",
+    "그렇게 해", "그렇게 해줘", "좋아 그 코스로 가자", "그걸로 확정해", "오케이 승인", "승인", "승인해",
+    "그대로 진행해", "그대로 해줘", "확정해",
+)}
+NO = {normalize(p) for p in (
+    "아니", "아니요", "싫어", "됐어", "아니 됐어", "그건 별로야", "이번 건 취소해", "싫어 다른 걸로",
+    "그거 말고", "취소해", "거절",
+)}
+HOLD = {normalize(p) for p in (
+    "나중에", "나중에 할게", "나중에 정할게", "잠깐만", "잠깐만 생각해 볼게", "일단 보류해줘", "보류",
+    "보류해", "이거 잠깐 미뤄둬", "결정은 조금 있다 할게",
+)}
+
+# --- 제어: 직전 질문과 무관한 고정 문구 ----------------------------------------------
+
+CONTROLS = _table({
+    # start_travel
+    "여행 모드": (IntentType.START_TRAVEL, {}),
+    "여행 모드 켜줘": (IntentType.START_TRAVEL, {}),
+    "여행 모드 시작": (IntentType.START_TRAVEL, {}),
+    "여행 모드 시작해": (IntentType.START_TRAVEL, {}),
+    "나들이 모드 시작해": (IntentType.START_TRAVEL, {}),
+    "여행 모드로 바꿔줘": (IntentType.START_TRAVEL, {}),
+    "여행 모드 들어갈게": (IntentType.START_TRAVEL, {}),
+    "오늘 나들이 계획 좀 짜자": (IntentType.START_TRAVEL, {}),
+    # stop_suggestions
+    "추천 그만": (IntentType.STOP_SUGGESTIONS, {}),
+    "추천 그만해": (IntentType.STOP_SUGGESTIONS, {}),
+    "추천 그만해줘": (IntentType.STOP_SUGGESTIONS, {}),
+    "이제 추천 안 해도 돼": (IntentType.STOP_SUGGESTIONS, {}),
+    "추천은 그만 말해": (IntentType.STOP_SUGGESTIONS, {}),
+    "그만 추천해": (IntentType.STOP_SUGGESTIONS, {}),
+    # revert
+    "아까 코스로": (IntentType.REVERT, {"which": "previous"}),
+    "아까 거로 되돌려줘": (IntentType.REVERT, {"which": "previous"}),
+    "방금 전 일정으로 돌아가": (IntentType.REVERT, {"which": "previous"}),
+    "이전 코스 다시 해줘": (IntentType.REVERT, {"which": "previous"}),
+    "처음 짠 코스로 바꿔": (IntentType.REVERT, {"which": "first"}),
+    "처음 코스로": (IntentType.REVERT, {"which": "first"}),
+    # more_details
+    "나머지도 들려줘": (IntentType.MORE_DETAILS, {"what": "rest"}),
+    "나머지도 알려줘": (IntentType.MORE_DETAILS, {"what": "rest"}),
+    "나머지 목록 읽어줘": (IntentType.MORE_DETAILS, {"what": "rest"}),
+    "다른 후보도 더 말해줘": (IntentType.MORE_DETAILS, {"what": "rest"}),
+    "그 밖에 뭐 있는지 다 알려줘": (IntentType.MORE_DETAILS, {"what": "rest"}),
+    "더 자세히 말해줘": (IntentType.MORE_DETAILS, {"what": "detail"}),
+    # end_trip
+    "여행 끝내줘": (IntentType.END_TRIP, {}),
+    "여행 끝낼게": (IntentType.END_TRIP, {}),
+    "오늘은 여기까지 하자": (IntentType.END_TRIP, {}),
+    "나들이 종료해": (IntentType.END_TRIP, {}),
+    "여행 모드 꺼줘": (IntentType.END_TRIP, {}),
+    "이제 집에 갈게": (IntentType.END_TRIP, {}),
+})
+
+# --- 번호 선택 ---------------------------------------------------------------------
+
+_ORDINALS = {"첫": 1, "한": 1, "두": 2, "세": 3, "네": 4, "다섯": 5, "여섯": 6, "일곱": 7, "여덟": 8, "아홉": 9}
+_PARTICLE = r"(?:가|이|로|으로|를|을|은|는|도)?"
+_TAIL = r"(?:거|것|곳|코스)?" + _PARTICLE + r"(?:해줘|해|골라|골라줘|좋아|선택|선택해|할래|로해줘|으로해줘|짜줘|코스짜줘)?"
+_RANK = re.compile(
+    r"^(?:(?P<ord>첫|한|두|세|네|다섯|여섯|일곱|여덟|아홉)번째|(?P<num>[1-9])번)" + _TAIL + r"$"
+)
+
+
+def match_rank(norm: str) -> Optional[int]:
+    """"2번", "두 번째 거로 해줘" 같은 번호 선택. 꼬리 문구까지 모두 닫힌 목록과 맞을 때만 번호를 돌려준다."""
+    m = _RANK.match(norm)
+    if not m:
+        return None
+    return _ORDINALS[m.group("ord")] if m.group("ord") else int(m.group("num"))
