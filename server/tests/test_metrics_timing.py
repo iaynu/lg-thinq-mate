@@ -43,7 +43,7 @@ def test_first_response_is_when_response_starts(monkeypatch):
     assert event.t_result > event.t_first_response
 
 
-@pytest.mark.parametrize("mode,source", [(None, "stub"), ("0", "real"), ("m4,m5", "mixed")])
+@pytest.mark.parametrize("mode,source", [(None, "mixed"), ("1", "stub"), ("0", "real"), ("m4,m5", "mixed")])
 def test_source_follows_stub_mode(monkeypatch, mode, source):
     if mode is None:
         monkeypatch.delenv("STUB_MODE", raising=False)

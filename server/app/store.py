@@ -41,6 +41,10 @@ class TurnRecord:
     accepted_at: Optional[float] = None  # 접수한 순간의 단조 시계 값(clock.monotonic). 대기 구간 길이 측정용
     reply: Optional[TurnReply] = None    # 반영한 응답. 직전 질문(pending_question)을 여기서 찾는다
     applied_seq: Optional[int] = None    # 반영 순서. "가장 최근에 반영된 턴"을 고를 때 쓴다
+    # 반영 순간의 값. 직전 질문이 아직 유효한지 거를 때 쓴다(core.turn_context).
+    applied_at: Optional[float] = None         # 단조 시계(clock.monotonic). 질문 유효 시간 판정용
+    asked_trip_id: Optional[str] = None        # 그때의 진행 중 여행
+    asked_list_version: Optional[int] = None   # 그때의 후보 목록 버전
 
     def copy(self) -> "TurnRecord":
         return replace(self)

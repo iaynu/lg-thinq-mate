@@ -438,6 +438,50 @@ class Basis:
     ledger: ConditionLedger
 
 
+PENDING_QUESTION_TTL_S = 60.0  # 직전 질문의 유효 시간(반영 뒤, 단조 시계)
+
+# 질문 종류별 유효 조건. proposal: proposal_id가 있고 그 변경안이 열려 있음,
+# trip: 물은 때의 여행이 지금 진행 중 여행과 같음, list: 물은 때의 후보 목록 버전이 지금과 같음.
+# 모든 질문 공통: 물은 턴이 취소되지 않았고(speaking 중 취소 포함) 반영한 지 TTL 이내.
+QUESTION_RULES: Dict[str, Tuple[str, ...]] = {
+    "approve_proposal": ("proposal", "trip"),
+    "more_candidates": ("trip", "list"),
+    "keep_attrs": ("trip", "list"),
+    "destination_choice": ("trip",),
+    "memory_scope": (),
+    "other": ("trip",),
+}
+
+
+def _valid_question(w: "Work", last: Optional[TurnRecord], trip: Optional[TripRecord],
+                    barge_in: bool = False) -> Tuple[Optional[PendingQuestion], Optional[str], bool]:
+    """가장 최근에 반영된 턴의 질문이 아직 유효하면 (질문, None, 끊김), 아니면 (None, 버린 이유, False).
+    질문이 처음부터 없으면 (None, None, False).
+
+    끊긴 질문(물은 턴이 말하는 중 취소됨)은 끊은 그 턴, 곧 barge_in=true인 지금 턴에게만 유효하다.
+    그 밖의 턴에게는 버린다. 끊김 표시는 파이프라인이 응답에 질문을 다시 실을지 정할 때 쓴다."""
+    question = last.reply.pending_question if last and last.reply else None
+    if question is None:
+        return None, None, False
+    interrupted = last.turn.state == "cancelled"
+    if interrupted and not barge_in:
+        return None, "turn_cancelled", False
+    if last.applied_at is not None and clock.monotonic() - last.applied_at > PENDING_QUESTION_TTL_S:
+        return None, "expired", False
+    rules = QUESTION_RULES.get(question.kind, ("trip",))
+    if "proposal" in rules:
+        if question.proposal_id is None:
+            return None, "no_target", False
+        asked = w.proposal(question.proposal_id)
+        if asked is None or asked.status != "open":
+            return None, "proposal_closed", False  # 화면에서 먼저 처리했거나 stale·cancelled
+    if "trip" in rules and (trip is None or last.asked_trip_id != trip.trip.id):
+        return None, "other_trip", False
+    if "list" in rules and (trip is None or last.asked_list_version != trip.trip.list_version):
+        return None, "list_changed", False
+    return question, None, interrupted
+
+
 @dataclass(frozen=True)
 class TurnContext:
     """대화 파이프라인이 턴 처리를 시작할 때 한 번의 잠금으로 읽는 값(core.turn_context).
@@ -454,6 +498,8 @@ class TurnContext:
     open_proposals: List[ChangeProposal]
     candidates: List[Candidate]
     pending_question: Optional[PendingQuestion]
+    dropped_question: Optional[str] = None  # 직전 질문을 버렸으면 그 이유(QUESTION_RULES·_valid_question)
+    question_interrupted: bool = False      # 직전 질문이 이 턴의 끼어들기로 끊긴 질문인가(이 턴에게만 유효)
 
     def understand_context(self) -> UnderstandContext:
         """M2 understand()에 넘기는 읽기 전용 스냅샷."""
@@ -729,18 +775,13 @@ class Core:
                 candidates = list(trip.candidates)
             applied = [r for r in w.turns_for_session(session_id) if r.applied_seq is not None]
             last = max(applied, key=lambda r: r.applied_seq, default=None)
-            pending = last.reply.pending_question if last and last.reply else None
-            if pending is not None and pending.proposal_id is not None:
-                # 변경안에 묶인 질문은 그 변경안이 열려 있는 동안만 유효하다(화면에서 먼저 처리됐으면 버린다).
-                asked = w.proposal(pending.proposal_id)
-                if asked is None or asked.status != "open":
-                    pending = None
+            pending, dropped, interrupted = _valid_question(w, last, trip, record.barge_in)
             return TurnContext(
                 turn=record.turn, observed=record.observed, barge_in=record.barge_in,
                 t_utterance_end=record.t_utterance_end, accepted_at=record.accepted_at,
                 trip=trip.trip if trip else None, basis=basis, open_proposals=proposals,
                 candidates=candidates,
-                pending_question=pending,
+                pending_question=pending, dropped_question=dropped, question_interrupted=interrupted,
             )
 
     def snapshot(self, trip_id: str) -> Basis:
@@ -784,6 +825,10 @@ class Core:
             record.applied = True
             record.reply = reply
             record.applied_seq = next(self._applied_seq)
+            record.applied_at = clock.monotonic()
+            asked = _active_trip(w, record.turn.session_id)  # apply가 바꾼 뒤의 여행·후보 버전
+            record.asked_trip_id = asked.trip.id if asked else None
+            record.asked_list_version = asked.trip.list_version if asked else None
             w.put_turn(record)
             _publish_turn(w, record.turn, record.turn.request_id, reply=reply)
             self._commit(w)

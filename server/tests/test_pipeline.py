@@ -554,7 +554,7 @@ def test_turn_context_carries_create_values_and_last_pending_question():
     assert ctx.observed == observed and ctx.barge_in is False and ctx.pending_question is None
     assert ctx.basis.trip_id == trip.id and ctx.basis.condition_version == 1
 
-    asked = s.PendingQuestion(question_id="q1", kind="approve_proposal")  # 변경안에 묶인 질문은 test_pipeline_approve
+    asked = s.PendingQuestion(question_id="q1", kind="other")  # 변경안에 묶인 질문은 test_pipeline_approve
     core.commit_turn("a", None, s.TurnReply(template_id="ask", text="할까요?", pending_question=asked))
     turn(core, "b")
     core.commit_turn("b", None, s.TurnReply(template_id="ok", text="네"))

@@ -63,6 +63,7 @@ S1·S2 실험이 미달하면 C-4 대체 모드(음성 감지 즉시 중단 + �
 - 승인은 대상이 어떻게 정해졌든(발화·질문의 지정 또는 열린 1개) `observed.proposal_id`가 그 대상과 같을 때만 게이트로 넘긴다. 예외 없음. 다르거나 비어 있으면 대상 ID를 넣어 다시 확인한다(재확인 뒤의 "응"도 같은 검사). 거절·보류는 이 검사를 하지 않는다.
 - 화면 의무(contracts/BRIDGE.md "본 것 보내기"): `observed.proposal_id`에 가장 최근에 보여 주거나 들려준 변경안 ID를 넣고, `speaking`의 `pending_question.proposal_id`가 있으면 그 변경안을 앞에 띄운 뒤 그 ID를 보낸다.
 - 음성 승인은 다음을 모두 만족할 때만 성립한다: 열린 변경안이 정확히 1개, 의도가 승인, 확신도가 기준 이상. 여러 개면 "어느 쪽이요?"로 되묻는다(`AMBIGUOUS_TARGET`). 침묵은 미승인이다.
+- 직전 질문은 다음을 모두 만족할 때만 유효하다: 물은 턴이 취소되지 않았고(끼어들기 턴 예외: 말하는 중 끊긴 질문은 끊은 그 barge_in 턴에게만 유효), 반영한 지 60초 이내이며, 승인 질문이면 대상(`proposal_id`)이 있고 그 변경안이 열려 있고, 같은 여행·후보 목록 버전일 것(종류별 조건은 `app/core.py` `QUESTION_RULES`). 들리는 문장과 실린 질문은 늘 같다.
 - 스피커 출력이 사용자 발화로 처리되면 안 된다. TTS 재생 중의 승인 발화는 끼어들기로 음성을 멈춘 뒤 다시 확인한다.
 
 ## 응답 지연 예산 (D-2)
@@ -105,8 +106,8 @@ python -m scripts.export_contracts             # schemas.py → contracts/ (open
 - 생성 결과는 FastAPI·pydantic 버전에 따라 달라지므로 `pyproject.toml`에 정확히 고정했다(`fastapi==0.128.1`, `pydantic==2.12.5`). 그 버전에서 만든 `contracts/`가 기준이다. 버전을 올릴 때는 `export_contracts`를 다시 실행해 `contracts/` 차이를 확인하고 같이 커밋한다. 팀원은 `pip install -e ".[dev]"`로 같은 버전을 받는다.
 - 화면이 지켜야 하는 규칙(예: `turn.state`가 `speaking`이면 `reply` 필수, 가진 것보다 낮은 version의 이벤트는 버림)은 `#` 주석이 아니라 `Field(description=...)`나 클래스 설명(독스트링)에 쓴다. 그래야 `types.ts`·`events.ts`에 나온다.
 - `schemas.py`나 API 선언을 바꾸면 `export_contracts`를 다시 실행해 `contracts/`를 같이 커밋한다. 안 하면 테스트가 실패한다. `bridge.d.ts`는 손으로 관리하며 이 명령이 건드리지 않는다.
-- `STUB_MODE`: 없음/`1`이면 모든 모듈 stub(기본), `0`이면 전부 진짜 구현, `m4,m5`처럼 적으면 그 모듈만 stub. 다른 코드는 `stubs.load("m4")`로 모듈을 가져온다.
-  진짜 구현은 `m2`(`server/nlu`)만 있다. `m3`·`m4`·`m5`·`m7`은 stub뿐이라 `0`이나 `m5`를 뺀 값으로 서버를 띄우면 시각을 읽지 못해 요청이 실패한다. 진짜 M2만 켜려면 `STUB_MODE=m3,m4,m5,m7`.
+- `STUB_MODE`: 비움=기본(진짜 구현이 있는 `m2`(`server/nlu`)만 진짜, `m3`·`m4`·`m5`·`m7`은 stub), `1`=전부 stub, `0`=전부 진짜 구현, 쉼표 목록=적은 모듈만 stub(나머지는 진짜). 다른 코드는 `stubs.load("m4")`로 모듈을 가져온다(`stubs.DEFAULT_REAL`이 기본에서 진짜로 돌리는 모듈).
+  `m3`·`m4`·`m5`·`m7`은 stub뿐이라 `0`이나 `m5`를 뺀 값으로 서버를 띄우면 시각을 읽지 못해 요청이 실패한다. 테스트는 `tests/conftest.py`가 `STUB_MODE=1`로 돌리고, 기본값을 보는 테스트만 `@pytest.mark.default_stub_mode`를 붙인다.
 
 ## 봇 역할
 

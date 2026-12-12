@@ -11,7 +11,7 @@ import stubs
 from app.errors import ApiError
 from app.main import fixed_summary
 from app.pipeline import (
-    ALREADY_DONE, ASK_WHICH, CANNOT_NOW, CLARIFY_NO_QUESTION, CLARIFY_REPEAT, CLARIFY_UNKNOWN, CONFIRM_COURSE,
+    ALREADY_DONE, ASK_WHICH, CANNOT_NOW, CLARIFY_DECISION, PRESS_CONFIRM, CLARIFY_NO_QUESTION, CLARIFY_REPEAT, CLARIFY_UNKNOWN, CONFIRM_COURSE,
     MIN_CONFIDENCE_APPROVE, MIN_CONFIDENCE_CHANGE, MIN_CONFIDENCE_READ, NOT_READY, TEMPLATE_IDS, Pipeline, Plan,
 )
 from gate_helpers import condition, fresh_core, plan
@@ -69,6 +69,14 @@ def say(core, m2=None, text="응", observed=None, barge_in=False, route=None):
     asyncio.run(Pipeline(core, m2=(lambda: m2) if m2 else (lambda: nlu), **kwargs).run(turn_id))
     last = [e for e in core.bus.history("s") if e.type == "turn.state" and e.data.turn_id == turn_id][-1]
     return last.data
+
+
+def interrupt(core, text="응", observed=None, m2=None):
+    """BRIDGE.md 예제 화면의 끼어들기 순서: 읽던 턴(가장 최근에 말한 턴)을 먼저 취소(reason=barge_in)하고
+    새 턴을 barge_in=true로 보낸다."""
+    speaking = [e.data.turn_id for e in core.bus.history("s") if e.type == "turn.state" and e.data.state == "speaking"]
+    core.cancel_turn(speaking[-1], s.TurnCancel(reason="barge_in"))
+    return say(core, m2, text=text, observed=observed, barge_in=True)
 
 
 def status(core, proposal):
@@ -140,8 +148,9 @@ def test_empty_observed_is_reconfirmed_then_approved_when_screen_updates():
     ask(core, p.id)
     reply = say(core).reply  # observed 비어 있음
     assert reply.template_id == CONFIRM_COURSE and reply.pending_question.proposal_id == p.id
-    again = say(core).reply  # 화면이 observed를 갱신하지 않으면 재확인만 반복한다
-    assert again.template_id == CONFIRM_COURSE and status(core, p) == "open"
+    again = say(core).reply  # 화면이 observed를 갱신하지 않으면 같은 대상 재확인: 문장만 바꾼다
+    assert again.template_id == PRESS_CONFIRM and again.pending_question == reply.pending_question
+    assert status(core, p) == "open"
     assert say(core, observed=seen(p)).reply.template_id == "ack.approved"  # 갱신하면 통과
     assert status(core, p) == "approved"
 
@@ -155,12 +164,12 @@ def test_reject_and_hold_need_no_observed():
     assert status(core, a) == "rejected" and status(core, b) == "open"
 
 
-def test_untargeted_question_reject_works():
-    """대상 없는 질문에 "아니": 열린 1개면 observed와 무관하게 거절이 성립한다."""
+def test_untargeted_approval_question_is_dropped_so_no_is_not_reject():
+    """대상 없는 승인 질문은 버린다(3-A). 그 뒤의 "아니"는 거절이 아니라 되묻기다(열린 1개를 보고 있어도)."""
     core, trip, [p] = world()
     ask(core, None)
-    assert say(core, text="아니").reply.template_id == "ack.rejected"
-    assert status(core, p) == "rejected"
+    assert say(core, text="아니", observed=seen(p)).reply.template_id == CLARIFY_NO_QUESTION
+    assert status(core, p) == "open"
 
 
 def test_question_a_screen_b_two_open_yes_reconfirms_a():
@@ -173,7 +182,7 @@ def test_question_a_screen_b_two_open_yes_reconfirms_a():
 
 def test_route_level_refusal_records_spoken_error():
     core, trip, [p] = world()
-    ask(core, None)
+    ask(core, p.id)
     reply = say(core, FixedM2(intent(slots={"proposal_id": "gone"})), observed=s.Observed(proposal_id="gone")).reply
     assert reply.template_id == ALREADY_DONE
     assert metric(core).payload["outcome"] == "refused" and metric(core).result == "ok"
@@ -181,11 +190,11 @@ def test_route_level_refusal_records_spoken_error():
 
 
 def test_rule1_approval_needs_observed_to_match_open_proposal():
-    """승인은 observed.proposal_id가 열린 변경안과 같을 때만 게이트로 넘긴다."""
+    """승인은 observed.proposal_id가 대상과 같을 때만 게이트로 넘긴다."""
     core, trip, [p] = world()
-    ask(core, None)
+    ask(core, p.id)
     reply = say(core, FixedM2(intent()), observed=s.Observed(proposal_id="other")).reply
-    assert reply.template_id == CONFIRM_COURSE  # 본 것과 다르다: 열린 변경안으로 다시 묻는다
+    assert reply.template_id == CONFIRM_COURSE  # 본 것과 다르다: 대상으로 다시 묻는다
     assert reply.pending_question.kind == "approve_proposal" and reply.pending_question.proposal_id == p.id
     assert status(core, p) == "open"
 
@@ -203,12 +212,16 @@ def test_rule2_voice_approval_with_one_open_proposal_goes_through_gate():
 
 
 def test_rule2_two_open_proposals_untargeted_yes_asks_which():
-    """열린 변경안이 여러 개면 대상 없는 "응"은 되묻는다(AMBIGUOUS_TARGET)."""
+    """열린 변경안이 여러 개면 대상 없는 "응"은 승인하지 않고 되묻는다. 대상 없는 승인 질문은 버리므로
+    (3-A) 질문 없는 "응"이 되고, 대상을 정할 수 없어 "어떤 말씀에 대한 답인지" 되묻는다."""
     core, trip, [a, b] = world(n_open=2)
-    question = ask(core, None)
+    ask(core, None)
     reply = say(core, observed=seen(a)).reply
-    assert reply.template_id == ASK_WHICH and reply.pending_question == question  # 질문 유지
+    assert reply.template_id == CLARIFY_NO_QUESTION and reply.pending_question is None
     assert status(core, a) == status(core, b) == "open" and itinerary_version(core, trip) == 0
+    # 질문이 없으니 확신도가 낮아도 승인 경로로 가지 않는다.
+    low = say(core, FixedM2(intent(confidence=0.5, slots={})), observed=seen(a)).reply
+    assert low.template_id == CLARIFY_NO_QUESTION
 
 
 def test_rule3_approval_during_barge_in_is_reconfirmed():
@@ -223,9 +236,10 @@ def test_rule3_approval_during_barge_in_is_reconfirmed():
 
 
 def test_rule3_reject_during_barge_in_is_not_reconfirmed():
+    """실제 화면 순서(질문 턴 취소 → barge_in 새 턴)에서도 질문 중 "아니"는 바로 거절이다."""
     core, trip, [p] = world()
     ask(core, p.id)
-    assert say(core, text="아니", observed=seen(p), barge_in=True).reply.template_id == "ack.rejected"
+    assert interrupt(core, text="아니", observed=seen(p)).reply.template_id == "ack.rejected"
     assert status(core, p) == "rejected"
 
 
@@ -235,7 +249,7 @@ def test_rule4_question_for_proposal_closed_on_screen_is_dropped():
     ask(core, p.id)
     core.decide(p.id, "touch-1", 0, "reject", "touch", "fp-touch")
     reply = say(core, observed=seen(p)).reply
-    assert reply.template_id == "clarify.no_question"
+    assert reply.template_id == ALREADY_DONE  # "모르겠어요"가 아니라 이미 처리됐다고 말한다
     assert status(core, p) == "rejected" and itinerary_version(core, trip) == 0
 
 
@@ -283,7 +297,7 @@ def test_state_change_confidence_boundary_for_reject(confidence, rejected):
     if rejected:
         assert reply.template_id == "ack.rejected" and status(core, p) == "rejected"
     else:
-        assert reply.template_id == CLARIFY_UNKNOWN and reply.pending_question == question
+        assert reply.template_id == CLARIFY_DECISION and reply.pending_question == question
         assert status(core, p) == "open"
 
 
@@ -393,9 +407,9 @@ def test_apology_after_two_stale_commits_keeps_question():
 
     # 조건 변경은 변경안을 stale로 만들어 질문도 무효가 되므로, 질문이 변경안에 묶이지 않은 경우로 본다.
     core.commit_turn(say_turn(core), None, s.TurnReply(template_id="ask", text="?",
-                                                       pending_question=question.model_copy(update={"proposal_id": None})))
+                                                       pending_question=question.model_copy(update={"kind": "other", "proposal_id": None})))
     reply = say(core, FixedM2(intent()), route=route_).reply
-    assert reply.template_id == "sorry.retry" and reply.pending_question.kind == "approve_proposal"
+    assert reply.template_id == "sorry.retry" and reply.pending_question.kind == "other"
 
 
 # --- M2 선택과 템플릿 ---------------------------------------------------------------

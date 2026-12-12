@@ -26,6 +26,10 @@ TEMPLATES = {
     "ack.approved": "알겠어요, 그렇게 진행할게요.",
     "ack.rejected": "알겠어요, 그 안은 접어 둘게요.",
     "ack.held": "알겠어요, 결정은 나중에 해요.",
+    "ask.press_confirm": "화면에서 확정을 눌러 주세요.",
+    "ask.after_question": "질문이 끝난 뒤에 말씀해 주세요.",
+    "clarify.reread_list": "목록이 바뀌었을 수 있어요. 화면의 목록을 다시 보고 번호를 말씀해 주세요.",
+    "clarify.decision": "어떻게 할지 확실히 알아듣지 못했어요. 한 번 더 말씀해 주세요.",
 }
 
 

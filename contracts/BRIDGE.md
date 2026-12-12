@@ -127,7 +127,7 @@ Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.
 - 응답 문장은 WebSocket `turn.state` 이벤트(`data.state == "speaking"`)의 `data.reply`로 온다. UI는 `reply.speak`가 `true`면 `reply.text`를 `speak(reply.text, data.turn_id)`로 읽는다.
 - 처리에 실패하면 `turn.state`의 `state`가 `failed`이고 `data.error`에 이유가 온다.
 - WebSocket은 `/v1/ws?session_id=<세션>&replay=live`로 붙는다. `replay`를 빼면 서버의 실제 이벤트가 아니라 녹화(`demo02`)가 재생되고, 녹화의 턴 ID는 화면이 만든 ID와 다르다.
-- 지금 서버는 LLM 없이 stub 대화 이해로 지연 없이 응답한다: "추천"이 들어간 발화는 진행 중 여행이 있으면 "아직 그 요청은 처리할 수 없어요.", 없으면 "먼저 여행 모드를 시작해 주세요."를 말하고, 그 밖의 발화는 "잘 못 들었어요. 다시 말씀해 주세요."를 말한다. 취소한 턴에는 오지 않는다.
+- 지금 서버는 LLM 없이 규칙 계층(`server/nlu`, 기본 설정)으로 지연 없이 응답한다: 닫힌 목록의 짧은 말("응", "아니", "여행 모드", "1번" 등)만 알아듣고, 그 밖은 "잘 못 알아들었어요. 다시 말씀해 주세요."로 되묻는다. 서버를 `STUB_MODE=1`로 띄우면 M2가 stub이라 "추천"이 들어간 발화 외에는 "잘 못 들었어요. 다시 말씀해 주세요."를 말한다. 취소한 턴에는 오지 않는다.
 - 한 세션에 진행 중 여행은 1개다. 두 번째 `POST /v1/trips`는 409 `INVALID_STATE`이고, 같은 `request_id` 재전송은 기존 여행을 돌려준다. 진행 중 여행을 조회하는 API는 아직 없다.
 - stub 모드에서는 `processing`→`speaking`이 약 3밀리초라, 처리 중 취소를 손으로 시험할 수 없다(취소는 테스트의 지연 주입으로 확인한다).
 - 접수 단계에서 알 수 있는 오류(검증 실패, 취소된 ID, `REQUEST_ID_REUSED`)는 202 대신 `ErrorResponse`로 바로 온다.
@@ -136,8 +136,10 @@ Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.
 
 - `observed.proposal_id`에는 사용자에게 가장 최근에 보여 주거나 들려준 변경안의 ID를 넣는다.
 - `speaking` 응답의 `reply.pending_question.proposal_id`가 있으면 화면은 그 변경안을 앞에 띄우고, 이후 턴의 `observed.proposal_id`에 그 ID를 넣는다.
-- 서버는 음성 승인을 `observed.proposal_id`가 승인 대상과 같을 때만 받는다. 서버를 `STUB_MODE=m3,m4,m5,m7`처럼 `m2`를 빼고 띄워 진짜 M2(`server/nlu`)를 켰을 때, UI가 위 두 규칙을 넣기 전에는 음성 승인이 "이 코스로 확정할까요?" 재확인만 반복되고, 터치 승인은 그대로 된다.
-- **음성 승인을 시험하려면 서버를 `STUB_MODE=m3,m4,m5,m7`로 띄워야 한다.** 기본 설정(`STUB_MODE`를 비우거나 `1`)에서는 M2가 stub이라 "응"·"아니"가 "잘 못 들었어요. 다시 말씀해 주세요."로 끝나고 음성 승인 경로가 동작하지 않는다.
+- `observed.list_version`에는 사용자에게 가장 최근에 보여 주거나 읽어 준 후보 목록의 `list_version`을, `observed.condition_version`에는 화면이 가진 조건 원장의 `version`을 넣는다(`candidates.ready`·`condition.updated`·`RecommendResponse`에서 받은 값).
+- 서버는 음성 승인을 `observed.proposal_id`가 승인 대상과 같을 때만 받는다. UI가 위 규칙을 넣기 전에는 음성 승인이 "이 코스로 확정할까요?" 재확인("화면에서 확정을 눌러 주세요"로 바뀜)만 반복되고, 터치 승인은 그대로 된다.
+- 번호 선택("1번")은 `observed.list_version`이 지금 후보 목록 버전과 같을 때만 받는다. UI가 `list_version`을 채우기 전에는 번호 선택이 "목록이 바뀌었을 수 있어요. 화면의 목록을 다시 보고 번호를 말씀해 주세요." 응답만 반복한다.
+- 음성 승인은 기본 설정(`STUB_MODE` 비움, 진짜 M2)에서 동작한다. `STUB_MODE=1`이면 M2가 stub이라 "응"·"아니"가 "잘 못 들었어요"로 끝난다.
 
 ## 이벤트 순서도
 
