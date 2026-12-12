@@ -106,7 +106,7 @@ python -m scripts.export_contracts             # schemas.py → contracts/ (open
 - 화면이 지켜야 하는 규칙(예: `turn.state`가 `speaking`이면 `reply` 필수, 가진 것보다 낮은 version의 이벤트는 버림)은 `#` 주석이 아니라 `Field(description=...)`나 클래스 설명(독스트링)에 쓴다. 그래야 `types.ts`·`events.ts`에 나온다.
 - `schemas.py`나 API 선언을 바꾸면 `export_contracts`를 다시 실행해 `contracts/`를 같이 커밋한다. 안 하면 테스트가 실패한다. `bridge.d.ts`는 손으로 관리하며 이 명령이 건드리지 않는다.
 - `STUB_MODE`: 없음/`1`이면 모든 모듈 stub(기본), `0`이면 전부 진짜 구현, `m4,m5`처럼 적으면 그 모듈만 stub. 다른 코드는 `stubs.load("m4")`로 모듈을 가져온다.
-  진짜 구현은 아직 하나도 없어서 지금은 `0`이나 `m5`를 뺀 값으로 서버를 띄우면 시각을 읽지 못해 요청이 실패한다.
+  진짜 구현은 `m2`(`server/nlu`)만 있다. `m3`·`m4`·`m5`·`m7`은 stub뿐이라 `0`이나 `m5`를 뺀 값으로 서버를 띄우면 시각을 읽지 못해 요청이 실패한다. 진짜 M2만 켜려면 `STUB_MODE=m3,m4,m5,m7`.
 
 ## 봇 역할
 

@@ -136,7 +136,8 @@ Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.
 
 - `observed.proposal_id`에는 사용자에게 가장 최근에 보여 주거나 들려준 변경안의 ID를 넣는다.
 - `speaking` 응답의 `reply.pending_question.proposal_id`가 있으면 화면은 그 변경안을 앞에 띄우고, 이후 턴의 `observed.proposal_id`에 그 ID를 넣는다.
-- 서버는 음성 승인을 `observed.proposal_id`가 승인 대상과 같을 때만 받는다. UI가 위 두 규칙을 넣기 전에는 음성 승인이 "이 코스로 확정할까요?" 재확인만 반복되고, 터치 승인은 그대로 된다.
+- 서버는 음성 승인을 `observed.proposal_id`가 승인 대상과 같을 때만 받는다. 서버를 `STUB_MODE=m3,m4,m5,m7`처럼 `m2`를 빼고 띄워 진짜 M2(`server/nlu`)를 켰을 때, UI가 위 두 규칙을 넣기 전에는 음성 승인이 "이 코스로 확정할까요?" 재확인만 반복되고, 터치 승인은 그대로 된다.
+- **음성 승인을 시험하려면 서버를 `STUB_MODE=m3,m4,m5,m7`로 띄워야 한다.** 기본 설정(`STUB_MODE`를 비우거나 `1`)에서는 M2가 stub이라 "응"·"아니"가 "잘 못 들었어요. 다시 말씀해 주세요."로 끝나고 음성 승인 경로가 동작하지 않는다.
 
 ## 이벤트 순서도
 

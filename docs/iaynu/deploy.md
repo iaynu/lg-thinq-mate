@@ -22,7 +22,7 @@ python -m uvicorn app.main:app --reload  # 개발 중 자동 재시작(워커 1�
 |---|---|---|
 | `HOST` | `127.0.0.1` | `scripts.serve`가 묶는 주소. `.env.example`에는 적지 않았다. 컨테이너 이미지는 `0.0.0.0`으로 정해 둔다 |
 | `PORT` | `8000` | `scripts.serve`가 여는 포트 |
-| `STUB_MODE` | 비움(=전부 stub) | `0`=전부 진짜 구현, `m4,m5`처럼 쓰면 그 모듈만 stub. 진짜 구현이 아직 없어 지금은 비우거나 `1` |
+| `STUB_MODE` | 비움(=전부 stub) | 쉼표 목록에 적은 모듈만 stub이고 **뺀 모듈은 진짜 구현**을 쓴다. `0`=전부 진짜 구현. 지금 진짜 구현이 있는 것은 `m2`(`server/nlu`) 하나뿐이고 `m3`·`m4`·`m5`·`m7`은 stub만 있다. 음성 승인("응/아니/나중에")을 시험하려면 `STUB_MODE=m3,m4,m5,m7`. 기본값에서는 M2도 stub이라 음성 승인이 동작하지 않는다. `0`은 진짜 구현이 없는 모듈 때문에 요청이 실패한다 |
 | `CORS_ALLOW_ORIGINS` | 비움 | `localhost`·`127.0.0.1`(포트 무관)은 항상 허용. 배포한 화면 출처를 쉼표로 더한다(예: `https://travel.example.com`). 끝의 `/`는 무시 |
 | `TRAVEL_MATE_FIXTURES` | 비움 | REST 고정 데이터·WS 녹화 폴더. 비우면 wheel에 든 `app/fixtures_data` 또는 저장소 `fixtures/` |
 
