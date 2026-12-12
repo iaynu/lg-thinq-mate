@@ -1,0 +1,195 @@
+# JS 브리지 (M1) 사용 안내
+
+화면(UI)이 음성 입출력을 쓰는 방법이다. 타입은 `bridge.d.ts`, 브라우저 개발용 구현은 `fake-bridge.js`.
+Android 셸은 아직 없다. 나중에 같은 모양의 `window.mateBridge`를 주입한다.
+
+## 함수와 이벤트
+
+| 함수 | 하는 일 |
+|---|---|
+| `startListening()` / `stopListening()` | 마이크 듣기 시작·중지 |
+| `speak(text, turn_id)` | 읽어 주기. 재생 중이면 이전 것을 `tts_stopped`로 멈추고 새로 읽는다 |
+| `cancelSpeech()` | 재생 중지. 재생 중이 아니면 아무 일도 없다 |
+| `pickVideo()` | 영상 파일 선택. `Promise<PickedVideo \| null>` |
+
+이벤트는 `window`의 `mate:bridge` 하나로 오고 `detail.name`으로 구분한다. `detail`은 `server/schemas.py`의 `BridgeEvent`와 같아서 그대로 모아 `DeviceLogBatch.events`에 넣을 수 있다.
+
+| name | `t_device` 외 필드 |
+|---|---|
+| `mate:wake` | 없음 |
+| `stt_partial` | `text` |
+| `stt_final` | `text`, `t_speech_end` |
+| `speech_start` | `t_speech_start` |
+| `tts_done` | `turn_id` (끝까지 읽음) |
+| `tts_stopped` | `turn_id`, `t_stopped` (중간에 멈춤) |
+| `error` | `error_code`, 있으면 `turn_id` |
+
+## 사용 예시
+
+화면이 들고 있을 상태는 네 가지다.
+
+| 값 | 뜻 | 비우는 때 |
+|---|---|---|
+| `currentTurnId` | 처리 중이거나 응답을 읽는 중인 내 턴 | `tts_done`, 취소, `failed`, 읽지 않는 응답(`speak: false`) |
+| `pendingTurnId` | 아직 `speaking`을 받지 못한 직전 턴. 새 턴의 `supersedes`에 반드시 넣는다 | `speaking`, `failed`, 서버의 `cancelled` |
+| `playing` | 지금 읽는 중인가 | `tts_done`, 화면이 `cancelSpeech()`를 부를 때 |
+| `bargeIn` | 이번 발화가 읽는 중에 시작됐는가. 새 턴의 `barge_in` | 새 턴을 보낸 뒤 |
+
+```html
+<script src="fake-bridge.js"></script>
+<script>
+  const API = "http://127.0.0.1:8000";
+  const sessionId = crypto.randomUUID();
+  let currentTurnId = null;
+  let pendingTurnId = null;
+  let playing = false;
+  let bargeIn = false;
+
+  const post = (path, body) =>
+    fetch(API + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  window.addEventListener("mate:bridge", (e) => {
+    const event = e.detail;
+    if (event.name === "speech_start") {
+      bargeIn = playing; // tts_stopped가 먼저 와도 playing은 그대로다
+      playing = false;
+      if (currentTurnId) {
+        // 소리는 이미 단말이 멈췄다. 서버 턴만 취소한다.
+        post(`/v1/turns/${currentTurnId}/cancel`, {
+          reason: bargeIn ? "barge_in" : "new_request",
+          t_speech_start: event.t_speech_start,
+        });
+        currentTurnId = null; // pendingTurnId는 남긴다: 새 턴의 supersedes에 넣는다
+      }
+    }
+    if (event.name === "tts_done" && event.turn_id === currentTurnId) {
+      playing = false;
+      currentTurnId = null; // 다 읽은 턴은 취소하지 않는다
+    }
+    if (event.name === "stt_final") {
+      const turnId = crypto.randomUUID();
+      // POST의 답은 202 + Turn(접수 확인)뿐이다. 응답 문장은 아래 WS로 온다.
+      post("/v1/turns", {
+        id: turnId,
+        session_id: sessionId,
+        request_id: crypto.randomUUID(),
+        supersedes: pendingTurnId,
+        barge_in: bargeIn,
+        input_mode: "voice",
+        text: event.text,
+      });
+      currentTurnId = pendingTurnId = turnId;
+      bargeIn = false;
+    }
+  });
+
+  // replay=live를 빼면 서버의 실제 이벤트가 아니라 녹화가 재생된다.
+  const ws = new WebSocket(`ws://127.0.0.1:8000/v1/ws?session_id=${sessionId}&replay=live`);
+  ws.onmessage = (message) => {
+    const event = JSON.parse(message.data);
+    if (event.type !== "turn.state") return;
+    const { turn_id, state, reply } = event.data;
+    if (state !== "processing" && turn_id === pendingTurnId) pendingTurnId = null;
+    if (turn_id !== currentTurnId) return; // 취소했거나 지난 턴의 늦은 결과는 버린다
+    if (state === "speaking" && reply.speak) {
+      playing = true;
+      mateBridge.speak(reply.text, turn_id);
+    } else if (state !== "processing") {
+      currentTurnId = null;
+    }
+  };
+
+  // 서버는 WS를 구독하기 전에 발행한 이벤트를 보내 주지 않으므로, 연결이 열린 뒤에 듣기를 시작한다.
+  ws.onopen = () => mateBridge.startListening();
+</script>
+```
+
+턴 취소는 `speech_start`에서 한다. `tts_stopped`는 `cancelSpeech()`나 `speak()`로도 오므로 끼어들기 신호로 쓰지 않는다.
+`TurnCreate.barge_in`은 "발화 시작 때 재생 중이었는가"다. 서버는 `supersedes`가 빠지면 이전 턴을 취소하지 않는다.
+터치로 `cancelSpeech()`를 부를 때는 화면이 `playing`을 `false`로 바꾼다.
+
+## 응답 문장 받기 (계약 1.1)
+
+- `POST /v1/turns`는 202 + `Turn`만 돌려준다. 접수 확인일 뿐이고 응답 문장은 들어 있지 않다.
+- 응답 문장은 WebSocket `turn.state` 이벤트(`data.state == "speaking"`)의 `data.reply`로 온다. UI는 `reply.speak`가 `true`면 `reply.text`를 `speak(reply.text, data.turn_id)`로 읽는다.
+- 처리에 실패하면 `turn.state`의 `state`가 `failed`이고 `data.error`에 이유가 온다.
+- WebSocket은 `/v1/ws?session_id=<세션>&replay=live`로 붙는다. `replay`를 빼면 서버의 실제 이벤트가 아니라 녹화(`demo02`)가 재생되고, 녹화의 턴 ID는 화면이 만든 ID와 다르다.
+- 지금 서버는 대화 이해가 연결되지 않아, 접수한 턴에 0.5초 뒤 고정 문장("예시 응답입니다.")을 보낸다. 그사이 취소한 턴에는 오지 않는다.
+- 접수 단계에서 알 수 있는 오류(검증 실패, 취소된 ID, `REQUEST_ID_REUSED`)는 202 대신 `ErrorResponse`로 바로 온다.
+
+## 이벤트 순서도
+
+보통 흐름:
+
+```mermaid
+sequenceDiagram
+  participant U as 사용자
+  participant B as 브리지(M1)
+  participant UI as 화면
+  participant S as 서버(M6)
+  UI->>B: startListening()
+  U->>B: 말하기
+  B-->>UI: speech_start
+  B-->>UI: stt_partial (0번 이상)
+  B-->>UI: stt_final
+  UI->>S: POST /v1/turns
+  S-->>UI: 202 + Turn (접수 확인)
+  S-->>UI: WS turn.state (processing)
+  S-->>UI: WS turn.state (speaking, reply)
+  UI->>B: speak(reply.text, turn_id)
+  B-->>UI: tts_done
+```
+
+끼어들기(K-03, 순서 고정):
+
+```mermaid
+sequenceDiagram
+  participant U as 사용자
+  participant B as 브리지(M1)
+  participant UI as 화면
+  participant S as 서버(M6)
+  S-->>UI: WS turn.state (turn-1, speaking, reply)
+  UI->>B: speak(reply.text, turn-1)
+  U->>B: 재생 중에 말하기
+  Note over B: 서버를 기다리지 않고 재생 중지
+  B-->>UI: tts_stopped (turn-1, t_stopped)
+  B-->>UI: speech_start (t_speech_start)
+  UI->>S: POST /v1/turns/turn-1/cancel
+  S->>S: cancelled 표시, 늦은 결과 버림
+  B-->>UI: stt_partial (0번 이상)
+  B-->>UI: stt_final
+  UI->>S: POST /v1/turns (새 턴, supersedes·barge_in)
+  S-->>UI: 202 + Turn (접수 확인)
+  S-->>UI: WS turn.state (새 턴, speaking, reply)
+  UI->>B: speak(reply.text, 새 턴 ID)
+```
+
+## 가짜 브리지로 확인하기
+
+`fake-bridge.js`를 넣은 페이지의 콘솔에서 쓴다.
+
+```js
+addEventListener("mate:bridge", (e) => console.log(e.detail.name, e.detail));
+mateBridge.speak("이 문장은 재생 시간이 몇 초 정도 걸리는 긴 안내 문장입니다", "turn-1");
+fakeBridge.say("아니 카페 말고 전시로"); // 재생 중 입력 → tts_stopped, speech_start, stt_partial, stt_final
+fakeBridge.wake();                      // mate:wake
+fakeBridge.fail("MIC_DENIED");          // error
+```
+
+- 재생 시간은 글자당 150ms다.
+- 가짜 `pickVideo()`는 브라우저 제한 때문에 버튼 클릭 같은 사용자 동작 안에서 불러야 파일 창이 열린다.
+- `say()`는 듣는 중이거나 재생 중일 때만 받는다. 아니면 `false`.
+- 이미 `window.mateBridge`가 있으면(Android) 가짜는 설치되지 않는다.
+- 자동 테스트: `node --test contracts/fake-bridge.test.js`
+
+가짜와 실제의 차이: 음성 인식·반향 제거·지연이 없다. 끼어들기 p95는 실제 단말에서만 잴 수 있다.
+
+## 확인 필요
+
+- `pickVideo()`의 반환 모양과 업로드 주체·API
+- `error_code` 목록
+- `stt_final` 뒤에도 계속 듣는지(가짜는 `stopListening()` 전까지 계속 듣는다)

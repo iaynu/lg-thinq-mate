@@ -1,0 +1,154 @@
+"""M6 상태 저장소. 상태(여행·조건 원장·후보 목록 버전·일정·변경안·턴·멱등 기록)는 M6만 가진다(통합 규칙 3).
+
+`Store`는 저장소 인터페이스이고 `MemoryStore`가 지금 쓰는 메모리 구현이다.
+DB로 바꿀 때는 `Store`를 구현하고 `transaction()`을 DB 트랜잭션(행 잠금)으로 만든다.
+게이트·턴 로직(app/core.py)은 읽기·검사·쓰기를 모두 `transaction()` 안에서 하므로
+같은 자원에 대한 요청이 겹쳐도 검사와 쓰기 사이에 다른 요청이 끼어들지 않는다.
+쓰기는 app/core.py의 Work에 모았다가 검사가 모두 끝난 뒤에만 여기로 옮긴다(일부만 남지 않는다).
+잠금은 프로세스 하나 안에서만 통한다. 서버는 워커 1개로 띄운다.
+"""
+
+from abc import ABC, abstractmethod
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from threading import RLock
+from typing import Any, Dict, Iterator, List, Optional
+
+from schemas import Candidate, ChangeProposal, ConditionLedger, Itinerary, Trip, Turn
+
+
+@dataclass
+class TripRecord:
+    trip: Trip
+    ledger: ConditionLedger
+    candidates: List[Candidate] = field(default_factory=list)  # 최신 후보 목록(list_version)
+    itineraries: Dict[int, Itinerary] = field(default_factory=dict)  # 확정 버전 → 확정 일정
+
+    def copy(self) -> "TripRecord":
+        return TripRecord(self.trip, self.ledger, list(self.candidates), dict(self.itineraries))
+
+
+@dataclass
+class TurnRecord:
+    turn: Turn
+    cancel_reason: Optional[str] = None
+    applied: bool = False  # 결과를 반영했는지. 반영 뒤의 취소는 음성만 멈춘 것이다
+
+    def copy(self) -> "TurnRecord":
+        return TurnRecord(self.turn, self.cancel_reason, self.applied)
+
+
+@dataclass
+class Idempotent:
+    """한 번 처리한 요청. 같은 키·같은 지문이면 `result`를 그대로 돌려준다."""
+
+    fingerprint: str
+    result: Any
+
+
+class Store(ABC):
+    @abstractmethod
+    def transaction(self): ...
+
+    # 여행
+    @abstractmethod
+    def get_trip(self, trip_id: str) -> Optional[TripRecord]: ...
+
+    @abstractmethod
+    def put_trip(self, record: TripRecord) -> None: ...
+
+    # 변경안
+    @abstractmethod
+    def get_proposal(self, proposal_id: str) -> Optional[ChangeProposal]: ...
+
+    @abstractmethod
+    def put_proposal(self, proposal: ChangeProposal) -> None: ...
+
+    @abstractmethod
+    def proposals_for_trip(self, trip_id: str) -> List[ChangeProposal]: ...
+
+    @abstractmethod
+    def proposals_created_by(self, request_id: str) -> List[ChangeProposal]: ...
+
+    # 턴
+    @abstractmethod
+    def get_turn(self, turn_id: str) -> Optional[TurnRecord]: ...
+
+    @abstractmethod
+    def put_turn(self, record: TurnRecord) -> None: ...
+
+    @abstractmethod
+    def turns_for_session(self, session_id: str) -> List[TurnRecord]: ...
+
+    @abstractmethod
+    def tombstone_turn(self, turn_id: str, reason: str) -> None:
+        """생성 요청보다 먼저 취소된 턴 ID. 뒤늦은 생성 요청을 TURN_CANCELLED로 거절할 때 본다."""
+
+    @abstractmethod
+    def turn_tombstone(self, turn_id: str) -> Optional[str]: ...
+
+    # 멱등 기록. 키 공간: "request:<request_id>", "decision:<proposal_id>"
+    @abstractmethod
+    def get_idempotent(self, key: str) -> Optional[Idempotent]: ...
+
+    @abstractmethod
+    def put_idempotent(self, key: str, record: Idempotent) -> None: ...
+
+
+class MemoryStore(Store):
+    """프로세스 메모리 구현. 서버를 다시 시작하면 비워진다."""
+
+    def __init__(self) -> None:
+        self._lock = RLock()
+        self.clear()
+
+    def clear(self) -> None:
+        self._trips: Dict[str, TripRecord] = {}
+        self._proposals: Dict[str, ChangeProposal] = {}
+        self._turns: Dict[str, TurnRecord] = {}
+        self._tombstones: Dict[str, str] = {}
+        self._idempotent: Dict[str, Idempotent] = {}
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        with self._lock:
+            yield
+
+    def get_trip(self, trip_id):
+        return self._trips.get(trip_id)
+
+    def put_trip(self, record):
+        self._trips[record.trip.id] = record
+
+    def get_proposal(self, proposal_id):
+        return self._proposals.get(proposal_id)
+
+    def put_proposal(self, proposal):
+        self._proposals[proposal.id] = proposal
+
+    def proposals_for_trip(self, trip_id):
+        return [p for p in self._proposals.values() if p.trip_id == trip_id]
+
+    def proposals_created_by(self, request_id):
+        return [p for p in self._proposals.values() if p.created_by_request_id == request_id]
+
+    def get_turn(self, turn_id):
+        return self._turns.get(turn_id)
+
+    def put_turn(self, record):
+        self._turns[record.turn.id] = record
+
+    def turns_for_session(self, session_id):
+        return [r for r in self._turns.values() if r.turn.session_id == session_id]
+
+    def tombstone_turn(self, turn_id, reason):
+        self._tombstones.setdefault(turn_id, reason)
+
+    def turn_tombstone(self, turn_id):
+        return self._tombstones.get(turn_id)
+
+    def get_idempotent(self, key):
+        return self._idempotent.get(key)
+
+    def put_idempotent(self, key, record):
+        self._idempotent[key] = record

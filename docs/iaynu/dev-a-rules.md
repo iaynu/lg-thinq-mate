@@ -41,7 +41,7 @@ docs/
 5. 시각은 M5의 `clock.now()`만 쓴다. `datetime.now()`를 직접 쓰지 않는다. 판단마다 `basis_clock`(sim/real)을 기록한다.
 6. 실패는 `schemas.ErrorCode`로만 돌려준다.
 7. `base_version`은 조건 원장·후보 목록·일정 버전에 근거해 내용을 바꾸는 요청(`ConditionPatch`, `RecommendRequest`, `ItineraryCreate`, `ItineraryApprove`, `ProposalDecision`, `RevertRequest`)에만 필요하다(`ItineraryCreate`는 `list_version`이 그 역할). 현재 버전과 다르면 `STALE_VERSION`. 그 밖은 `request_id` 멱등이다. 같은 `request_id`/`proposal_id`는 1회만 처리하고 같은 결과를 돌려준다.
-8. 요청마다 `request_id`와 `supersedes`를 둔다. 끼어들기·새 요청이 오면 이전 턴을 `cancelled`로 표시하고, 늦게 도착한 이전 결과는 버린다. 늦은 응답이 최신 상태를 덮어쓰면 안 된다.
+8. 요청마다 `request_id`와 `supersedes`를 둔다. `supersedes`나 취소 요청으로 지목된 턴을 `cancelled`로 표시하고, 늦게 도착한 그 턴의 결과는 버린다. 늦은 응답이 최신 상태를 덮어쓰면 안 된다. 서버는 도착 순서로 최신을 가정하지 않으므로, 아직 `speaking`을 받지 못한 직전 턴이 있으면 클라이언트가 그 ID를 `supersedes`에 반드시 넣는다. 이미 결과를 반영한(`speaking`) 턴의 취소는 음성만 멈춘 것이고 반영된 변경안은 닫지 않는다.
 9. 외부 API(장소·경로·날씨)는 B의 `providers/`로만 부른다. 외부 결과는 저장하지 않고 `place_id`만 저장한다.
 10. 영상 자막·OCR·설명 같은 외부 텍스트는 데이터로만 다룬다. 프롬프트의 지시문과 분리하고, 출력은 정해진 JSON 모양만 받는다.
 11. 모든 모듈은 1일차에 같은 시그니처의 stub과 계약 테스트를 함께 낸다. stub은 지우지 않는다.
@@ -75,14 +75,28 @@ S1·S2 실험이 미달하면 C-4 대체 모드(음성 감지 즉시 중단 + �
 - 골든 시나리오(DEMO-02 축약, 찜 0개 DEMO-04)를 깨는 변경은 머지하지 않는다.
 - 브랜치·커밋·PR·리뷰는 저장소 루트의 `AGENTS.md`(팀 규칙)를 따른다. 커밋·PR에는 관련 FR/K/C 번호를 적는다.
 
-## 명령어 (1일차 세팅 후 실제 값으로 갱신)
+## 명령어
+
+Python 3.9 이상. 저장소 루트에서 시작한다.
 
 ```bash
-cd server && pip install -e .[dev]          # 의존성
-uvicorn app.main:app --reload               # 서버 실행
-pytest                                      # 테스트
-python -m scripts.export_contracts          # schemas.py → contracts/ 자동 생성
+cd server
+python -m venv .venv
+source .venv/Scripts/activate                  # Windows Git Bash (PowerShell: .venv\Scripts\Activate.ps1, macOS·Linux: .venv/bin/activate)
+python -m pip install --upgrade pip            # Python 3.9 기본 pip은 editable 설치에 실패한다
+python -m pip install -e ".[dev]"              # 의존성
+python -m uvicorn app.main:app --reload        # 서버 실행 (http://127.0.0.1:8000, API 문서 /docs). 워커는 1개만(--workers 금지)
+python -m pytest                               # 테스트
+python -m scripts.export_contracts             # schemas.py → contracts/ (openapi.json, types.ts, events.ts)
 ```
+
+- 서버는 워커 1개로만 띄운다(개발·배포 모두). 상태(여행·변경안·턴·멱등 기록)가 프로세스 메모리에 있고 승인 게이트의 잠금도 프로세스 하나 안에서만 통한다. 시뮬레이션 런타임도 M6 프로세스 안 단일 인스턴스다(K-01).
+- REST는 `/v1/...`이고 지금은 `fixtures/api/stub_data.json`의 고정 데이터를 돌려준다.
+- WS: `ws://127.0.0.1:8000/v1/ws?session_id=<세션>` 이 `fixtures/ws/demo02.jsonl`을 재생한다. `replay=<파일 이름>`, `interval_ms=<간격>`을 줄 수 있다. `replay=live`면 녹화 대신 서버가 실제로 발행하는 이벤트를 보낸다.
+- `POST /v1/turns`로 접수한 턴은 대화 파이프라인 연결 전까지 0.5초 뒤 고정 응답(`turn.state` `speaking`)을 받는다. 그사이 취소하면 오지 않는다.
+- `schemas.py`나 API 선언을 바꾸면 `export_contracts`를 다시 실행해 `contracts/`를 같이 커밋한다. 안 하면 테스트가 실패한다. `bridge.d.ts`는 손으로 관리하며 이 명령이 건드리지 않는다.
+- `STUB_MODE`: 없음/`1`이면 모든 모듈 stub(기본), `0`이면 전부 진짜 구현, `m4,m5`처럼 적으면 그 모듈만 stub. 다른 코드는 `stubs.load("m4")`로 모듈을 가져온다.
+  진짜 구현은 아직 하나도 없어서 지금은 `0`이나 `m5`를 뺀 값으로 서버를 띄우면 시각을 읽지 못해 요청이 실패한다.
 
 ## 봇 역할
 

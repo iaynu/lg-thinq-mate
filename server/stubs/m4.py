@@ -1,0 +1,41 @@
+"""M4 추천·조건 판정 stub (개발 C). 순수 함수이며 저장하지 않는다."""
+
+from typing import Any, Dict, List, Union
+
+from app.fixtures import load
+from schemas import (
+    Candidate,
+    ConditionCheck,
+    ConditionLedger,
+    ExtractedPlace,
+    Itinerary,
+    MemoryItem,
+    RecommendResponse,
+)
+
+
+def _candidates() -> List[Candidate]:
+    return load("recommend", RecommendResponse).candidates
+
+
+def recommend(
+    snapshot: ConditionLedger, saved: List[ExtractedPlace], prefs: List[MemoryItem]
+) -> List[Candidate]:
+    """최대 5개. list_version은 M6가 매긴다."""
+    return _candidates()
+
+
+def check(
+    target: Union[Candidate, Itinerary], snapshot: ConditionLedger
+) -> List[ConditionCheck]:
+    # TBD(개발 C): target 타입. M5가 코스 조건 판정에 재사용한다.
+    return load("recommend", RecommendResponse).candidates[0].checks
+
+
+def similar(place: ExtractedPlace, keep_attrs: List[str]) -> List[Candidate]:
+    return [c for c in _candidates() if c.origin == "similar_to"]
+
+
+def should_suggest(state: Dict[str, Any]) -> bool:
+    # TBD(개발 C): state의 모양.
+    return False

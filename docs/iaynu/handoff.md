@@ -5,12 +5,12 @@
 - `main`: PR #2(개발 A 파트 설정과 스키마 v1 초안) 병합됨
 - PR #3(`feat/iaynu/schema-v1-1`, 계약 1.1.0-draft): 리뷰 대기
 - 로컬 브랜치(원격에 없음)
-  - `feat/iaynu/core-server`: M6 서버 뼈대와 계약 테스트
-  - `feat/iaynu/module-stubs`: 위 뼈대 위에 모듈 stub과 계약 자동 생성
-  - `feat/iaynu/approval-gate`: core-server의 뼈대 커밋에서 시작. 승인 게이트·턴 취소 작업용
+  - `feat/iaynu/day1-integration`: `core-server`, `module-stubs`, `approval-gate`를 합쳐 둔 곳. `voice-bridge` 병합과 1일차 공유 전 수정 6건은 아직 커밋 전
+  - `feat/iaynu/voice-bridge`: M1 JS 브리지 계약과 가짜 브리지
 - `docs/iaynu/dev-a-rules.md`: A 파트 전용 규칙
 - `docs/iaynu/day1-prompts.md`: 1일차 지시문 ①~⑥
 - `docs/iaynu/schema-v1-review.md`: Fable 검토 결과
+- `docs/iaynu/day1-final-review.md`: 1일차 공유 전 검토 결과(내일 할 것, 팀원에게 확인할 질문)
 - `docs/iaynu/schema-v1.1-recommendation.md`, `contract-v1.1-notes.md`: 1.1 권장안과 서버 작업자용 메모
 
 ## 1.1에 들어간 것
@@ -29,11 +29,20 @@
 
 ## 남은 일 (순서대로)
 
-1. PR #3 병합 → core-server PR
-2. 0일차 회의: 0일차 질문 확인, 승인 게이트에 `condition_version` 확인이 추가된 것(개정안 4-5와 다름) 공유
-3. 팀 공유 전 검토
-4. 팀 답을 받아 TBD 반영
-5. S1(끼어들기)·S2(호출어) 실기기 실험
+1. 1일차 수정 커밋(사용자 확인 뒤) → push·PR
+2. PR #3 병합
+3. 팀 공지(아래 알려진 한계 포함)
+4. 0일차 회의: 0일차 질문 확인, 승인 게이트에 `condition_version` 확인이 추가된 것(개정안 4-5와 다름) 공유
+5. 팀 답을 받아 TBD 반영
+6. S1(끼어들기)·S2(호출어) 실기기 실험
+
+## 공지문에 넣을 알려진 한계
+
+- 음성 턴의 응답은 0.5초 뒤 오는 고정 문장이다. 발화 내용을 이해하지 않는다.
+- 추천·코스·되돌리기 응답은 stub을 거치지 않는다. `STUB_MODE`를 바꿔도 API 결과는 바뀌지 않는다(바뀌는 것은 시각뿐).
+- 되돌리기안은 옛 일정의 검사 결과를 그대로 싣는다. 조건이 바뀐 뒤에도 위반 0건으로 승인된다. M5 연결 때 해소된다.
+- 상황 주입, 종료 요약, 영상·장소·기억·지표 요약은 고정 응답이다.
+- 화면을 새로 고치면 현재 상태를 다시 읽을 API가 없다.
 
 ## 주의
 
