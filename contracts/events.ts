@@ -1,5 +1,5 @@
 // 자동 생성: server/ 에서 `python -m scripts.export_contracts`. 손으로 고치지 않는다.
-// contract_version: 1.1.0-draft
+// contract_version: 1.2.0-draft
 
 export interface Candidate {
   id: string;
@@ -23,6 +23,7 @@ export interface CandidatesReadyData {
 
 export interface CandidatesReadyEvent {
   session_id: string;
+  /** 재연결 시 누락 복구용 순번. 발행 순서일 뿐 계산의 최신 여부는 아니다. 최신 여부는 자원의 version으로 판단한다. */
   seq: number;
   request_id?: string | null;
   contract_version?: string;
@@ -67,12 +68,14 @@ export interface ConditionLedger {
 }
 
 export interface ConditionUpdatedData {
+  /** trip_id, version 포함. 부분 갱신이 아니라 통째로 바꿔 끼운다. 가진 version보다 낮으면 버린다. */
   ledger: ConditionLedger;
   changed_keys: string[];
 }
 
 export interface ConditionUpdatedEvent {
   session_id: string;
+  /** 재연결 시 누락 복구용 순번. 발행 순서일 뿐 계산의 최신 여부는 아니다. 최신 여부는 자원의 version으로 판단한다. */
   seq: number;
   request_id?: string | null;
   contract_version?: string;
@@ -86,6 +89,7 @@ export interface ContentJobData {
 
 export interface ContentJobEvent {
   session_id: string;
+  /** 재연결 시 누락 복구용 순번. 발행 순서일 뿐 계산의 최신 여부는 아니다. 최신 여부는 자원의 version으로 판단한다. */
   seq: number;
   request_id?: string | null;
   contract_version?: string;
@@ -122,11 +126,13 @@ export interface Itinerary {
 
 export interface ItineraryUpdatedData {
   trip_id: string;
+  /** id, version, condition_version 포함. 가진 일정 version보다 낮으면 버린다. */
   itinerary: Itinerary;
 }
 
 export interface ItineraryUpdatedEvent {
   session_id: string;
+  /** 재연결 시 누락 복구용 순번. 발행 순서일 뿐 계산의 최신 여부는 아니다. 최신 여부는 자원의 version으로 판단한다. */
   seq: number;
   request_id?: string | null;
   contract_version?: string;
@@ -155,6 +161,7 @@ export interface ProposalOpenData {
 
 export interface ProposalOpenEvent {
   session_id: string;
+  /** 재연결 시 누락 복구용 순번. 발행 순서일 뿐 계산의 최신 여부는 아니다. 최신 여부는 자원의 version으로 판단한다. */
   seq: number;
   request_id?: string | null;
   contract_version?: string;
@@ -166,12 +173,14 @@ export interface ProposalResolvedData {
   trip_id: string;
   proposal_id: string;
   status: "approved" | "rejected" | "stale" | "cancelled";
+  /** status == approved이면 새 확정 일정 버전. 이 버전보다 낮은 일정 이벤트는 버린다. */
   itinerary_version?: number | null;
   input_mode?: "voice" | "touch" | "text" | null;
 }
 
 export interface ProposalResolvedEvent {
   session_id: string;
+  /** 재연결 시 누락 복구용 순번. 발행 순서일 뿐 계산의 최신 여부는 아니다. 최신 여부는 자원의 version으로 판단한다. */
   seq: number;
   request_id?: string | null;
   contract_version?: string;
@@ -198,6 +207,7 @@ export interface SituationDetectedData {
 
 export interface SituationDetectedEvent {
   session_id: string;
+  /** 재연결 시 누락 복구용 순번. 발행 순서일 뿐 계산의 최신 여부는 아니다. 최신 여부는 자원의 version으로 판단한다. */
   seq: number;
   request_id?: string | null;
   contract_version?: string;
@@ -240,16 +250,23 @@ export interface TurnReply {
 }
 
 /** 서버가 보내는 상태는 processing → speaking | failed | cancelled.
- * listening·done은 단말만 안다. TBD(0일차): UI-1과 보고 방식 확정. */
+ * listening·done은 단말만 안다. TBD(0일차): UI-1과 보고 방식 확정.
+ * 화면 규칙: state가 speaking이면 reply가 반드시 있고 그 문장을 말하기 시작한다.
+ * failed이면 error가 반드시 있다. 그 밖의 상태에는 reply·error가 없다.
+ * 한 턴이 만든 상태 이벤트(candidates.ready 등)는 그 턴의 speaking보다 먼저 도착한다.
+ * cancelled 턴의 늦은 결과는 반영하지 않는다. */
 export interface TurnStateData {
   turn_id: string;
   state: "listening" | "processing" | "speaking" | "done" | "cancelled" | "failed";
+  /** state == "speaking"일 때만 있고, 그때는 필수. 이 문장을 말하기 시작한다. */
   reply?: TurnReply | null;
+  /** state == "failed"일 때만 있고, 그때는 필수. */
   error?: ErrorResponse | null;
 }
 
 export interface TurnStateEvent {
   session_id: string;
+  /** 재연결 시 누락 복구용 순번. 발행 순서일 뿐 계산의 최신 여부는 아니다. 최신 여부는 자원의 version으로 판단한다. */
   seq: number;
   request_id?: string | null;
   contract_version?: string;
@@ -269,6 +286,7 @@ export interface VehicleState {
 
 export interface VehicleStateEvent {
   session_id: string;
+  /** 재연결 시 누락 복구용 순번. 발행 순서일 뿐 계산의 최신 여부는 아니다. 최신 여부는 자원의 version으로 판단한다. */
   seq: number;
   request_id?: string | null;
   contract_version?: string;

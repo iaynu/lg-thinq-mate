@@ -32,7 +32,7 @@ def batch(event):
 
 
 def test_contract_version_and_error_code():
-    assert CONTRACT_VERSION == "1.1.0-draft"
+    assert CONTRACT_VERSION == "1.2.0-draft"
     assert ErrorCode.INVALID_STATE.value == "INVALID_STATE"
 
 
@@ -68,11 +68,20 @@ def test_bridge_time_field_required(event, field):
 
 
 def test_bridge_rejects_other_events_field():
-    event = {"name": "tts_done", "t_device": 1, "t_stopped": 2}
+    event = {"name": "tts_done", "t_device": 1, "turn_id": "t1", "t_stopped": 2}
     with pytest.raises(ValidationError):
         bridge.validate_python(event)
     with pytest.raises(ValidationError):
         DeviceLogBatch.model_validate(batch(event))
+
+
+@pytest.mark.parametrize("name,extra", [("tts_done", {}), ("tts_stopped", {"t_stopped": 2})])
+def test_tts_events_require_turn_id(name, extra):
+    event = dict({"name": name, "t_device": 1}, **extra)
+    with pytest.raises(ValidationError) as error:
+        bridge.validate_python(event)
+    assert [(e["type"], e["loc"][-1]) for e in error.value.errors()] == [("missing", "turn_id")]
+    bridge.validate_python(dict(event, turn_id="t1"))
 
 
 REPLY = {"template_id": "tpl-1", "text": "안내 문장"}

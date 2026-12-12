@@ -38,3 +38,10 @@
 | 503 | `PROVIDER_UNAVAILABLE` |
 
 `INSUFFICIENT_CANDIDATES`는 권장안에 대응 상태가 없다. 뼈대에서 정한다.
+
+## v1.2.0-draft 변경 (계약 정리)
+
+- `tts_done`·`tts_stopped`의 `turn_id`가 필수다(bridge.d.ts와 같음). 다른 브리지 이벤트는 선택 그대로.
+- 화면 규칙을 `#` 주석에서 `Field(description=...)`·독스트링으로 옮겨 `types.ts`·`events.ts`에 나온다(`TurnStateData`의 `reply`·`error`, `seq`, 낮은 version 버림 등).
+- `fastapi==0.128.1`, `pydantic==2.12.5`로 고정.
+- `fixtures/ws/demo02.jsonl`은 실제 서버 순서(`itinerary.updated` → `proposal.resolved`)다.

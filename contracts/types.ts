@@ -1,5 +1,5 @@
 // 자동 생성: server/ 에서 `python -m scripts.export_contracts`. 손으로 고치지 않는다.
-// contract_version: 1.1.0-draft
+// contract_version: 1.2.0-draft
 
 export interface BridgeErrorEvent {
   t_device: number;
@@ -414,13 +414,13 @@ export interface TripSummary {
 
 export interface TtsDoneEvent {
   t_device: number;
-  turn_id?: string | null;
+  turn_id: string;
   name: "tts_done";
 }
 
 export interface TtsStoppedEvent {
   t_device: number;
-  turn_id?: string | null;
+  turn_id: string;
   name: "tts_stopped";
   t_stopped: number;
 }

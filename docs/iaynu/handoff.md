@@ -3,6 +3,7 @@
 ## 지금 상태
 
 - `main`: PR #2(개발 A 파트 설정과 스키마 v1 초안) 병합됨
+- `feat/iaynu/contract-cleanup`(계약 1.2.0-draft, 커밋 전): `tts_done`·`tts_stopped`의 `turn_id` 필수, 화면 규칙을 description으로 이동, fastapi·pydantic 고정, demo02 순서 정정
 - PR #3(`feat/iaynu/schema-v1-1`, 계약 1.1.0-draft): 리뷰 대기
 - 로컬 브랜치(원격에 없음)
   - `feat/iaynu/day1-integration`: `core-server`, `module-stubs`, `approval-gate`를 합쳐 둔 곳. `voice-bridge` 병합과 1일차 공유 전 수정 6건은 아직 커밋 전

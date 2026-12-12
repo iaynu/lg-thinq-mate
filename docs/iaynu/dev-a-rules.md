@@ -94,6 +94,8 @@ python -m scripts.export_contracts             # schemas.py → contracts/ (open
 - REST는 `/v1/...`이고 지금은 `fixtures/api/stub_data.json`의 고정 데이터를 돌려준다.
 - WS: `ws://127.0.0.1:8000/v1/ws?session_id=<세션>` 이 `fixtures/ws/demo02.jsonl`을 재생한다. `replay=<파일 이름>`, `interval_ms=<간격>`을 줄 수 있다. `replay=live`면 녹화 대신 서버가 실제로 발행하는 이벤트를 보낸다.
 - `POST /v1/turns`로 접수한 턴은 대화 파이프라인 연결 전까지 0.5초 뒤 고정 응답(`turn.state` `speaking`)을 받는다. 그사이 취소하면 오지 않는다.
+- 생성 결과는 FastAPI·pydantic 버전에 따라 달라지므로 `pyproject.toml`에 정확히 고정했다(`fastapi==0.128.1`, `pydantic==2.12.5`). 그 버전에서 만든 `contracts/`가 기준이다. 버전을 올릴 때는 `export_contracts`를 다시 실행해 `contracts/` 차이를 확인하고 같이 커밋한다. 팀원은 `pip install -e ".[dev]"`로 같은 버전을 받는다.
+- 화면이 지켜야 하는 규칙(예: `turn.state`가 `speaking`이면 `reply` 필수, 가진 것보다 낮은 version의 이벤트는 버림)은 `#` 주석이 아니라 `Field(description=...)`나 클래스 설명(독스트링)에 쓴다. 그래야 `types.ts`·`events.ts`에 나온다.
 - `schemas.py`나 API 선언을 바꾸면 `export_contracts`를 다시 실행해 `contracts/`를 같이 커밋한다. 안 하면 테스트가 실패한다. `bridge.d.ts`는 손으로 관리하며 이 명령이 건드리지 않는다.
 - `STUB_MODE`: 없음/`1`이면 모든 모듈 stub(기본), `0`이면 전부 진짜 구현, `m4,m5`처럼 적으면 그 모듈만 stub. 다른 코드는 `stubs.load("m4")`로 모듈을 가져온다.
   진짜 구현은 아직 하나도 없어서 지금은 `0`이나 `m5`를 뺀 값으로 서버를 띄우면 시각을 읽지 못해 요청이 실패한다.
