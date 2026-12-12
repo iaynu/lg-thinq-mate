@@ -1,7 +1,16 @@
 # JS 브리지 (M1) 사용 안내
 
 화면(UI)이 음성 입출력을 쓰는 방법이다. 타입은 `bridge.d.ts`, 브라우저 개발용 구현은 `fake-bridge.js`.
-Android 셸은 아직 없다. 나중에 같은 모양의 `window.mateBridge`를 주입한다.
+Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.md))이 같은 모양의 `window.mateBridge`를 주입한다. 브라우저에서는 `fake-bridge.js`가 대신한다.
+
+### Android 셸에서 달라지는 점
+
+- **주입 방식**: WebView가 `mate-shim.js`를 페이지의 첫 스크립트보다 먼저 넣고(`androidx.webkit` `DOCUMENT_START_SCRIPT`), 지원하지 않는 WebView에서는 `onPageStarted`·`onPageFinished`에서 넣는다. 뒤쪽 경우 화면은 `DOMContentLoaded` 뒤에 `window.mateBridge`를 써야 안전하다. 안쪽은 `@JavascriptInterface` 객체 `MateNative`이고 `pickVideo`만 Promise로 감싼다.
+- **출처 제한**: 브리지는 설정한 화면 주소와 같은 출처의 페이지에서만 동작한다. 다른 출처 링크는 기본 브라우저로 넘어간다. 화면 주소 덮어쓰기(인텐트 `url`, 저장값, `URL` 버튼)는 디버그 빌드에서만 되고, 릴리스는 빌드 기본값만 쓴다.
+- **`error_code`**: 계약에서 목록이 정해지기 전이라 임시 값이다. `MIC_DENIED`, `STT_UNAVAILABLE`, `STT_ERROR_<안드로이드 코드>`, `TTS_INIT_FAILED`, `TTS_ERROR`, `PICK_FAILED`(디버그 샘플은 `SAMPLE_ERROR`).
+- **`pickVideo()`**: `file_ref`는 `content://` URI다. 형식과 업로드는 계약의 [확인 필요]가 풀리면 정한다.
+- **`mate:wake`**: 호출어 감지가 없어 디버그 샘플로만 나온다.
+- **한계**: 에뮬레이터에서는 마이크 STT를 확인하지 못했다(실기기 필요). 반향 제거가 없어 TTS 중 STT를 켜면 자기 목소리를 들을 수 있다. 서명·릴리스 배포와 cleartext 제한은 아직 없다. 자세한 것은 `android/README.md`의 "알려진 한계".
 
 ## 함수와 이벤트
 
