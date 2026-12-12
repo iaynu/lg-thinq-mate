@@ -71,6 +71,14 @@ def say(core, m2=None, text="응", observed=None, barge_in=False, route=None):
     return last.data
 
 
+def interrupt(core, text="응", observed=None, m2=None):
+    """BRIDGE.md 예제 화면의 끼어들기 순서: 읽던 턴(가장 최근에 말한 턴)을 먼저 취소(reason=barge_in)하고
+    새 턴을 barge_in=true로 보낸다."""
+    speaking = [e.data.turn_id for e in core.bus.history("s") if e.type == "turn.state" and e.data.state == "speaking"]
+    core.cancel_turn(speaking[-1], s.TurnCancel(reason="barge_in"))
+    return say(core, m2, text=text, observed=observed, barge_in=True)
+
+
 def status(core, proposal):
     return core.store.get_proposal(proposal.id).status
 
@@ -228,9 +236,10 @@ def test_rule3_approval_during_barge_in_is_reconfirmed():
 
 
 def test_rule3_reject_during_barge_in_is_not_reconfirmed():
+    """실제 화면 순서(질문 턴 취소 → barge_in 새 턴)에서도 질문 중 "아니"는 바로 거절이다."""
     core, trip, [p] = world()
     ask(core, p.id)
-    assert say(core, text="아니", observed=seen(p), barge_in=True).reply.template_id == "ack.rejected"
+    assert interrupt(core, text="아니", observed=seen(p)).reply.template_id == "ack.rejected"
     assert status(core, p) == "rejected"
 
 

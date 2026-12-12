@@ -453,29 +453,33 @@ QUESTION_RULES: Dict[str, Tuple[str, ...]] = {
 }
 
 
-def _valid_question(w: "Work", last: Optional[TurnRecord],
-                    trip: Optional[TripRecord]) -> Tuple[Optional[PendingQuestion], Optional[str]]:
-    """가장 최근에 반영된 턴의 질문이 아직 유효하면 (질문, None), 아니면 (None, 버린 이유).
-    질문이 처음부터 없으면 (None, None)."""
+def _valid_question(w: "Work", last: Optional[TurnRecord], trip: Optional[TripRecord],
+                    barge_in: bool = False) -> Tuple[Optional[PendingQuestion], Optional[str], bool]:
+    """가장 최근에 반영된 턴의 질문이 아직 유효하면 (질문, None, 끊김), 아니면 (None, 버린 이유, False).
+    질문이 처음부터 없으면 (None, None, False).
+
+    끊긴 질문(물은 턴이 말하는 중 취소됨)은 끊은 그 턴, 곧 barge_in=true인 지금 턴에게만 유효하다.
+    그 밖의 턴에게는 버린다. 끊김 표시는 파이프라인이 응답에 질문을 다시 실을지 정할 때 쓴다."""
     question = last.reply.pending_question if last and last.reply else None
     if question is None:
-        return None, None
-    if last.turn.state == "cancelled":
-        return None, "turn_cancelled"
+        return None, None, False
+    interrupted = last.turn.state == "cancelled"
+    if interrupted and not barge_in:
+        return None, "turn_cancelled", False
     if last.applied_at is not None and clock.monotonic() - last.applied_at > PENDING_QUESTION_TTL_S:
-        return None, "expired"
+        return None, "expired", False
     rules = QUESTION_RULES.get(question.kind, ("trip",))
     if "proposal" in rules:
         if question.proposal_id is None:
-            return None, "no_target"
+            return None, "no_target", False
         asked = w.proposal(question.proposal_id)
         if asked is None or asked.status != "open":
-            return None, "proposal_closed"  # 화면에서 먼저 처리했거나 stale·cancelled
+            return None, "proposal_closed", False  # 화면에서 먼저 처리했거나 stale·cancelled
     if "trip" in rules and (trip is None or last.asked_trip_id != trip.trip.id):
-        return None, "other_trip"
+        return None, "other_trip", False
     if "list" in rules and (trip is None or last.asked_list_version != trip.trip.list_version):
-        return None, "list_changed"
-    return question, None
+        return None, "list_changed", False
+    return question, None, interrupted
 
 
 @dataclass(frozen=True)
@@ -495,6 +499,7 @@ class TurnContext:
     candidates: List[Candidate]
     pending_question: Optional[PendingQuestion]
     dropped_question: Optional[str] = None  # 직전 질문을 버렸으면 그 이유(QUESTION_RULES·_valid_question)
+    question_interrupted: bool = False      # 직전 질문이 이 턴의 끼어들기로 끊긴 질문인가(이 턴에게만 유효)
 
     def understand_context(self) -> UnderstandContext:
         """M2 understand()에 넘기는 읽기 전용 스냅샷."""
@@ -770,13 +775,13 @@ class Core:
                 candidates = list(trip.candidates)
             applied = [r for r in w.turns_for_session(session_id) if r.applied_seq is not None]
             last = max(applied, key=lambda r: r.applied_seq, default=None)
-            pending, dropped = _valid_question(w, last, trip)
+            pending, dropped, interrupted = _valid_question(w, last, trip, record.barge_in)
             return TurnContext(
                 turn=record.turn, observed=record.observed, barge_in=record.barge_in,
                 t_utterance_end=record.t_utterance_end, accepted_at=record.accepted_at,
                 trip=trip.trip if trip else None, basis=basis, open_proposals=proposals,
                 candidates=candidates,
-                pending_question=pending, dropped_question=dropped,
+                pending_question=pending, dropped_question=dropped, question_interrupted=interrupted,
             )
 
     def snapshot(self, trip_id: str) -> Basis:

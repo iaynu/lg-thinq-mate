@@ -97,22 +97,42 @@ class Plan:
     # 응답에 실을 직전 질문. KEEP이면 문맥의 직전 질문을 그대로(되묻기·사과·처리 불가),
     # None이면 지운다(그 밖의 응답), PendingQuestion이면 새로 묻는다.
     pending_question: Any = None
+    # 승인이 아닌 새 질문을 묻는 응답은 질문을 실을 수 없을 때(question_blocked) 말할 질문 없는 문장의
+    # 템플릿을 반드시 함께 둔다. 들리는 문장이 질문인데 질문이 실리지 않는 일이 없게 한다.
+    template_without_question: Optional[str] = None
     outcome: str = "spoken"  # spoken | clarified | refused
     spoken_error: Optional[str] = None  # refused일 때 거절 이유(ErrorCode 값). 지표 payload.spoken_error
     compute: Optional[Callable[[TurnContext], Any]] = None   # ④ 잠금 밖 계산(동기·비동기 모두)
     apply: Optional[Callable[[TurnOps, Any], Any]] = None    # ⑥ commit_turn 안에서 (ops, 계산 결과)로 실행
 
+    def __post_init__(self) -> None:
+        asks = self.pending_question
+        if (isinstance(asks, PendingQuestion) and asks.kind != "approve_proposal"
+                and self.template_without_question is None):
+            raise ValueError("승인이 아닌 질문을 묻는 Plan에는 template_without_question이 필요합니다: "
+                             + self.template_id)
+
 
 def question_for(planned: Any, ctx: TurnContext) -> Optional[PendingQuestion]:
-    """응답에 실을 직전 질문(Plan.pending_question 규칙). KEEP이면 지금 질문, None이면 지운다.
-    규칙: 열린 변경안이 있으면 승인 질문이 아닌 새 질문(예: 추천 응답의 "더 볼까요?")은 싣지 않는다.
-    승인 질문을 덮어쓰지 않도록 지금의 승인 질문을 그대로 두고, 없으면 질문 없이 말한다."""
+    """응답에 실을 직전 질문(Plan.pending_question 규칙). 들리는 문장과 실린 질문은 늘 같아야 한다.
+
+    - KEEP: 지금 질문을 그대로 싣는다. 다만 끼어들기로 끊긴 질문은 다시 싣지 않는다(끊은 이 턴에게만
+      유효했다). 못 알아들은 말로 끊은 뒤의 "응"이 끊긴 질문의 승인이 되는 구멍을 막는다.
+    - None: 지운다.
+    - PendingQuestion: 새로 묻는다. 단 열린 변경안이 있으면 승인 질문이 아닌 새 질문(예: "더 볼까요?")은
+      싣지 않고 질문 없이 말한다. 기존 승인 질문을 대신 싣지 않는다(문장은 "더 볼까요?"인데 "응"이 코스를
+      승인하게 된다). 이때 문장도 질문 없는 쪽(Plan.template_without_question)을 쓴다.
+    """
     if planned == KEEP:
-        return ctx.pending_question
-    if isinstance(planned, PendingQuestion) and planned.kind != "approve_proposal" and ctx.open_proposals:
-        current = ctx.pending_question
-        return current if current is not None and current.kind == "approve_proposal" else None
+        return None if ctx.question_interrupted else ctx.pending_question
+    if question_blocked(planned, ctx):
+        return None
     return planned
+
+
+def question_blocked(planned: Any, ctx: TurnContext) -> bool:
+    """새 질문을 실을 수 없는가(열린 변경안이 있는데 승인 질문이 아닌 질문)."""
+    return isinstance(planned, PendingQuestion) and planned.kind != "approve_proposal" and bool(ctx.open_proposals)
 
 
 def route(intent: Intent, ctx: TurnContext) -> Plan:
@@ -175,8 +195,11 @@ def _decision(intent: Intent, ctx: TurnContext) -> Plan:
         if (current is not None and current.question_id == CONFIRM_COURSE
                 and current.proposal_id == question.proposal_id and value in ("barge_in", "observed_mismatch")):
             # 같은 대상을 또 재확인하게 됐다: 문장만 바꾸고 질문은 유지한다(그 뒤의 올바른 "응"은 승인된다).
-            template_id = AFTER_QUESTION if value == "barge_in" else PRESS_CONFIRM
-            return Plan(template_id, pending_question=KEEP, outcome="clarified")
+            # 본 것이 대상과 다르거나 비면 기다려도 통과하지 않으므로 끼어들기여도 화면 확정을 안내한다.
+            # 끊긴 질문이어도 같은 대상의 확정 질문을 이 턴이 다시 묻는 것이므로 명시해서 싣는다.
+            seen = ctx.observed.proposal_id == question.proposal_id
+            template_id = AFTER_QUESTION if seen else PRESS_CONFIRM
+            return Plan(template_id, pending_question=current, outcome="clarified")
         return Plan(CONFIRM_COURSE, pending_question=question, outcome="clarified")
     # 확신도 낮은 거절·보류: 잘 못 들은 것이 아니라 어떻게 할지 확실하지 않다(상태는 바꾸지 않는다).
     return Plan(CLARIFY_DECISION, pending_question=KEEP, outcome="clarified")
@@ -371,15 +394,18 @@ class Pipeline:
     async def _render(self, run: _Run, m2: Any, plan: Plan, ctx: TurnContext) -> TurnReply:
         """문장은 M2가 만들고(문자열 또는 TurnReply), 직전 질문은 파이프라인이 정한다(Plan.pending_question)."""
         t = clock.monotonic()
+        # 질문을 실을 수 없으면 질문 없는 문장을 쓴다(들리는 문장과 실린 질문을 맞춘다).
+        template_id = plan.template_without_question if question_blocked(plan.pending_question, ctx) \
+            else plan.template_id
         try:
-            rendered = await self._m2_call("render", m2.render, plan.template_id, plan.values)
+            rendered = await self._m2_call("render", m2.render, template_id, plan.values)
             text = rendered.text if isinstance(rendered, TurnReply) else rendered
             if not isinstance(text, str) or not text:
                 raise _M2Failed("render_invalid")
         finally:
             run.add("render", t)
         question = question_for(plan.pending_question, ctx)
-        return TurnReply(template_id=plan.template_id, values=plan.values, text=text, pending_question=question)
+        return TurnReply(template_id=template_id, values=plan.values, text=text, pending_question=question)
 
     async def _render_clarify(self, run: _Run, m2: Any, ctx: TurnContext) -> TurnReply:
         """폴백 되묻기 문장(직전 질문 유지). 이것마저 실패하면 예외가 올라가 failed로 끝난다."""
