@@ -1,4 +1,4 @@
-"""Travel 모드 스키마 원본 (contract v1 초안).
+"""Travel 모드 스키마 원본 (contract v1.1 초안).
 
 - 이 파일이 팀 전체 데이터 계약의 유일한 원본이다. openapi.json과 types.ts / events.ts는
   여기서 자동 생성한다. 손으로 고치지 않는다.
@@ -13,11 +13,11 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "1.0.0-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
+CONTRACT_VERSION = "1.1.0-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
 
 ID = str
 
@@ -47,6 +47,7 @@ class ErrorCode(str, Enum):
     PROVIDER_UNAVAILABLE = "PROVIDER_UNAVAILABLE"        # 외부 API 실패(M7)
     PROVIDER_RATE_LIMITED = "PROVIDER_RATE_LIMITED"
     INTERNAL = "INTERNAL"
+    INVALID_STATE = "INVALID_STATE"  # 지금 상태에서는 할 수 없는 요청(끝난 여행에 승인, 확정본 없이 되돌리기)
 
 
 class ErrorResponse(Contract):
@@ -199,6 +200,7 @@ class Stop(Contract):
 
 
 class Itinerary(Contract):
+    # id는 여행당 하나이고 version만 오른다. 초안은 version = base_version + 1
     id: ID
     version: int
     status: Literal["draft", "confirmed", "superseded"]
@@ -214,12 +216,16 @@ ProposalStatus = Literal["open", "approved", "rejected", "stale", "cancelled"]
 
 class ChangeProposal(Contract):
     id: ID
-    base_version: int
-    condition_version: int  # 계산에 쓴 조건 원장 버전. 현재 원장과 다르면 승인 불가(stale)
+    trip_id: ID
+    itinerary_id: ID  # base_version이 가리키는 일정
+    created_by_request_id: ID  # 만든 요청. 그 턴이 취소되면 cancelled로 돌린다
+    base_version: int  # 확정본이 없는 첫 초안은 0
+    condition_version: int
     trigger: Literal["user", "rain", "delay", "hours", "rest", "revert"]
     reason: str
-    diff: Any  # TBD(0일차): 전후 차이 구조는 C(M5)와 UI-2가 확정
-    violations: List[ConditionCheck]  # 조건 위반은 숨기지 않는다
+    diff: Any  # TBD(0일차): 화면 표시용 전후 차이. C(M5)와 UI-2가 확정
+    violations: List[ConditionCheck]
+    proposed: Itinerary  # M5가 만든 완성본(status="draft"). 승인하면 이것이 그대로 확정된다
     status: ProposalStatus
 
 
@@ -271,6 +277,8 @@ class VehicleState(Contract):
 # → ④ M6가 이전 턴을 cancelled로 표시, 늦게 온 결과는 버린다.
 # ---------------------------------------------------------------------------
 
+# 서버는 processing·speaking·failed·cancelled만 보낸다. listening·done은 단말만 안다.
+# TBD(0일차): 보고 방식은 UI-1과 확정.
 TurnState = Literal["listening", "processing", "speaking", "done", "cancelled", "failed"]
 
 
@@ -357,40 +365,61 @@ BridgeEventName = Literal[
 ]
 
 
-class BridgeEvent(Contract):
-    name: BridgeEventName
-    t_device: int
+class BridgeEventBase(Contract):
+    t_device: int  # 단말 Unix epoch ms. 지연은 단말 시각끼리만 뺀다(V-02)
     turn_id: Optional[ID] = None
-    text: Optional[str] = None             # stt_partial / stt_final
-    t_speech_end: Optional[int] = None     # stt_final
-    t_speech_start: Optional[int] = None   # speech_start
-    t_stopped: Optional[int] = None        # tts_stopped
-    error_code: Optional[str] = None
 
 
-# ---------------------------------------------------------------------------
-# WebSocket 이벤트 [주인: A / M6]
-# ---------------------------------------------------------------------------
+class MateWakeEvent(BridgeEventBase):
+    name: Literal["mate:wake"]
 
-WsEventType = Literal[
-    "turn.state", "content.job", "candidates.ready", "itinerary.updated",
-    "proposal.open", "proposal.resolved", "condition.updated",
-    "situation.detected", "vehicle.state",
+
+class SttPartialEvent(BridgeEventBase):
+    name: Literal["stt_partial"]
+    text: str
+
+
+class SttFinalEvent(BridgeEventBase):
+    name: Literal["stt_final"]
+    text: str
+    t_speech_end: int
+
+
+class SpeechStartEvent(BridgeEventBase):
+    name: Literal["speech_start"]
+    t_speech_start: int
+
+
+class TtsDoneEvent(BridgeEventBase):
+    name: Literal["tts_done"]
+
+
+class TtsStoppedEvent(BridgeEventBase):
+    name: Literal["tts_stopped"]
+    t_stopped: int
+
+
+class BridgeErrorEvent(BridgeEventBase):
+    name: Literal["error"]
+    error_code: str  # TBD(0일차): 값 목록
+
+
+BridgeEvent = Annotated[
+    Union[
+        MateWakeEvent, SttPartialEvent, SttFinalEvent, SpeechStartEvent,
+        TtsDoneEvent, TtsStoppedEvent, BridgeErrorEvent,
+    ],
+    Field(discriminator="name"),
 ]
-
-
-class WsEvent(Contract):
-    type: WsEventType
-    session_id: ID
-    seq: int  # 재연결 시 누락 복구용 순번
-    request_id: Optional[ID] = None
-    contract_version: str = CONTRACT_VERSION
-    data: Dict[str, Any]
+"""검증·스키마 생성은 TypeAdapter(BridgeEvent)로 한다. DeviceLogBatch.events는 그대로 List[BridgeEvent]."""
 
 
 # ---------------------------------------------------------------------------
 # REST 요청·응답 [주인: A / M6]
-# 바꾸는 요청은 base_version을 함께 보낸다: 다르면 STALE_VERSION, 같으면 1회만 처리.
+# base_version은 조건 원장·후보 목록·일정 버전에 근거해 내용을 바꾸는 요청(ConditionPatch,
+# RecommendRequest, ItineraryCreate, ItineraryApprove, ProposalDecision, RevertRequest)에만 필요,
+# 그 밖은 request_id 멱등. ItineraryCreate는 list_version이 base_version 역할을 한다.
+# base_version이 현재 버전과 다르면 STALE_VERSION, 같으면 1회만 처리.
 # 멱등 판정 순서(버전 검사보다 먼저 본다):
 #   같은 request_id·같은 본문         → 처음 응답 그대로(replayed=true)
 #   같은 request_id·다른 본문         → REQUEST_ID_REUSED
@@ -518,6 +547,302 @@ class EvalTextTurn(Contract):
     session_id: ID
     request_id: ID
     text: str
+
+
+# ===========================================================================
+# REST 요청·응답 (추가분) [주인: A / M6]
+# ===========================================================================
+
+ProfileId = ID
+DEFAULT_PROFILE_ID = "default"  # TBD(0일차): 프로필 전환 방법은 UI-2(시연 조작판)와 확정. DEMO-04는 찜 0개 프로필
+
+
+class Trip(Contract):
+    """POST /v1/trips 응답. 클라이언트가 base_version·observed에 넣을 현재 버전을 한곳에서 읽는다."""
+
+    id: ID
+    session_id: ID  # 세션 ID는 클라이언트가 만든다(UUID). 서버는 처음 본 ID를 등록한다. TBD(0일차): UI-1 확인
+    profile_id: ProfileId = DEFAULT_PROFILE_ID
+    status: Literal["active", "ended"]
+    condition_version: int             # 현재 조건 원장 버전
+    list_version: Optional[int] = None  # 최신 후보 목록 버전. 아직 추천 전이면 없음
+    itinerary_id: Optional[ID] = None   # 여행당 하나. 버전이 올라도 바뀌지 않는다
+    itinerary_version: int = 0          # 확정 일정 버전. 확정본이 없으면 0
+    started_at: datetime
+    ended_at: Optional[datetime] = None
+
+
+class TurnReply(Contract):
+    """응답 문장. 숫자는 M4·M5가 만든 값을 values로 받아 끼우기만 한다(통합 규칙 4)."""
+
+    template_id: str
+    values: Dict[str, Any] = Field(default_factory=dict)
+    text: str  # render(template_id, values) 결과
+    speak: bool = True
+    pending_question: Optional[PendingQuestion] = None  # 이 응답이 무언가를 물었다면
+
+
+class TurnResult(Contract):
+    """POST /v1/eval/text-turn 응답(동기). POST /v1/turns는 202 + Turn만 돌려주고
+    결과는 WS turn.state로 보낸다."""
+
+    turn: Turn
+    intent: Intent
+    reply: Optional[TurnReply] = None
+
+
+class ProposalResult(Contract):
+    """변경안을 만드는 API의 응답: POST /v1/itineraries(코스 초안), POST /v1/trips/{id}/revert.
+    둘 다 승인 전에는 확정 일정을 바꾸지 않는다. 초안 승인도 변경안 하나로 다룬다
+    (trigger="user", 확정본이 없으면 base_version=0)."""
+
+    proposal: ChangeProposal
+    replayed: bool = False
+
+
+class PlaceConfirm(Contract):
+    """POST /v1/places/{id}/confirm 본문. 응답은 ExtractedPlace."""
+
+    request_id: ID
+    decision: Literal["confirm", "reject"]
+    place_id: Optional[str] = None  # TBD(0일차): 동명 후보 중 고른 장소. 후보 전달 방식은 B가 확정
+
+
+class PlaceList(Contract):
+    """GET /v1/places 응답. TBD(0일차): 4-4 표에 없는 API. 찜 목록 화면(SCR-03)에 필요, B·UI-2 확인."""
+
+    places: List[ExtractedPlace]
+
+
+class ContentCreate(Contract):
+    """POST /v1/contents의 파일 외 필드(multipart). 영상 파일은 별도 `file` 파트로 받는다.
+    응답은 SavedContent."""
+
+    request_id: ID
+    title: Optional[str] = None
+    source_url: Optional[str] = None
+
+
+class RevertRequest(Contract):
+    """POST /v1/trips/{id}/revert 본문. 응답은 ProposalResult(trigger="revert")."""
+
+    request_id: ID
+    base_version: int  # 현재 확정 일정 버전
+    target_version: Optional[int] = None  # TBD(0일차): 없으면 직전 확정본. 지정 방식은 C가 확정
+
+
+class TripEnd(Contract):
+    """POST /v1/trips/{id}/end 본문. 평가는 여기 넣지 않는다(요약을 본 뒤에 하고, 건너뛸 수 있다).
+    base_version은 받지 않는다.
+
+    종료 규칙
+    - 같은 요청, 또는 이미 끝난 여행의 종료 요청: 같은 TripSummary를 replayed=true로 돌려준다.
+    - 진행 중인 턴은 취소한다.
+    - 열린 변경안은 cancelled로 돌린다.
+    - scope == "trip"인 조건은 만료한다.
+    - 방문마다 visit_record 기억을 만든다.
+    - 종료 뒤 승인은 PROPOSAL_NOT_OPEN, 그 밖의 바꾸는 요청은 INVALID_STATE.
+    """
+
+    request_id: ID
+
+
+class VisitSummary(Contract):
+    place_id: str
+    arrive: datetime
+    depart: datetime
+    memory_id: ID  # 이 방문의 visit_record 기억. 평가는 PATCH /v1/memory/{id}
+
+
+class TripSummary(Contract):
+    """POST /v1/trips/{id}/end 응답."""
+
+    trip: Trip
+    visits: List[VisitSummary]
+    expired_condition_keys: List[ConditionKey]  # scope == "trip"이라 사라진 조건
+    replayed: bool = False
+
+
+class MemoryCreate(Contract):
+    """POST /v1/memory 본문. visit_record는 여행 종료 때 M6가 만든다."""
+
+    request_id: ID
+    kind: Literal["initial_pref", "explicit"]
+    content: str
+
+
+class MemoryUpdate(Contract):
+    """PATCH /v1/memory/{id} 본문. DELETE /v1/memory/{id}는 본문 없이 deleted_at을 채운 MemoryItem을 돌려준다."""
+
+    request_id: ID
+    content: Optional[str] = None
+    rating: Optional[int] = Field(default=None, ge=1, le=5)  # TBD(0일차): 평가 척도는 UI-2가 확정
+
+
+class MemoryList(Contract):
+    """GET /v1/memory 응답. 삭제된 항목은 넣지 않는다(R-17)."""
+
+    items: List[MemoryItem]
+
+
+class DemoInjectResult(Contract):
+    """POST /v1/demo/inject 응답. 감지 결과와 변경안은 WS(situation.detected, proposal.open)로 온다."""
+
+    request_id: ID
+    kind: Literal["rain", "delay", "hours", "rest"]
+    simulated: Literal[True] = True
+    replayed: bool = False
+
+
+class DeviceLogAck(Contract):
+    """POST /v1/metrics/device-logs 응답."""
+
+    batch_id: ID
+    accepted: int
+    replayed: bool = False
+
+
+class MetricEventList(Contract):
+    """GET /v1/metrics/events 응답(기록 원본). TBD(0일차): 경로 이름."""
+
+    events: List[MetricEvent]
+
+
+class MetricsSummary(Contract):
+    """GET /v1/metrics/summary 응답. TBD(0일차): 집계 항목은 C(M4)가 확정(C-5 두 기준, 대체율, 출처별 수락률)."""
+
+    metrics: Dict[str, Any] = Field(default_factory=dict)
+
+
+# ===========================================================================
+# WebSocket 이벤트 [주인: A / M6]
+# 클라이언트 규칙: 같은 자원에서 가진 것보다 낮은 버전의 이벤트·응답은 버린다.
+# 서버 규칙: 한 턴이 만든 상태 이벤트(candidates.ready 등)를 그 턴의 turn.state(speaking)보다 먼저 보낸다.
+# ===========================================================================
+
+
+class WsEnvelope(Contract):
+    session_id: ID
+    seq: int  # 재연결 시 누락 복구용 순번. 발행 순서일 뿐 계산의 최신 여부는 아니다
+    request_id: Optional[ID] = None
+    contract_version: str = CONTRACT_VERSION
+
+
+class TurnStateData(Contract):
+    """서버가 보내는 상태는 processing → speaking | failed | cancelled.
+    listening·done은 단말만 안다. TBD(0일차): UI-1과 보고 방식 확정."""
+
+    turn_id: ID
+    state: TurnState
+    reply: Optional[TurnReply] = None      # state == "speaking"일 때만, 필수: 이 문장을 말하기 시작한다
+    error: Optional[ErrorResponse] = None  # state == "failed"일 때만, 필수
+
+    @model_validator(mode="after")
+    def _match_payload_to_state(self) -> TurnStateData:
+        if (self.state == "speaking") != (self.reply is not None):
+            raise ValueError('reply는 state == "speaking"일 때만 넣고, 그때는 반드시 넣는다')
+        if (self.state == "failed") != (self.error is not None):
+            raise ValueError('error는 state == "failed"일 때만 넣고, 그때는 반드시 넣는다')
+        return self
+
+
+class ContentJobData(Contract):
+    content: SavedContent
+
+
+class CandidatesReadyData(RecommendResponse):
+    """음성 턴으로 만든 목록도 이 이벤트로 전달한다(list_version, condition_version 포함)."""
+
+    trip_id: ID
+
+
+class ItineraryUpdatedData(Contract):
+    trip_id: ID
+    itinerary: Itinerary  # id, version, condition_version 포함
+
+
+class ProposalOpenData(Contract):
+    trip_id: ID
+    proposal: ChangeProposal  # base_version, condition_version 포함
+    announce: Optional[TurnReply] = None  # TBD(0일차): 사용자 턴 없이 읽어 주는 한 줄(D-6 (1))
+
+
+class ProposalResolvedData(Contract):
+    trip_id: ID
+    proposal_id: ID
+    status: Literal["approved", "rejected", "stale", "cancelled"]
+    itinerary_version: Optional[int] = None  # approved면 새 확정 버전
+    input_mode: Optional[Literal["voice", "touch", "text"]] = None
+
+
+class ConditionUpdatedData(Contract):
+    ledger: ConditionLedger  # trip_id, version 포함. 통째로 바꿔 끼운다
+    changed_keys: List[ConditionKey]
+
+
+class SituationDetectedData(Contract):
+    trip_id: ID
+    kind: Literal["rain", "delay", "hours", "rest"]
+    simulated: bool
+    itinerary_version: int  # 어느 확정 일정을 놓고 감지했는지
+    basis_time: datetime
+    details: Dict[str, Any] = Field(default_factory=dict)  # TBD(0일차): C(M5)가 확정
+
+
+class TurnStateEvent(WsEnvelope):
+    type: Literal["turn.state"]
+    data: TurnStateData
+
+
+class ContentJobEvent(WsEnvelope):
+    type: Literal["content.job"]
+    data: ContentJobData
+
+
+class CandidatesReadyEvent(WsEnvelope):
+    type: Literal["candidates.ready"]
+    data: CandidatesReadyData
+
+
+class ItineraryUpdatedEvent(WsEnvelope):
+    type: Literal["itinerary.updated"]
+    data: ItineraryUpdatedData
+
+
+class ProposalOpenEvent(WsEnvelope):
+    type: Literal["proposal.open"]
+    data: ProposalOpenData
+
+
+class ProposalResolvedEvent(WsEnvelope):
+    type: Literal["proposal.resolved"]
+    data: ProposalResolvedData
+
+
+class ConditionUpdatedEvent(WsEnvelope):
+    type: Literal["condition.updated"]
+    data: ConditionUpdatedData
+
+
+class SituationDetectedEvent(WsEnvelope):
+    type: Literal["situation.detected"]
+    data: SituationDetectedData
+
+
+class VehicleStateEvent(WsEnvelope):
+    type: Literal["vehicle.state"]
+    data: VehicleState
+
+
+WsEvent = Annotated[
+    Union[
+        TurnStateEvent, ContentJobEvent, CandidatesReadyEvent, ItineraryUpdatedEvent,
+        ProposalOpenEvent, ProposalResolvedEvent, ConditionUpdatedEvent,
+        SituationDetectedEvent, VehicleStateEvent,
+    ],
+    Field(discriminator="type"),
+]
+"""검증·스키마 생성은 TypeAdapter(WsEvent)로 한다."""
 
 
 __all__ = [name for name in dir() if not name.startswith("_")]

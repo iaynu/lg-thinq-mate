@@ -1,0 +1,34 @@
+# 계약 v1.1 — 서버 뼈대 작업자가 알아야 할 것
+
+`server/schemas.py`의 `CONTRACT_VERSION = "1.1.0-draft"` 기준. 근거와 API별 모델 표는 `schema-v1.1-recommendation.md`(1·2·5절).
+
+## 합집합 타입
+
+- `WsEvent`와 `BridgeEvent`는 클래스가 아니라 합집합 타입이다.
+- 만들 때는 개별 클래스(`TurnStateEvent(...)`, `SttFinalEvent(...)`)를 쓴다.
+- 검증할 때는 `TypeAdapter(WsEvent)`, `TypeAdapter(BridgeEvent)`를 쓴다.
+- WS 모델은 REST 모델을 참조하므로 `schemas.py` 파일 끝(`__all__` 앞)에 둔다.
+
+## events.ts는 따로 생성
+
+- WS 이벤트는 REST 엔드포인트가 참조하지 않아 FastAPI의 `openapi.json`에 들어가지 않는다.
+- `events.ts`는 `TypeAdapter(WsEvent).json_schema()`에서 따로 만든다.
+- 생성 도구에서 합집합 타입(`oneOf` 9개 + `discriminator`)이 어떻게 나오는지는 아직 확인하지 않았다.
+
+## 턴 응답
+
+- `POST /v1/turns`는 202 + `Turn`만 돌려주고 결과는 WS `turn.state`로 보낸다. `eval/text-turn`만 동기(`TurnResult`).
+- 접수 단계에서 알 수 있는 오류(검증 실패, 취소된 ID, `REQUEST_ID_REUSED`)는 202 대신 `ErrorResponse`로 바로 돌려준다.
+
+## 오류 코드와 HTTP 상태 (권장, 뼈대에서 확정)
+
+| HTTP | `ErrorCode` |
+|---|---|
+| 404 | `NOT_FOUND` |
+| 409 | `STALE_VERSION`, `TURN_CANCELLED`, `PROPOSAL_NOT_OPEN`, `REQUEST_ID_REUSED`, `AMBIGUOUS_TARGET`, `INVALID_STATE` |
+| 422 | `VALIDATION_ERROR` |
+| 429 | `PROVIDER_RATE_LIMITED` |
+| 500 | `JOB_FAILED`, `INTERNAL` |
+| 503 | `PROVIDER_UNAVAILABLE` |
+
+`INSUFFICIENT_CANDIDATES`는 권장안에 대응 상태가 없다. 뼈대에서 정한다.

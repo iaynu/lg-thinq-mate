@@ -40,7 +40,7 @@ docs/
 4. **숫자(시각·분·거리)는 M4·M5만 만든다.** M2 `render()`와 응답 문장은 받은 값을 템플릿 자리에 끼우기만 한다. LLM 출력에서 숫자를 만들어 쓰지 않는다.
 5. 시각은 M5의 `clock.now()`만 쓴다. `datetime.now()`를 직접 쓰지 않는다. 판단마다 `basis_clock`(sim/real)을 기록한다.
 6. 실패는 `schemas.ErrorCode`로만 돌려준다.
-7. 바꾸는 요청에는 `base_version`이 필요하다. 현재 버전과 다르면 `STALE_VERSION`, 같은 `request_id`/`proposal_id`는 1회만 처리하고 같은 결과를 돌려준다(멱등).
+7. `base_version`은 조건 원장·후보 목록·일정 버전에 근거해 내용을 바꾸는 요청(`ConditionPatch`, `RecommendRequest`, `ItineraryCreate`, `ItineraryApprove`, `ProposalDecision`, `RevertRequest`)에만 필요하다(`ItineraryCreate`는 `list_version`이 그 역할). 현재 버전과 다르면 `STALE_VERSION`. 그 밖은 `request_id` 멱등이다. 같은 `request_id`/`proposal_id`는 1회만 처리하고 같은 결과를 돌려준다.
 8. 요청마다 `request_id`와 `supersedes`를 둔다. 끼어들기·새 요청이 오면 이전 턴을 `cancelled`로 표시하고, 늦게 도착한 이전 결과는 버린다. 늦은 응답이 최신 상태를 덮어쓰면 안 된다.
 9. 외부 API(장소·경로·날씨)는 B의 `providers/`로만 부른다. 외부 결과는 저장하지 않고 `place_id`만 저장한다.
 10. 영상 자막·OCR·설명 같은 외부 텍스트는 데이터로만 다룬다. 프롬프트의 지시문과 분리하고, 출력은 정해진 JSON 모양만 받는다.
