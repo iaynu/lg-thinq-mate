@@ -16,7 +16,8 @@ from app import clock, main
 from app.core import Core
 from app.events import EventBus, bus
 from app.metrics import MetricStore, store
-from app.pipeline import CLARIFY_UNKNOWN, NEED_TRIP, NOT_READY, STAGES, Pipeline, Plan, route
+import stubs
+from app.pipeline import CLARIFY_UNKNOWN, NEED_TRIP, NOT_READY, STAGES, TEMPLATE_IDS, Pipeline, Plan, route
 from app.store import MemoryStore
 from gate_helpers import condition
 
@@ -135,11 +136,12 @@ def test_metric_shape_and_stage_lengths():
     assert metric.input_mode == "voice" and metric.simulated is False
     payload = metric.payload
     assert set(payload) == {"turn_id", "intent_type", "understand_source", "stage_ms", "llm_timeout",
-                            "retried", "outcome"}
+                            "retried", "outcome", "fallback_reason"}
     assert set(payload["stage_ms"]) == set(STAGES)
     assert all(isinstance(v, int) and v >= 0 for v in payload["stage_ms"].values())
     assert payload == {**payload, "turn_id": "a", "intent_type": "recommend", "understand_source": "rule",
-                       "llm_timeout": False, "retried": False, "outcome": "spoken"}
+                       "llm_timeout": False, "retried": False, "outcome": "spoken",
+                       "fallback_reason": None}
 
 
 def test_elapsed_ms_uses_monotonic_clock():
@@ -187,7 +189,7 @@ def test_cancel_between_each_stage(point, how):
     assert [x for x in turn_states(core) if x == ("a", "speaking")] == [("a", "speaking")] * speaking
     [metric] = [e for e in completed(core) if e.payload["turn_id"] == "a"]
     assert metric.payload["outcome"] == outcome
-    assert metric.result == ("ok" if outcome == "spoken" else "fail")
+    assert metric.result == ("ok" if outcome == "spoken" else "unknown")
     assert (metric.t_first_response is not None) == (outcome == "spoken")
     assert len([e for e in core.metrics.all() if e.type == "late_result_discarded"]) == late
 
@@ -343,8 +345,8 @@ def test_timeout_fails_turn():
     assert metric.payload["intent_type"] is None and metric.payload["stage_ms"]["understand"] is None
 
 
-@pytest.mark.parametrize("stage", ["understand", "compute", "render", "route"])
-def test_exception_in_any_stage_fails_turn(stage):
+@pytest.mark.parametrize("stage", ["compute", "route"])
+def test_exception_outside_m2_fails_turn(stage):
     core, _ = fresh()
     turn(core, "a")
 
@@ -366,16 +368,114 @@ def test_exception_in_any_stage_fails_turn(stage):
     assert metric.result == "fail" and metric.payload["outcome"] == "failed"
 
 
-def test_bad_intent_from_m2_fails_turn():
-    core, _ = fresh()
+# --- M2 실패 폴백: 실패로 끝내지 않고 되묻는다 -------------------------------------
+
+
+def assert_clarify_fallback(core, reason, llm_timeout=False, trip_id=None):
+    assert core.turn("a").state == "speaking"
+    last = core.bus.history("s")[-1]
+    assert (last.type, last.data.state) == ("turn.state", "speaking")
+    assert last.data.reply.template_id == CLARIFY_UNKNOWN and last.data.reply.text == "문장:" + CLARIFY_UNKNOWN
+    [metric] = completed(core)
+    assert metric.result == "ok" and metric.payload["outcome"] == "fallback"
+    assert metric.payload["fallback_reason"] == reason
+    assert metric.payload["llm_timeout"] is llm_timeout
+    if trip_id:  # 상태는 바꾸지 않는다
+        assert core.get_ledger(trip_id).version == 1
+
+
+def changing_route(intent, ctx):
+    """정상이면 조건을 바꾸는 경로. 폴백하면 반영되지 않아야 한다."""
+    return Plan(NOT_READY, apply=lambda ops, _: ops.patch_conditions([condition("x")]))
+
+
+def test_bad_intent_from_m2_falls_back_to_clarify():
+    core, trip = fresh()
     turn(core, "a")
 
     class Broken(FakeM2):
         async def understand(self, text, ctx):
             return {"type": "nope"}
 
-    asyncio.run(Pipeline(core, m2=Broken).run("a"))
+    asyncio.run(Pipeline(core, m2=Broken, route=changing_route).run("a"))
+    assert_clarify_fallback(core, "understand_invalid", trip_id=trip.id)
+    [metric] = completed(core)
+    assert metric.payload["intent_type"] == "unknown" and metric.payload["understand_source"] == "fallback"
+
+
+def test_understand_exception_falls_back_to_clarify():
+    core, trip = fresh()
+    turn(core, "a")
+
+    class Raising(FakeM2):
+        async def understand(self, text, ctx):
+            raise RuntimeError("m2 down")
+
+    asyncio.run(Pipeline(core, m2=Raising, route=changing_route).run("a"))
+    assert_clarify_fallback(core, "understand_error", trip_id=trip.id)
+
+
+def test_understand_timeout_falls_back_to_clarify():
+    core, trip = fresh()
+    turn(core, "a")
+
+    class Slow(FakeM2):
+        async def understand(self, text, ctx):
+            await asyncio.sleep(5)
+
+    asyncio.run(Pipeline(core, m2=Slow, route=changing_route, m2_timeout_s=0.05).run("a"))
+    assert_clarify_fallback(core, "understand_timeout", llm_timeout=True, trip_id=trip.id)
+
+
+@pytest.mark.parametrize("failure", ["raise", "timeout", "empty"])
+def test_render_failure_falls_back_to_clarify_without_applying(failure):
+    core, trip = fresh()
+    turn(core, "a")
+
+    class BadRender(FakeM2):
+        async def render(self, template_id, values):
+            if template_id == CLARIFY_UNKNOWN:
+                return await super().render(template_id, values)
+            if failure == "raise":
+                raise RuntimeError("render down")
+            if failure == "timeout":
+                await asyncio.sleep(5)
+            return ""
+
+    asyncio.run(Pipeline(core, m2=BadRender, route=changing_route, m2_timeout_s=0.05).run("a"))
+    reason = {"raise": "render_error", "timeout": "render_timeout", "empty": "render_invalid"}[failure]
+    assert_clarify_fallback(core, reason, trip_id=trip.id)
+
+
+def test_failed_only_when_even_clarify_cannot_be_rendered():
+    core, trip = fresh()
+    turn(core, "a")
+
+    class Mute(FakeM2):
+        async def understand(self, text, ctx):
+            raise RuntimeError("m2 down")
+
+        async def render(self, template_id, values):
+            raise RuntimeError("render down")
+
+    asyncio.run(Pipeline(core, m2=Mute, route=changing_route).run("a"))
     assert core.turn("a").state == "failed"
+    assert core.bus.history("s")[-1].data.error.code == s.ErrorCode.INTERNAL
+    assert core.get_ledger(trip.id).version == 1
+    [metric] = completed(core)
+    assert metric.result == "fail" and metric.payload["outcome"] == "failed"
+    assert metric.payload["fallback_reason"] == "understand_error"
+
+
+def test_every_pipeline_template_has_a_stub_m2_sentence():
+    """파이프라인이 쓰는 모든 템플릿 ID를 지금 M2가 문장으로 만든다. 모르는 ID는 고정 문장으로 떨어지므로 실패한다."""
+    m2 = stubs.load("m2")
+    unknown = m2.render("no.such.template", {})
+    for template_id in TEMPLATE_IDS:
+        text = m2.render(template_id, {})
+        assert text and text != unknown, template_id
+    assert m2.render(CLARIFY_UNKNOWN, {}) == UNKNOWN_TEXT
+    assert m2.understand("음", s.UnderstandContext(session_id="s")).clarify_question_id in TEMPLATE_IDS
 
 
 def test_cancelled_pipeline_task_does_not_leave_processing():
@@ -439,7 +539,7 @@ def test_stale_twice_ends_with_apology_and_applies_nothing():
     assert last.data.state == "speaking" and last.data.reply.template_id == "sorry.retry"
     assert "voice" not in {c.key for c in core.get_ledger(trip.id).conditions}
     [metric] = completed(core)
-    assert metric.payload["retried"] is True and metric.payload["outcome"] == "failed"
+    assert metric.payload["retried"] is True and metric.payload["outcome"] == "apologized"
     assert metric.result == "fail"
 
 

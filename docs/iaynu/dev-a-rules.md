@@ -68,6 +68,9 @@ S1·S2 실험이 미달하면 C-4 대체 모드(음성 감지 즉시 중단 + �
 발화 끝부터 응답 음성 시작까지 **중앙값 3초**: STT 확정 0.8 / 대화 이해 0.7 / 엔진 계산 0.5 / TTS 첫 음 0.5 / 네트워크·여유 0.5.
 승인·거절 같은 짧은 발화는 규칙으로 먼저 처리해 LLM 호출을 건너뛴다. M2에 들어가는 변경은 지연 시간을 함께 측정한다.
 
+- 지표 `turn_completed`의 `t_first_response`는 서버가 `speaking`을 반영한 시각이지 첫 소리가 난 시각이 아니다. 3초 판정은 기기 시각(브리지 이벤트의 `t_device`)끼리만 뺀다.
+- 턴 성공률은 `payload.outcome`으로 계산하고, 취소(`cancelled`)는 분모에서 뺀다.
+
 ## 작업 방식
 
 - 작업 전에 해당 FR 번호와 4-5 모듈 표를 확인하고, 범위를 벗어나면 멈추고 묻는다.
@@ -93,7 +96,9 @@ python -m scripts.export_contracts             # schemas.py → contracts/ (open
 - 서버는 워커 1개로만 띄운다(개발·배포 모두). 상태(여행·변경안·턴·멱등 기록)가 프로세스 메모리에 있고 승인 게이트의 잠금도 프로세스 하나 안에서만 통한다. 시뮬레이션 런타임도 M6 프로세스 안 단일 인스턴스다(K-01).
 - REST는 `/v1/...`이고 지금은 `fixtures/api/stub_data.json`의 고정 데이터를 돌려준다.
 - WS: `ws://127.0.0.1:8000/v1/ws?session_id=<세션>` 이 `fixtures/ws/demo02.jsonl`을 재생한다. `replay=<파일 이름>`, `interval_ms=<간격>`을 줄 수 있다. `replay=live`면 녹화 대신 서버가 실제로 발행하는 이벤트를 보낸다.
-- `POST /v1/turns`로 접수한 턴은 대화 파이프라인 연결 전까지 0.5초 뒤 고정 응답(`turn.state` `speaking`)을 받는다. 그사이 취소하면 오지 않는다.
+- `POST /v1/turns`로 접수한 턴은 지연 없이 대화 파이프라인(stub M2)이 바로 응답한다: "추천"이 들어간 발화는 진행 중 여행이 있으면 "아직 그 요청은 처리할 수 없어요.", 없으면 "먼저 여행 모드를 시작해 주세요."를 말하고, 그 밖의 발화는 "잘 못 들었어요. 다시 말씀해 주세요."를 말한다(`turn.state` `speaking`). 이해(M2)가 실패하거나 시간을 넘기면 되묻기 문장으로 끝나고, 문장마저 만들 수 없을 때만 `failed`다. 취소한 턴에는 응답이 오지 않는다.
+- 한 세션에 진행 중 여행은 1개다. 두 번째 `POST /v1/trips`는 409 `INVALID_STATE`이고, 같은 `request_id` 재전송은 기존 여행을 돌려준다. 진행 중 여행을 조회하는 API는 아직 없다.
+- stub 모드에서는 `processing`→`speaking`이 약 3밀리초라, 처리 중 취소를 손으로 시험할 수 없다(취소는 테스트의 지연 주입으로 확인한다).
 - 생성 결과는 FastAPI·pydantic 버전에 따라 달라지므로 `pyproject.toml`에 정확히 고정했다(`fastapi==0.128.1`, `pydantic==2.12.5`). 그 버전에서 만든 `contracts/`가 기준이다. 버전을 올릴 때는 `export_contracts`를 다시 실행해 `contracts/` 차이를 확인하고 같이 커밋한다. 팀원은 `pip install -e ".[dev]"`로 같은 버전을 받는다.
 - 화면이 지켜야 하는 규칙(예: `turn.state`가 `speaking`이면 `reply` 필수, 가진 것보다 낮은 version의 이벤트는 버림)은 `#` 주석이 아니라 `Field(description=...)`나 클래스 설명(독스트링)에 쓴다. 그래야 `types.ts`·`events.ts`에 나온다.
 - `schemas.py`나 API 선언을 바꾸면 `export_contracts`를 다시 실행해 `contracts/`를 같이 커밋한다. 안 하면 테스트가 실패한다. `bridge.d.ts`는 손으로 관리하며 이 명령이 건드리지 않는다.

@@ -118,7 +118,9 @@ Android 셸은 아직 없다. 나중에 같은 모양의 `window.mateBridge`를 
 - 응답 문장은 WebSocket `turn.state` 이벤트(`data.state == "speaking"`)의 `data.reply`로 온다. UI는 `reply.speak`가 `true`면 `reply.text`를 `speak(reply.text, data.turn_id)`로 읽는다.
 - 처리에 실패하면 `turn.state`의 `state`가 `failed`이고 `data.error`에 이유가 온다.
 - WebSocket은 `/v1/ws?session_id=<세션>&replay=live`로 붙는다. `replay`를 빼면 서버의 실제 이벤트가 아니라 녹화(`demo02`)가 재생되고, 녹화의 턴 ID는 화면이 만든 ID와 다르다.
-- 지금 서버는 대화 이해가 연결되지 않아, 접수한 턴에 0.5초 뒤 고정 문장("예시 응답입니다.")을 보낸다. 그사이 취소한 턴에는 오지 않는다.
+- 지금 서버는 LLM 없이 stub 대화 이해로 지연 없이 응답한다: "추천"이 들어간 발화는 진행 중 여행이 있으면 "아직 그 요청은 처리할 수 없어요.", 없으면 "먼저 여행 모드를 시작해 주세요."를 말하고, 그 밖의 발화는 "잘 못 들었어요. 다시 말씀해 주세요."를 말한다. 취소한 턴에는 오지 않는다.
+- 한 세션에 진행 중 여행은 1개다. 두 번째 `POST /v1/trips`는 409 `INVALID_STATE`이고, 같은 `request_id` 재전송은 기존 여행을 돌려준다. 진행 중 여행을 조회하는 API는 아직 없다.
+- stub 모드에서는 `processing`→`speaking`이 약 3밀리초라, 처리 중 취소를 손으로 시험할 수 없다(취소는 테스트의 지연 주입으로 확인한다).
 - 접수 단계에서 알 수 있는 오류(검증 실패, 취소된 ID, `REQUEST_ID_REUSED`)는 202 대신 `ErrorResponse`로 바로 온다.
 
 ## 이벤트 순서도
