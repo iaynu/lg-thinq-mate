@@ -14,6 +14,7 @@
    *   sessionId
    *   observed()        지금 화면에 보인 것(TurnCreate.observed)
    *   canSend()         WS가 열려 있는가(닫혀 있으면 응답을 받을 수 없다)
+   *   canSendWords()    쓰거나 말한 글을 서버로 보내도 되는가(동의). 보기 버튼(글 없음)은 묻지 않는다
    *   postTurn(body)    Promise. 실패하면 {code}로 reject
    *   postCancel(id, body) Promise
    *   onSent(text), onReply(reply), onNotice(text), onChange()
@@ -55,6 +56,11 @@
     }
 
     function send(fields, shown) {
+      // 글이 서버로 나가는 곳은 여기뿐이다. 동의 전·거부면 아무것도 보내지 않는다.
+      if (fields.text !== null && !options.canSendWords()) {
+        state.bargeIn = false;
+        return null;
+      }
       if (!options.canSend()) {
         options.onNotice("서버와 연결이 끊겨 말을 보낼 수 없어요. 다시 연결한 뒤 해 주세요.");
         state.bargeIn = false;

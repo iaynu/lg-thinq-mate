@@ -21,6 +21,7 @@ function setup(extra) {
     uuid: () => "id-" + ++n,
     observed: () => ({ proposal_id: "p1", list_version: 2 }),
     canSend: () => true,
+    canSendWords: () => true,
     postTurn: (body) => { turns.push(body); return Promise.resolve({}); },
     postCancel: (id, body) => { cancels.push({ id, body }); return Promise.resolve({}); },
     onSent: () => {},
@@ -131,4 +132,60 @@ test("없는 값은 지어내지 않는다", () => {
   assert.strictEqual(L.minutesText(0), "0분");
   assert.strictEqual(L.clockText(null), "확인 불가");
   assert.strictEqual(L.clockText("2026-12-12T02:00:00Z"), "11:00");
+});
+
+test("동의: 고르기 전·거부에는 쓴 글도 말도 보내지 않고, 다시 바꾸면 따른다", async () => {
+  let consent = null;
+  const sent = [];
+  const { talk, fake, turns } = setup({
+    canSendWords: () => L.canSendWords(consent),
+    onSent: (text) => sent.push(text),
+  });
+  const attempt = async (label) => {
+    const before = turns.length;
+    talk.sendText("글 " + label);
+    fake.controls.say("말 " + label);
+    await tick();
+    return turns.slice(before).map((t) => t.text);
+  };
+  for (const [value, expected] of [
+    [null, []],
+    ["declined", []],
+    ["agreed", ["글 agreed", "말 agreed"]],
+    ["declined", []],
+    [null, []],
+    ["agreed", ["글 agreed", "말 agreed"]],
+  ]) {
+    consent = value;
+    assert.deepStrictEqual(await attempt(value), expected, String(value));
+  }
+  assert.strictEqual(sent.length, 4); // 막은 글은 대화 칸에도 남기지 않는다
+  talk.dispose();
+});
+
+test("동의: 거부해도 보기 버튼(글 없는 터치 턴)은 보낸다", () => {
+  const { talk, turns } = setup({ canSendWords: () => false });
+  talk.sendChoice("yes", "네", "q1");
+  assert.deepStrictEqual(turns.map((t) => [t.input_mode, t.text, t.choice]), [["touch", null, "yes"]]);
+  talk.dispose();
+});
+
+test("새 참가자: 이전 조건·대화·세션은 넘기지 않고 끝낼 여행 ID만 넘긴다", () => {
+  const state = activeState();
+  state.ledger.conditions = [{ key: "return_by", value: "18:00" }];
+  const record = { sessionId: "s-old", state, log: [{ who: "me", text: "앞사람 말" }], requestIds: { k: "v" }, question: {} };
+  assert.strictEqual(L.hasRecord(record), true);
+  const fresh = L.freshRecord(record);
+  assert.deepStrictEqual(fresh, { unended: ["t1"] });
+  assert.strictEqual(L.hasRecord({ state: L.emptyState(), log: [] }), false);
+  state.trip.status = "ended";
+  assert.deepStrictEqual(L.freshRecord(record), { unended: [] });
+});
+
+test("새 참가자: 종료에 실패한 여행은 남기고, 서버에 없는 여행은 끝난 것으로 본다", async () => {
+  const outcomes = { ok: Promise.resolve({}), down: { code: "NETWORK" }, gone: { code: "NOT_FOUND" }, bad: { code: "INTERNAL" } };
+  const left = await L.endTrips(Object.keys(outcomes),
+    (id) => (id === "ok" ? outcomes.ok : Promise.reject(outcomes[id])));
+  assert.deepStrictEqual(left, ["down", "bad"]);
+  assert.strictEqual(L.hasRecord({ state: L.emptyState(), log: [], unended: left }), true); // 다시 누를 수 있다
 });

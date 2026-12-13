@@ -18,7 +18,22 @@
 
 <div id="banner" class="banner" role="alert" hidden></div>
 
-<main class="layout">
+<section id="consent" class="card consent" aria-labelledby="consentTitle" hidden>
+  <h2 id="consentTitle"></h2>
+  <p id="consentNotice"></p>
+  <details>
+    <summary id="consentMore"></summary>
+    <dl id="consentDetails"></dl>
+  </details>
+  <div class="row">
+    <button type="button" id="agree" class="btn"></button>
+    <button type="button" id="decline" class="btn"></button>
+  </div>
+  <p id="endNote" class="note" role="status" hidden></p>
+  <button type="button" id="newVisitor" class="btn btn-ghost" hidden></button>
+</section>
+
+<main id="main" class="layout" hidden>
   <section class="card work" aria-label="여행">
     <nav id="tabs" class="tabs" aria-label="단계"></nav>
     <div id="body" class="work-body"></div>
@@ -32,10 +47,14 @@
     </div>
     <ol id="log" class="log" aria-live="polite"></ol>
     <div id="choices" class="choices"></div>
+    <div class="consent-state">
+      <p id="consentState" class="note"></p>
+      <button type="button" id="consentChange" class="btn btn-sm"></button>
+    </div>
     <form id="say" class="say">
       <label class="sr-only" for="text">할 말</label>
       <input id="text" autocomplete="off" maxlength="200" placeholder="글로 말하기 (예: 여행 모드)">
-      <button type="submit" class="btn">보내기</button>
+      <button type="submit" id="sendText" class="btn">보내기</button>
     </form>
     <div class="voice">
       <button type="button" id="mic" class="btn" aria-pressed="false">듣기 시작</button>
