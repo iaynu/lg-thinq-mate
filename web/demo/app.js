@@ -73,10 +73,19 @@
   };
 
   var talk;
+  var unended = saved.unended || []; // 앞 참가자의 여행 중 아직 끝내지 못한 것
+  var ending = false;
+  var leaving = false; // 저장을 비우고 새로 여는 중
+  // OpenAI 전송 동의: null(고르기 전) | "agreed" | "declined". 저장하지 않아 새로 고치면 다시 묻는다.
+  var consent = null;
+
+  function canSendWords() { return L.canSendWords(consent); }
 
   function save() {
+    if (leaving) return; // 늦게 온 응답이 비운 기록을 되살리지 않게
     try {
       sessionStorage.setItem(STORE_KEY, JSON.stringify({
+        unended: unended,
         sessionId: sessionId, state: state, log: log.slice(-30), requestIds: requestIds, tab: ui.tab,
         question: ui.question, shownProposalId: ui.shownProposalId,
         pendingTurnId: talk && talk.state.pendingTurnId,
@@ -244,6 +253,7 @@
 
   /** target: {query} 또는 {place_id}. 저장됐는지는 응답이 아니라 조건 원장으로 확인한다. */
   function setDestination(target) {
+    if (target.query !== undefined && !canSendWords()) return; // 쓴 글은 동의해야 나간다
     act(function () {
       return mutate("POST", tripPath("/destination"),
         Object.assign({ base_version: state.ledger.version }, target)).then(function (result) {
@@ -382,15 +392,16 @@
     return String(c.value);
   }
 
-  function field(key, label, inputAttrs, buttonLabel, onSave) {
+  function field(key, label, inputAttrs, buttonLabel, onSave, off) {
     var id = "field-" + key;
     var input = h("input", Object.assign({
       id: id, value: ui.drafts[key] || "",
       oninput: function (e) { ui.drafts[key] = e.target.value; },
     }, inputAttrs));
     input.onkeydown = function (e) { if (e.key === "Enter") onSave(); };
+    if (off) input.disabled = true;
     return h("div", { class: "field" },
-      h("label", { for: id }, label), input, button(buttonLabel, onSave),
+      h("label", { for: id }, label), input, button(buttonLabel, onSave, { disabled: off }),
       h("p", { class: "field-value" }, "지금: " + conditionText(condition(key))));
   }
 
@@ -404,7 +415,8 @@
         var query = (ui.drafts.destination || "").trim();
         if (!query) { banner("목적지를 입력해 주세요."); return; }
         setDestination({ query: query });
-      }),
+      }, !canSendWords()),
+      canSendWords() ? null : h("p", { class: "note" }, L.CONSENT_TEXT.declined),
       choices ? h("div", { class: "row" }, choices.map(function (c) {
         return button(c.label, function () { setDestination({ place_id: c.value }); });
       })) : null,
@@ -651,7 +663,61 @@
     $("mic").setAttribute("aria-pressed", String(ui.listening));
   }
 
+  function renderConsent() {
+    var allowed = canSendWords();
+    $("consent").hidden = consent !== null;
+    $("main").hidden = consent === null;
+    $("text").disabled = $("sendText").disabled = $("mic").disabled = $("fake").disabled = !allowed;
+    $("consentState").textContent = allowed ? L.CONSENT_TEXT.agreed : L.CONSENT_TEXT.declined;
+    $("agree").disabled = $("decline").disabled = ending;
+    $("newVisitor").hidden = !L.hasRecord({ state: state, log: log, unended: unended });
+    $("newVisitor").disabled = ending || ui.busy; // 처리 중인 요청(여행 시작 등)이 끝난 뒤에
+    $("endNote").hidden = !ending && !unended.length;
+    $("endNote").textContent = ending ? L.CONSENT_TEXT.ending : L.CONSENT_TEXT.endFailed;
+  }
+
+  /** 앞사람의 것은 먼저 모두 비우고 화면을 새로 연다. 여행 종료는 새 화면에서 한다(endPrevious). */
+  function startNewVisitor() {
+    talk.stopSpeech();
+    talk.dispose();
+    if (ui.listening) window.mateBridge.stopListening();
+    leaving = true;
+    try {
+      sessionStorage.setItem(STORE_KEY, JSON.stringify(
+        L.freshRecord({ state: state, unended: unended })));
+    } catch (error) { sessionStorage.removeItem(STORE_KEY); }
+    location.reload();
+  }
+
+  function endPrevious() {
+    if (!unended.length) return;
+    ending = true;
+    render();
+    L.endTrips(unended, function (tripId) {
+      return http("POST", "/v1/trips/" + encodeURIComponent(tripId) + "/end", { request_id: uuid() });
+    }).then(function (left) {
+      unended = left;
+      ending = false;
+      render();
+    });
+  }
+
+  /** 선택을 정하거나(null이면) 다시 묻는다. 보낼 수 없게 되면 듣기부터 끈다. */
+  function setConsent(value) {
+    consent = value;
+    if (!canSendWords()) {
+      if (ui.listening) window.mateBridge.stopListening();
+      ui.listening = false;
+      ui.partial = "";
+      ui.drafts.destination = "";
+      $("text").value = "";
+    }
+    if (value !== null && unended.length) banner(L.CONSENT_TEXT.endFailed);
+    render();
+  }
+
   function render() {
+    renderConsent();
     renderWork();
     renderTalk();
     save();
@@ -666,6 +732,7 @@
       get sessionId() { return sessionId; },
       pendingTurnId: saved.pendingTurnId,
       canSend: function () { return ui.conn === "open"; },
+      canSendWords: canSendWords,
       observed: function () {
         return {
           proposal_id: ui.shownProposalId,
@@ -764,6 +831,8 @@
     talk = makeTalk();
     window.addEventListener("mate:bridge", function (e) {
       var event = e.detail;
+      // 동의하지 않았으면 단말이 보낸 말(받아쓴 글, 호출어)은 화면에도 서버에도 쓰지 않는다.
+      if (!canSendWords() && /^(stt_partial|stt_final|mate:wake)$/.test(event.name)) return;
       if (event.name === "stt_partial") { ui.partial = event.text; renderTalk(); return; }
       if (event.name === "stt_final") ui.partial = "";
       if (event.name === "mate:wake" && !ui.listening) toggleMic();
@@ -772,6 +841,7 @@
     });
 
     function toggleMic() {
+      if (!canSendWords()) return;
       ui.listening = !ui.listening;
       if (ui.listening) bridge.startListening(); else bridge.stopListening();
       renderTalk();
@@ -781,6 +851,7 @@
     $("hush").onclick = function () { talk.stopSpeech(); };
     $("say").onsubmit = function (e) {
       e.preventDefault();
+      if (!canSendWords()) return;
       var text = $("text").value.trim();
       if (!text) { say("system", "보낼 말을 입력해 주세요."); return; }
       if (ui.conn !== "open") { say("system", "서버와 연결이 끊겨 말을 보낼 수 없어요."); return; }
@@ -797,6 +868,21 @@
         $("text").value = "";
       };
     }
+    $("consentTitle").textContent = L.CONSENT_TEXT.title;
+    $("consentNotice").textContent = L.CONSENT_TEXT.notice;
+    $("consentMore").textContent = L.CONSENT_TEXT.more;
+    L.CONSENT_TEXT.details.forEach(function (item) {
+      $("consentDetails").append(h("dt", {}, item[0]), h("dd", {}, item[1]));
+    });
+    $("agree").textContent = L.CONSENT_TEXT.agree;
+    $("decline").textContent = L.CONSENT_TEXT.decline;
+    $("consentChange").textContent = L.CONSENT_TEXT.change;
+    $("agree").onclick = function () { setConsent("agreed"); };
+    $("decline").onclick = function () { setConsent("declined"); };
+    $("newVisitor").textContent = L.CONSENT_TEXT.newVisitor;
+    $("newVisitor").onclick = startNewVisitor;
+    $("consentChange").onclick = function () { setConsent(null); };
+
     $("theme").onclick = function () {
       var root = document.documentElement;
       root.dataset.ltmTheme = root.dataset.ltmTheme === "dark" ? "light" : "dark";
@@ -804,6 +890,7 @@
 
     render();
     connect();
+    endPrevious();
   }
 
   // Android의 뒤늦은 브리지 주입에 맞춰 DOM이 준비된 뒤에 시작한다(BRIDGE.md).

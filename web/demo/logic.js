@@ -22,6 +22,62 @@
     user: "코스 초안", rain: "비 상황", delay: "지연 상황", hours: "영업 시간 상황",
     rest: "휴식 제안", revert: "이전 코스로 되돌리기",
   };
+  // 외부 AI 안내·동의 문구. 확정 전 초안이며 화면의 문구는 여기서만 바꾼다(README '남은 확인거리').
+  var CONSENT_TEXT = {
+    title: "말 이해를 위한 외부 전송 안내",
+    notice: "입력한 글자와 여행 조건은 말을 이해하기 위해 OpenAI(미국 등)로 보내며, 악용 감시를 위해 최대 30일 " +
+      "보관될 수 있습니다. 위치는 저희가 따로 보내지 않습니다. 동의하지 않아도 버튼으로 쓸 수 있습니다.",
+    more: "자세히 보기",
+    // 항목은 server/nlu/llm.py의 _payload가 보내는 값과 맞춘다.
+    details: [
+      ["항목", "발화 글자, 말 속에서 읽은 시각(말한 표현과 '시:분' 값. 말한 때의 시각은 보내지 않음), " +
+        "여행 조건(귀가·도착 시각, 이동 거리, 동행, 주차, 혼잡, 장소 종류, 걷기), 여행 중인지, 후보 개수, " +
+        "대기 중인 질문 종류와 그 질문이 묻는 조건 이름"],
+      ["받는 곳", "OpenAI OpCo, LLC, 1455 3rd Street, San Francisco, CA 94158, privacy@openai.com"],
+      ["국가·시기·방법", "미국 등(재수탁자 국가는 https://openai.com/policies/sub-processor-list/), " +
+        "서버의 정해진 규칙으로 알아듣지 못한 말을 보냈을 때마다, HTTPS 전송"],
+      ["목적·기간", "발화 이해. 악용 감시 기록은 최대 30일. 기본 설정에서 학습에 쓰지 않음"],
+      ["거부", "'동의하지 않고 버튼으로만 쓰기'를 누릅니다. 글과 말로 하는 조작(목적지 입력 포함)을 쓸 수 없습니다"],
+    ],
+    agree: "동의하고 시작",
+    decline: "동의하지 않고 버튼으로만 쓰기",
+    declined: "OpenAI 전송에 동의하지 않아 글자 입력과 음성은 꺼 두었어요. 버튼으로 써 주세요.",
+    agreed: "OpenAI 전송에 동의한 상태예요.",
+    change: "선택 바꾸기",
+    newVisitor: "새 참가자로 시작",
+    ending: "앞 여행을 끝내는 중이에요.",
+    endFailed: "앞 여행을 서버에서 끝내지 못했어요. 서버를 확인하고 '새 참가자로 시작'을 다시 눌러 주세요. " +
+      "그대로 두면 비 상황 넣기가 오류가 될 수 있어요.",
+  };
+
+  /** 사용자가 쓰거나 말한 글을 서버로 보내도 되는가. 고르기 전(null)과 거부는 안 된다. */
+  function canSendWords(consent) {
+    return consent === "agreed";
+  }
+
+  /** 화면에 저장된 것 중 다음 참가자에게 넘기면 안 되는 것(여행, 대화, 못 끝낸 여행)이 있는가. */
+  function hasRecord(record) {
+    return !!(record.state && record.state.trip) || !!(record.log && record.log.length) ||
+      !!(record.unended && record.unended.length);
+  }
+
+  /** 새 참가자에게 넘기는 저장 내용: 끝내야 할 여행 ID만. 세션·대화·조건은 넘기지 않는다. */
+  function freshRecord(record) {
+    var ids = (record.unended || []).slice();
+    var trip = record.state && record.state.trip;
+    if (trip && trip.status === "active" && ids.indexOf(trip.id) < 0) ids.push(trip.id);
+    return { unended: ids };
+  }
+
+  /** end(tripId)로 차례로 끝내고, 끝내지 못한 ID를 돌려준다. 서버에 없는 여행은 끝난 것으로 본다. */
+  function endTrips(ids, end) {
+    return Promise.all(ids.map(function (id) {
+      return end(id).then(function () { return null; }, function (error) {
+        return error && error.code === "NOT_FOUND" ? null : id;
+      });
+    })).then(function (left) { return left.filter(Boolean); });
+  }
+
   var QUESTION_KINDS = [
     "approve_proposal", "more_candidates", "keep_attrs", "destination_choice", "memory_scope",
     "other", "place_confirm", "rating", "mode_switch", "destination", "condition_value",
@@ -195,6 +251,8 @@
   }
 
   var api = {
+    CONSENT_TEXT: CONSENT_TEXT, canSendWords: canSendWords,
+    hasRecord: hasRecord, freshRecord: freshRecord, endTrips: endTrips,
     UNKNOWN_NAME: UNKNOWN_NAME, CHECK_STATE: CHECK_STATE, ORIGIN_LABEL: ORIGIN_LABEL,
     SOURCE_LABEL: SOURCE_LABEL, TRIGGER_LABEL: TRIGGER_LABEL, QUESTION_KINDS: QUESTION_KINDS,
     errorText: errorText, clockText: clockText, minutesText: minutesText,
