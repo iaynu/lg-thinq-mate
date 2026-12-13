@@ -27,3 +27,6 @@
 | 10 | 후보 표시값 계약(Candidate.place, travel_min) | Sonnet, Fable | 대기 | 계약 1.4, 생성 파일 일치 | 개발 C·B 답변 대기(team-questions.md) |
 | 11 | 진짜 엔진 연결 전 안전장치(전용 스레드 풀, REST 제한 시간) | Opus | 분담안 승인 대기 | 멈춘 호출이 쌓여도 정상 요청 성공 | |
 | 12 | 3-B4, 단위 4, 단위 5·6 | Opus, Fable | 선행 작업 대기 | 보고서 8번 표 참고 | LLM 모델·키 미정 |
+| 13 | 계약 1.4 묶음 (PR #23, merge 완료) | Opus, Fable 검토 | 완료 (서버 1522개 통과) | 모드·목적지·질문 보기·후보 출처 계약, 생성물 일치 | 개발 B·C·UI 확인 |
+| 14 | 서버 ① 세션·모드 | Sonnet | 분담안 승인 대기 | `set_mode`·`start_travel` 처리, 모드 검사, 동등성 테스트 틀 | |
+| 15 | 3-B4 질문 유효 시간 등 | Opus | 분담안 승인 대기 | 처음 물은 시각 상속, destination_choice 조건 버전 | |
