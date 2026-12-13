@@ -297,9 +297,12 @@ def list_matches_ledger(record: TripRecord) -> bool:
 
 
 def _require_list_matches_ledger(record: TripRecord, origin: Optional[str]) -> None:
+    """current_version은 목록 버전 검사의 STALE_VERSION과 같은 종류(지금 후보 목록 버전)로 싣는다.
+    조건 원장 버전을 실으면 화면이 그 값을 list_version으로 다시 보내 목록 검사에 걸리고, 그 응답의 목록 버전으로
+    다시 보내 이 검사에 걸려 두 값 사이를 오가며 계속 거절된다. 같은 값이 돌아오면 추천을 다시 받아야 한다는 뜻이다."""
     if not list_matches_ledger(record):
         raise ApiError(ErrorCode.STALE_VERSION, "후보 목록이 지금 조건과 다릅니다. 추천을 다시 받아 주세요",
-                       origin, current_version=record.ledger.version)
+                       origin, current_version=record.trip.list_version or 0)
 
 
 def _violations(proposed: Itinerary, extra: Sequence[ConditionCheck]) -> List[ConditionCheck]:

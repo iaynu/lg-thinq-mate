@@ -309,7 +309,7 @@ def test_state_change_confidence_uses_m2_clarify_question(confidence, expected):
     assert core.get_ledger(trip.id).version == 1
 
 
-@pytest.mark.parametrize("confidence,expected", [(0.49, CLARIFY_REPEAT), (0.5, "rec.many")])
+@pytest.mark.parametrize("confidence,expected", [(0.49, CLARIFY_REPEAT), (0.5, "rec.many.noq")])
 def test_read_confidence_boundary(confidence, expected):
     core, trip, _ = world(n_open=0)
     reply = say(core, FixedM2(intent(I.RECOMMEND, confidence, "llm"))).reply

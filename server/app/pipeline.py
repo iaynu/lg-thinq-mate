@@ -64,22 +64,21 @@ AFTER_QUESTION = "ask.after_question"        # 같은 대상 재확인 반복(�
 REREAD_LIST = "clarify.reread_list"          # 번호 선택인데 본 목록 버전이 다르거나 빔: 목록을 다시 보게 한다
 CLARIFY_DECISION = "clarify.decision"        # 확신도 낮은 거절·보류: 어떻게 할지 확실하지 않다
 ACK = {"approve": "ack.approved", "reject": "ack.rejected", "hold": "ack.held"}
-# 조건 변경·추천. ".closed"는 앞에 "아까 코스 안은 닫았어요."를 붙인 문장(조건 변경으로 열린 변경안이 stale),
-# ".noq"는 질문 없는 문장(열린 변경안이 있어 새 질문을 실을 수 없을 때). 숫자는 넣지 않는다.
+# 조건 변경·추천. ".closed"는 앞에 "아까 코스 안은 닫았어요."를 붙인 문장(조건 변경으로 열린 변경안이 stale).
+# 추천 응답은 모두 질문 없는 문장이다: "나머지도 들려 드릴까요?"·"조건을 바꿔 볼까요?"의 답을 처리할 곳이
+# 아직 없다(나머지 읽어 주기를 구현하면 질문 있는 문장을 더한다). 숫자는 넣지 않는다.
 ALREADY_SET = "ack.already_set"              # 바뀌는 것이 없는 변경: "이미 그렇게 되어 있어요."
-REC_MANY = "rec.many"                        # 후보 2개 이상: 상위 2개 + "나머지 후보도 들려 드릴까요?"
+REC_MANY = "rec.many.noq"                    # 후보 2개 이상: 상위 2개(질문 없음)
+REC_MANY_CLOSED = "rec.many.closed"
 REC_ONE = "rec.one"                          # 후보 1개
-REC_NONE = "rec.none"                        # 후보 0개: "조건에 맞는 곳을 찾지 못했어요. 조건을 조금 바꿔 볼까요?"
+REC_NONE = "rec.none"                        # 후보 0개: 안내 문장(질문 없음). 후보 목록은 새로 만들지 않는다
 COND_APPLIED = "cond.applied"                # 조건만 반영(후보 목록이 아직 없음)
 COND_KEPT_ITINERARY = "cond.kept_itinerary"  # 조건만 반영(확정 일정이 있어 다시 추천하지 않음)
 COND_ENGINE_FAILED = "cond.engine_failed"    # 계산 실패: "조건은 반영했어요. 추천은 다시 요청해 주세요."
 REC_ENGINE_FAILED = "rec.engine_failed"      # 조건 변경 없는 추천 요청의 계산 실패(아무것도 반영하지 않음)
 CLOSED = ".closed"
-NO_QUESTION = ".noq"
 CONDITION_TEMPLATE_IDS = (
-    ALREADY_SET, REC_ENGINE_FAILED,
-    REC_MANY, REC_MANY + NO_QUESTION, REC_MANY + CLOSED,
-    REC_NONE, REC_NONE + NO_QUESTION, REC_NONE + CLOSED,
+    ALREADY_SET, REC_ENGINE_FAILED, REC_MANY, REC_MANY_CLOSED, REC_NONE, REC_NONE + CLOSED,
     REC_ONE, REC_ONE + CLOSED, COND_APPLIED, COND_APPLIED + CLOSED,
     COND_KEPT_ITINERARY, COND_KEPT_ITINERARY + CLOSED, COND_ENGINE_FAILED, COND_ENGINE_FAILED + CLOSED,
 )
@@ -353,7 +352,7 @@ def condition_patch(items: Any) -> Optional[Tuple[List[TripConditionInput], List
     항목: {key, value?, unlimited?, remove?, scope?, replaces?}
     - 같은 키가 두 번 오면 마지막 항목만 남긴다(임시 규칙, 개발 C 확인 전).
     - remove=true면 그 키를 지운다. unlimited=true면 stated_unlimited=true로 둔다.
-    - replaces는 이 조건이 대신하는 키(하나 또는 목록). 다른 키면 그 키를 지운다.
+    - replaces는 정정에서 버린 값(예: "전시 말고 공원"의 "전시")이라 무시한다. 같은 키의 새 값이 덮어쓴다.
     - source는 utterance, scope 기본값은 trip.
     """
     if items is None:
@@ -370,13 +369,8 @@ def condition_patch(items: Any) -> Optional[Tuple[List[TripConditionInput], List
     removes: List[str] = []
     try:
         for key, item in latest.items():
-            replaces = item.get("replaces")
-            for old in (replaces if isinstance(replaces, list) else [replaces] if replaces else []):
-                if isinstance(old, str) and old != key and old not in latest and old not in removes:
-                    removes.append(old)
             if item.get("remove"):
-                if key not in removes:
-                    removes.append(key)
+                removes.append(key)
                 continue
             sets.append(TripConditionInput(
                 key=key, value=convert_value(key, item.get("value")), scope=item.get("scope") or "trip",
@@ -441,16 +435,12 @@ def _recommend_reply(chained: Chained, changed: bool, closed: bool,
         template_id = _closed(COND_ENGINE_FAILED, closed) if changed else REC_ENGINE_FAILED
         return Plan(template_id, apply=apply if changed else None, outcome="engine_failed")
     ranked = sorted(chained.candidates or (), key=lambda c: c.rank)
-    no_question = _closed(REC_NONE, True) if closed else REC_NONE + NO_QUESTION
     if not ranked:
-        question = PendingQuestion(question_id=REC_NONE, kind="other")
-        return Plan(REC_NONE, pending_question=question, template_without_question=no_question, apply=apply)
+        return Plan(_closed(REC_NONE, closed), apply=apply)
     if len(ranked) == 1:
         return Plan(_closed(REC_ONE, closed), values={"first": ranked[0].place_id}, apply=apply)
-    question = PendingQuestion(question_id=REC_MANY, kind="more_candidates")
-    no_question = _closed(REC_MANY, True) if closed else REC_MANY + NO_QUESTION
-    return Plan(REC_MANY, values={"first": ranked[0].place_id, "second": ranked[1].place_id},
-                pending_question=question, template_without_question=no_question, apply=apply)
+    return Plan(REC_MANY_CLOSED if closed else REC_MANY,
+                values={"first": ranked[0].place_id, "second": ranked[1].place_id}, apply=apply)
 
 
 class _Stop(Exception):

@@ -248,8 +248,31 @@ def test_course_draft_rejected_after_rest_condition_change():
     body = s.ItineraryCreate(request_id="plan", trip_id=trip.id, candidate_ids=["candidate-stub-1"], list_version=1)
     with pytest.raises(ApiError) as failed:
         asyncio.run(core.create_itinerary(body, fixed_plan))
-    assert failed.value.code == s.ErrorCode.STALE_VERSION and failed.value.current_version == 2
+    # current_version은 목록 검사와 같은 종류(지금 후보 목록 버전)다. 조건 원장 버전(2)이 아니다.
+    assert failed.value.code == s.ErrorCode.STALE_VERSION and failed.value.current_version == 1
     assert core.proposals(trip.id) == []
+
+
+def test_course_draft_rejection_does_not_bounce_between_versions():
+    """화면이 current_version을 list_version으로 다시 보내도 두 값 사이를 오가지 않는다.
+    (전에는 조건 원장 버전 2를 실어, 2로 다시 보내면 목록 검사가 1을, 1로 보내면 이 검사가 2를 돌려줬다.)"""
+    core, trip = fresh_core()
+    push_condition(core, trip, "x")  # 원장 v2, 목록 v1(조건 v1로 계산)
+    sent, answers = 1, []
+    for attempt in range(4):
+        body = s.ItineraryCreate(request_id="plan-%d" % attempt, trip_id=trip.id,
+                                 candidate_ids=["candidate-stub-1"], list_version=sent)
+        with pytest.raises(ApiError) as failed:
+            asyncio.run(core.create_itinerary(body, fixed_plan))
+        assert failed.value.code == s.ErrorCode.STALE_VERSION
+        answers.append(failed.value.current_version)
+        sent = failed.value.current_version  # 화면이 받은 값으로 다시 보낸다
+    assert answers == [1, 1, 1, 1]  # 보낸 값과 같은 값이 돌아온다: 추천을 다시 받아야 한다는 뜻
+    # 추천을 다시 받으면(목록 v2, 조건 v2) 받은 list_version으로 코스를 짤 수 있다
+    asyncio.run(core.recommend(trip.id, s.RecommendRequest(request_id="rec-again", base_version=2), fixed_recommend))
+    body = s.ItineraryCreate(request_id="plan-ok", trip_id=trip.id, candidate_ids=["candidate-stub-1"],
+                             list_version=2)
+    assert asyncio.run(core.create_itinerary(body, fixed_plan)).proposal.status == "open"
 
 
 def test_course_draft_rejected_when_list_turns_stale_during_planning():
@@ -385,8 +408,8 @@ def test_condition_change_recommends_in_one_commit():
     turn_id, reply = say(core, change(item("place_type", "전시")))
     assert reply.template_id == REC_MANY
     assert reply.values == {"first": "stub-place-1", "second": "stub-place-2"}
-    assert reply.text == "가장 잘 맞는 곳은 stub-place-1, 그다음은 stub-place-2예요. 나머지 후보도 들려 드릴까요?"
-    assert reply.pending_question.kind == "more_candidates"
+    assert reply.text == "가장 잘 맞는 곳은 stub-place-1, 그다음은 stub-place-2예요."
+    assert reply.pending_question is None  # 나머지 읽어 주기 전까지 묻지 않는다
     assert trip_state(core, trip) == (2, 2, 2)
     assert events(core, turn_id) == ["condition.updated", "candidates.ready"]
 
@@ -427,16 +450,16 @@ def test_zero_candidates_keeps_old_list(monkeypatch):
     engine(monkeypatch, top(0))
     turn_id, reply = say(core, change(item("place_type", "전시")))
     assert reply.template_id == REC_NONE
-    assert reply.text == "조건에 맞는 곳을 찾지 못했어요. 조건을 조금 바꿔 볼까요?"
-    assert reply.pending_question.question_id == REC_NONE and reply.pending_question.kind == "other"
+    assert reply.text == "조건에 맞는 곳을 찾지 못했어요. 조건을 바꿔서 다시 말씀해 주세요."
+    assert reply.pending_question is None  # 후속 질문 없이 안내만 한다
     assert trip_state(core, trip) == (2, 1, 1)  # 조건은 반영, 후보 목록은 새로 만들지 않음
     assert events(core, turn_id) == ["condition.updated"]
 
 
 @pytest.mark.parametrize("n,template_id,text", [
-    (5, REC_MANY + ".closed", "아까 코스 안은 닫았어요. 가장 잘 맞는 곳은 stub-place-1, 그다음은 stub-place-2예요."),
+    (5, "rec.many.closed", "아까 코스 안은 닫았어요. 가장 잘 맞는 곳은 stub-place-1, 그다음은 stub-place-2예요."),
     (1, REC_ONE + ".closed", "아까 코스 안은 닫았어요. 조건에 맞는 곳은 stub-place-1 한 곳이에요."),
-    (0, REC_NONE + ".closed", "아까 코스 안은 닫았어요. 조건에 맞는 곳을 찾지 못했어요."),
+    (0, REC_NONE + ".closed", "아까 코스 안은 닫았어요. 조건에 맞는 곳을 찾지 못했어요. 조건을 바꿔서 다시 말씀해 주세요."),
 ])
 def test_closing_open_proposal_is_announced_without_new_question(monkeypatch, n, template_id, text):
     core, trip = fresh_core()
@@ -461,26 +484,28 @@ def test_recommend_without_change_and_open_proposal_uses_no_question_sentence():
     core, trip = fresh_core()
     proposal = plan(core, trip, "plan-1")
     _, reply = say(core, change(type_=I.RECOMMEND))
-    assert reply.template_id == REC_MANY + ".noq" and reply.pending_question is None
+    assert reply.template_id == REC_MANY and reply.pending_question is None
     assert "닫았어요" not in reply.text and not reply.text.endswith("?")
     assert core.store.get_proposal(proposal.id).status == "open"  # 조건이 그대로라 닫지 않는다
     assert trip_state(core, trip) == (1, 2, 1)
 
 
-def test_heard_question_matches_attached_question(monkeypatch):
-    """질문으로 끝나는 문장에는 질문이 실리고, 질문 없는 문장에는 실리지 않는다."""
+def test_recommend_replies_ask_nothing(monkeypatch):
+    """추천 응답(2개 이상·1개·0개)은 묻지 않는다: 문장이 질문이 아니고 질문도 실리지 않는다.
+    다음 턴에 남는 직전 질문도 없어 "응"이 엉뚱한 질문의 답이 되지 않는다."""
     for n in (5, 1, 0):
         core, trip = fresh_core()
         engine(monkeypatch, top(n))
         _, reply = say(core, change(item("place_type", "전시")))
-        assert reply.text.endswith("?") == (reply.pending_question is not None), (n, reply.text)
+        assert not reply.text.endswith("?") and reply.pending_question is None, (n, reply.text)
+        assert core.turn_context(new_turn(core)).pending_question is None
 
 
-def test_more_candidates_question_is_valid_for_next_turn():
+def test_recommend_keeps_earlier_question_out():
+    """추천 응답은 직전 질문을 지운다(KEEP이 아니다)."""
     core, trip = fresh_core()
-    say(core, change(item("place_type", "전시")))
-    ctx = core.turn_context(new_turn(core))
-    assert ctx.pending_question is not None and ctx.pending_question.kind == "more_candidates"
+    _, reply = say(core, change(type_=I.RECOMMEND))
+    assert reply.pending_question is None
 
 
 def test_confirmed_itinerary_applies_conditions_only():
@@ -516,14 +541,14 @@ def test_slots_to_patch():
         item("max_distance", "30분 이내"),                           # 말한 표현 그대로
         item("crowd", None, unlimited=True),
         item("weather", remove=True),
-        item("walking", "적게", replaces="parking", scope="long_term"),
+        item("walking", "적게", replaces="전시", scope="long_term"),  # replaces(버린 값)는 무시
     ])
     by_key = {c.key: c for c in sets}
     assert list(by_key) == ["place_type", "max_distance", "crowd", "walking"]
     assert by_key["place_type"].value == "공원" and by_key["max_distance"].value == "30분 이내"
     assert by_key["crowd"].stated_unlimited is True and by_key["walking"].scope == "long_term"
     assert all(c.source == "utterance" for c in sets)
-    assert removes == ["weather", "parking"]
+    assert removes == ["weather"]
 
 
 @pytest.mark.parametrize("bad", ["전시", [{"value": 1}], [{"key": "a", "scope": "forever"}], [3]])
@@ -535,13 +560,16 @@ def test_malformed_slots_clarify(bad):
     assert reply.template_id == CLARIFY_UNKNOWN and core.get_ledger(trip.id).version == 1
 
 
-def test_replace_removes_old_key_end_to_end():
+def test_replaces_is_ignored_end_to_end():
+    """정정 "전시 말고 공원": replaces("전시")는 버린 값이라 무시하고, 같은 키의 새 값이 덮어쓴다.
+    replaces에 다른 키 이름이 와도 그 키를 지우지 않는다."""
     core, trip = fresh_core()
-    core.patch_conditions(trip.id, s.ConditionPatch(request_id="seed", base_version=1, set=[condition("parking")]))
+    core.patch_conditions(trip.id, s.ConditionPatch(request_id="seed", base_version=1, set=[
+        condition("place_type", "전시"), condition("parking")]))
     plan_after_recommend(core, trip)
-    say(core, change(item("walking", "적게", replaces="parking")))
-    keys = [c.key for c in core.get_ledger(trip.id).conditions]
-    assert keys == ["walking"]
+    say(core, change(item("place_type", "공원", replaces="전시"), item("walking", "적게", replaces="parking")))
+    ledger = {c.key: c.value for c in core.get_ledger(trip.id).conditions}
+    assert ledger == {"parking": True, "place_type": "공원", "walking": "적게"}
 
 
 def test_low_confidence_change_does_not_touch_state():

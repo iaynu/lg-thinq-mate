@@ -139,6 +139,7 @@ Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.
 - `observed.list_version`에는 사용자에게 가장 최근에 보여 주거나 읽어 준 후보 목록의 `list_version`을, `observed.condition_version`에는 화면이 가진 조건 원장의 `version`을 넣는다(`candidates.ready`·`condition.updated`·`RecommendResponse`에서 받은 값).
 - 서버는 음성 승인을 `observed.proposal_id`가 승인 대상과 같을 때만 받는다. UI가 위 규칙을 넣기 전에는 음성 승인이 "이 코스로 확정할까요?" 재확인("화면에서 확정을 눌러 주세요"로 바뀜)만 반복되고, 터치 승인은 그대로 된다.
 - 조건을 바꾼 직후에는 새 후보 목록이 `candidates.ready`로 온다. 화면은 그 목록을 보여 주고 `observed.list_version`을 새 값으로 채워야 다음 "1번"이 받아진다(조건만 바뀌고 새 목록이 오지 않으면 옛 목록의 번호 선택은 받지 않는다).
+- 후보 목록의 `condition_version`(`candidates.ready`·`RecommendResponse`)이 조건 원장의 `version`(`condition.updated`)과 같을 때만 코스 짜기를 켜고, 다르면 추천 다시 받기를 보여 준다. 다른 목록으로 코스를 요청하면 `STALE_VERSION`이고 `current_version`은 지금 후보 목록의 `list_version`이다(보낸 값과 같으면 추천을 다시 받아야 한다).
 - 번호 선택("1번")은 `observed.list_version`이 지금 후보 목록 버전과 같을 때만 받는다. UI가 `list_version`을 채우기 전에는 번호 선택이 "목록이 바뀌었을 수 있어요. 화면의 목록을 다시 보고 번호를 말씀해 주세요." 응답만 반복한다.
 - 음성 승인은 기본 설정(`STUB_MODE` 비움, 진짜 M2)에서 동작한다. `STUB_MODE=1`이면 M2가 stub이라 "응"·"아니"가 "잘 못 들었어요"로 끝난다.
 
