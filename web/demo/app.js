@@ -55,6 +55,11 @@
   }
 
   var saved = load();
+  // 앱에서 '뒤로'를 누르면 화면이 없어져 sessionStorage가 사라진다. 끝내야 할 여행 ID만 따로 남겨 다음에 끝낸다.
+  var OPEN_KEY = STORE_KEY + ":open";
+  if (!window.fakeBridge && window.mateBridge && !saved.sessionId) {
+    try { saved.unended = JSON.parse(localStorage.getItem(OPEN_KEY)) || []; } catch (error) { saved.unended = []; }
+  }
   var sessionId = saved.sessionId || uuid();
   var state = Object.assign(L.emptyState(), saved.state || {});
   var log = saved.log || [];
@@ -83,6 +88,10 @@
 
   function canSendWords() { return L.canSendWords(consent); }
 
+  // 앱(네이티브 브리지)인가. 가짜 브리지는 진짜가 없을 때만 설치되며 window.fakeBridge를 함께 남긴다(fake-bridge.js).
+  var nativeBridge = !window.fakeBridge && !!window.mateBridge;
+  var sttRetryAt = 0;
+
   function save() {
     if (leaving) return; // 늦게 온 응답이 비운 기록을 되살리지 않게
     try {
@@ -92,6 +101,9 @@
         question: ui.question, shownProposalId: ui.shownProposalId,
         pendingTurnId: talk && talk.state.pendingTurnId,
       }));
+      if (nativeBridge) {
+        localStorage.setItem(OPEN_KEY, JSON.stringify(L.freshRecord({ state: state, unended: unended }).unended));
+      }
     } catch (error) { /* 저장 못 해도 화면은 계속 쓴다 */ }
   }
 
@@ -385,12 +397,12 @@
     }
     if (ui.conn !== "open") { banner("서버와 연결이 끊겨 결과를 받을 수 없어요. 다시 연결한 뒤 눌러 주세요."); return; }
     act(function () {
-      var hadOpen = state.proposals.length > 0;
       ui.events = [];
       ui.injectNote = "";
       return mutate("POST", "/v1/demo/inject", { kind: kind, params: params, simulated: true }).then(function (result) {
         return awaitProposal(result.request_id).then(function () {
-          ui.injectNote = L.situationResult(result, ui.events, hadOpen);
+          state.situationVersion = state.itineraryVersion; // WS 알림을 놓쳐도 옛 판정으로 본다
+          ui.injectNote = L.situationResult(result, ui.events);
           say("system", ui.injectNote);
         });
       }, function (error) {
@@ -411,12 +423,14 @@
     }, label);
   }
 
-  function checkList(checks) {
+  /** before: 상황을 넣기 전의 판정. '충족'은 점선으로 낮추고 그 사실을 붙인다. */
+  function checkList(checks, before) {
     if (!checks || !checks.length) return h("p", { class: "note" }, "조건 판정: 확인 불가");
     return h("div", { class: "conds" }, checks.map(function (c) {
       var short = (c.flags || []).indexOf("margin_short") >= 0 ? " (여유 부족)" : "";
-      return h("span", { class: "cond", "data-cond": c.state, title: c.evidence },
-        L.conditionLabel(c.key) + " " + (L.CHECK_STATE[c.state] || "확인 불가") + short);
+      var old = before && c.state === "met";
+      return h("span", { class: "cond", "data-cond": old ? "unknown" : c.state, title: c.evidence },
+        L.conditionLabel(c.key) + " " + (L.CHECK_STATE[c.state] || "확인 불가") + short + (old ? " (상황 넣기 전)" : ""));
     }));
   }
 
@@ -606,8 +620,13 @@
     if (state.itinerary) {
       parts.push(h("div", { class: "row" }, h("h2", {}, "확정 코스 v" + state.itinerary.version),
         exampleBadge(isExampleItinerary(state.itinerary))));
+      var before = L.checksBeforeSituation(state);
+      if (before) {
+        parts.push(h("p", { class: "banner", "data-kind": "info" },
+          "상황을 넣은 뒤 코스는 바뀌지 않았어요. 코스의 판정은 상황을 넣기 전의 값이에요."));
+      }
       parts.push(stopList(state.itinerary, false));
-      parts.push(checkList(state.itinerary.checks));
+      parts.push(checkList(state.itinerary.checks, before));
       if (state.ledger && state.itinerary.condition_version !== state.ledger.version) {
         parts.push(h("p", { class: "note" }, "코스를 짠 뒤 조건이 바뀌었어요. 위 판정은 바뀌기 전 조건이에요."));
       }
@@ -666,6 +685,7 @@
     var tabs = [], body = [], foot = [];
     var proposal = L.frontProposal(state);
     var view = "start";
+    ui.shownProposalId = null; // 지금 카드가 보이는 안만 '본 것'으로 보낸다(아래에서 다시 적는다)
 
     if (!state.trip) {
       body = [h("p", { class: "empty" }, "출발하기 전에 여행을 시작해 주세요.")];
@@ -805,7 +825,8 @@
   function setConsent(value) {
     consent = value;
     if (!canSendWords()) {
-      if (ui.listening) window.mateBridge.stopListening();
+      // 앱에서는 화면이 모르는 듣기(권한 대기 등)가 있을 수 있어 늘 끈다.
+      if (ui.listening || nativeBridge) window.mateBridge.stopListening();
       ui.listening = false;
       ui.partial = "";
       $("text").value = "";
@@ -831,6 +852,8 @@
       pendingTurnId: saved.pendingTurnId,
       canSend: function () { return ui.conn === "open"; },
       canSendWords: canSendWords,
+      // 앱이 뒤에 있는 동안 온 답은 읽지 않고 글만 남긴다.
+      canSpeak: function () { return !(nativeBridge && document.hidden); },
       observed: function () {
         return {
           proposal_id: ui.shownProposalId,
@@ -934,8 +957,17 @@
       if (!canSendWords() && /^(stt_partial|stt_final|mate:wake)$/.test(event.name)) return;
       if (event.name === "stt_partial") { ui.partial = event.text; renderTalk(); return; }
       if (event.name === "stt_final") ui.partial = "";
+      // 앱이 다시 듣기를 걸 때 인식 서비스 연결이 끊기면(오류 11) 듣기가 꺼진다(SttController). 켜 둔 동안이면 다시 켠다.
+      // 3초 안에 또 끊기면 그만두고 알린다.
+      if (nativeBridge && event.name === "error" && event.error_code === "STT_ERROR_11" && ui.listening &&
+          canSendWords() && !document.hidden && Date.now() - sttRetryAt > 3000) {
+        sttRetryAt = Date.now();
+        bridge.startListening();
+        return;
+      }
       if (event.name === "mate:wake" && !ui.listening) toggleMic();
-      if (event.name === "error" && event.error_code === "MIC_DENIED") ui.listening = false;
+      // 권한 거부·음성 인식 오류면 단말은 이미 듣기를 멈췄다.
+      if (event.name === "error" && /^(MIC_DENIED|STT_)/.test(event.error_code)) ui.listening = false;
       talk.bridgeEvent(event);
     });
 
@@ -970,7 +1002,25 @@
     $("consentTitle").textContent = L.CONSENT_TEXT.title;
     $("consentNotice").textContent = L.CONSENT_TEXT.notice;
     $("consentMore").textContent = L.CONSENT_TEXT.more;
-    L.CONSENT_TEXT.details.forEach(function (item) {
+    var details = L.CONSENT_TEXT.details.slice();
+    if (nativeBridge) {
+      $("consentVoice").textContent = L.CONSENT_TEXT.voiceNotice;
+      $("consentVoice").hidden = false;
+      details.splice(details.length - 1, 0, L.CONSENT_TEXT.voiceDetail); // '거부' 앞에
+      // 앱은 화면을 새로 열어도 듣기·읽기가 남는다. 고르기 전에는 둘 다 끈다.
+      bridge.stopListening();
+      bridge.cancelSpeech();
+      // 앱이 뒤로 가도 단말은 멈추지 않는다. 화면에서 끄고, 돌아오면 다시 눌러서 켠다.
+      document.addEventListener("visibilitychange", function () {
+        if (!document.hidden) return;
+        bridge.stopListening();
+        ui.listening = false;
+        ui.partial = "";
+        talk.stopSpeech();
+        renderTalk();
+      });
+    }
+    details.forEach(function (item) {
       $("consentDetails").append(h("dt", {}, item[0]), h("dd", {}, item[1]));
     });
     $("agree").textContent = L.CONSENT_TEXT.agree;

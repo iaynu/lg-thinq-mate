@@ -40,6 +40,11 @@
       ["거부", "'동의하지 않고 버튼으로만 쓰기'를 누릅니다. 말과 대화 글은 꺼집니다. 목적지 입력과 버튼은 쓸 수 있고, " +
         "목적지 글은 우리 서버에서만 찾아 OpenAI로 보내지 않습니다."],
     ],
+    // 아래 두 줄은 앱(네이티브 브리지)에서만 보인다. PC의 가짜 브리지는 마이크를 쓰지 않는다.
+    // 음성 인식 업체의 이름·국가·보관 기간은 시연 기기를 정한 뒤 채운다(docs/doosh2311/android-demo.md).
+    voiceNotice: "음성 인식을 위해 목소리가 기기의 음성 인식 서비스(예: Google) 서버로 전송될 수 있습니다.",
+    voiceDetail: ["음성 인식", "듣기를 켠 동안 기기의 음성 인식 서비스가 목소리를 글자로 바꿉니다. " +
+      "업체·국가·보관 기간은 기기 제조사와 음성 서비스의 방침을 따릅니다. 동의하지 않으면 마이크를 켜지 않습니다."],
     agree: "동의하고 시작",
     decline: "동의하지 않고 버튼으로만 쓰기",
     declined: "OpenAI 전송에 동의하지 않아 말과 대화 글은 꺼 두었어요. 목적지 입력과 버튼은 쓸 수 있고, " +
@@ -129,8 +134,8 @@
     return SITUATION_LABEL[kind];
   }
 
-  /** 주입 응답(result)과 그 요청의 WS 이벤트로 실제 결과를 말한다. hadOpen: 누르기 전에 열린 변경안이 있었는가. */
-  function situationResult(result, events, hadOpen) {
+  /** 주입 응답(result)과 그 요청의 WS 이벤트로 실제 결과를 말한다. */
+  function situationResult(result, events) {
     var label = SITUATION_LABEL[result.kind] + " 상황";
     if (result.replayed) return "이미 접수한 요청이에요. 코스 탭을 확인해 주세요.";
     var types = events.filter(function (e) { return e.request_id === result.request_id; })
@@ -138,11 +143,17 @@
     if (types.indexOf("proposal.open") >= 0) {
       return label + "에 맞춘 변경안이 왔어요. 승인하기 전에는 코스가 바뀌지 않아요.";
     }
+    // 상황을 넣으면 서버가 앞의 열린 변경안을 닫을 수 있다(proposal.resolved).
+    var closed = types.indexOf("proposal.resolved") >= 0 ? "앞의 변경안은 닫혔어요. " : "";
     if (types.indexOf("situation.detected") < 0) {
-      return label + "이 이 여행에 적용됐다는 알림을 받지 못했어요. 변경안도 오지 않았어요.";
+      return closed + label + "이 이 여행에 적용됐다는 알림을 받지 못했어요. 변경안도 오지 않았어요.";
     }
-    return hadOpen ? "이미 열린 변경안이 있어 새 변경안은 만들지 않았어요. 열린 안을 먼저 정해 주세요."
-      : label + "은 알렸지만 지금 코스에서 바꿀 안이 없어요.";
+    return closed + label + "은 알렸지만 더 나은 안을 찾지 못했어요. 지금 코스가 조건을 지키는지는 다시 확인하지 않았어요.";
+  }
+
+  /** 상황을 넣은 뒤 확정 코스가 그대로면, 코스의 판정은 상황을 넣기 전의 값이다(화면은 새로 계산하지 않는다). */
+  function checksBeforeSituation(state) {
+    return !!state.itinerary && state.situationVersion === state.itinerary.version;
   }
 
   var QUESTION_KINDS = [
@@ -208,6 +219,7 @@
       frontId: null,       // 먼저 보일 변경안
       itinerary: null,     // 확정 일정
       itineraryVersion: 0,
+      situationVersion: null, // 상황을 넣었을 때의 확정 버전
       summary: null,       // TripSummary
     };
   }
@@ -305,6 +317,10 @@
         return sameTrip(state, data.trip_id) && applyCandidates(state, data);
       case "proposal.open":
         return applyProposal(state, data.proposal);
+      case "situation.detected":
+        if (!sameTrip(state, data.trip_id)) return false;
+        state.situationVersion = data.itinerary_version;
+        return true;
       case "proposal.resolved":
         if (!sameTrip(state, data.trip_id)) return false;
         close(state, data.proposal_id);
@@ -321,7 +337,7 @@
     CONSENT_TEXT: CONSENT_TEXT, canSendWords: canSendWords, canSendDestination: canSendDestination,
     hasRecord: hasRecord, freshRecord: freshRecord, endTrips: endTrips,
     situationDefaults: situationDefaults, situationParams: situationParams,
-    situationButton: situationButton, situationResult: situationResult,
+    situationButton: situationButton, situationResult: situationResult, checksBeforeSituation: checksBeforeSituation,
     UNKNOWN_NAME: UNKNOWN_NAME, CHECK_STATE: CHECK_STATE, ORIGIN_LABEL: ORIGIN_LABEL,
     SOURCE_LABEL: SOURCE_LABEL, TRIGGER_LABEL: TRIGGER_LABEL, QUESTION_KINDS: QUESTION_KINDS,
     errorText: errorText, clockText: clockText, minutesText: minutesText,
