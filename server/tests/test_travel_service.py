@@ -29,6 +29,8 @@ PICKS = ["fx-bakery", "fx-gallery", "fx-riverwalk"]
 
 def runtime(fail=None, conds=CONDS):
     fx = FixtureProviders(fail=fail)
+    # 구간표에 없는 곳을 다루는 검사용: 지역 파일에서 오일장 구간만 뺀다
+    fx._legs = {k: v for k, v in fx._legs.items() if "fx-market" not in k}
     rt = SimpleNamespace(fx=fx, engine=TravelEngine(fx), now=day(10), origin=fx.points["home"], home=fx.points["home"],
                          places={p.place_id: p for p in fx.places})
     rt.snapshot = lambda: EngineSnapshot(trip_id="t", conditions_version=1, now=rt.now, weather=list(fx._weather),

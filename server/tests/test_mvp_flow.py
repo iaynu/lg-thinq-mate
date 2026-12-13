@@ -153,12 +153,13 @@ def test_same_request_is_answered_without_computing_again(http, monkeypatch):
     assert len(events(demo, "situation.detected")) == 1
 
 
-def test_an_open_proposal_is_not_joined_by_another(http):
+def test_a_second_injection_replaces_the_open_proposal(http):
     demo = confirmed_outdoor_course(http)
     inject(demo)
     [first] = open_proposals(demo)
     assert inject(demo).status_code == 200
-    assert [p.id for p in open_proposals(demo)] == [first.id]
+    [second] = open_proposals(demo)
+    assert second.id != first.id and demo.proposal_status(first.id) == "stale"
 
 
 def test_without_a_confirmed_course_the_request_is_only_accepted(http):

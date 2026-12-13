@@ -373,6 +373,62 @@
   "yangpyeong>fx-museum": {
    "s": 900,
    "m": 8500
+  },
+  "home>fx-market": {
+   "s": 3500,
+   "m": 51500
+  },
+  "fx-market>home": {
+   "s": 3500,
+   "m": 51500
+  },
+  "yangpyeong>fx-market": {
+   "s": 200,
+   "m": 1000
+  },
+  "fx-market>yangpyeong": {
+   "s": 200,
+   "m": 1000
+  },
+  "fx-bakery>fx-market": {
+   "s": 1200,
+   "m": 13000
+  },
+  "fx-market>fx-bakery": {
+   "s": 1200,
+   "m": 13000
+  },
+  "fx-gallery>fx-market": {
+   "s": 600,
+   "m": 5500
+  },
+  "fx-market>fx-gallery": {
+   "s": 600,
+   "m": 5500
+  },
+  "fx-riverwalk>fx-market": {
+   "s": 200,
+   "m": 900
+  },
+  "fx-market>fx-riverwalk": {
+   "s": 200,
+   "m": 900
+  },
+  "fx-cafe>fx-market": {
+   "s": 300,
+   "m": 1800
+  },
+  "fx-market>fx-cafe": {
+   "s": 300,
+   "m": 1800
+  },
+  "fx-museum>fx-market": {
+   "s": 1000,
+   "m": 10000
+  },
+  "fx-market>fx-museum": {
+   "s": 1000,
+   "m": 10000
   }
  },
  "weather": [

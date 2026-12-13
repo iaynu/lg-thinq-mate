@@ -159,7 +159,10 @@ def _weather(cond, target, snap, policy, make):
     kw = dict(source=first.source, fetched_at=first.fetched_at)
     if any(s.precip_prob is None for s in slots):
         return make("unknown", "forecast_missing", **kw)
-    worst = max(s.precip_prob for s in slots)
+    # 출처는 말하는 수치를 준 예보의 것이다(같으면 주입한 것: 시연용 비를 실제 예보로 보이지 않게)
+    peak = max(slots, key=lambda s: (s.precip_prob, s.source == "injected"))
+    kw = dict(source=peak.source, fetched_at=peak.fetched_at)
+    worst = peak.precip_prob
     evidence = f"방문 시간대 강수확률 최대 {worst}%"
     if worst >= policy.rain_precip_prob:
         return make("violated", "rain_expected", evidence=evidence, **kw)

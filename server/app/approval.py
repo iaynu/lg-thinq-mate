@@ -63,11 +63,17 @@ def resolve_decision_target(
 ) -> Target:
     """승인·거절·보류의 대상 정하기. 승인은 resolve_approval_target 그대로다.
     거절·보류도 같은 대상 규칙(직전 질문·지정 또는 열린 변경안 1개)을 따르되, observed 확인과
-    끼어들기 재확인은 승인에만 한다(되돌릴 수 있는 결정이라 재확인 없이 성립한다)."""
+    끼어들기 재확인은 승인에만 한다(되돌릴 수 있는 결정이라 재확인 없이 성립한다).
+    거절 하나만 앞선 질문이 없어도 받는다: 열린 변경안이 정확히 1개이고 사용자가 그것을 보고 있을 때다
+    (상황 주입의 변경안은 질문 없이 열린다). 다른 질문이 걸려 있으면 "아니"는 그 질문의 답이다."""
     if intent.type not in DECISION_INTENTS:
         return ("ignore", "not_decision")
     if intent.type == IntentType.APPROVE:
         return resolve_approval_target(intent, observed, open_proposals, pending_question, barge_in, min_confidence)
+    if intent.type == IntentType.REJECT and pending_question is None and intent.confidence >= min_confidence:
+        open_ids = [p.id for p in open_proposals if p.status == "open"]
+        if open_ids == [observed.proposal_id] and intent.slots.get(TARGET_SLOT) in (None, observed.proposal_id):
+            return ("approve", observed.proposal_id)
     as_approve = intent.model_copy(update={"type": IntentType.APPROVE})
     return resolve_approval_target(as_approve, observed, open_proposals, pending_question, False, min_confidence,
                                    check_observed=False)
