@@ -1,3 +1,4 @@
+import http.client
 import sys
 from pathlib import Path
 
@@ -9,6 +10,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 def pytest_configure(config):
     config.addinivalue_line("markers", "pipeline: POST /v1/turns가 대화 파이프라인을 실제로 시작한다")
     config.addinivalue_line("markers", "default_stub_mode: STUB_MODE를 비운 기본 설정으로 돈다")
+
+
+@pytest.fixture(autouse=True)
+def no_real_llm(monkeypatch):
+    """셸에 진짜 OPENAI_API_KEY가 있어도 테스트는 실제 API를 부르지 않는다. 키가 필요한 테스트는 가짜 키를 직접 넣는다.
+    그래도 http.client로 HTTPS 연결이 나가면 막고 실패시킨다(M2가 예외를 삼켜 되묻기로 바꾸므로 끝날 때 확인한다)."""
+    attempts = []
+
+    def blocked(connection):
+        attempts.append(connection.host)
+        raise OSError("테스트에서 외부 연결은 막혀 있다")
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setattr(http.client.HTTPSConnection, "connect", blocked)
+    yield
+    assert attempts == [], "테스트가 실제 API에 연결하려 했다"
 
 
 @pytest.fixture(autouse=True)

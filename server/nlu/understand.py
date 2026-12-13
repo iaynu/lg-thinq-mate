@@ -1,7 +1,8 @@
-"""understand(text, ctx) -> Intent. 규칙 → (없으면) LLM 자리.
+"""understand(text, ctx) -> Intent. 고정 문구 규칙 → 짧은 답 조합(nlu/replies.py) → 시각 규칙(nlu/times.py)
+→ LLM 해석(nlu/llm.py).
 
 규칙은 정규화한 발화 전체가 목록의 문구와 같을 때만 맞는다. 남는 말이 있으면 규칙이 아니다.
-규칙이 맞으면 confidence=1.0, source="rule". 숫자·시각은 만들지 않는다.
+규칙이 맞으면 confidence=1.0, source="rule". 시각은 발화에 있는 것만 "HH:MM"으로 바꿔 적는다.
 """
 
 from typing import Any, Dict, Optional
@@ -9,6 +10,8 @@ from typing import Any, Dict, Optional
 from nlu import rules
 from nlu.llm import understand_llm
 from nlu.normalize import variants
+from nlu.replies import is_question, reply_kind
+from nlu.times import spoken_times, understand_time
 from schemas import Intent, IntentType, PendingQuestion, UnderstandContext
 
 
@@ -21,12 +24,17 @@ def _clarify(question_id: str) -> Intent:
     return _rule(IntentType.UNKNOWN, needs_clarification=True, clarify_question_id=question_id)
 
 
-def _answer(norms, pending: Optional[PendingQuestion], open_proposals=()) -> Optional[Intent]:
-    """긍정·부정·보류. 직전 질문 종류로 뜻을 정한다. 이 계층의 문구가 아니면 None."""
+def _fixed_reply(text: str, norms) -> Optional[str]:
+    """고정 문구의 긍정·부정·보류. "그걸로 해?"처럼 물음표가 있는 긍정 문구는 답이 아니라 질문이다."""
     for kind, phrases in (("yes", rules.YES), ("no", rules.NO), ("hold", rules.HOLD)):
         if any(n in phrases for n in norms):
-            break
-    else:
+            return None if kind == "yes" and is_question(text) else kind
+    return None
+
+
+def _answer(kind: Optional[str], pending: Optional[PendingQuestion], open_proposals=()) -> Optional[Intent]:
+    """긍정·부정·보류(yes·no·hold). 직전 질문 종류로 뜻을 정한다. 짧은 답이 아니면(None) None."""
+    if kind is None:
         return None
     if pending is None:
         if open_proposals:
@@ -65,8 +73,22 @@ def understand_rules(text: str, ctx: UnderstandContext) -> Optional[Intent]:
         if n in rules.CONTROLS:
             type_, slots = rules.CONTROLS[n]
             return _rule(type_, dict(slots))
-    return _answer(norms, ctx.pending_question, ctx.open_proposals) or _select(norms, ctx)
+    return _answer(_fixed_reply(text, norms), ctx.pending_question, ctx.open_proposals) or _select(norms, ctx)
+
+
+def _combined_reply(text: str, ctx: UnderstandContext) -> Optional[str]:
+    """짧은 답 조합. 변경 동사("바꿔 줘") 등은 승인 질문이 걸려 있을 때만 답으로 본다."""
+    pending = ctx.pending_question
+    asked = pending is not None and pending.kind == "approve_proposal"
+    reverting = asked and any(p.trigger == "revert" and pending.proposal_id in (None, p.id)
+                              for p in ctx.open_proposals)
+    return reply_kind(text, asked, reverting)
 
 
 async def understand(text: str, ctx: UnderstandContext) -> Intent:
-    return understand_rules(text, ctx) or await understand_llm(text, ctx)
+    intent = understand_rules(text, ctx) or _answer(_combined_reply(text, ctx), ctx.pending_question,
+                                                    ctx.open_proposals)
+    if intent is not None:
+        return intent
+    times = spoken_times(text)
+    return understand_time(text, ctx, times) or await understand_llm(text, ctx, times)
