@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="ko" data-ltm-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Travel Mate 시연 화면</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="demo.css">
+</head>
+<body>
+<header class="top">
+  <h1>Travel Mate <span class="badge">시연용 화면</span></h1>
+  <div class="top-right">
+    <span id="conn" class="conn" data-state="connecting" role="status">서버 연결 중</span>
+    <button type="button" id="theme" class="btn btn-sm">화면 색</button>
+  </div>
+</header>
+
+<div id="banner" class="banner" role="alert" hidden></div>
+
+<main class="layout">
+  <section class="card work" aria-label="여행">
+    <nav id="tabs" class="tabs" aria-label="단계"></nav>
+    <div id="body" class="work-body"></div>
+    <div id="foot" class="work-foot"></div>
+  </section>
+
+  <section class="card talk" aria-label="대화">
+    <div class="talk-head">
+      <h2>대화</h2>
+      <span id="convo" class="convo" data-state="idle">대기</span>
+    </div>
+    <ol id="log" class="log" aria-live="polite"></ol>
+    <div id="choices" class="choices"></div>
+    <form id="say" class="say">
+      <label class="sr-only" for="text">할 말</label>
+      <input id="text" autocomplete="off" maxlength="200" placeholder="글로 말하기 (예: 여행 모드)">
+      <button type="submit" class="btn">보내기</button>
+    </form>
+    <div class="voice">
+      <button type="button" id="mic" class="btn" aria-pressed="false">듣기 시작</button>
+      <button type="button" id="hush" class="btn" disabled>읽기 멈춤</button>
+      <button type="button" id="fake" class="btn btn-ghost" hidden>음성처럼 보내기</button>
+    </div>
+    <p id="bridgeNote" class="note"></p>
+  </section>
+</main>
+
+<!-- 진짜 브리지(Android)가 있으면 가짜는 설치되지 않는다. -->
+<script src="../../contracts/fake-bridge.js"></script>
+<script src="logic.js"></script>
+<script src="talk.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

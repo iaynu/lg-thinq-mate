@@ -1,0 +1,209 @@
+/*
+ * 화면 규칙만 모은 순수 함수. DOM·통신을 쓰지 않는다(브라우저와 node --test가 같이 쓴다).
+ * 서버가 주지 않은 값은 만들지 않는다: 없으면 '확인 중'·'확인 불가'로 보인다.
+ */
+(function (root) {
+  "use strict";
+
+  var UNKNOWN_NAME = "이름 확인 중";
+
+  var CHECK_STATE = { met: "충족", violated: "위반", unknown: "확인 불가", not_applicable: "적용 제외" };
+  var CONDITION_LABEL = {
+    origin: "출발지", return_by: "귀가 시각", arrive_by: "도착 시각", max_distance: "이동 거리",
+    weather: "날씨", hours: "영업 시간", companions: "동행", parking: "주차", crowd: "혼잡",
+    place_type: "장소 종류", walking: "걷기", destination: "목적지",
+  };
+  var ORIGIN_LABEL = {
+    saved_exact: "찜한 곳", preference: "취향에 맞는 곳", similar_to: "비슷한 곳",
+    destination_area: "목적지 근처", preloaded: "미리 등록한 곳",
+  };
+  var SOURCE_LABEL = { video: "영상 분석", team: "팀 등록", kto: "한국관광공사", kakao: "카카오 장소 검색" };
+  var TRIGGER_LABEL = {
+    user: "코스 초안", rain: "비 상황", delay: "지연 상황", hours: "영업 시간 상황",
+    rest: "휴식 제안", revert: "이전 코스로 되돌리기",
+  };
+  var QUESTION_KINDS = [
+    "approve_proposal", "more_candidates", "keep_attrs", "destination_choice", "memory_scope",
+    "other", "place_confirm", "rating", "mode_switch", "destination", "condition_value",
+  ];
+  var ERROR_TEXT = {
+    STALE_VERSION: "그사이 내용이 바뀌었어요. 최신 내용을 확인하고 다시 눌러 주세요.",
+    TURN_CANCELLED: "취소한 말이라 처리하지 않았어요.",
+    PROPOSAL_NOT_OPEN: "이미 닫힌 변경안이에요.",
+    REQUEST_ID_REUSED: "같은 요청이 겹쳤어요. 다시 눌러 주세요.",
+    AMBIGUOUS_TARGET: "어느 것인지 골라 주세요.",
+    NOT_FOUND: "서버에서 찾을 수 없어요.",
+    VALIDATION_ERROR: "입력한 값을 확인해 주세요.",
+    JOB_FAILED: "작업에 실패했어요.",
+    INSUFFICIENT_CANDIDATES: "조건에 맞는 곳이 모자라요.",
+    PROVIDER_UNAVAILABLE: "바깥 정보를 지금 가져올 수 없어요. 잠시 뒤 다시 해 주세요.",
+    PROVIDER_RATE_LIMITED: "요청이 많아요. 잠시 뒤 다시 해 주세요.",
+    INTERNAL: "서버에서 문제가 생겼어요. 잠시 뒤 다시 해 주세요.",
+    INVALID_STATE: "지금은 할 수 없는 요청이에요.",
+    NETWORK: "서버에 연결할 수 없어요. 서버가 켜져 있는지 확인해 주세요.",
+    TIMEOUT: "서버 응답이 늦어요. 다시 눌러 주세요.",
+  };
+
+  function errorText(error) {
+    return (error && ERROR_TEXT[error.code]) || "요청을 처리하지 못했어요. 다시 해 주세요.";
+  }
+
+  var TIME_FORMAT = new Intl.DateTimeFormat("ko-KR", {
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Seoul",
+  });
+
+  function clockText(iso) {
+    var date = new Date(iso || "");
+    return isNaN(date.getTime()) ? "확인 불가" : TIME_FORMAT.format(date);
+  }
+
+  /** 분 값. null·없음은 0분이 아니라 '확인 불가'. */
+  function minutesText(value) {
+    return typeof value === "number" && isFinite(value) ? value + "분" : "확인 불가";
+  }
+
+  function conditionLabel(key) {
+    return CONDITION_LABEL[key] || key;
+  }
+
+  /** 서버의 고정(stub) 데이터인지. 예시를 진짜 추천처럼 보이지 않게 표시한다. */
+  function isExampleId(placeId) {
+    return /^stub-|:stub-/.test(String(placeId || ""));
+  }
+
+  function emptyState() {
+    return {
+      trip: null,          // {id, status}
+      ledger: null,        // ConditionLedger
+      list: null,          // RecommendResponse
+      listOutdated: false,
+      selected: [],        // 후보 ID(고른 순서)
+      names: {},           // place_id → 이름
+      proposals: [],       // 열린 변경안
+      closed: [],          // 닫힌 변경안 ID(늦게 온 proposal.open을 버린다)
+      held: [],            // '나중에' 한 변경안 ID
+      frontId: null,       // 먼저 보일 변경안
+      itinerary: null,     // 확정 일정
+      itineraryVersion: 0,
+      summary: null,       // TripSummary
+    };
+  }
+
+  function sameTrip(state, tripId) {
+    return !!state.trip && state.trip.status === "active" && tripId === state.trip.id;
+  }
+
+  function close(state, proposalId) {
+    if (state.closed.indexOf(proposalId) < 0) state.closed.push(proposalId);
+    state.proposals = state.proposals.filter(function (p) { return p.id !== proposalId; });
+  }
+
+  /** 조건·일정 버전이 지나간 변경안은 서버에서도 승인할 수 없다. */
+  function pruneProposals(state) {
+    state.proposals.slice().forEach(function (p) {
+      if ((state.ledger && p.condition_version < state.ledger.version) ||
+          p.base_version < state.itineraryVersion) close(state, p.id);
+    });
+  }
+
+  function applyLedger(state, ledger) {
+    if (!ledger || !sameTrip(state, ledger.trip_id)) return false;
+    if (state.ledger && ledger.version < state.ledger.version) return false;
+    state.ledger = ledger;
+    pruneProposals(state);
+    return true;
+  }
+
+  function applyCandidates(state, list) {
+    if (!list || !state.trip) return false;
+    if (list.trip_id && !sameTrip(state, list.trip_id)) return false;
+    if (state.list && list.list_version < state.list.list_version) return false;
+    state.list = list;
+    state.listOutdated = false;
+    var ids = list.candidates.map(function (c) {
+      if (c.place && c.place.name) state.names[c.place_id] = c.place.name;
+      return c.id;
+    });
+    state.selected = state.selected.filter(function (id) { return ids.indexOf(id) >= 0; });
+    return true;
+  }
+
+  /** 코스 짜기를 켤 수 있는가: 목록이 지금 조건 원장으로 계산한 것일 때만(BRIDGE.md). */
+  function listIsCurrent(state) {
+    return !!(state.list && state.ledger && !state.listOutdated &&
+      state.list.condition_version === state.ledger.version);
+  }
+
+  function applyProposal(state, proposal) {
+    if (!proposal || !sameTrip(state, proposal.trip_id) || proposal.status !== "open") return false;
+    if (state.closed.indexOf(proposal.id) >= 0) return false;
+    if (state.ledger && proposal.condition_version < state.ledger.version) return false;
+    if (proposal.base_version < state.itineraryVersion) return false;
+    var known = state.proposals.some(function (p) { return p.id === proposal.id; });
+    if (!known) {
+      state.proposals.push(proposal);
+      state.frontId = proposal.id;
+    }
+    return true;
+  }
+
+  function applyItinerary(state, itinerary) {
+    if (!itinerary || itinerary.status !== "confirmed") return false;
+    if (itinerary.version < state.itineraryVersion) return false;
+    state.itinerary = itinerary;
+    state.itineraryVersion = itinerary.version;
+    pruneProposals(state);
+    return true;
+  }
+
+  /** 내용 없이 확정 버전만 알게 된 경우(409, proposal.resolved). 옛 내용을 최신처럼 보이지 않게 지운다. */
+  function noteItineraryVersion(state, version) {
+    if (typeof version !== "number" || version <= state.itineraryVersion) return false;
+    state.itineraryVersion = version;
+    state.itinerary = null;
+    pruneProposals(state);
+    return true;
+  }
+
+  /** 지금 화면 앞에 둘 변경안. '나중에' 한 것은 뺀다. */
+  function frontProposal(state) {
+    var open = state.proposals.filter(function (p) { return state.held.indexOf(p.id) < 0; });
+    var front = open.filter(function (p) { return p.id === state.frontId; })[0];
+    return front || open[open.length - 1] || null;
+  }
+
+  /** 상태를 바꾸는 WS 이벤트. 모르는 종류는 무시하고 false. turn.state는 talk.js가 받는다. */
+  function applyEvent(state, event) {
+    var data = (event && event.data) || {};
+    switch (event && event.type) {
+      case "condition.updated":
+        return applyLedger(state, data.ledger);
+      case "candidates.ready":
+        return sameTrip(state, data.trip_id) && applyCandidates(state, data);
+      case "proposal.open":
+        return applyProposal(state, data.proposal);
+      case "proposal.resolved":
+        if (!sameTrip(state, data.trip_id)) return false;
+        close(state, data.proposal_id);
+        if (data.status === "approved") noteItineraryVersion(state, data.itinerary_version);
+        return true;
+      case "itinerary.updated":
+        return sameTrip(state, data.trip_id) && applyItinerary(state, data.itinerary);
+      default:
+        return false;
+    }
+  }
+
+  var api = {
+    UNKNOWN_NAME: UNKNOWN_NAME, CHECK_STATE: CHECK_STATE, ORIGIN_LABEL: ORIGIN_LABEL,
+    SOURCE_LABEL: SOURCE_LABEL, TRIGGER_LABEL: TRIGGER_LABEL, QUESTION_KINDS: QUESTION_KINDS,
+    errorText: errorText, clockText: clockText, minutesText: minutesText,
+    conditionLabel: conditionLabel, isExampleId: isExampleId, emptyState: emptyState,
+    applyLedger: applyLedger, applyCandidates: applyCandidates, listIsCurrent: listIsCurrent,
+    applyProposal: applyProposal, applyItinerary: applyItinerary, applyEvent: applyEvent,
+    noteItineraryVersion: noteItineraryVersion, frontProposal: frontProposal, closeProposal: close,
+  };
+
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.MateLogic = api;
+})(this);

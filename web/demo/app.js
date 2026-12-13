@@ -1,0 +1,812 @@
+/* 시연용 화면: DOM, REST, WebSocket, 브리지 연결. 규칙은 logic.js, 대화 턴은 talk.js. */
+(function () {
+  "use strict";
+
+  var L = window.MateLogic;
+  var HTTP_TIMEOUT_MS = 8000; // 서버 REST 계산 제한(1~3초)보다 길게
+
+  function $(id) { return document.getElementById(id); }
+
+  /** 글은 모두 textContent로 넣는다(서버·음성에서 온 글을 HTML로 해석하지 않는다). */
+  function h(tag, attrs) {
+    var node = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (key) {
+      var value = attrs[key];
+      if (value === null || value === undefined || value === false) return;
+      if (key === "onclick" || key === "oninput") node[key] = value;
+      else if (key === "value") node.value = value;
+      else node.setAttribute(key, value === true ? "" : value);
+    });
+    for (var i = 2; i < arguments.length; i++) {
+      [].concat(arguments[i]).forEach(function (child) {
+        if (child === null || child === undefined || child === false) return;
+        node.appendChild(typeof child === "object" ? child : document.createTextNode(String(child)));
+      });
+    }
+    return node;
+  }
+
+  // crypto.randomUUID는 http://10.0.2.2 같은 주소(보안 컨텍스트 아님)에는 없다.
+  function uuid() {
+    var b = crypto.getRandomValues(new Uint8Array(16));
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    var x = Array.from(b, function (n) { return (n + 256).toString(16).slice(1); }).join("");
+    return x.slice(0, 8) + "-" + x.slice(8, 12) + "-" + x.slice(12, 16) + "-" + x.slice(16, 20) + "-" + x.slice(20);
+  }
+
+  function apiBase() {
+    var fallback = "http://127.0.0.1:8000";
+    var given = new URLSearchParams(location.search).get("api");
+    if (!given) return fallback;
+    try {
+      var url = new URL(given);
+      if (url.protocol === "http:" || url.protocol === "https:") return url.href.replace(/\/+$/, "");
+    } catch (error) { /* 아래 기본값 */ }
+    return fallback;
+  }
+
+  var API = apiBase();
+  var STORE_KEY = "mate-demo:" + API;
+
+  function load() {
+    try { return JSON.parse(sessionStorage.getItem(STORE_KEY)) || {}; } catch (error) { return {}; }
+  }
+
+  var saved = load();
+  var sessionId = saved.sessionId || uuid();
+  var state = Object.assign(L.emptyState(), saved.state || {});
+  var log = saved.log || [];
+  var requestIds = saved.requestIds || {}; // 답을 못 받은 요청은 같은 request_id로 다시 보낸다
+  var ui = {
+    tab: saved.tab || "conditions",
+    question: saved.question || null,  // 직전 질문(PendingQuestion)
+    destChoices: null,                 // REST 목적지 보기 질문
+    shownProposalId: saved.shownProposalId || null,
+    partial: "",
+    listening: false,
+    busy: false,
+    failed: false,
+    conn: "connecting",
+    drafts: {},
+    injectNote: "",
+  };
+
+  var talk;
+
+  function save() {
+    try {
+      sessionStorage.setItem(STORE_KEY, JSON.stringify({
+        sessionId: sessionId, state: state, log: log.slice(-30), requestIds: requestIds, tab: ui.tab,
+        question: ui.question, shownProposalId: ui.shownProposalId,
+        pendingTurnId: talk && talk.state.pendingTurnId,
+      }));
+    } catch (error) { /* 저장 못 해도 화면은 계속 쓴다 */ }
+  }
+
+  function say(who, text) {
+    if (!text) return;
+    log.push({ who: who, text: text });
+    if (log.length > 30) log.shift();
+    renderTalk();
+    save();
+  }
+
+  function banner(text, kind) {
+    var node = $("banner");
+    node.hidden = !text;
+    node.textContent = text || "";
+    node.dataset.kind = kind || "error";
+  }
+
+  // --- REST ---------------------------------------------------------------
+
+  function http(method, path, body) {
+    var controller = new AbortController();
+    var timer = setTimeout(function () { controller.abort(); }, HTTP_TIMEOUT_MS);
+    return fetch(API + path, {
+      method: method,
+      headers: body ? { "Content-Type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+      signal: controller.signal,
+    }).then(function (response) {
+      return response.text().then(function (text) {
+        var data = null;
+        try { data = text ? JSON.parse(text) : null; } catch (error) { data = null; }
+        if (!response.ok) throw Object.assign({ code: "INTERNAL", status: response.status }, data);
+        return data;
+      });
+    }, function (error) {
+      throw { code: error.name === "AbortError" ? "TIMEOUT" : "NETWORK" };
+    }).finally(function () { clearTimeout(timer); });
+  }
+
+  /** 상태를 바꾸는 요청. 응답이 없었거나 계산 실패(INTERNAL)면 같은 request_id를 다시 쓴다. */
+  function mutate(method, path, body) {
+    var key = method + " " + path + " " + JSON.stringify(body);
+    var requestId = requestIds[key] || (requestIds[key] = uuid());
+    save();
+    return http(method, path, Object.assign({ request_id: requestId }, body)).then(function (data) {
+      delete requestIds[key];
+      return data;
+    }, function (error) {
+      if (error.code !== "NETWORK" && error.code !== "TIMEOUT" && error.code !== "INTERNAL") delete requestIds[key];
+      throw error;
+    });
+  }
+
+  /** 버튼 하나의 동작: 겹쳐 누르기를 막고, 실패는 쉬운 말로 알린다. */
+  function act(work) {
+    if (ui.busy) return;
+    ui.busy = true;
+    ui.failed = false;
+    banner("");
+    render();
+    work().catch(function (error) {
+      return recover(error);
+    }).finally(function () {
+      ui.busy = false;
+      render();
+    });
+  }
+
+  function recover(error) {
+    if (!error || !error.code) {
+      console.error(error);
+      error = { code: "UNEXPECTED" };
+    }
+    ui.failed = true;
+    banner(L.errorText(error));
+    if (error.code === "STALE_VERSION" || error.code === "PROPOSAL_NOT_OPEN" || error.code === "NOT_FOUND") {
+      return refresh().catch(function () {});
+    }
+    return null;
+  }
+
+  /** 서버에서 다시 읽을 수 있는 것은 조건 원장뿐이다(여행·후보·일정 조회 API는 없다). */
+  function refresh() {
+    if (!state.trip || state.trip.status !== "active") return Promise.resolve();
+    var tripId = state.trip.id;
+    return http("GET", "/v1/trips/" + encodeURIComponent(tripId) + "/conditions").then(function (ledger) {
+      if (L.applyLedger(state, ledger)) render();
+    }, function (error) {
+      if (error.code === "NOT_FOUND" && state.trip && state.trip.id === tripId) {
+        state = L.emptyState();
+        ui.question = ui.destChoices = null;
+        banner("서버가 다시 시작돼 여행 기록이 없어요. 여행을 새로 시작해 주세요.");
+        render();
+        return;
+      }
+      throw error;
+    });
+  }
+
+  function tripPath(suffix) {
+    return "/v1/trips/" + encodeURIComponent(state.trip.id) + suffix;
+  }
+
+  function startTrip() {
+    act(function () {
+      return mutate("POST", "/v1/trips", { session_id: sessionId }).then(function (trip) {
+        state = L.emptyState();
+        state.trip = { id: trip.id, status: trip.status };
+        state.ledger = { trip_id: trip.id, version: trip.condition_version, conditions: [] };
+        ui.tab = "conditions";
+        ui.question = ui.destChoices = null;
+        ui.injectNote = "";
+        say("system", "여행을 시작했어요.");
+      }, function (error) {
+        // 이 세션의 여행을 화면이 잃었다(저장이 지워짐). 진행 중 여행 조회 API가 없어 새 세션으로 시작한다.
+        if (error.code === "INVALID_STATE") {
+          sessionId = uuid();
+          connect();
+          say("system", "이전 여행을 이어 볼 수 없어 새 연결로 바꿨어요. 여행 시작을 다시 눌러 주세요.");
+          return;
+        }
+        throw error;
+      });
+    });
+  }
+
+  function patchConditions(sets, removes) {
+    return mutate("PATCH", tripPath("/conditions"), {
+      base_version: state.ledger.version, set: sets, remove: removes || [],
+    }).then(function (ledger) { L.applyLedger(state, ledger); });
+  }
+
+  function condition(key) {
+    return state.ledger && state.ledger.conditions.filter(function (c) { return c.key === key; })[0];
+  }
+
+  function timeInput(key, value, margin) {
+    return { key: key, value: value, scope: "trip", source: "touch", margin_min: margin };
+  }
+
+  function saveTime(key) {
+    var value = ui.drafts[key];
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value || "")) {
+      banner(L.conditionLabel(key) + "을 시:분으로 골라 주세요.");
+      return;
+    }
+    var current = condition(key);
+    act(function () {
+      var margin = current && current.margin_min !== undefined ? current.margin_min : null;
+      return patchConditions([timeInput(key, value, margin)]).then(function () { delete ui.drafts[key]; });
+    });
+  }
+
+  function saveMargin(minutes) {
+    var sets = ["arrive_by", "return_by"].map(condition).filter(Boolean).map(function (c) {
+      return timeInput(c.key, c.value, minutes);
+    });
+    if (sets.length) act(function () { return patchConditions(sets); });
+  }
+
+  /** target: {query} 또는 {place_id}. 저장됐는지는 응답이 아니라 조건 원장으로 확인한다. */
+  function setDestination(target) {
+    act(function () {
+      return mutate("POST", tripPath("/destination"),
+        Object.assign({ base_version: state.ledger.version }, target)).then(function (result) {
+        ui.destChoices = null;
+        if (result.status === "choose" && result.question) {
+          ui.destChoices = result.question;
+          return null;
+        }
+        if (result.status === "not_found") {
+          banner("그 이름의 장소를 찾지 못했어요. 다른 말로 입력해 주세요.");
+          return null;
+        }
+        return refresh().then(function () {
+          var stored = condition("destination");
+          var value = stored && stored.value;
+          if (value && (target.place_id ? value.place_id === target.place_id : value.query === target.query)) {
+            delete ui.drafts.destination;
+          } else {
+            banner("서버가 아직 목적지를 저장하지 않아요. 조건에는 반영되지 않았어요.", "info");
+          }
+        });
+      });
+    });
+  }
+
+  function recommend() {
+    act(function () {
+      return mutate("POST", tripPath("/recommend"), { base_version: state.ledger.version }).then(function (list) {
+        L.applyCandidates(state, list);
+        state.selected = [];
+        ui.tab = "places";
+      });
+    });
+  }
+
+  function makeCourse() {
+    act(function () {
+      return mutate("POST", "/v1/itineraries", {
+        trip_id: state.trip.id, candidate_ids: state.selected, list_version: state.list.list_version,
+      }).then(function (result) {
+        L.applyProposal(state, result.proposal);
+        ui.tab = "course";
+      }, function (error) {
+        // 같은 목록 버전이 돌아오면 추천을 다시 받아야 한다는 뜻이다(BRIDGE.md).
+        if (error.code === "STALE_VERSION") state.listOutdated = true;
+        throw error;
+      });
+    });
+  }
+
+  function decide(proposal, decision) {
+    act(function () {
+      return mutate("POST", "/v1/proposals/" + encodeURIComponent(proposal.id) + "/decision", {
+        base_version: state.itineraryVersion, decision: decision, input_mode: "touch",
+      }).then(function (result) {
+        if (decision === "hold") {
+          state.held.push(proposal.id);
+          say("system", "변경안을 나중에 정하기로 했어요.");
+        } else {
+          L.applyItinerary(state, result.itinerary);
+          L.closeProposal(state, proposal.id);
+          say("system", decision === "approve" ? "코스를 확정했어요." : "변경안을 거절했어요.");
+          ui.tab = "course";
+        }
+      }, function (error) {
+        if (error.code === "PROPOSAL_NOT_OPEN") L.closeProposal(state, proposal.id);
+        if (error.code === "STALE_VERSION") L.noteItineraryVersion(state, error.current_version);
+        throw error;
+      });
+    });
+  }
+
+  function revert() {
+    act(function () {
+      return mutate("POST", tripPath("/revert"), { base_version: state.itineraryVersion }).then(function (result) {
+        L.applyProposal(state, result.proposal);
+      }, function (error) {
+        if (error.code === "STALE_VERSION") L.noteItineraryVersion(state, error.current_version);
+        throw error;
+      });
+    });
+  }
+
+  function endTrip() {
+    act(function () {
+      return mutate("POST", tripPath("/end"), {}).then(function (summary) {
+        talk.stopSpeech();
+        state.summary = summary;
+        state.trip.status = summary.trip.status;
+        state.proposals = [];
+        ui.question = ui.destChoices = null;
+        say("system", "여행을 마쳤어요.");
+      });
+    });
+  }
+
+  function inject(kind, label) {
+    act(function () {
+      return mutate("POST", "/v1/demo/inject", { kind: kind, simulated: true }).then(function () {
+        ui.injectNote = label + " 상황을 접수했어요. 지금 서버는 접수만 해서 변경안은 오지 않아요.";
+      });
+    });
+  }
+
+  // --- 화면 그리기 ----------------------------------------------------------
+
+  function button(label, onclick, options) {
+    var o = options || {};
+    return h("button", {
+      type: "button", class: "btn" + (o.primary ? " btn-primary" : ""), onclick: onclick,
+      disabled: ui.busy || o.disabled, "aria-pressed": o.pressed,
+    }, label);
+  }
+
+  function checkList(checks) {
+    if (!checks || !checks.length) return h("p", { class: "note" }, "조건 판정: 확인 불가");
+    return h("div", { class: "conds" }, checks.map(function (c) {
+      var short = (c.flags || []).indexOf("margin_short") >= 0 ? " (여유 부족)" : "";
+      return h("span", { class: "cond", "data-cond": c.state, title: c.evidence },
+        L.conditionLabel(c.key) + " " + (L.CHECK_STATE[c.state] || "확인 불가") + short);
+    }));
+  }
+
+  function exampleBadge(show) {
+    return show ? h("span", { class: "badge badge-warn" }, "서버 예시 데이터") : null;
+  }
+
+  function placeName(placeId) {
+    return state.names[placeId] || L.UNKNOWN_NAME;
+  }
+
+  function conditionText(c) {
+    if (!c) return "정하지 않음";
+    if (c.stated_unlimited) return "제한 없음";
+    if (c.key === "destination") return (c.value && c.value.name) || L.UNKNOWN_NAME;
+    return String(c.value);
+  }
+
+  function field(key, label, inputAttrs, buttonLabel, onSave) {
+    var id = "field-" + key;
+    var input = h("input", Object.assign({
+      id: id, value: ui.drafts[key] || "",
+      oninput: function (e) { ui.drafts[key] = e.target.value; },
+    }, inputAttrs));
+    input.onkeydown = function (e) { if (e.key === "Enter") onSave(); };
+    return h("div", { class: "field" },
+      h("label", { for: id }, label), input, button(buttonLabel, onSave),
+      h("p", { class: "field-value" }, "지금: " + conditionText(condition(key))));
+  }
+
+  function viewConditions() {
+    var times = ["arrive_by", "return_by"].map(condition).filter(Boolean);
+    var margins = times.map(function (c) { return c.margin_min; });
+    var margin = margins.length && margins.every(function (m) { return m === margins[0]; }) ? margins[0] : undefined;
+    var choices = ui.destChoices && (ui.destChoices.choices || []);
+    return [
+      field("destination", "목적지", { maxlength: 50, placeholder: "예: 양평" }, "정하기", function () {
+        var query = (ui.drafts.destination || "").trim();
+        if (!query) { banner("목적지를 입력해 주세요."); return; }
+        setDestination({ query: query });
+      }),
+      choices ? h("div", { class: "row" }, choices.map(function (c) {
+        return button(c.label, function () { setDestination({ place_id: c.value }); });
+      })) : null,
+      field("arrive_by", "도착 시각", { type: "time" }, "저장", function () { saveTime("arrive_by"); }),
+      field("return_by", "귀가 시각", { type: "time" }, "저장", function () { saveTime("return_by"); }),
+      h("div", { class: "field" },
+        h("span", {}, "여유"),
+        h("div", { class: "row" }, [10, 20, 30].map(function (m) {
+          return button(m + "분", function () { saveMargin(m); }, { pressed: String(margin === m), disabled: !times.length });
+        })),
+        h("span", {}),
+        h("p", { class: "field-value" }, !times.length ? "도착·귀가 시각을 저장하면 고를 수 있어요."
+          : "지금: " + times.map(function (c) {
+            return L.conditionLabel(c.key) + " " + (typeof c.margin_min === "number" ? c.margin_min + "분" : "지정 안 함");
+          }).join(", "))),
+    ];
+  }
+
+  function candidateCard(c) {
+    var order = state.selected.indexOf(c.id);
+    var place = c.place;
+    var source = place && L.SOURCE_LABEL[place.data_source];
+    var destination = condition("destination");
+    var example = L.isExampleId(c.place_id) || c.checks.some(function (x) { return x.data_source === "stub"; });
+    return h("button", {
+      type: "button", class: "place", "aria-pressed": String(order >= 0),
+      onclick: function () {
+        if (order >= 0) state.selected.splice(order, 1); else state.selected.push(c.id);
+        render();
+      },
+    },
+      h("span", { class: "row" },
+        h("span", { class: "badge" }, order >= 0 ? "고름 " + (order + 1) : c.rank + "순위"),
+        h("span", { class: "badge" }, L.ORIGIN_LABEL[c.origin] || "추천"), exampleBadge(example)),
+      h("span", { class: "place-name" }, (place && place.name) || L.UNKNOWN_NAME),
+      h("span", { class: "place-meta" }, "이동 시간 " + L.minutesText(c.travel_min) +
+        (typeof c.detour_min === "number" || destination ? " · 돌아가는 시간 " + L.minutesText(c.detour_min) : "")),
+      checkList(c.checks),
+      h("span", { class: "place-src" },
+        "출처: " + (source ? source + (place.as_of ? " (" + place.as_of + " 기준)" : "") : "확인 불가")));
+  }
+
+  function viewPlaces() {
+    if (!state.list) return [h("p", { class: "empty" }, "아직 후보가 없어요. 추천 받기를 눌러 주세요.")];
+    return [
+      L.listIsCurrent(state) ? null
+        : h("p", { class: "banner", "data-kind": "info" }, "조건이 바뀌어 이 목록은 옛 것이에요. 추천을 다시 받아 주세요."),
+      state.list.candidates.length === 0 ? h("p", { class: "empty" }, "조건에 맞는 곳이 없어요.")
+        : h("div", { class: "places" }, state.list.candidates.map(candidateCard)),
+      state.list.shortage && state.list.candidates.length ? h("p", { class: "note" }, "조건에 맞는 곳이 5곳보다 적어요.") : null,
+    ];
+  }
+
+  function stopList(itinerary, draft, mark) {
+    var stops = itinerary.stops.map(function (stop, index) {
+      return h("li", {},
+        h("span", { class: "node" }, index + 1),
+        h("div", {},
+          h("p", { class: "stop-name" }, placeName(stop.place_id), mark && mark(stop.place_id)),
+          h("p", { class: "stop-time" }, "도착 " + L.clockText(stop.arrive) + " · 출발 " + L.clockText(stop.depart))));
+    });
+    stops.push(h("li", {}, h("span", { class: "node" }, "집"),
+      h("div", {}, h("p", { class: "stop-name" }, "귀가"),
+        h("p", { class: "stop-time" }, L.clockText(itinerary.return_eta)))));
+    return h("ol", { class: "timeline", "data-draft": String(draft) }, stops);
+  }
+
+  function isExampleItinerary(itinerary) {
+    return itinerary.stops.some(function (s) { return L.isExampleId(s.place_id); });
+  }
+
+  function viewProposal(p) {
+    var now = state.itinerary;
+    var ids = function (it) { return it.stops.map(function (s) { return s.place_id; }); };
+    var tag = function (other, text) {
+      return function (placeId) {
+        return other && ids(other).indexOf(placeId) < 0 ? h("span", { class: "tag" }, text) : null;
+      };
+    };
+    return [h("article", { class: "proposal" },
+      h("div", { class: "row" },
+        h("h2", {}, "승인 대기 · " + (L.TRIGGER_LABEL[p.trigger] || "변경안")),
+        exampleBadge(isExampleItinerary(p.proposed))),
+      h("p", {}, p.reason),
+      h("p", { class: "keep" }, state.itineraryVersion
+        ? "승인하기 전에는 확정 코스(v" + state.itineraryVersion + ")는 그대로예요."
+        : "승인하기 전에는 아무것도 확정되지 않아요."),
+      h("div", { class: "compare" },
+        now ? h("div", {}, h("h3", {}, "지금 (v" + now.version + ")"), stopList(now, false, tag(p.proposed, "빠짐"))) : null,
+        h("div", {}, h("h3", {}, "바뀌면 (v" + p.proposed.version + ")"), stopList(p.proposed, true, tag(now, "새로")))),
+      h("h3", {}, "위반"),
+      p.violations.length ? checkList(p.violations) : h("p", { class: "note" }, "서버가 알린 위반이 없어요."),
+      h("h3", {}, "조건 판정"),
+      checkList(p.proposed.checks))];
+  }
+
+  function viewCourse() {
+    var held = state.proposals.filter(function (p) { return state.held.indexOf(p.id) >= 0; });
+    var parts = [];
+    if (held.length) {
+      parts.push(h("div", { class: "row proposal" }, h("span", {}, "나중에 정할 변경안 " + held.length + "개"),
+        button("다시 보기", function () {
+          state.held = [];
+          state.frontId = held[held.length - 1].id;
+          render();
+        })));
+    }
+    if (state.itinerary) {
+      parts.push(h("div", { class: "row" }, h("h2", {}, "확정 코스 v" + state.itinerary.version),
+        exampleBadge(isExampleItinerary(state.itinerary))));
+      parts.push(stopList(state.itinerary, false));
+      parts.push(checkList(state.itinerary.checks));
+    } else if (state.itineraryVersion) {
+      parts.push(h("p", { class: "empty" }, "확정 코스(v" + state.itineraryVersion +
+        ")가 있지만, 서버에 일정을 다시 읽는 API가 없어 내용을 보여 줄 수 없어요."));
+    } else {
+      parts.push(h("p", { class: "empty" }, "확정한 코스가 없어요. 후보에서 장소를 골라 코스를 짜 주세요."));
+    }
+    return parts;
+  }
+
+  function viewSituation() {
+    return [
+      h("p", { class: "banner", "data-kind": "info" }, "시뮬레이션 버튼이에요. 지금 서버는 접수만 하고 변경안을 만들지 않아요."),
+      h("p", {}, "주행 중 생긴 일을 흉내 냅니다."),
+      ui.injectNote ? h("p", { class: "keep", role: "status" }, ui.injectNote) : null,
+    ];
+  }
+
+  function viewSummary() {
+    var summary = state.summary;
+    return [
+      h("h2", {}, "여행을 마쳤어요"),
+      exampleBadge(summary.visits.some(function (v) { return L.isExampleId(v.place_id); })),
+      summary.visits.length ? h("ol", { class: "timeline" }, summary.visits.map(function (v, i) {
+        return h("li", {}, h("span", { class: "node" }, i + 1), h("div", {},
+          h("p", { class: "stop-name" }, placeName(v.place_id)),
+          h("p", { class: "stop-time" }, "도착 " + L.clockText(v.arrive) + " · 출발 " + L.clockText(v.depart))));
+      })) : h("p", { class: "note" }, "방문 기록이 없어요."),
+      summary.expired_condition_keys.length
+        ? h("p", { class: "note" }, "끝난 조건: " + summary.expired_condition_keys.map(L.conditionLabel).join(", ")) : null,
+    ];
+  }
+
+  var TABS = [["conditions", "조건"], ["places", "장소"], ["course", "코스"], ["situation", "상황"]];
+
+  function renderWork() {
+    var active = document.activeElement && document.activeElement.id;
+    var scroll = $("body").scrollTop;
+    var tabs = [], body = [], foot = [];
+    var proposal = L.frontProposal(state);
+    var view = "start";
+
+    if (!state.trip) {
+      body = [h("p", { class: "empty" }, "출발하기 전에 여행을 시작해 주세요.")];
+      foot = [button("여행 시작", startTrip, { primary: true })];
+    } else if (state.trip.status !== "active") {
+      view = "summary";
+      body = viewSummary();
+      foot = [button("새 여행 시작", startTrip, { primary: true })];
+    } else if (proposal) {
+      view = "proposal:" + proposal.id;
+      ui.shownProposalId = proposal.id;
+      body = viewProposal(proposal);
+      foot = [
+        button("승인", function () { decide(proposal, "approve"); }, { primary: true }),
+        button("거절", function () { decide(proposal, "reject"); }),
+        button("나중에", function () { decide(proposal, "hold"); }),
+      ];
+    } else {
+      view = ui.tab;
+      tabs = TABS.map(function (t) {
+        return h("button", {
+          type: "button", "aria-current": ui.tab === t[0] ? "step" : null,
+          onclick: function () { ui.tab = t[0]; banner(""); render(); },
+        }, t[1]);
+      });
+      if (ui.tab === "places") {
+        body = viewPlaces();
+        var current = L.listIsCurrent(state);
+        foot = [
+          button(state.list ? "추천 다시 받기" : "추천 받기", recommend, { primary: !current }),
+          button("코스 짜기 (" + state.selected.length + "곳)", makeCourse,
+            { primary: current, disabled: !current || !state.selected.length }),
+        ];
+      } else if (ui.tab === "course") {
+        body = viewCourse();
+        foot = [
+          button("되돌리기", revert, { disabled: state.itineraryVersion < 2 }),
+          button("여행 종료", endTrip, { primary: !!state.itineraryVersion }),
+        ];
+      } else if (ui.tab === "situation") {
+        body = viewSituation();
+        foot = [["rain", "비"], ["delay", "지연"], ["rest", "휴식"]].map(function (k) {
+          return button(k[1], function () { inject(k[0], k[1]); });
+        });
+      } else {
+        body = viewConditions();
+        foot = [button("추천 받기", recommend, { primary: true }), button("여행 종료", endTrip)];
+      }
+    }
+
+    $("tabs").replaceChildren.apply($("tabs"), tabs);
+    var fill = h("div", {}, body);
+    $("body").replaceChildren.apply($("body"), Array.from(fill.childNodes));
+    $("foot").replaceChildren.apply($("foot"), foot);
+    $("body").scrollTop = view === ui.view ? scroll : 0;
+    ui.view = view;
+    if (active && $(active)) $(active).focus();
+  }
+
+  function convoState() {
+    if (ui.conn === "closed") return ["fail", "연결 끊김"];
+    if (talk.state.playing) return ["speaking", "말하는 중"];
+    if (talk.state.currentTurnId) return ["thinking", "처리 중"];
+    if (ui.failed) return ["fail", "실패"];
+    if (state.proposals.length) return ["pending", "승인 대기"];
+    if (ui.listening) return ["listening", "듣는 중"];
+    return ["idle", "대기"];
+  }
+
+  function renderTalk() {
+    if (!talk) return;
+    var list = $("log");
+    var items = log.map(function (m) { return h("li", { "data-who": m.who }, m.text); });
+    if (ui.partial) items.push(h("li", { "data-who": "me" }, ui.partial + " …"));
+    list.replaceChildren.apply(list, items);
+    list.scrollTop = list.scrollHeight;
+
+    var q = ui.question;
+    var known = q && L.QUESTION_KINDS.indexOf(q.kind) >= 0 && state.trip && state.trip.status === "active";
+    $("choices").replaceChildren.apply($("choices"), (known ? q.choices || [] : []).map(function (c) {
+      return button(c.label, function () {
+        ui.question = null;
+        talk.sendChoice(c.value, c.label, q.question_id);
+      });
+    }));
+
+    var convo = convoState();
+    $("convo").dataset.state = convo[0];
+    $("convo").textContent = convo[1];
+    $("hush").disabled = !talk.state.playing;
+    $("mic").textContent = ui.listening ? "듣기 중지" : "듣기 시작";
+    $("mic").setAttribute("aria-pressed", String(ui.listening));
+  }
+
+  function render() {
+    renderWork();
+    renderTalk();
+    save();
+  }
+
+  // --- 대화·WebSocket --------------------------------------------------------
+
+  function makeTalk() {
+    return window.MateTalk.createTalk({
+      bridge: window.mateBridge,
+      uuid: uuid,
+      get sessionId() { return sessionId; },
+      pendingTurnId: saved.pendingTurnId,
+      canSend: function () { return ui.conn === "open"; },
+      observed: function () {
+        return {
+          proposal_id: ui.shownProposalId,
+          itinerary_version: state.trip ? state.itineraryVersion : null,
+          list_version: state.list ? state.list.list_version : null,
+          condition_version: state.ledger ? state.ledger.version : null,
+          question_id: ui.question ? ui.question.question_id : null,
+        };
+      },
+      postTurn: function (body) { return http("POST", "/v1/turns", body); },
+      postCancel: function (turnId, body) {
+        return http("POST", "/v1/turns/" + encodeURIComponent(turnId) + "/cancel", body);
+      },
+      onSent: function (text) {
+        ui.partial = "";
+        ui.failed = false;
+        say("me", text);
+      },
+      onReply: function (reply) {
+        var q = reply.pending_question;
+        ui.question = q && L.QUESTION_KINDS.indexOf(q.kind) >= 0 ? q : null;
+        if (q && q.kind === "approve_proposal" && q.proposal_id) {
+          state.frontId = q.proposal_id;
+          state.held = state.held.filter(function (id) { return id !== q.proposal_id; });
+        }
+        say("mate", reply.text);
+        render();
+      },
+      onNotice: function (text) {
+        ui.failed = true;
+        say("system", text);
+      },
+      onChange: function () {
+        renderTalk();
+        save();
+      },
+    });
+  }
+
+  var socket = null;
+  var retryTimer = null;
+  var retryMs = 500;
+
+  function setConnection(value) {
+    ui.conn = value;
+    $("conn").dataset.state = value;
+    $("conn").textContent = value === "open" ? "서버 연결됨" : value === "closed" ? "서버 끊김 · 다시 연결 중" : "서버 연결 중";
+    $("conn").title = API;
+    renderTalk();
+  }
+
+  function connect() {
+    clearTimeout(retryTimer);
+    if (socket) {
+      socket.onopen = socket.onclose = socket.onmessage = null;
+      socket.close();
+    }
+    var ws = new WebSocket(API.replace(/^http/, "ws") + "/v1/ws?session_id=" +
+      encodeURIComponent(sessionId) + "&replay=live");
+    socket = ws;
+    ws.onopen = function () {
+      retryMs = 500;
+      var wasDown = ui.conn === "closed";
+      setConnection("open");
+      if (wasDown) banner("");
+      // 끊긴 동안의 이벤트는 다시 오지 않는다. 읽을 수 있는 것만 다시 읽는다.
+      refresh().catch(function (error) { banner(L.errorText(error)); }).then(render);
+    };
+    ws.onclose = function () {
+      setConnection("closed");
+      banner(L.errorText({ code: "NETWORK" }) + (state.trip ? " 화면은 마지막으로 받은 내용이에요." : ""));
+      retryTimer = setTimeout(connect, retryMs);
+      retryMs = Math.min(retryMs * 2, 5000);
+    };
+    ws.onmessage = function (message) {
+      var event;
+      try { event = JSON.parse(message.data); } catch (error) { return; }
+      if (!event || !event.data) return;
+      if (event.type === "turn.state") {
+        talk.turnState(event.data);
+      } else if (L.applyEvent(state, event)) {
+        if (event.type === "proposal.open" && event.data.announce) {
+          talk.announce(event.data.announce, "announce-" + event.data.proposal.id);
+        }
+        render();
+      } else if (event.type === "mode.changed" && event.data.announce) {
+        talk.announce(event.data.announce, "announce-mode-" + event.data.session.mode_version);
+      }
+    };
+  }
+
+  // --- 시작 ----------------------------------------------------------------
+
+  function start() {
+    var bridge = window.mateBridge;
+    talk = makeTalk();
+    window.addEventListener("mate:bridge", function (e) {
+      var event = e.detail;
+      if (event.name === "stt_partial") { ui.partial = event.text; renderTalk(); return; }
+      if (event.name === "stt_final") ui.partial = "";
+      if (event.name === "mate:wake" && !ui.listening) toggleMic();
+      if (event.name === "error" && event.error_code === "MIC_DENIED") ui.listening = false;
+      talk.bridgeEvent(event);
+    });
+
+    function toggleMic() {
+      ui.listening = !ui.listening;
+      if (ui.listening) bridge.startListening(); else bridge.stopListening();
+      renderTalk();
+    }
+
+    $("mic").onclick = toggleMic;
+    $("hush").onclick = function () { talk.stopSpeech(); };
+    $("say").onsubmit = function (e) {
+      e.preventDefault();
+      var text = $("text").value.trim();
+      if (!text) { say("system", "보낼 말을 입력해 주세요."); return; }
+      if (ui.conn !== "open") { say("system", "서버와 연결이 끊겨 말을 보낼 수 없어요."); return; }
+      $("text").value = "";
+      talk.sendText(text);
+    };
+    if (window.fakeBridge) {
+      $("bridgeNote").textContent = "가짜 브리지: 마이크 없이 동작해요. ‘음성처럼 보내기’는 입력한 글을 말한 것으로 흉내 냅니다.";
+      $("fake").hidden = false;
+      $("fake").onclick = function () {
+        var text = $("text").value.trim();
+        if (!text) { say("system", "흉내 낼 말을 입력해 주세요."); return; }
+        if (!window.fakeBridge.say(text)) { say("system", "듣기를 켠 뒤에 눌러 주세요."); return; }
+        $("text").value = "";
+      };
+    }
+    $("theme").onclick = function () {
+      var root = document.documentElement;
+      root.dataset.ltmTheme = root.dataset.ltmTheme === "dark" ? "light" : "dark";
+    };
+
+    render();
+    connect();
+  }
+
+  // Android의 뒤늦은 브리지 주입에 맞춰 DOM이 준비된 뒤에 시작한다(BRIDGE.md).
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+  else start();
+})();
