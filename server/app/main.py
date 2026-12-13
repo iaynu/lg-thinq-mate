@@ -1,7 +1,8 @@
 """M6 코어 백엔드 뼈대. 개정안 4-4의 REST API를 schemas.py 모델로 선언하고 고정 데이터를 돌려준다.
 
 여행·조건 원장·후보 목록 버전·일정·변경안·턴은 app/core.py가 메모리 저장소(app/store.py)에 보관하고
-버전 검사·멱등·승인 게이트·턴 취소를 한다. 추천 후보와 코스 내용(M4·M5 몫)은 아직 고정 데이터다.
+버전 검사·멱등·승인 게이트·턴 취소를 한다. 추천 후보와 코스 내용은 stubs.load로 가져온 M4·M5가 계산한다
+(기본은 stub의 고정 데이터, STUB_MODE=m3,m7이면 개발 C의 실제 엔진).
 영상·장소·기억·지표·평가 API는 아직 고정 데이터만 돌려준다.
 실행: server/ 에서 `uvicorn app.main:app --reload`. 워커는 1개만 쓴다(--workers를 주지 않는다): 상태가 프로세스 메모리에 있다.
 """
@@ -16,6 +17,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.exceptions import HTTPException
 
+import stubs
 from app import clock, ws
 from app.core import Core, engine_stats, fingerprint, shutdown_engine_pool
 from app.pipeline import Pipeline
@@ -254,22 +256,20 @@ async def set_destination(trip_id: str, body: DestinationSet):
 
 
 # --- 계산 콜백 --------------------------------------------------------------
-# M4·M5 연결 전까지 고정 데이터. 모양은 server/stubs의 m4.recommend, m5.plan, m5.replan과 같다
-# (M4의 saved·prefs 인자는 찜·기억 저장소가 생기면 넘긴다).
+# STUB_MODE에 따라 stub이나 실제 M4·M5를 부른다(부를 때마다 읽는다). 이름의 fixed_는 stub만 있던 때의 것이고,
+# 테스트가 이 이름을 가져다 쓰므로 그대로 둔다. M4의 saved·prefs 인자는 찜·기억 저장소가 생기면 넘긴다.
 
 
 def fixed_recommend(snapshot: ConditionLedger) -> List[Candidate]:
-    return load("recommend", RecommendResponse).candidates
+    return stubs.load("m4").recommend(snapshot, [], [])
 
 
 def fixed_plan(stops: List[str], snapshot: ConditionLedger) -> Itinerary:
-    return load("itinerary", Itinerary, condition_version=snapshot.version)
+    return stubs.load("m5").plan(stops, snapshot)
 
 
 def fixed_replan(event: Dict[str, Any], itinerary: Itinerary, snapshot: ConditionLedger) -> Dict[str, Any]:
-    # stub replan과 같이 옛 일정을 복사한다. 실제 재계산(지금 위치·시각, 지난 방문 제외)은 M5 몫.
-    proposed = itinerary.model_copy(update={"status": "draft", "condition_version": snapshot.version}, deep=True)
-    return {"proposed": proposed, "reason": "예시 재계획", "diff": {}, "violations": []}
+    return stubs.load("m5").replan(event, itinerary, snapshot)
 
 
 def fixed_summary(trip: Trip) -> TripSummary:
@@ -304,12 +304,23 @@ async def decide_proposal(request: Request, proposal_id: str, body: ProposalDeci
 
 @app.post("/v1/trips/{trip_id}/revert", response_model=ProposalResult)
 async def revert(trip_id: str, body: RevertRequest):
-    return await core.revert(trip_id, body, fixed_replan)
+    # M5가 무엇이 바뀌는지 계산하려면 지금 확정본이 필요한데 core의 event에 없어 여기서 덧붙인다.
+    # base_version이 지금 버전과 다르면 core가 계산 전후에 STALE_VERSION으로 막으므로 다른 버전이 섞이지 않는다.
+    with state.transaction():
+        record = state.get_trip(trip_id)
+        current = record.itineraries.get(body.base_version) if record else None
+
+    def replan(event: Dict[str, Any], itinerary: Itinerary, snapshot: ConditionLedger) -> Dict[str, Any]:
+        return fixed_replan({**event, "current": current}, itinerary, snapshot)
+
+    return await core.revert(trip_id, body, replan)
 
 
 @app.post("/v1/trips/{trip_id}/end", response_model=TripSummary)
 async def end_trip(trip_id: str, body: TripEnd):
-    return core.end_trip(trip_id, body, fixed_summary)
+    summary = core.end_trip(trip_id, body, fixed_summary)
+    stubs.load("m5").discard_trip(trip_id)  # 여행별 계산 문맥을 버린다(stub은 아무것도 하지 않는다)
+    return summary
 
 
 # --- 대화 턴 ----------------------------------------------------------------
