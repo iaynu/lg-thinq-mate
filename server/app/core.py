@@ -17,12 +17,15 @@
 """
 
 import asyncio
+import contextvars
 import copy
 import inspect
 import itertools
 import json
 import logging
+import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple, Union
@@ -89,19 +92,95 @@ async def _call(fn: Callable[..., Maybe], *args: Any) -> Any:
     return result
 
 
-async def call_engine(fn: Callable[..., Maybe], *args: Any) -> Any:
-    """M4·M5 계산(recommend·plan·replan) 호출. 동기 함수는 스레드(asyncio.to_thread)에서 돌려
+# --- 엔진 호출(M4·M5) -----------------------------------------------------------
+# 엔진 전용 스레드 풀. 기본 스레드 풀(asyncio.to_thread)을 쓰면 끊고 버린 느린 호출이 다른 스레드 작업까지 막는다.
+# 풀이 차면 새 호출은 줄을 서고, 부르는 쪽의 제한 시간이 지나면 시간 초과로 끝난다(따로 빨리 실패하지 않는다).
+ENGINE_POOL_SIZE = 8
+ENGINE_THREAD_PREFIX = "engine"
+ENGINE_TIMEOUT_S = 1.0  # REST 추천·코스 초안·되돌리기 계산 한 번의 제한 시간(Core.engine_timeout_s 기본값)
+
+_engine_pool: Optional[ThreadPoolExecutor] = None
+_engine_lock = threading.Lock()
+# 끊고 버린 호출: total은 누적, running은 버렸지만 아직 스레드에서 도는 수(풀을 차지하고 있다).
+_engine_stats = {"abandoned_total": 0, "abandoned_running": 0}
+
+
+def engine_pool() -> ThreadPoolExecutor:
+    global _engine_pool
+    with _engine_lock:
+        if _engine_pool is None:
+            _engine_pool = ThreadPoolExecutor(max_workers=ENGINE_POOL_SIZE, thread_name_prefix=ENGINE_THREAD_PREFIX)
+        return _engine_pool
+
+
+def shutdown_engine_pool() -> None:
+    """서버 종료 때 부른다. 줄 선 호출은 취소하고, 도는 스레드는 기다리지 않는다(결과는 이미 버려졌다)."""
+    global _engine_pool
+    with _engine_lock:
+        pool, _engine_pool = _engine_pool, None
+    if pool is not None:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
+def engine_stats() -> Dict[str, int]:
+    """끊고 버린 엔진 호출 수(로그와 같은 값). abandoned_running이 ENGINE_POOL_SIZE에 가까우면 풀이 곧 찬다."""
+    with _engine_lock:
+        return dict(_engine_stats)
+
+
+def _abandoned(name: str, future: Any, reason: str) -> None:
+    """제한 시간 초과·취소로 결과를 버린 호출을 센다. 아직 줄에 있으면 취소되어 스레드를 차지하지 않는다."""
+    queued = future.cancel()
+    with _engine_lock:
+        _engine_stats["abandoned_total"] += 1
+        if not queued:
+            _engine_stats["abandoned_running"] += 1
+        running, total = _engine_stats["abandoned_running"], _engine_stats["abandoned_total"]
+    if not queued:
+        future.add_done_callback(_abandoned_finished)
+    log.warning("엔진 호출 %s를 %s로 버렸습니다(줄에서 취소=%s). 버리고 아직 도는 호출 %d/%d, 누적 %d",
+                name, reason, queued, running, ENGINE_POOL_SIZE, total)
+
+
+def _abandoned_finished(_future: Any) -> None:
+    with _engine_lock:
+        _engine_stats["abandoned_running"] -= 1
+
+
+async def call_engine(fn: Callable[..., Maybe], *args: Any, timeout_s: Optional[float] = None) -> Any:
+    """M4·M5 계산(recommend·plan·replan) 호출. 동기 함수는 엔진 전용 스레드 풀에서 돌려
     그동안 이벤트 루프가 다른 요청(취소·접수·WS)을 계속 처리하게 한다. async 함수는 그대로 기다린다.
 
-    인자는 깊은 복사본을 넘긴다: 스레드에서 저장소의 객체를 만지지 않는다(계산 입력은 잠금 안에서 읽은 값).
-    스레드는 중간에 멈출 수 없다. 제한 시간이 지나면 부르는 쪽이 결과를 버리고, 스레드는 끝날 때까지 돈다."""
+    - 인자는 깊은 복사본을 넘긴다: 스레드에서 저장소의 객체를 만지지 않는다(계산 입력은 잠금 안에서 읽은 값).
+    - timeout_s가 있으면 그 시간 안에 끝나지 않을 때 asyncio.TimeoutError를 낸다.
+    - 스레드는 중간에 멈출 수 없다. 시간 초과·취소면 결과를 버리고 그 수를 세어 로그에 남긴다(engine_stats).
+    """
     detached = tuple(copy.deepcopy(arg) for arg in args)
+    name = getattr(fn, "__name__", type(fn).__name__)
     if inspect.iscoroutinefunction(fn):
-        return await fn(*detached)
-    result = await asyncio.to_thread(fn, *detached)
+        return await asyncio.wait_for(fn(*detached), timeout_s)
+    context = contextvars.copy_context()  # asyncio.to_thread처럼 contextvars를 스레드에 넘긴다
+    future = engine_pool().submit(context.run, fn, *detached)
+    try:
+        result = await asyncio.wait_for(asyncio.wrap_future(future), timeout_s)
+    except asyncio.TimeoutError:
+        _abandoned(name, future, "시간 초과")
+        raise
+    except asyncio.CancelledError:
+        _abandoned(name, future, "취소")
+        raise
     if inspect.isawaitable(result):  # 동기 함수가 코루틴을 돌려준 경우(예: lambda로 감싼 async 함수)
-        result = await result
+        result = await asyncio.wait_for(result, timeout_s)
     return result
+
+
+async def _rest_engine(fn: Callable[..., Maybe], *args: Any, timeout_s: float, request_id: str) -> Any:
+    """REST 계산. 제한 시간을 넘기면 INTERNAL(엔진 시간 초과)로 실패한다. 계산 전에 아무것도 쓰지 않았으므로
+    상태는 그대로다(실패는 멱등 기록도 남기지 않는다)."""
+    try:
+        return await call_engine(fn, *args, timeout_s=timeout_s)
+    except asyncio.TimeoutError:
+        raise ApiError(ErrorCode.INTERNAL, "엔진 계산 시간이 초과됐습니다", request_id)
 
 
 def _stale(request_id: Optional[str], current: int, what: str) -> ApiError:
@@ -700,6 +779,7 @@ class Core:
         self.bus = bus
         self.metrics = metrics
         self._applied_seq = itertools.count(1)  # 턴 반영 순서(잠금 안에서만 올린다)
+        self.engine_timeout_s = ENGINE_TIMEOUT_S  # REST 계산 한 번의 제한 시간
 
     def _work(self) -> Work:
         return Work(self.store)
@@ -774,7 +854,8 @@ class Core:
         replayed, snapshot = self._read(body.request_id, fp, read)
         if replayed is not None:
             return replayed
-        candidates = await call_engine(compute, snapshot)  # 잠금 밖(동기 함수는 스레드)
+        candidates = await _rest_engine(compute, snapshot, timeout_s=self.engine_timeout_s,
+                                        request_id=body.request_id)  # 잠금 밖(동기 함수는 엔진 스레드)
         return self._run(body.request_id, fp, lambda w: _op_set_candidates(
             w, trip_id, snapshot.version, candidates, body.request_id, publish=False))
 
@@ -795,7 +876,8 @@ class Core:
         if replayed is not None:
             return replayed
         stops, snapshot = value
-        proposed = await call_engine(plan, stops, snapshot)  # 잠금 밖(동기 함수는 스레드)
+        proposed = await _rest_engine(plan, stops, snapshot, timeout_s=self.engine_timeout_s,
+                                      request_id=body.request_id)  # 잠금 밖(동기 함수는 엔진 스레드)
         return self._run(body.request_id, fp, lambda w: ProposalResult(proposal=_op_open_itinerary(
             w, body.trip_id, body.list_version, body.candidate_ids, proposed, body.request_id)))
 
@@ -813,7 +895,8 @@ class Core:
             return replayed
         target, snapshot = value
         event = {"kind": "revert", "target_version": target.version}
-        draft = await call_engine(replan, event, target, snapshot)  # 잠금 밖(동기 함수는 스레드)
+        draft = await _rest_engine(replan, event, target, snapshot, timeout_s=self.engine_timeout_s,
+                                   request_id=body.request_id)  # 잠금 밖(동기 함수는 엔진 스레드)
         return self._run(body.request_id, fp, lambda w: ProposalResult(proposal=_op_open_revert(
             w, trip_id, body.base_version, body.target_version, draft, body.request_id)))
 
