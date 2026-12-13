@@ -32,11 +32,13 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 import stubs
 from app import clock
 from app.approval import DECISION_INTENTS, resolve_decision_target
-from app.core import Core, Projection, TurnContext, TurnOps, _call, call_engine, effective_change  # noqa: F401 (effective_change: 테스트가 여기서 가져온다)
+from app.core import (  # noqa: F401 (effective_change: 테스트가 여기서 가져온다)
+    Core, Projection, TurnContext, TurnOps, _call, call_engine, effective_change, new_proposal_id,
+)
 from app.errors import ApiError
 from schemas import (
-    Candidate, ConditionLedger, ErrorCode, Intent, IntentType, MetricEvent, PendingQuestion, TripConditionInput,
-    TurnReply,
+    Candidate, ConditionLedger, ErrorCode, Intent, IntentType, Itinerary, MetricEvent, PendingQuestion,
+    TripConditionInput, TurnReply,
 )
 
 log = logging.getLogger(__name__)
@@ -84,6 +86,7 @@ ENGINE_FAILURE_REASONS = {
     ErrorCode.PROVIDER_RATE_LIMITED.value: "provider_rate_limited",  # 외부 API 호출 한도
     "timeout": "timeout",                                            # 엔진 제한 시간 초과
 }
+COURSE_FAILED = "course.failed"              # 번호로 고른 곳의 코스 계산 실패(변경안을 열지 않음)
 CLOSED = ".closed"
 CONDITION_TEMPLATE_IDS = (
     ALREADY_SET, REC_ENGINE_FAILED, REC_MANY, REC_MANY_CLOSED, REC_NONE, REC_NONE + CLOSED,
@@ -95,7 +98,7 @@ CONDITION_TEMPLATE_IDS = (
 )
 TEMPLATE_IDS = (CLARIFY_UNKNOWN, NEED_TRIP, NOT_READY, SORRY_RETRY, CLARIFY_REPEAT, CLARIFY_NO_QUESTION,
                 CONFIRM_COURSE, ASK_WHICH, ALREADY_DONE, CANNOT_NOW, PRESS_CONFIRM, AFTER_QUESTION, REREAD_LIST,
-                CLARIFY_DECISION, STALE_CLOSED, *ACK.values(), *CONDITION_TEMPLATE_IDS)  # 파이프라인이 쓰는 모든 템플릿 ID
+                CLARIFY_DECISION, STALE_CLOSED, COURSE_FAILED, *ACK.values(), *CONDITION_TEMPLATE_IDS)  # 파이프라인이 쓰는 모든 템플릿 ID
 
 # 신뢰도 기준. 미달이면 되묻고 상태를 바꾸지 않는다. 규칙(source=rule)은 M2가 confidence 1.0으로 낸다.
 MIN_CONFIDENCE_APPROVE = 0.9  # 승인
@@ -201,6 +204,8 @@ def route(intent: Intent, ctx: TurnContext) -> Plan:
         return Plan(REREAD_LIST, pending_question=KEEP, outcome="clarified")
     if intent.type in (IntentType.SET_CONDITION, IntentType.RECOMMEND):
         return _conditions(intent, ctx)
+    if intent.type == IntentType.SELECT_CANDIDATE:
+        return _course(intent, ctx)
     return Plan(NOT_READY, pending_question=KEEP)  # 의도별 처리는 다음 단위에서 더한다
 
 
@@ -303,10 +308,11 @@ def engine_limit(timeout_s: Optional[float] = None) -> float:
 
 @dataclass(frozen=True)
 class Chained:
-    """계산 1단계의 결과. 계산이 실패하면 candidates는 None이고 error에 사유(ErrorCode 값 또는 timeout)를 둔다."""
+    """계산 1단계의 결과. 계산이 실패하면 결과 칸은 None이고 error에 사유(ErrorCode 값 또는 timeout)를 둔다."""
 
     candidates: Optional[Tuple[Candidate, ...]] = None
     error: Optional[str] = None
+    course: Optional[Itinerary] = None  # 번호 선택의 M5 plan 결과
 
 
 def recommend_compute(ledger: ConditionLedger, recommend: Callable[[ConditionLedger], Any],
@@ -319,21 +325,30 @@ def recommend_compute(ledger: ConditionLedger, recommend: Callable[[ConditionLed
     - 그 밖의 예외(TypeError 등)는 코드 잘못이라 삼키지 않고 그대로 올린다(턴은 failed).
     - 작업 취소(CancelledError)도 그대로 올린다.
     """
+    return _engine_compute(recommend, (ledger,), lambda found: Chained(candidates=tuple(found)), timeout_s)
 
+
+def course_compute(stops: Sequence[str], ledger: ConditionLedger) -> Callable[[TurnContext], Any]:
+    """Plan.compute용. 고른 곳(stops)으로 M5 plan 1번. 규칙은 recommend_compute와 같다."""
+    return _engine_compute(m5_plan, (list(stops), ledger), lambda course: Chained(course=course), None)
+
+
+def _engine_compute(call: Callable[..., Any], args: Tuple[Any, ...], wrap: Callable[[Any], Chained],
+                    timeout_s: Optional[float]) -> Callable[[TurnContext], Any]:
     async def compute(_ctx: TurnContext) -> Chained:
         limit = engine_limit(timeout_s)
         if limit < ENGINE_MIN_S:  # 문장·반영할 시간을 남기면 엔진에 줄 시간이 없다: 부르지 않는다
             log.warning("턴에 남은 시간이 모자라 엔진을 부르지 않았습니다(제한 %.2f초)", limit)
             return Chained(error=ENGINE_TIMEOUT)
         try:
-            candidates = await call_engine(recommend, ledger, timeout_s=limit)
+            result = await call_engine(call, *args, timeout_s=limit)
         except asyncio.TimeoutError:
             log.warning("엔진 계산 시간 초과(%.1f초)", limit)
             return Chained(error=ENGINE_TIMEOUT)
         except ApiError as error:
             log.warning("엔진 계산 실패: %s %s", error.code.value, error.message)
             return Chained(error=error.code.value)
-        return Chained(candidates=tuple(candidates))
+        return wrap(result)
 
     return compute
 
@@ -377,6 +392,37 @@ def m4_recommend(ledger: ConditionLedger) -> Any:
     """M4 recommend 호출 자리. 부를 때 모듈을 가져온다(STUB_MODE를 그때 읽는다).
     찜(saved)·기억(prefs)은 저장소가 생기면 넘긴다."""
     return stubs.load("m4").recommend(ledger, [], [])
+
+
+def m5_plan(stops: List[str], ledger: ConditionLedger) -> Any:
+    """M5 plan 호출 자리(STUB_MODE를 그때 읽는다)."""
+    return stubs.load("m5").plan(stops, ledger)
+
+
+# --- 번호 선택 → 코스 초안 ------------------------------------------------------
+
+
+def _course(intent: Intent, ctx: TurnContext) -> Plan:
+    """말한 번호(1부터)를 지금 목록의 장소로 바꿔 코스 초안을 만든다. 초안일 뿐이고 확정은 승인 관문이 한다.
+    본 목록 검사는 route가 끝냈다."""
+    ranked = sorted(ctx.candidates, key=lambda c: c.rank)
+    ranks = intent.slots.get("ranks")
+    if not isinstance(ranks, list) or not ranks or not all(type(r) is int and 1 <= r <= len(ranked) for r in ranks):
+        return Plan(REREAD_LIST, pending_question=KEEP, outcome="clarified")
+    picked = [ranked[r - 1] for r in dict.fromkeys(ranks)]  # 말한 순서, 같은 번호는 한 번
+    candidate_ids = [c.id for c in picked]
+    return Plan(NOT_READY, compute=course_compute([c.place_id for c in picked], ctx.basis.ledger),
+                respond=lambda chained: _course_reply(chained, candidate_ids))
+
+
+def _course_reply(chained: Chained, candidate_ids: List[str]) -> Plan:
+    if chained.error is not None:
+        # 직전 질문을 지운다: 새 코스를 말한 뒤의 "응"이 앞서 물은 다른 안의 승인이 되지 않게 한다.
+        return Plan(COURSE_FAILED, pending_question=None, outcome="engine_failed")
+    proposal_id = new_proposal_id()  # 질문이 가리킬 ID를 반영 전에 정한다
+    question = PendingQuestion(question_id=CONFIRM_COURSE, kind="approve_proposal", proposal_id=proposal_id)
+    return Plan(CONFIRM_COURSE, pending_question=question,
+                apply=lambda ops, _computed: ops.open_itinerary(candidate_ids, chained.course, proposal_id))
 
 
 # --- 조건 변경 경로(set_condition·recommend) --------------------------------------------
@@ -462,6 +508,11 @@ def _engine_failed_template(error: str, changed: bool, closed: bool) -> str:
     return _closed(template_id, closed) if changed else template_id
 
 
+def _spoken_name(candidate: Candidate) -> str:
+    """문장에 넣을 장소 이름. 이름이 없으면 place_id."""
+    return candidate.place.name if candidate.place and candidate.place.name else candidate.place_id
+
+
 def _recommend_reply(chained: Chained, changed: bool, closed: bool,
                      apply: Callable[[TurnOps, Any], Any]) -> Plan:
     """계산 결과로 문장을 정한다. 숫자는 넣지 않는다(후보의 거리·시간은 M4 결과 필드가 생기면 그 값만)."""
@@ -473,9 +524,9 @@ def _recommend_reply(chained: Chained, changed: bool, closed: bool,
     if not ranked:
         return Plan(_closed(REC_NONE, closed), apply=apply)
     if len(ranked) == 1:
-        return Plan(_closed(REC_ONE, closed), values={"first": ranked[0].place_id}, apply=apply)
+        return Plan(_closed(REC_ONE, closed), values={"first": _spoken_name(ranked[0])}, apply=apply)
     return Plan(REC_MANY_CLOSED if closed else REC_MANY,
-                values={"first": ranked[0].place_id, "second": ranked[1].place_id}, apply=apply)
+                values={"first": _spoken_name(ranked[0]), "second": _spoken_name(ranked[1])}, apply=apply)
 
 
 class _Stop(Exception):

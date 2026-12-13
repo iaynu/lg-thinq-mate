@@ -377,7 +377,7 @@ async def eval_text_turn(request: Request, body: EvalTextTurn):
 
 @app.post("/v1/demo/inject", response_model=DemoInjectResult)
 async def demo_inject(body: DemoInject):
-    return DemoInjectResult(request_id=body.request_id, kind=body.kind)
+    return await core.inject_situation(body, fixed_replan)
 
 
 # --- 기억 -------------------------------------------------------------------
