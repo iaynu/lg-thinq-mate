@@ -33,7 +33,23 @@ _TEMPLATES: Dict[str, str] = {
     "ask.after_question": "질문이 끝난 뒤에 말씀해 주세요.",
     "clarify.reread_list": "목록이 바뀌었을 수 있어요. 화면의 목록을 다시 보고 번호를 말씀해 주세요.",
     "clarify.decision": "어떻게 할지 확실히 알아듣지 못했어요. 한 번 더 말씀해 주세요.",
+    # 조건 변경·추천. {first}·{second}는 M4 후보의 값(지금은 place_id). 숫자는 넣지 않는다.
+    "ack.already_set": "이미 그렇게 되어 있어요.",
+    "rec.engine_failed": "추천을 가져오지 못했어요. 잠시 뒤 다시 요청해 주세요.",
+    # 추천 응답은 질문 없는 문장만 쓴다(나머지 읽어 주기를 구현하면 "나머지도 들려 드릴까요?"를 더한다).
+    "rec.many.noq": "가장 잘 맞는 곳은 {first}, 그다음은 {second}예요.",
+    "rec.one": "조건에 맞는 곳은 {first} 한 곳이에요.",
+    "rec.none": "조건에 맞는 곳을 찾지 못했어요. 조건을 바꿔서 다시 말씀해 주세요.",
+    "cond.applied": "조건을 반영했어요.",
+    "cond.kept_itinerary": "조건을 반영했어요. 확정한 코스는 그대로 두었어요.",
+    "cond.engine_failed": "조건은 반영했어요. 추천은 다시 요청해 주세요.",
 }
+
+# 조건 변경으로 열린 변경안을 닫았을 때(stale): 앞에 알림을 붙이고 질문은 하지 않는다.
+CLOSED_NOTICE = "아까 코스 안은 닫았어요. "
+_TEMPLATES["rec.many.closed"] = CLOSED_NOTICE + _TEMPLATES["rec.many.noq"]
+for _base in ("rec.none", "rec.one", "cond.applied", "cond.kept_itinerary", "cond.engine_failed"):
+    _TEMPLATES[_base + ".closed"] = CLOSED_NOTICE + _TEMPLATES[_base]
 
 TEMPLATE_IDS = tuple(_TEMPLATES)
 

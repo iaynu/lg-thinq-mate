@@ -2,6 +2,7 @@
 
 import asyncio
 import itertools
+from datetime import datetime, timezone
 
 import httpx
 from fastapi.testclient import TestClient
@@ -12,6 +13,8 @@ from app.main import app, fixed_plan, fixed_recommend
 from app.metrics import MetricStore
 from app.store import MemoryStore
 from schemas import ItineraryCreate, RecommendRequest, TripConditionInput, TripCreate, TurnReply
+
+NOW = datetime(2026, 1, 1, 9, 0, tzinfo=timezone.utc)  # 테스트에서 basis.project(now=...)에 넘기는 시각
 
 client = TestClient(app)
 _ids = itertools.count(1)

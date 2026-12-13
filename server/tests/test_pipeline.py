@@ -19,7 +19,7 @@ from app.metrics import MetricStore, store
 import stubs
 from app.pipeline import CLARIFY_UNKNOWN, NEED_TRIP, NOT_READY, STAGES, TEMPLATE_IDS, Pipeline, Plan, route
 from app.store import MemoryStore
-from gate_helpers import condition
+from gate_helpers import NOW, condition
 
 UNKNOWN_TEXT = "잘 못 들었어요. 다시 말씀해 주세요."
 
@@ -136,12 +136,12 @@ def test_metric_shape_and_stage_lengths():
     assert metric.input_mode == "voice" and metric.simulated is False
     payload = metric.payload
     assert set(payload) == {"turn_id", "intent_type", "understand_source", "stage_ms", "llm_timeout",
-                            "retried", "outcome", "fallback_reason", "spoken_error"}
+                            "retried", "outcome", "fallback_reason", "spoken_error", "engine_error"}
     assert set(payload["stage_ms"]) == set(STAGES)
     assert all(isinstance(v, int) and v >= 0 for v in payload["stage_ms"].values())
     assert payload == {**payload, "turn_id": "a", "intent_type": "recommend", "understand_source": "rule",
                        "llm_timeout": False, "retried": False, "outcome": "spoken",
-                       "fallback_reason": None, "spoken_error": None}
+                       "fallback_reason": None, "spoken_error": None, "engine_error": None}
 
 
 def test_elapsed_ms_uses_monotonic_clock():
@@ -386,7 +386,7 @@ def assert_clarify_fallback(core, reason, llm_timeout=False, trip_id=None):
 
 def changing_route(intent, ctx):
     """정상이면 조건을 바꾸는 경로. 폴백하면 반영되지 않아야 한다."""
-    return Plan(NOT_READY, apply=lambda ops, _: ops.patch_conditions(ops.basis.project([condition("x")])))
+    return Plan(NOT_READY, apply=lambda ops, _: ops.patch_conditions(ops.basis.project([condition("x")], (), now=NOW)))
 
 
 def test_bad_intent_from_m2_falls_back_to_clarify():
@@ -513,7 +513,7 @@ def stale_route(core, trip, bumps):
                 request_id="touch-%d" % len(seen), base_version=version, set=[condition("k%d" % len(seen))]))
 
     plan = lambda intent, ctx: Plan("done", compute=compute,  # noqa: E731
-                                    apply=lambda ops, _: ops.patch_conditions(ops.basis.project([condition("voice")])))
+                                    apply=lambda ops, _: ops.patch_conditions(ops.basis.project([condition("voice")], (), now=NOW)))
     return plan, seen
 
 
@@ -590,6 +590,6 @@ def test_commit_rejects_turn_from_other_session():
     basis = core.snapshot(trip.id)
     with pytest.raises(Exception) as error:
         core.commit_turn("a", basis, s.TurnReply(template_id="t", text="네"),
-                         lambda ops: ops.patch_conditions(ops.basis.project([condition("x")])))
+                         lambda ops: ops.patch_conditions(ops.basis.project([condition("x")], (), now=NOW)))
     assert error.value.code == s.ErrorCode.INVALID_STATE
     assert core.get_ledger(trip.id).version == 1
