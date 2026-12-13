@@ -18,24 +18,34 @@
 - 어떤 경우에도 턴을 processing에 남기지 않는다: 전체 제한 시간 초과, 작업 취소, 그 밖의 예외는 fail_turn.
 - 턴마다 지표 turn_completed 1건(취소·실패도 같은 모양). 구간 길이는 단조 시계로 잰다(clock.monotonic).
 - 응답 문장의 숫자는 M4·M5 결과 값으로만 채운다(통합 규칙 4). 이 단위에서는 숫자를 만들지 않는다.
+- 조건 변경(set_condition·recommend): route가 바뀌는 것만 골라 ctx.basis.project(now=ctx.now)로 다음 원장을
+  만들고, ④에서 그 원장으로 M4 recommend 1번(엔진 제한 시간 안), ⑥에서 조건과 후보를 한 번에 반영한다.
+  응답 문장은 계산 결과를 본 뒤 Plan.respond로 정한다(후보 2개 이상·1개·0개, 계산 실패).
 """
 
 import asyncio
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import stubs
 from app import clock
 from app.approval import DECISION_INTENTS, resolve_decision_target
 from app.core import Core, Projection, TurnContext, TurnOps, _call
 from app.errors import ApiError
-from schemas import Candidate, ConditionLedger, ErrorCode, Intent, IntentType, MetricEvent, PendingQuestion, TurnReply
+from schemas import (
+    Candidate, ConditionLedger, ErrorCode, Intent, IntentType, MetricEvent, PendingQuestion, TripConditionInput,
+    TurnReply,
+)
 
 log = logging.getLogger(__name__)
 
 TURN_TIMEOUT_S = 6.0  # 초기값. 발화 끝 → 응답 시작 목표(중앙값 3초)의 두 배
 M2_TIMEOUT_S = 2.0    # understand·render 한 번의 제한 시간. 넘기면 되묻기로 폴백한다(await 지점에서만 걸린다)
+# 엔진(M4 recommend) 한 번의 제한 시간. STALE_VERSION 재시도로 한 턴에 두 번 부를 수 있어도
+# 이해 2초 + 엔진 1초 × 2 + 문장 2초 미만이 되도록 잡았다(전체 6초). 넘기면 조건만 반영한다.
+# 동기 함수는 끝날 때까지 끊을 수 없다(await 지점에서만 걸린다).
+ENGINE_TIMEOUT_S = 1.0
 STAGES = ("queue", "context", "understand", "route", "engine", "render", "commit", "server_total")
 
 # 응답 템플릿 ID. 문장은 M2 render가 만든다.
@@ -54,9 +64,28 @@ AFTER_QUESTION = "ask.after_question"        # 같은 대상 재확인 반복(�
 REREAD_LIST = "clarify.reread_list"          # 번호 선택인데 본 목록 버전이 다르거나 빔: 목록을 다시 보게 한다
 CLARIFY_DECISION = "clarify.decision"        # 확신도 낮은 거절·보류: 어떻게 할지 확실하지 않다
 ACK = {"approve": "ack.approved", "reject": "ack.rejected", "hold": "ack.held"}
+# 조건 변경·추천. ".closed"는 앞에 "아까 코스 안은 닫았어요."를 붙인 문장(조건 변경으로 열린 변경안이 stale),
+# ".noq"는 질문 없는 문장(열린 변경안이 있어 새 질문을 실을 수 없을 때). 숫자는 넣지 않는다.
+ALREADY_SET = "ack.already_set"              # 바뀌는 것이 없는 변경: "이미 그렇게 되어 있어요."
+REC_MANY = "rec.many"                        # 후보 2개 이상: 상위 2개 + "나머지 후보도 들려 드릴까요?"
+REC_ONE = "rec.one"                          # 후보 1개
+REC_NONE = "rec.none"                        # 후보 0개: "조건에 맞는 곳을 찾지 못했어요. 조건을 조금 바꿔 볼까요?"
+COND_APPLIED = "cond.applied"                # 조건만 반영(후보 목록이 아직 없음)
+COND_KEPT_ITINERARY = "cond.kept_itinerary"  # 조건만 반영(확정 일정이 있어 다시 추천하지 않음)
+COND_ENGINE_FAILED = "cond.engine_failed"    # 계산 실패: "조건은 반영했어요. 추천은 다시 요청해 주세요."
+REC_ENGINE_FAILED = "rec.engine_failed"      # 조건 변경 없는 추천 요청의 계산 실패(아무것도 반영하지 않음)
+CLOSED = ".closed"
+NO_QUESTION = ".noq"
+CONDITION_TEMPLATE_IDS = (
+    ALREADY_SET, REC_ENGINE_FAILED,
+    REC_MANY, REC_MANY + NO_QUESTION, REC_MANY + CLOSED,
+    REC_NONE, REC_NONE + NO_QUESTION, REC_NONE + CLOSED,
+    REC_ONE, REC_ONE + CLOSED, COND_APPLIED, COND_APPLIED + CLOSED,
+    COND_KEPT_ITINERARY, COND_KEPT_ITINERARY + CLOSED, COND_ENGINE_FAILED, COND_ENGINE_FAILED + CLOSED,
+)
 TEMPLATE_IDS = (CLARIFY_UNKNOWN, NEED_TRIP, NOT_READY, SORRY_RETRY, CLARIFY_REPEAT, CLARIFY_NO_QUESTION,
                 CONFIRM_COURSE, ASK_WHICH, ALREADY_DONE, CANNOT_NOW, PRESS_CONFIRM, AFTER_QUESTION, REREAD_LIST,
-                CLARIFY_DECISION, *ACK.values())  # 파이프라인이 쓰는 모든 템플릿 ID
+                CLARIFY_DECISION, *ACK.values(), *CONDITION_TEMPLATE_IDS)  # 파이프라인이 쓰는 모든 템플릿 ID
 
 # 신뢰도 기준. 미달이면 되묻고 상태를 바꾸지 않는다. 규칙(source=rule)은 M2가 confidence 1.0으로 낸다.
 MIN_CONFIDENCE_APPROVE = 0.9  # 승인
@@ -100,10 +129,12 @@ class Plan:
     # 승인이 아닌 새 질문을 묻는 응답은 질문을 실을 수 없을 때(question_blocked) 말할 질문 없는 문장의
     # 템플릿을 반드시 함께 둔다. 들리는 문장이 질문인데 질문이 실리지 않는 일이 없게 한다.
     template_without_question: Optional[str] = None
-    outcome: str = "spoken"  # spoken | clarified | refused
+    outcome: str = "spoken"  # spoken | clarified | refused | engine_failed
     spoken_error: Optional[str] = None  # refused일 때 거절 이유(ErrorCode 값). 지표 payload.spoken_error
     compute: Optional[Callable[[TurnContext], Any]] = None   # ④ 잠금 밖 계산(동기·비동기 모두)
     apply: Optional[Callable[[TurnOps, Any], Any]] = None    # ⑥ commit_turn 안에서 (ops, 계산 결과)로 실행
+    # ④ 뒤에 계산 결과로 최종 Plan(문장·질문·apply)을 정한다. 문장이 계산 결과에 달린 경로(추천)만 쓴다.
+    respond: Optional[Callable[[Any], "Plan"]] = None
 
     def __post_init__(self) -> None:
         asks = self.pending_question
@@ -153,7 +184,10 @@ def route(intent: Intent, ctx: TurnContext) -> Plan:
         return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
     if intent.type == IntentType.SELECT_CANDIDATE and not _saw_current_list(ctx):
         # 번호는 사용자가 본 목록에 묶는다. 본 목록 버전이 지금과 다르거나 비면 받지 않고 목록을 다시 보게 한다.
+        # 목록이 지금 조건 원장으로 계산한 것이 아니어도(조건만 바뀐 뒤) 받지 않는다.
         return Plan(REREAD_LIST, pending_question=KEEP, outcome="clarified")
+    if intent.type in (IntentType.SET_CONDITION, IntentType.RECOMMEND):
+        return _conditions(intent, ctx)
     return Plan(NOT_READY, pending_question=KEEP)  # 의도별 처리는 다음 단위에서 더한다
 
 
@@ -164,7 +198,8 @@ def _answers_question(intent: Intent) -> bool:
 
 def _saw_current_list(ctx: TurnContext) -> bool:
     current = ctx.basis.list_version if ctx.basis else None
-    return current is not None and ctx.observed.list_version == current
+    return (current is not None and ctx.observed.list_version == current
+            and ctx.list_condition_version == ctx.basis.condition_version)
 
 
 def _decision(intent: Intent, ctx: TurnContext) -> Plan:
@@ -227,37 +262,68 @@ def _confirm_question(intent: Intent, ctx: TurnContext) -> Optional[PendingQuest
 #    그사이 원장이 바뀌었으면 STALE_VERSION으로 둘 다 남지 않는다(파이프라인이 새 문맥으로 1번 다시 한다).
 
 
+ENGINE_TIMEOUT = "timeout"  # Chained.error: 엔진 제한 시간 초과. 그 밖에는 ApiError의 코드 값
+
+
 @dataclass(frozen=True)
 class Chained:
-    """조건 변경 뒤 계산 1단계의 결과. 계산이 실패하면 candidates는 None이고 error에 사유를 둔다."""
+    """계산 1단계의 결과. 계산이 실패하면 candidates는 None이고 error에 사유(ErrorCode 값 또는 timeout)를 둔다."""
 
     candidates: Optional[Tuple[Candidate, ...]] = None
     error: Optional[str] = None
 
 
-def chain_compute(projection: Projection,
-                  recommend: Callable[[ConditionLedger], Any]) -> Callable[[TurnContext], Any]:
-    """Plan.compute용. recommend에는 projection 원장의 복사본을 넘겨 계산이 원장을 바꿀 수 없게 한다."""
+def recommend_compute(ledger: ConditionLedger, recommend: Callable[[ConditionLedger], Any],
+                      timeout_s: Optional[float] = None) -> Callable[[TurnContext], Any]:
+    """Plan.compute용. recommend에는 원장의 복사본을 넘겨 계산이 원장을 바꿀 수 없게 한다.
+
+    - 제한 시간(ENGINE_TIMEOUT_S) 초과와 ApiError(코드 보존)는 실패 결과(Chained.error)로 돌려준다.
+      부르는 쪽은 조건만 반영한다.
+    - 그 밖의 예외(TypeError 등)는 코드 잘못이라 삼키지 않고 그대로 올린다(턴은 failed).
+    - 작업 취소(CancelledError)도 그대로 올린다.
+    """
 
     async def compute(_ctx: TurnContext) -> Chained:
+        limit = ENGINE_TIMEOUT_S if timeout_s is None else timeout_s
         try:
-            candidates = await _call(recommend, projection.ledger.model_copy(deep=True))
-        except Exception as error:  # 계산 실패는 조건만 반영하는 경로로(취소는 BaseException이라 잡지 않는다)
-            log.warning("조건 변경 뒤 계산 실패: %r", error)
-            return Chained(error=type(error).__name__)
+            candidates = await asyncio.wait_for(_call(recommend, ledger.model_copy(deep=True)), limit)
+        except asyncio.TimeoutError:
+            log.warning("엔진 계산 시간 초과(%.1f초)", limit)
+            return Chained(error=ENGINE_TIMEOUT)
+        except ApiError as error:
+            log.warning("엔진 계산 실패: %s %s", error.code.value, error.message)
+            return Chained(error=error.code.value)
         return Chained(candidates=tuple(candidates))
 
     return compute
 
 
+def chain_compute(projection: Projection, recommend: Callable[[ConditionLedger], Any],
+                  timeout_s: Optional[float] = None) -> Callable[[TurnContext], Any]:
+    """Plan.compute용. projection 원장으로 계산 1단계(recommend)를 한다(recommend_compute 규칙)."""
+    return recommend_compute(projection.ledger, recommend, timeout_s)
+
+
 def chain_apply(projection: Projection) -> Callable[[TurnOps, Any], Any]:
-    """Plan.apply용. 조건을 저장하고, 계산 결과가 있으면 같은 원장 버전으로 후보를 저장한다."""
+    """Plan.apply용. 조건을 저장하고, 계산한 후보가 1개 이상이면 같은 원장 버전으로 후보 목록을 저장한다.
+    계산이 실패했거나 후보가 0개면 조건만 반영한다(후보 목록을 새로 만들지 않는다)."""
 
     def apply(ops: TurnOps, chained: Any) -> Any:
         ledger = ops.patch_conditions(projection)
-        if isinstance(chained, Chained) and chained.candidates is not None:
+        if isinstance(chained, Chained) and chained.candidates:
             ops.set_candidates(chained.candidates, projection.ledger.version)
         return ledger
+
+    return apply
+
+
+def candidates_apply(condition_version: int) -> Callable[[TurnOps, Any], Any]:
+    """Plan.apply용. 조건 변경 없는 추천: 후보가 1개 이상이면 후보 목록만 저장한다."""
+
+    def apply(ops: TurnOps, chained: Any) -> Any:
+        if isinstance(chained, Chained) and chained.candidates:
+            return ops.set_candidates(chained.candidates, condition_version)
+        return None
 
     return apply
 
@@ -265,6 +331,126 @@ def chain_apply(projection: Projection) -> Callable[[TurnOps, Any], Any]:
 def conditions_only_apply(projection: Projection) -> Callable[[TurnOps, Any], Any]:
     """Plan.apply용. 계산 없이(또는 계산 결과를 버리고) 조건만 반영한다."""
     return lambda ops, _computed: ops.patch_conditions(projection)
+
+
+def m4_recommend(ledger: ConditionLedger) -> Any:
+    """M4 recommend 호출 자리. 부를 때 모듈을 가져온다(STUB_MODE를 그때 읽는다).
+    찜(saved)·기억(prefs)은 저장소가 생기면 넘긴다."""
+    return stubs.load("m4").recommend(ledger, [], [])
+
+
+# --- 조건 변경 경로(set_condition·recommend) --------------------------------------------
+
+
+def convert_value(key: str, value: Any) -> Any:
+    """말한 값의 변환 자리. 지금은 말한 표현 그대로 저장한다(구간·시각 변환은 M4·M5 규칙이 정해지면)."""
+    return value
+
+
+def condition_patch(items: Any) -> Optional[Tuple[List[TripConditionInput], List[str]]]:
+    """의도의 conditions 슬롯 → (sets, removes). 모양이 틀리면 None.
+
+    항목: {key, value?, unlimited?, remove?, scope?, replaces?}
+    - 같은 키가 두 번 오면 마지막 항목만 남긴다(임시 규칙, 개발 C 확인 전).
+    - remove=true면 그 키를 지운다. unlimited=true면 stated_unlimited=true로 둔다.
+    - replaces는 이 조건이 대신하는 키(하나 또는 목록). 다른 키면 그 키를 지운다.
+    - source는 utterance, scope 기본값은 trip.
+    """
+    if items is None:
+        return [], []
+    if not isinstance(items, list):
+        return None
+    latest: Dict[str, Dict[str, Any]] = {}
+    for item in items:
+        if not isinstance(item, dict) or not isinstance(item.get("key"), str) or not item["key"]:
+            return None
+        latest.pop(item["key"], None)  # 마지막 항목을 순서의 끝에 둔다
+        latest[item["key"]] = item
+    sets: List[TripConditionInput] = []
+    removes: List[str] = []
+    try:
+        for key, item in latest.items():
+            replaces = item.get("replaces")
+            for old in (replaces if isinstance(replaces, list) else [replaces] if replaces else []):
+                if isinstance(old, str) and old != key and old not in latest and old not in removes:
+                    removes.append(old)
+            if item.get("remove"):
+                if key not in removes:
+                    removes.append(key)
+                continue
+            sets.append(TripConditionInput(
+                key=key, value=convert_value(key, item.get("value")), scope=item.get("scope") or "trip",
+                source="utterance", stated_unlimited=True if item.get("unlimited") else None,
+                margin_min=item.get("margin_min"),
+            ))
+    except Exception:  # pydantic 검증 실패(잘못된 scope 등)
+        return None
+    return sets, removes
+
+
+def _same(current: Any, new: TripConditionInput) -> bool:
+    return (current is not None and current.value == new.value and current.scope == new.scope
+            and current.stated_unlimited == new.stated_unlimited and current.margin_min == new.margin_min)
+
+
+def effective_change(ledger: ConditionLedger, sets: Sequence[TripConditionInput],
+                     removes: Sequence[str]) -> Tuple[List[TripConditionInput], List[str]]:
+    """실제로 바뀌는 것만 남긴다: 같은 값을 다시 설정, 없는 키 삭제는 뺀다."""
+    current = {c.key: c for c in ledger.conditions}
+    set_keys = {c.key for c in sets}
+    return ([c for c in sets if not _same(current.get(c.key), c)],
+            [k for k in removes if k in current and k not in set_keys])
+
+
+def _conditions(intent: Intent, ctx: TurnContext) -> Plan:
+    """조건 변경과 추천. 임시 정책: 조건 변경은 후보 목록이 있고 확정 일정이 없을 때만 다시 추천하고,
+    그 밖에는 조건만 반영한다. 추천 요청(recommend)은 늘 추천한다."""
+    parsed = condition_patch(intent.slots.get("conditions"))
+    if parsed is None:
+        return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
+    sets, removes = effective_change(ctx.basis.ledger, *parsed)
+    changed = bool(sets or removes)
+    if intent.type == IntentType.SET_CONDITION and not changed:
+        return Plan(ALREADY_SET)  # 버전·변경안·후보 모두 그대로
+    if changed and intent.confidence < MIN_CONFIDENCE_CHANGE:
+        # 조건이 실린 추천 요청은 읽기 기준(0.5)이 아니라 상태 변경 기준(0.7)을 넘어야 조건을 바꾼다.
+        return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
+    projection = ctx.basis.project(sets, removes, now=ctx.now) if changed else None
+    closed = changed and bool(ctx.open_proposals)  # 이 변경으로 열린 변경안이 stale이 된다
+    recompute = intent.type == IntentType.RECOMMEND or (bool(ctx.candidates) and ctx.itinerary_version == 0)
+    if not recompute:
+        template_id = COND_KEPT_ITINERARY if ctx.itinerary_version else COND_APPLIED
+        return Plan(_closed(template_id, closed), apply=conditions_only_apply(projection))
+    if projection is not None:
+        compute, apply = chain_compute(projection, m4_recommend), chain_apply(projection)
+    else:
+        compute = recommend_compute(ctx.basis.ledger, m4_recommend)
+        apply = candidates_apply(ctx.basis.condition_version)
+    return Plan(NOT_READY, compute=compute, apply=apply,
+                respond=lambda chained: _recommend_reply(chained, changed, closed, apply))
+
+
+def _closed(template_id: str, closed: bool) -> str:
+    return template_id + CLOSED if closed else template_id
+
+
+def _recommend_reply(chained: Chained, changed: bool, closed: bool,
+                     apply: Callable[[TurnOps, Any], Any]) -> Plan:
+    """계산 결과로 문장을 정한다. 숫자는 넣지 않는다(후보의 거리·시간은 M4 결과 필드가 생기면 그 값만)."""
+    if chained.error is not None:
+        template_id = _closed(COND_ENGINE_FAILED, closed) if changed else REC_ENGINE_FAILED
+        return Plan(template_id, apply=apply if changed else None, outcome="engine_failed")
+    ranked = sorted(chained.candidates or (), key=lambda c: c.rank)
+    no_question = _closed(REC_NONE, True) if closed else REC_NONE + NO_QUESTION
+    if not ranked:
+        question = PendingQuestion(question_id=REC_NONE, kind="other")
+        return Plan(REC_NONE, pending_question=question, template_without_question=no_question, apply=apply)
+    if len(ranked) == 1:
+        return Plan(_closed(REC_ONE, closed), values={"first": ranked[0].place_id}, apply=apply)
+    question = PendingQuestion(question_id=REC_MANY, kind="more_candidates")
+    no_question = _closed(REC_MANY, True) if closed else REC_MANY + NO_QUESTION
+    return Plan(REC_MANY, values={"first": ranked[0].place_id, "second": ranked[1].place_id},
+                pending_question=question, template_without_question=no_question, apply=apply)
 
 
 class _Stop(Exception):
@@ -284,11 +470,13 @@ class _Run:
     stage_ms: Dict[str, Optional[int]] = field(default_factory=lambda: {k: None for k in STAGES})
     intent: Optional[Intent] = None
     retried: bool = False
-    outcome: Optional[str] = None  # spoken | clarified | refused | fallback | apologized | cancelled | failed
+    # spoken | clarified | refused | engine_failed | fallback | apologized | cancelled | failed
+    outcome: Optional[str] = None
     result: Optional[str] = None   # ok | fail | timeout | unknown(취소)
     fallback_reason: Optional[str] = None  # M2 폴백 이유. 폴백하지 않았으면 None
     llm_timeout: bool = False
     spoken_error: Optional[str] = None  # 말로 바꾼 반영 오류 코드
+    engine_error: Optional[str] = None  # 엔진 계산 실패 사유(ErrorCode 값 또는 timeout)
     t_first_response: Any = None
 
     def add(self, stage: str, start: float) -> None:
@@ -357,6 +545,8 @@ class Pipeline:
                 t = clock.monotonic()
                 computed = await _call(plan.compute, ctx)
                 run.add("engine", t)
+                if plan.respond is not None:  # 문장·질문·apply를 계산 결과로 정한다
+                    plan = plan.respond(computed)
             self._check_cancel(run)
 
             try:
@@ -405,7 +595,10 @@ class Pipeline:
                 return
             run.outcome = "fallback" if run.fallback_reason else plan.outcome
             run.spoken_error = plan.spoken_error
-            run.result = "ok"
+            if isinstance(computed, Chained) and computed.error is not None:
+                run.engine_error = computed.error
+                run.outcome = "engine_failed"  # 말은 했지만 추천은 실패: 성공(spoken)으로 세지 않는다
+            run.result = "fail" if run.outcome == "engine_failed" else "ok"
             return
 
     def _context(self, run: _Run) -> TurnContext:
@@ -505,5 +698,6 @@ class Pipeline:
                 "outcome": run.outcome,
                 "fallback_reason": run.fallback_reason,
                 "spoken_error": run.spoken_error,
+                "engine_error": run.engine_error,
             },
         ))

@@ -9,7 +9,7 @@ from app.errors import ApiError
 from app.events import bus
 from app.main import core, fixed_plan, fixed_summary, state
 from app.metrics import store
-from gate_helpers import REPLY, client, condition, events, fresh_core, new_trip, rid
+from gate_helpers import NOW, REPLY, client, condition, events, fresh_core, new_trip, rid
 
 
 @pytest.fixture(autouse=True)
@@ -30,7 +30,7 @@ def states(session="s1"):
 
 
 def set_key(key):
-    return lambda ops: ops.patch_conditions(ops.basis.project([condition(key)]))
+    return lambda ops: ops.patch_conditions(ops.basis.project([condition(key)], (), now=NOW))
 
 
 def test_new_turn_with_supersedes_cancels_previous():
@@ -93,7 +93,7 @@ def test_late_result_is_discarded_and_changes_nothing():
     applied = []
 
     with pytest.raises(ApiError) as late:
-        core.commit_turn("a", basis, REPLY, apply=lambda ops: applied.append(ops.patch_conditions(ops.basis.project([condition("x")]))))
+        core.commit_turn("a", basis, REPLY, apply=lambda ops: applied.append(ops.patch_conditions(ops.basis.project([condition("x")], (), now=NOW))))
     assert late.value.code == s.ErrorCode.TURN_CANCELLED
     assert applied == []
     assert core.get_ledger(trip["id"]).version == 1
@@ -194,7 +194,7 @@ def test_race_c_failure_midway_leaves_nothing():
     proposed = fixed_plan([], basis.ledger)  # 조건 v1로 계산한 코스
 
     def apply(ops):
-        ops.patch_conditions(ops.basis.project([condition("place_type", "전시")]))  # 원장 v2
+        ops.patch_conditions(ops.basis.project([condition("place_type", "전시")], (), now=NOW))  # 원장 v2
         return ops.open_itinerary([candidate], proposed)          # v1 계산 → STALE_VERSION
 
     with pytest.raises(ApiError) as failed:

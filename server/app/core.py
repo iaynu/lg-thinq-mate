@@ -19,6 +19,7 @@
 import inspect
 import itertools
 import json
+import logging
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -59,6 +60,8 @@ from schemas import (
     TurnReply,
     UnderstandContext,
 )
+
+log = logging.getLogger(__name__)
 
 LIVE_TURN_STATES = ("processing", "speaking")
 DECISION_STATUS = {"approve": "approved", "reject": "rejected"}
@@ -248,8 +251,9 @@ def apply_patch(ledger: ConditionLedger, sets: Sequence[TripConditionInput], rem
 
 def _store_ledger(w: Work, record: TripRecord, ledger: ConditionLedger, changed: Sequence[str],
                   origin: str) -> ConditionLedger:
-    """다음 원장을 그대로 저장한다(다시 만들지 않는다). 버전 검사는 부르는 쪽이 끝냈다."""
-    record.ledger = ledger
+    """다음 원장을 저장한다(다시 만들지 않는다. 깊은 복사본을 저장해 Projection의 원장과 저장소의 원장이
+    같은 객체가 되지 않게 한다). 버전 검사는 부르는 쪽이 끝냈다."""
+    record.ledger = ledger.model_copy(deep=True)
     _set_trip(w, record, condition_version=ledger.version)
     # 조건이 바뀌면 열린 변경안은 모두 stale(승인 규칙). 그래서 열린 변경안은 늘 현재 조건 버전과 같다.
     _close_open_proposals(w, record.trip.id, "stale", origin)
@@ -278,11 +282,24 @@ def _op_set_candidates(w: Work, trip_id: str, condition_version: int, candidates
     response = RecommendResponse(list_version=list_version, condition_version=condition_version,
                                  candidates=ranked, shortage=len(ranked) < MAX_CANDIDATES)
     record.candidates = ranked
+    record.candidates_condition_version = condition_version  # 이 목록을 계산한 조건 원장 버전
     _set_trip(w, record, list_version=list_version)
     if publish:  # 음성 턴으로 만든 목록은 WS로 알린다. REST는 응답으로 받는다
         w.publish(record.trip.session_id, "candidates.ready",
                   {**response.model_dump(), "trip_id": trip_id}, origin)
     return response
+
+
+def list_matches_ledger(record: TripRecord) -> bool:
+    """지금 후보 목록이 지금 조건 원장으로 계산한 것인가. 조건만 바뀐 뒤(REST 조건 변경, 계산 실패,
+    확정 일정이 있어 다시 추천하지 않은 경우)의 옛 목록은 번호 선택·코스 초안에 쓰지 않는다."""
+    return record.candidates_condition_version == record.ledger.version
+
+
+def _require_list_matches_ledger(record: TripRecord, origin: Optional[str]) -> None:
+    if not list_matches_ledger(record):
+        raise ApiError(ErrorCode.STALE_VERSION, "후보 목록이 지금 조건과 다릅니다. 추천을 다시 받아 주세요",
+                       origin, current_version=record.ledger.version)
 
 
 def _violations(proposed: Itinerary, extra: Sequence[ConditionCheck]) -> List[ConditionCheck]:
@@ -327,6 +344,7 @@ def _op_open_itinerary(w: Work, trip_id: str, list_version: Optional[int], candi
     current = record.trip.list_version
     if current is None or list_version != current:
         raise _stale(origin, current or 0, "후보 목록")
+    _require_list_matches_ledger(record, origin)
     _stops(record, candidate_ids, origin)
     return _open_proposal(w, record, origin, "user", "코스 초안", proposed)
 
@@ -457,13 +475,16 @@ class Basis:
     itinerary_version: int
     ledger: ConditionLedger
 
-    def project(self, sets: Sequence[TripConditionInput] = (), removes: Sequence[str] = (),
-                now: Optional[datetime] = None) -> "Projection":
+    def project(self, sets: Sequence[TripConditionInput], removes: Sequence[str], *,
+                now: datetime) -> "Projection":
         """조건 변경을 반영했을 때의 원장(잠금 밖, 저장하지 않는다). 계산은 projection.ledger로 하고,
-        반영은 commit_turn 안에서 ops.patch_conditions(projection)으로 이 원장을 그대로 저장한다."""
+        반영은 commit_turn 안에서 ops.patch_conditions(projection)으로 이 원장을 그대로 저장한다.
+
+        now는 부르는 쪽이 준다(파이프라인은 TurnContext.now: turn_context가 잠금 안에서 한 번 읽은 시각).
+        그래서 route는 시계를 읽지 않는 순수 함수로 남는다."""
         if self.ledger.version != self.condition_version:
             raise ValueError("basis의 원장과 조건 버전이 다릅니다")
-        ledger = apply_patch(self.ledger, sets, removes, now if now is not None else clock.now())
+        ledger = apply_patch(self.ledger, sets, removes, now)
         return Projection(tuple(sets), tuple(removes), ledger)
 
 
@@ -549,6 +570,9 @@ class TurnContext:
     pending_question: Optional[PendingQuestion]
     dropped_question: Optional[str] = None  # 직전 질문을 버렸으면 그 이유(QUESTION_RULES·_valid_question)
     question_interrupted: bool = False      # 직전 질문이 이 턴의 끼어들기로 끊긴 질문인가(이 턴에게만 유효)
+    now: Optional[datetime] = None          # turn_context가 잠금 안에서 한 번 읽은 clock.now(). 조건의 updated_at
+    list_condition_version: Optional[int] = None  # 지금 후보 목록을 계산한 조건 원장 버전(목록이 없으면 None)
+    itinerary_version: int = 0              # 확정 일정 버전(0이면 확정본 없음)
 
     def understand_context(self) -> UnderstandContext:
         """M2 understand()에 넘기는 읽기 전용 스냅샷."""
@@ -582,13 +606,17 @@ class TurnOps:
         return self.turn.request_id
 
     def patch_conditions(self, projection: Projection) -> ConditionLedger:
-        """projection.ledger를 그대로 저장한다(다시 만들지 않으므로 updated_at도 계산 때와 같다).
+        """projection.ledger를 저장한다(다시 만들지 않으므로 updated_at도 계산 때와 같다).
 
         지금 원장 버전이 basis의 조건 버전이고 projection도 그 버전에서 만든 것일 때만 저장한다.
-        그사이 다른 요청이 원장을 바꿨으면(또는 이 턴에서 이미 바꿨으면) STALE_VERSION.
+        그사이 다른 요청이 원장을 바꿨으면 STALE_VERSION. 이 턴에서 이미 바꿨으면 INTERNAL(코드 잘못).
         """
         if projection.ledger.trip_id != self.basis.trip_id:
             raise ApiError(ErrorCode.INVALID_STATE, "다른 여행의 조건 변경입니다", self.origin)
+        if self.versions["condition"] != self.basis.condition_version:
+            # 한 턴의 조건 변경은 projection 하나로 한 번만 한다. 두 번째는 경로(route) 코드의 잘못이다.
+            log.error("turn %s: 한 턴에서 조건을 두 번 반영하려 했습니다", self.turn.id)
+            raise ApiError(ErrorCode.INTERNAL, "한 턴에서 조건을 두 번 바꿀 수 없습니다", self.origin)
         record = _require_trip(self.w, self.basis.trip_id, self.origin)
         current = record.ledger.version
         if current != self.basis.condition_version or projection.base_version != current:
@@ -724,6 +752,7 @@ class Core:
             record = _require_trip(w, body.trip_id, body.request_id)
             if record.trip.list_version is None or body.list_version != record.trip.list_version:
                 raise _stale(body.request_id, record.trip.list_version or 0, "후보 목록")
+            _require_list_matches_ledger(record, body.request_id)
             return _stops(record, body.candidate_ids, body.request_id), record.ledger
 
         replayed, value = self._read(body.request_id, fp, read)
@@ -843,6 +872,9 @@ class Core:
                 trip=trip.trip if trip else None, basis=basis, open_proposals=proposals,
                 candidates=candidates,
                 pending_question=pending, dropped_question=dropped, question_interrupted=interrupted,
+                now=clock.now(),
+                list_condition_version=trip.candidates_condition_version if trip else None,
+                itinerary_version=trip.trip.itinerary_version if trip else 0,
             )
 
     def snapshot(self, trip_id: str) -> Basis:

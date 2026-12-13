@@ -58,7 +58,7 @@ def chain_route(sets, removes=(), recommend=fixed_recommend, seen=None):
     """조건 변경 → 계산 1단계(recommend) → 한 번에 반영하는 경로. seen에 만든 projection을 모은다."""
 
     def route(intent, ctx):
-        projection = ctx.basis.project(sets, removes)
+        projection = ctx.basis.project(sets, removes, now=ctx.now)
         if seen is not None:
             seen.append(projection)
         return Plan(NOT_READY, compute=chain_compute(projection, recommend), apply=chain_apply(projection))
@@ -128,7 +128,7 @@ def test_apply_patch_matches_existing_patch(sets, removes):
 def test_projection_is_basis_plus_one_and_is_not_stored():
     core, trip = fresh_core()
     basis = core.snapshot(trip.id)
-    projection = basis.project([condition("place_type", "전시")], ["없음"])
+    projection = basis.project([condition("place_type", "전시")], ["없음"], now=T0)
     assert isinstance(projection, Projection)
     assert projection.ledger.version == basis.condition_version + 1 == projection.base_version + 1
     assert projection.changed_keys == ["place_type", "없음"]
@@ -184,7 +184,7 @@ def test_failure_after_patch_inside_apply_leaves_neither():
     core, trip = fresh_core()
     turn_id = new_turn(core)
     basis = core.snapshot(trip.id)
-    projection = basis.project([condition("place_type", "전시")])
+    projection = basis.project([condition("place_type", "전시")], (), now=T0)
 
     def apply(ops):
         ops.patch_conditions(projection)
@@ -200,8 +200,8 @@ def test_failure_after_patch_inside_apply_leaves_neither():
 def test_compute_failure_applies_conditions_only():
     core, trip = fresh_core()
 
-    def broken(_ledger):
-        raise RuntimeError("engine down")
+    def broken(_ledger):  # 3-B2: 엔진 실패는 ApiError로 온다(그 밖의 예외는 코드 잘못이라 턴이 failed)
+        raise ApiError(s.ErrorCode.PROVIDER_UNAVAILABLE, "engine down")
 
     run(core, chain_route([condition("place_type", "전시")], recommend=broken))
     version, list_version, _ = state(core, trip)
@@ -213,7 +213,7 @@ def test_conditions_only_apply_path():
     core, trip = fresh_core()
 
     def route(intent, ctx):
-        return Plan(NOT_READY, apply=conditions_only_apply(ctx.basis.project([condition("place_type", "전시")])))
+        return Plan(NOT_READY, apply=conditions_only_apply(ctx.basis.project([condition("place_type", "전시")], (), now=T0)))
 
     run(core, route)
     assert state(core, trip)[:2] == (2, 1)
@@ -222,7 +222,7 @@ def test_conditions_only_apply_path():
 def test_chain_apply_without_candidates_patches_only():
     core, trip = fresh_core()
     basis = core.snapshot(trip.id)
-    projection = basis.project([condition("x")])
+    projection = basis.project([condition("x")], (), now=T0)
     turn_id = new_turn(core)
     core.commit_turn(turn_id, basis, REPLY, apply=lambda ops: chain_apply(projection)(ops, Chained(error="boom")))
     assert state(core, trip)[:2] == (2, 1)
@@ -231,7 +231,7 @@ def test_chain_apply_without_candidates_patches_only():
 def test_chain_compute_has_no_side_effects():
     core, trip = fresh_core()
     basis = core.snapshot(trip.id)
-    projection = basis.project([condition("x")])
+    projection = basis.project([condition("x")], (), now=T0)
     before = projection.ledger.model_dump()
 
     def meddling(ledger):
@@ -296,7 +296,7 @@ def test_stored_ledger_is_the_projection_ledger():
 def test_patch_does_not_rebuild_updated_at():
     core, trip = fresh_core()
     basis = core.snapshot(trip.id)
-    projection = basis.project([condition("place_type", "전시")], now=T0)  # 지금과 다른 시각
+    projection = basis.project([condition("place_type", "전시")], (), now=T0)  # 지금과 다른 시각
     turn_id = new_turn(core)
     core.commit_turn(turn_id, basis, REPLY, apply=lambda ops: ops.patch_conditions(projection))
     stored = core.get_ledger(trip.id)
@@ -310,7 +310,7 @@ def test_patch_does_not_rebuild_updated_at():
 def test_race_projection_after_other_patch_is_stale():
     core, trip = fresh_core()
     basis = core.snapshot(trip.id)
-    projection = basis.project([condition("place_type", "전시")])
+    projection = basis.project([condition("place_type", "전시")], (), now=T0)
     candidates = fixed_recommend(projection.ledger)
     push_condition(core, trip, "first")  # 다른 요청이 먼저 v2
     turn_id = new_turn(core)
@@ -331,7 +331,7 @@ def test_race_projection_after_other_patch_is_stale():
 def test_race_two_turns_same_basis_second_is_stale():
     core, trip = fresh_core()
     basis = core.snapshot(trip.id)
-    first, second = basis.project([condition("a")]), basis.project([condition("b")])
+    first, second = basis.project([condition("a")], (), now=T0), basis.project([condition("b")], (), now=T0)
     t1, t2 = new_turn(core), new_turn(core)
     core.commit_turn(t1, basis, REPLY, apply=lambda ops: chain_apply(first)(ops, None))
     with pytest.raises(ApiError) as failed:
@@ -343,7 +343,7 @@ def test_race_two_turns_same_basis_second_is_stale():
 def test_projection_from_older_basis_is_stale_even_with_newer_basis():
     """projection과 basis를 다른 시점에서 가져와 섞어도 옛 원장이 저장되지 않는다."""
     core, trip = fresh_core()
-    old = core.snapshot(trip.id).project([condition("old")])
+    old = core.snapshot(trip.id).project([condition("old")], (), now=T0)
     push_condition(core, trip, "first")
     turn_id = new_turn(core)
     with pytest.raises(ApiError) as failed:
@@ -352,10 +352,10 @@ def test_projection_from_older_basis_is_stale_even_with_newer_basis():
     assert core.get_ledger(trip.id).version == 2
 
 
-def test_second_patch_in_same_apply_is_stale():
+def test_second_patch_in_same_apply_is_internal_error():
     core, trip = fresh_core()
     basis = core.snapshot(trip.id)
-    projection = basis.project([condition("a")])
+    projection = basis.project([condition("a")], (), now=T0)
     turn_id = new_turn(core)
 
     def apply(ops):
@@ -364,7 +364,7 @@ def test_second_patch_in_same_apply_is_stale():
 
     with pytest.raises(ApiError) as failed:
         core.commit_turn(turn_id, basis, REPLY, apply=apply)
-    assert failed.value.code == s.ErrorCode.STALE_VERSION
+    assert failed.value.code == s.ErrorCode.INTERNAL  # 3-B2: 코드 잘못이라 STALE(재시도)이 아니라 내부 오류
     assert core.get_ledger(trip.id).version == 1
 
 

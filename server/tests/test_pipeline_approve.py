@@ -14,7 +14,7 @@ from app.pipeline import (
     ALREADY_DONE, ASK_WHICH, CANNOT_NOW, CLARIFY_DECISION, PRESS_CONFIRM, CLARIFY_NO_QUESTION, CLARIFY_REPEAT, CLARIFY_UNKNOWN, CONFIRM_COURSE,
     MIN_CONFIDENCE_APPROVE, MIN_CONFIDENCE_CHANGE, MIN_CONFIDENCE_READ, NOT_READY, TEMPLATE_IDS, Pipeline, Plan,
 )
-from gate_helpers import condition, fresh_core, plan
+from gate_helpers import NOW, condition, fresh_core, plan
 
 I = s.IntentType
 _ids = itertools.count(1)
@@ -301,15 +301,15 @@ def test_state_change_confidence_boundary_for_reject(confidence, rejected):
         assert status(core, p) == "open"
 
 
-@pytest.mark.parametrize("confidence,expected", [(0.69, "clarify.which_condition"), (0.7, NOT_READY)])
+@pytest.mark.parametrize("confidence,expected", [(0.69, "clarify.which_condition"), (0.7, "ack.already_set")])
 def test_state_change_confidence_uses_m2_clarify_question(confidence, expected):
     core, trip, _ = world(n_open=0)
     m2 = FixedM2(intent(I.SET_CONDITION, confidence, "llm", clarify_question_id="clarify.which_condition"))
-    assert say(core, m2).reply.template_id == expected
+    assert say(core, m2).reply.template_id == expected  # 기준 이상이면 조건 경로(빈 변경: 이미 그렇게 되어 있음)
     assert core.get_ledger(trip.id).version == 1
 
 
-@pytest.mark.parametrize("confidence,expected", [(0.49, CLARIFY_REPEAT), (0.5, NOT_READY)])
+@pytest.mark.parametrize("confidence,expected", [(0.49, CLARIFY_REPEAT), (0.5, "rec.many")])
 def test_read_confidence_boundary(confidence, expected):
     core, trip, _ = world(n_open=0)
     reply = say(core, FixedM2(intent(I.RECOMMEND, confidence, "llm"))).reply
@@ -325,7 +325,7 @@ def raising_route(code):
     """반영 중에 조건을 바꾼 뒤 오류를 낸다. 쓴 것은 모두 버려져야 한다."""
 
     def apply(ops, _):
-        ops.patch_conditions(ops.basis.project([condition("written")]))
+        ops.patch_conditions(ops.basis.project([condition("written")], (), now=NOW))
         raise ApiError(code, "boom")
 
     return lambda intent, ctx: Plan("ack.approved", apply=apply)
@@ -403,7 +403,7 @@ def test_apology_after_two_stale_commits_keeps_question():
             version = core.get_ledger(trip.id).version
             core.patch_conditions(trip.id, s.ConditionPatch(request_id="b-%d" % len(bumps), base_version=version,
                                                             set=[condition("k%d" % len(bumps))]))
-        return Plan("ack.approved", compute=compute, apply=lambda ops, _: ops.patch_conditions(ops.basis.project([condition("v")])))
+        return Plan("ack.approved", compute=compute, apply=lambda ops, _: ops.patch_conditions(ops.basis.project([condition("v")], (), now=NOW)))
 
     # 조건 변경은 변경안을 stale로 만들어 질문도 무효가 되므로, 질문이 변경안에 묶이지 않은 경우로 본다.
     core.commit_turn(say_turn(core), None, s.TurnReply(template_id="ask", text="?",
@@ -419,7 +419,7 @@ def test_apology_after_two_stale_commits_keeps_question():
 def test_every_pipeline_template_renders_in_both_m2(module):
     m2 = stubs.load("m2") if module == "stub" else nlu
     for template_id in TEMPLATE_IDS:
-        rendered = m2.render(template_id, {})
+        rendered = m2.render(template_id, {"first": "A", "second": "B"})
         text = rendered.text if isinstance(rendered, s.TurnReply) else rendered
         assert text, template_id
     if module == "stub":

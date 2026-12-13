@@ -24,9 +24,12 @@ class TripRecord:
     ledger: ConditionLedger
     candidates: List[Candidate] = field(default_factory=list)  # 최신 후보 목록(list_version)
     itineraries: Dict[int, Itinerary] = field(default_factory=dict)  # 확정 버전 → 확정 일정
+    # 후보 목록을 계산한 조건 원장 버전. 지금 원장 버전과 다르면 그 목록으로 번호 선택·코스 초안을 받지 않는다.
+    candidates_condition_version: Optional[int] = None
 
     def copy(self) -> "TripRecord":
-        return TripRecord(self.trip, self.ledger, list(self.candidates), dict(self.itineraries))
+        return TripRecord(self.trip, self.ledger, list(self.candidates), dict(self.itineraries),
+                          self.candidates_condition_version)
 
 
 @dataclass
