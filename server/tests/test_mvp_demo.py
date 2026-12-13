@@ -164,7 +164,7 @@ class Demo:
 @pytest.mark.parametrize("real_hour", [10, 21])
 def test_demo_flow_is_the_same_at_any_real_time(monkeypatch, real_hour):
     real_now = real_time_is(monkeypatch, real_hour)
-    asked = fake_llm(monkeypatch, {"추천해 줘": "recommend", "응, 근데 다른 데 없어?": "approve"})
+    asked = fake_llm(monkeypatch, {"응, 근데 다른 데 없어?": "approve"})
     with TestClient(main.app) as http:
         demo = Demo(http)
 
@@ -190,7 +190,7 @@ def test_demo_flow_is_the_same_at_any_real_time(monkeypatch, real_hour):
         assert demo.say("응", proposal_id=first["id"]).pending_question.proposal_id == first["id"]
         assert demo.say("응, 근데 다른 데 없어?", proposal_id=first["id"]).template_id == "clarify.unknown"
         assert demo.proposal_status(first["id"]) == "open"
-        assert asked == ["추천해 줘", "응, 근데 다른 데 없어?"]
+        assert asked == ["응, 근데 다른 데 없어?"]  # "추천해 줘"는 LLM을 부르지 않는다
 
         # 승인, 두 번째 코스, 되돌리기
         assert demo.say("응", proposal_id=first["id"]).template_id == "ack.approved"

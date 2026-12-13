@@ -211,6 +211,9 @@
       ledger: null,        // ConditionLedger
       list: null,          // RecommendResponse
       listOutdated: false,
+      listSeq: 0,          // 목록을 요청할 때의 situationSeq
+      situationSeq: 0,     // 상황이 들어올 때마다 1씩
+      asked: {},           // request_id → 처음 보낼 때의 situationSeq
       selected: [],        // 후보 ID(고른 순서)
       names: {},           // place_id → 이름
       proposals: [],       // 열린 변경안
@@ -249,12 +252,31 @@
     return true;
   }
 
-  function applyCandidates(state, list) {
+  /** 이 여행에 상황이 들어왔다(들어왔을 수 있다). 그 전에 요청한 목록은 옛 것이다. */
+  function markSituation(state) { state.situationSeq = (state.situationSeq || 0) + 1; }
+
+  /** 값을 틀려 거절당한 주입 말고는, 실패해도 서버가 상황을 반영했을 수 있다(server/app/core.py). */
+  function situationMayHaveApplied(code) {
+    return ["VALIDATION_ERROR", "NOT_FOUND", "INVALID_STATE"].indexOf(code) < 0;
+  }
+
+  /** 요청을 보낸 시점을 적는다. 같은 request_id로 다시 보내면 서버가 처음 답을 줄 수 있어 처음 것을 남긴다. */
+  function noteRequest(state, requestId) {
+    if (!state.asked) state.asked = {};
+    if (!(requestId in state.asked)) state.asked[requestId] = state.situationSeq || 0;
+  }
+
+  function listBeforeSituation(state) {
+    return !!state.list && (state.listSeq || 0) < (state.situationSeq || 0);
+  }
+
+  function applyCandidates(state, list, requestId) {
     if (!list || !state.trip) return false;
     if (list.trip_id && !sameTrip(state, list.trip_id)) return false;
     if (state.list && list.list_version < state.list.list_version) return false;
     state.list = list;
     state.listOutdated = false;
+    state.listSeq = state.asked && requestId in state.asked ? state.asked[requestId] : state.situationSeq || 0;
     var ids = list.candidates.map(function (c) {
       if (c.place && c.place.name) state.names[c.place_id] = c.place.name;
       return c.id;
@@ -265,7 +287,7 @@
 
   /** 코스 짜기를 켤 수 있는가: 목록이 지금 조건 원장으로 계산한 것일 때만(BRIDGE.md). */
   function listIsCurrent(state) {
-    return !!(state.list && state.ledger && !state.listOutdated &&
+    return !!(state.list && state.ledger && !state.listOutdated && !listBeforeSituation(state) &&
       state.list.condition_version === state.ledger.version);
   }
 
@@ -314,12 +336,13 @@
       case "condition.updated":
         return applyLedger(state, data.ledger);
       case "candidates.ready":
-        return sameTrip(state, data.trip_id) && applyCandidates(state, data);
+        return sameTrip(state, data.trip_id) && applyCandidates(state, data, event.request_id);
       case "proposal.open":
         return applyProposal(state, data.proposal);
       case "situation.detected":
         if (!sameTrip(state, data.trip_id)) return false;
         state.situationVersion = data.itinerary_version;
+        markSituation(state);
         return true;
       case "proposal.resolved":
         if (!sameTrip(state, data.trip_id)) return false;
@@ -371,6 +394,8 @@
     errorText: errorText, clockText: clockText, minutesText: minutesText,
     conditionLabel: conditionLabel, isExampleId: isExampleId, emptyState: emptyState,
     applyLedger: applyLedger, applyCandidates: applyCandidates, listIsCurrent: listIsCurrent,
+    markSituation: markSituation, situationMayHaveApplied: situationMayHaveApplied, noteRequest: noteRequest,
+    listBeforeSituation: listBeforeSituation,
     applyProposal: applyProposal, applyItinerary: applyItinerary, applyEvent: applyEvent,
     applyDecisionScreen: applyDecisionScreen, needsSessionSync: needsSessionSync, tripChange: tripChange,
     noteItineraryVersion: noteItineraryVersion, frontProposal: frontProposal, closeProposal: close,

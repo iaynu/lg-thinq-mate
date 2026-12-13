@@ -145,9 +145,10 @@
   }
 
   /** 상태를 바꾸는 요청. 응답이 없었거나 계산 실패(INTERNAL)면 같은 request_id를 다시 쓴다. */
-  function mutate(method, path, body) {
+  function mutate(method, path, body, onId) {
     var key = method + " " + path + " " + JSON.stringify(body);
     var requestId = requestIds[key] || (requestIds[key] = uuid());
+    if (onId) onId(requestId);
     save();
     return http(method, path, Object.assign({ request_id: requestId }, body)).then(function (data) {
       delete requestIds[key];
@@ -304,8 +305,11 @@
 
   function recommend() {
     act(function () {
-      return mutate("POST", tripPath("/recommend"), { base_version: state.ledger.version }).then(function (list) {
-        L.applyCandidates(state, list);
+      var sent;
+      return mutate("POST", tripPath("/recommend"), { base_version: state.ledger.version }, function (id) {
+        L.noteRequest(state, (sent = id));
+      }).then(function (list) {
+        L.applyCandidates(state, list, sent);
         state.selected = [];
         ui.tab = "places";
       });
@@ -453,10 +457,12 @@
       return mutate("POST", "/v1/demo/inject", { kind: kind, params: params, simulated: true }).then(function (result) {
         return awaitProposal(result.request_id).then(function () {
           state.situationVersion = state.itineraryVersion; // WS 알림을 놓쳐도 옛 판정으로 본다
+          if (state.itineraryVersion) L.markSituation(state);
           ui.injectNote = L.situationResult(result, ui.events);
           say("system", ui.injectNote);
         });
       }, function (error) {
+        if (state.itineraryVersion && L.situationMayHaveApplied(error.code)) L.markSituation(state);
         if (error.code !== "VALIDATION_ERROR" || !error.message) throw error;
         ui.failed = true;
         banner("서버가 상황을 받지 않았어요: " + error.message); // 여행이 여러 개일 때 등 까닭이 여러 가지다
@@ -594,7 +600,7 @@
       why.bad ? h("span", { class: "why why-bad" }, why.bad) : null,
       h("span", { class: "place-meta" }, "이동 시간 " + L.minutesText(c.travel_min) +
         (typeof c.detour_min === "number" || destination ? " · 돌아가는 시간 " + L.minutesText(c.detour_min) : "")),
-      checkList(c.checks),
+      L.listBeforeSituation(state) ? null : checkList(c.checks), // 상황 전의 판정은 지금 사실이 아니다
       h("span", { class: "place-src" },
         "출처: " + (source ? source + (place.as_of ? " (" + place.as_of + " 기준)" : "") : "확인 불가")));
   }
@@ -603,7 +609,9 @@
     if (!state.list) return [h("p", { class: "empty" }, "아직 후보가 없어요. 추천 받기를 눌러 주세요.")];
     return [
       L.listIsCurrent(state) ? null
-        : h("p", { class: "banner", "data-kind": "info" }, "조건이 바뀌어 이 목록은 옛 것이에요. 추천을 다시 받아 주세요."),
+        : h("p", { class: "banner", "data-kind": "info" }, L.listBeforeSituation(state)
+          ? "상황이 바뀌었을 수 있어 이 목록은 옛 것이에요. 추천을 다시 받아 주세요."
+          : "조건이 바뀌어 이 목록은 옛 것이에요. 추천을 다시 받아 주세요."),
       state.list.candidates.length === 0 ? h("p", { class: "empty" }, "조건에 맞는 곳이 없어요.")
         : h("div", { class: "places" }, state.list.candidates.map(candidateCard)),
       L.listIsCurrent(state) ? confirmList([].concat.apply([], state.list.candidates.map(function (c) {
@@ -909,12 +917,16 @@
         return {
           proposal_id: ui.shownProposalId,
           itinerary_version: state.trip ? state.itineraryVersion : null,
-          list_version: state.list ? state.list.list_version : null,
+          // 상황 전의 목록은 본 것으로 치지 않아, 말로 번호를 골라도 서버가 코스를 짜지 않는다.
+          list_version: state.list && !L.listBeforeSituation(state) ? state.list.list_version : null,
           condition_version: state.ledger ? state.ledger.version : null,
           question_id: ui.question ? ui.question.question_id : null,
         };
       },
-      postTurn: function (body) { return http("POST", "/v1/turns", body); },
+      postTurn: function (body) {
+        L.noteRequest(state, body.request_id);
+        return http("POST", "/v1/turns", body);
+      },
       postCancel: function (turnId, body) {
         return http("POST", "/v1/turns/" + encodeURIComponent(turnId) + "/cancel", body);
       },
@@ -970,6 +982,8 @@
       var wasDown = ui.conn === "closed";
       setConnection("open");
       if (wasDown) banner("");
+      // 끊긴 동안 상황이 들어왔는지 읽을 API가 없다. 확정 코스가 있으면 들어왔을 수 있다고 본다.
+      if (wasDown && state.itineraryVersion) L.markSituation(state);
       // 끊긴 동안의 이벤트는 다시 오지 않는다. 읽을 수 있는 것만 다시 읽는다.
       refresh().catch(function (error) { banner(L.errorText(error)); }).then(render).then(syncSession);
     };
@@ -1003,6 +1017,8 @@
 
   function start() {
     var bridge = window.mateBridge;
+    // 새로 고침으로 화면이 없던 동안의 상황도 알 수 없다.
+    if (state.itineraryVersion) L.markSituation(state);
     talk = makeTalk();
     window.addEventListener("mate:bridge", function (e) {
       var event = e.detail;
