@@ -2,6 +2,7 @@
 
 STUB_MODE=m3,m7(실제 말 이해 규칙과 엔진, fixture 데이터), TRAVEL_SIM_START 2026-12-19 10:00. LLM 키는 없다."""
 
+import asyncio
 import time
 
 import pytest
@@ -280,6 +281,23 @@ def test_several_numbers_are_planned_in_the_spoken_order(http, monkeypatch):
     assert asked == [[listed["candidates"][1]["place_id"], listed["candidates"][0]["place_id"]]]
     [proposal] = open_proposals(demo)
     assert sorted(x.place_id for x in proposal.proposed.stops) == sorted(asked[0])
+
+
+@pytest.mark.pipeline
+def test_list_changed_while_planning_opens_no_draft_and_asks_nothing(http, monkeypatch):
+    demo, listed = listed_trip(http)
+    real = planner().plan
+
+    def recommend_again(stops, ledger):
+        asyncio.run(main.core.recommend(demo.trip_id, s.RecommendRequest(
+            request_id=new_id("flow-again"), base_version=ledger.version), main.fixed_recommend))
+        return real(stops, ledger)
+
+    monkeypatch.setattr(planner(), "plan", recommend_again)
+    reply = demo.say("1번으로 해줘", list_version=listed["list_version"])
+    assert (reply.template_id, reply.pending_question) == ("clarify.reread_list", None)
+    assert proposals(demo) == []
+    assert demo.say("응").template_id != "ack.approved" and itinerary_version(demo) == 0
 
 
 @pytest.mark.pipeline

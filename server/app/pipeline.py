@@ -33,7 +33,7 @@ import stubs
 from app import clock
 from app.approval import DECISION_INTENTS, resolve_decision_target
 from app.core import (  # noqa: F401 (effective_change: 테스트가 여기서 가져온다)
-    Core, Projection, TurnContext, TurnOps, _call, call_engine, effective_change, new_proposal_id,
+    Core, Projection, TurnContext, TurnOps, _call, call_engine, effective_change, new_proposal_id, pick_destination,
 )
 from app.errors import ApiError
 from schemas import (
@@ -87,6 +87,10 @@ ENGINE_FAILURE_REASONS = {
     "timeout": "timeout",                                            # 엔진 제한 시간 초과
 }
 COURSE_FAILED = "course.failed"              # 번호로 고른 곳의 코스 계산 실패(변경안을 열지 않음)
+DEST_SET = "dest.set"                        # 목적지 저장. 자동 추천은 하지 않는다
+DEST_NOT_FOUND = "dest.not_found"            # 못 찾음: 함께 말한 조건까지 아무것도 저장하지 않는다
+DEST_FAILED = "dest.failed"                  # 목적지 조회 실패
+DESTINATION_TEMPLATE_IDS = (DEST_SET, DEST_SET + ".closed", DEST_NOT_FOUND, DEST_FAILED)
 CLOSED = ".closed"
 CONDITION_TEMPLATE_IDS = (
     ALREADY_SET, REC_ENGINE_FAILED, REC_MANY, REC_MANY_CLOSED, REC_NONE, REC_NONE + CLOSED,
@@ -98,7 +102,7 @@ CONDITION_TEMPLATE_IDS = (
 )
 TEMPLATE_IDS = (CLARIFY_UNKNOWN, NEED_TRIP, NOT_READY, SORRY_RETRY, CLARIFY_REPEAT, CLARIFY_NO_QUESTION,
                 CONFIRM_COURSE, ASK_WHICH, ALREADY_DONE, CANNOT_NOW, PRESS_CONFIRM, AFTER_QUESTION, REREAD_LIST,
-                CLARIFY_DECISION, STALE_CLOSED, COURSE_FAILED, *ACK.values(), *CONDITION_TEMPLATE_IDS)  # 파이프라인이 쓰는 모든 템플릿 ID
+                CLARIFY_DECISION, STALE_CLOSED, COURSE_FAILED, *DESTINATION_TEMPLATE_IDS, *ACK.values(), *CONDITION_TEMPLATE_IDS)  # 파이프라인이 쓰는 모든 템플릿 ID
 
 # 신뢰도 기준. 미달이면 되묻고 상태를 바꾸지 않는다. 규칙(source=rule)은 M2가 confidence 1.0으로 낸다.
 MIN_CONFIDENCE_APPROVE = 0.9  # 승인
@@ -206,6 +210,8 @@ def route(intent: Intent, ctx: TurnContext) -> Plan:
         return _conditions(intent, ctx)
     if intent.type == IntentType.SELECT_CANDIDATE:
         return _course(intent, ctx)
+    if intent.type == IntentType.SET_DESTINATION:
+        return _destination(intent, ctx)
     return Plan(NOT_READY, pending_question=KEEP)  # 의도별 처리는 다음 단위에서 더한다
 
 
@@ -313,6 +319,7 @@ class Chained:
     candidates: Optional[Tuple[Candidate, ...]] = None
     error: Optional[str] = None
     course: Optional[Itinerary] = None  # 번호 선택의 M5 plan 결과
+    destinations: Optional[Tuple[dict, ...]] = None  # M5 resolve_destination 결과
 
 
 def recommend_compute(ledger: ConditionLedger, recommend: Callable[[ConditionLedger], Any],
@@ -397,6 +404,43 @@ def m4_recommend(ledger: ConditionLedger) -> Any:
 def m5_plan(stops: List[str], ledger: ConditionLedger) -> Any:
     """M5 plan 호출 자리(STUB_MODE를 그때 읽는다)."""
     return stubs.load("m5").plan(stops, ledger)
+
+
+def m5_resolve(trip_id: str, query: str) -> Any:
+    """M5 resolve_destination 호출 자리(STUB_MODE를 그때 읽는다)."""
+    return stubs.load("m5").resolve_destination(trip_id, query, None)
+
+
+# --- 목적지 저장 ---------------------------------------------------------------
+
+
+def _destination(intent: Intent, ctx: TurnContext) -> Plan:
+    """말한 목적지와 함께 말한 조건을 한 번에 저장한다(REST 목적지 확정과 같은 core 연산)."""
+    place, area = intent.slots.get("place"), intent.slots.get("area") or "both"
+    parsed = condition_patch(intent.slots.get("conditions"))
+    if not isinstance(place, str) or not place.strip() or area not in ("both", "on_route", "near_destination") \
+            or parsed is None:
+        return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
+    compute = _engine_compute(m5_resolve, (ctx.basis.trip_id, place),
+                              lambda found: Chained(destinations=tuple(found)), None)
+    return Plan(NOT_READY, compute=compute,
+                respond=lambda chained: _destination_reply(chained, ctx, place, area, *parsed))
+
+
+def _destination_reply(chained: Chained, ctx: TurnContext, place: str, area: str,
+                       sets: List[TripConditionInput], removes: List[str]) -> Plan:
+    if chained.error is not None:
+        return Plan(DEST_FAILED, pending_question=KEEP, outcome="engine_failed")
+    found = pick_destination(chained.destinations or (), place)
+    if found is None:
+        return Plan(DEST_NOT_FOUND, pending_question=KEEP, outcome="clarified")
+    destination = found.model_copy(update={"area": area})
+    stored = TripConditionInput(key="destination", value=destination.model_dump(mode="json", exclude_none=True),
+                                scope="trip", source="utterance")
+    if effective_change(ctx.basis.ledger, [*sets, stored], removes) == ([], []):
+        return Plan(ALREADY_SET)
+    return Plan(_closed(DEST_SET, bool(ctx.open_proposals)), values={"name": destination.name},
+                apply=lambda ops, _computed: ops.set_destination(destination, sets, removes))
 
 
 # --- 번호 선택 → 코스 초안 ------------------------------------------------------

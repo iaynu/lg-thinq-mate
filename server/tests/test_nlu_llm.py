@@ -558,7 +558,7 @@ def test_pipeline_llm_failure_asks_again_and_changes_nothing(monkeypatch):
 
 
 @pytest.mark.parametrize("text,answer", [
-    ("양평 갈래", out("set_destination", place="양평")), ("여유 없어도 돼", out("set_margin", margin="none")),
+    ("여유 없어도 돼", out("set_margin", margin="none")),
     ("좀 쉬었다 가고 싶어", out("request_rest")), ("비슷한 곳 없을까", out("find_similar")),
     ("아까 그 코스가 나았어", out("revert", which="previous")),
 ])

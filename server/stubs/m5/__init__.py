@@ -1,13 +1,13 @@
 """M5 일정·경로·시뮬레이션 stub (개발 C). 저장과 승인 확정은 하지 않는다."""
 
-from typing import Any, AsyncIterator, Dict, List
+from typing import Any, AsyncIterator, Dict, List, Optional
 
 from app.fixtures import load
-from schemas import ConditionLedger, Itinerary, VehicleState
+from schemas import ConditionLedger, Destination, Itinerary, VehicleState
 from stubs.m5 import clock
 from stubs.types import Geometry, ProposalDraft
 
-__all__ = ["clock", "plan", "route", "replan", "vehicle_stream", "discard_trip"]
+__all__ = ["clock", "plan", "route", "replan", "resolve_destination", "vehicle_stream", "discard_trip"]
 
 
 def plan(stops: List[str], snapshot: ConditionLedger) -> Itinerary:
@@ -50,6 +50,14 @@ def replan(
         deep=True,
     )
     return {"proposed": proposed, "reason": "예시 재계획", "diff": {}, "violations": []}
+
+
+def resolve_destination(trip_id: str, query: Optional[str], place_id: Optional[str]) -> List[dict]:
+    """늘 예시 1곳. 받은 말(query)이나 place_id를 싣는다."""
+    overrides = {"query": query}
+    if place_id:
+        overrides["place_id"] = place_id
+    return [load("destination", Destination, **overrides).model_dump(mode="json", exclude_none=True)]
 
 
 async def vehicle_stream() -> AsyncIterator[VehicleState]:

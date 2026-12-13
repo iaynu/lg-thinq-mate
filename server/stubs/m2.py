@@ -41,11 +41,14 @@ TEMPLATES = {
     "cond.engine_failed": "조건은 반영했어요. 추천은 다시 요청해 주세요.",
     # 번호 선택의 코스 계산 실패. 변경안은 열지 않는다.
     "course.failed": "코스를 만들지 못했어요. 잠시 뒤 다시 말씀해 주세요.",
+    "dest.set": "목적지를 저장했어요.",
+    "dest.not_found": "그 곳을 찾지 못해서 아무것도 저장하지 않았어요. 장소 이름을 다시 말씀해 주세요.",
+    "dest.failed": "목적지를 저장하지 못했어요. 잠시 뒤 다시 말씀해 주세요.",
 }
 _CLOSED = "조건이 바뀌어 그 안은 닫았어요. "
 TEMPLATES["error.proposal_stale"] = "조건이 바뀌어 그 안은 닫았어요."
 TEMPLATES["rec.many.closed"] = _CLOSED + TEMPLATES["rec.many.noq"]
-for _base in ("rec.none", "rec.one", "cond.applied", "cond.kept_itinerary", "cond.engine_failed"):
+for _base in ("rec.none", "rec.one", "cond.applied", "cond.kept_itinerary", "cond.engine_failed", "dest.set"):
     TEMPLATES[_base + ".closed"] = _CLOSED + TEMPLATES[_base]
 for _reason, _why in {"provider_unavailable": "바깥 정보를 지금 가져올 수 없어요.",
                       "provider_rate_limited": "요청이 많아서 바깥 정보를 잠시 가져올 수 없어요.",

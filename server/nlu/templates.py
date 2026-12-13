@@ -45,6 +45,10 @@ _TEMPLATES: Dict[str, str] = {
     "cond.engine_failed": "조건은 반영했어요. 추천은 다시 요청해 주세요.",
     # 번호 선택의 코스 계산 실패. 변경안은 열지 않는다.
     "course.failed": "코스를 만들지 못했어요. 잠시 뒤 다시 말씀해 주세요.",
+    # 목적지 저장. 못 찾으면 함께 말한 조건도 저장하지 않는다.
+    "dest.set": "{name}, 목적지로 저장했어요.",
+    "dest.not_found": "그 곳을 찾지 못해서 아무것도 저장하지 않았어요. 장소 이름을 다시 말씀해 주세요.",
+    "dest.failed": "목적지를 저장하지 못했어요. 잠시 뒤 다시 말씀해 주세요.",
 }
 
 # 조건 변경으로 열린 변경안을 닫았을 때(stale): 앞에 알림을 붙이고 질문은 하지 않는다.
@@ -61,7 +65,7 @@ for _reason, _why in _ENGINE_REASONS.items():
     _TEMPLATES["cond.engine_failed." + _reason] = "조건은 반영했어요. " + _why + " 추천은 잠시 뒤 다시 요청해 주세요."
     _TEMPLATES["cond.engine_failed." + _reason + ".closed"] = CLOSED_NOTICE + _TEMPLATES["cond.engine_failed." + _reason]
 _TEMPLATES["rec.many.closed"] = CLOSED_NOTICE + _TEMPLATES["rec.many.noq"]
-for _base in ("rec.none", "rec.one", "cond.applied", "cond.kept_itinerary", "cond.engine_failed"):
+for _base in ("rec.none", "rec.one", "cond.applied", "cond.kept_itinerary", "cond.engine_failed", "dest.set"):
     _TEMPLATES[_base + ".closed"] = CLOSED_NOTICE + _TEMPLATES[_base]
 
 TEMPLATE_IDS = tuple(_TEMPLATES)
