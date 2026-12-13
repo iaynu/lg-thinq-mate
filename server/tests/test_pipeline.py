@@ -386,7 +386,7 @@ def assert_clarify_fallback(core, reason, llm_timeout=False, trip_id=None):
 
 def changing_route(intent, ctx):
     """정상이면 조건을 바꾸는 경로. 폴백하면 반영되지 않아야 한다."""
-    return Plan(NOT_READY, apply=lambda ops, _: ops.patch_conditions([condition("x")]))
+    return Plan(NOT_READY, apply=lambda ops, _: ops.patch_conditions(ops.basis.project([condition("x")])))
 
 
 def test_bad_intent_from_m2_falls_back_to_clarify():
@@ -513,7 +513,7 @@ def stale_route(core, trip, bumps):
                 request_id="touch-%d" % len(seen), base_version=version, set=[condition("k%d" % len(seen))]))
 
     plan = lambda intent, ctx: Plan("done", compute=compute,  # noqa: E731
-                                    apply=lambda ops, _: ops.patch_conditions([condition("voice")]))
+                                    apply=lambda ops, _: ops.patch_conditions(ops.basis.project([condition("voice")])))
     return plan, seen
 
 
@@ -590,6 +590,6 @@ def test_commit_rejects_turn_from_other_session():
     basis = core.snapshot(trip.id)
     with pytest.raises(Exception) as error:
         core.commit_turn("a", basis, s.TurnReply(template_id="t", text="네"),
-                         lambda ops: ops.patch_conditions([condition("x")]))
+                         lambda ops: ops.patch_conditions(ops.basis.project([condition("x")])))
     assert error.value.code == s.ErrorCode.INVALID_STATE
     assert core.get_ledger(trip.id).version == 1
