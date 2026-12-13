@@ -46,7 +46,18 @@ _TEMPLATES: Dict[str, str] = {
 }
 
 # 조건 변경으로 열린 변경안을 닫았을 때(stale): 앞에 알림을 붙이고 질문은 하지 않는다.
-CLOSED_NOTICE = "아까 코스 안은 닫았어요. "
+CLOSED_NOTICE = "조건이 바뀌어 그 안은 닫았어요. "
+_TEMPLATES["error.proposal_stale"] = "조건이 바뀌어 그 안은 닫았어요."
+# 계산 실패 사유별 문장(app/pipeline.py ENGINE_FAILURE_REASONS). 숫자·시각은 넣지 않는다.
+_ENGINE_REASONS = {
+    "provider_unavailable": "장소 정보를 지금 가져올 수 없어요.",
+    "provider_rate_limited": "요청이 많아서 장소 정보를 잠시 가져올 수 없어요.",
+    "timeout": "추천을 찾는 데 시간이 너무 오래 걸렸어요.",
+}
+for _reason, _why in _ENGINE_REASONS.items():
+    _TEMPLATES["rec.engine_failed." + _reason] = _why + " 잠시 뒤 다시 요청해 주세요."
+    _TEMPLATES["cond.engine_failed." + _reason] = "조건은 반영했어요. " + _why + " 추천은 잠시 뒤 다시 요청해 주세요."
+    _TEMPLATES["cond.engine_failed." + _reason + ".closed"] = CLOSED_NOTICE + _TEMPLATES["cond.engine_failed." + _reason]
 _TEMPLATES["rec.many.closed"] = CLOSED_NOTICE + _TEMPLATES["rec.many.noq"]
 for _base in ("rec.none", "rec.one", "cond.applied", "cond.kept_itinerary", "cond.engine_failed"):
     _TEMPLATES[_base + ".closed"] = CLOSED_NOTICE + _TEMPLATES[_base]

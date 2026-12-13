@@ -40,9 +40,17 @@ TEMPLATES = {
     "cond.kept_itinerary": "조건을 반영했어요. 확정한 코스는 그대로 두었어요.",
     "cond.engine_failed": "조건은 반영했어요. 추천은 다시 요청해 주세요.",
 }
-TEMPLATES["rec.many.closed"] = "아까 코스 안은 닫았어요. " + TEMPLATES["rec.many.noq"]
+_CLOSED = "조건이 바뀌어 그 안은 닫았어요. "
+TEMPLATES["error.proposal_stale"] = "조건이 바뀌어 그 안은 닫았어요."
+TEMPLATES["rec.many.closed"] = _CLOSED + TEMPLATES["rec.many.noq"]
 for _base in ("rec.none", "rec.one", "cond.applied", "cond.kept_itinerary", "cond.engine_failed"):
-    TEMPLATES[_base + ".closed"] = "아까 코스 안은 닫았어요. " + TEMPLATES[_base]
+    TEMPLATES[_base + ".closed"] = _CLOSED + TEMPLATES[_base]
+for _reason, _why in {"provider_unavailable": "장소 정보를 지금 가져올 수 없어요.",
+                      "provider_rate_limited": "요청이 많아서 장소 정보를 잠시 가져올 수 없어요.",
+                      "timeout": "추천을 찾는 데 시간이 너무 오래 걸렸어요."}.items():
+    TEMPLATES["rec.engine_failed." + _reason] = _why + " 잠시 뒤 다시 요청해 주세요."
+    TEMPLATES["cond.engine_failed." + _reason] = "조건은 반영했어요. " + _why + " 추천은 잠시 뒤 다시 요청해 주세요."
+    TEMPLATES["cond.engine_failed." + _reason + ".closed"] = _CLOSED + TEMPLATES["cond.engine_failed." + _reason]
 
 
 def understand(text: str, ctx: UnderstandContext) -> Intent:
