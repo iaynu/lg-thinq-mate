@@ -11,6 +11,7 @@
 | NLU-02 | 짧은 답 조합 | `replies.py` | "네 그걸로 할게요"처럼 닫힌 조각으로 남김없이 나뉘는 긍정·부정·보류. 무엇에 대한 답인지는 NLU-01과 같은 코드가 정한다 |
 | NLU-06 | 일상 모드로 | `modes.py` | "일상 모드로 돌아가자"처럼 뚜렷한 말을 `set_mode{daily}`로. NLU-02 다음에 본다 |
 | NLU-05 | 처음 코스로 | `reverts.py` | "처음 짰던 일정으로 되돌려 줘"처럼 뚜렷한 말을 `revert{first}`로. NLU-06 다음, NLU-03 앞에 본다 |
+| NLU-07 | 짧은 추천 요청 | `recommends.py` | "추천해 줘", "갈 만한 데 추천해 줘"처럼 발화 전체가 정해진 추천 요청이면 LLM 없이 `recommend`. 조건·장소·분위기·부정·비교("맛집", "다른 데", "추천하지 마")가 섞였거나 질문이 걸려 있으면 넘긴다. NLU-05 다음에 본다 |
 | NLU-03 | 시각 | `times.py` | 시각 하나만 말한 문장을 `set_condition`으로. 정할 수 없으면 되묻는다 |
 | NLU-04 | LLM | `llm.py`, `grounding.py`, `openai_client.py` | 나머지 발화. 검증을 통과한 결과만 쓰고 그 밖은 모두 fallback unknown |
 

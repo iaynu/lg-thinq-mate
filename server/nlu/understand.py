@@ -1,6 +1,6 @@
 """understand(text, ctx) -> Intent. 고정 문구 규칙 → 짧은 답 조합(nlu/replies.py) → 일상 모드로(nlu/modes.py)
-→ 처음 코스로 되돌리기(nlu/reverts.py) → 비 피하기 조건(nlu/weather.py) → 시각 규칙(nlu/times.py)
-→ LLM 해석(nlu/llm.py).
+→ 처음 코스로 되돌리기(nlu/reverts.py) → 비 피하기 조건(nlu/weather.py) → 짧은 추천 요청(nlu/recommends.py)
+→ 시각 규칙(nlu/times.py) → LLM 해석(nlu/llm.py).
 
 규칙은 정규화한 발화 전체가 목록의 문구와 같을 때만 맞는다. 남는 말이 있으면 규칙이 아니다.
 규칙이 맞으면 confidence=1.0, source="rule". 시각은 발화에 있는 것만 "HH:MM"으로 바꿔 적는다.
@@ -12,6 +12,7 @@ from nlu import rules
 from nlu.llm import understand_llm
 from nlu.modes import asks_daily_mode
 from nlu.normalize import variants
+from nlu.recommends import asks_recommendation
 from nlu.replies import is_question, reply_kind
 from nlu.reverts import reverts_to_first
 from nlu.times import spoken_times, understand_time
@@ -101,5 +102,7 @@ async def understand(text: str, ctx: UnderstandContext) -> Intent:
     rain = rain_condition(text)
     if rain is not None:
         return _rule(IntentType.SET_CONDITION, {"conditions": [rain]})
+    if ctx.pending_question is None and asks_recommendation(text):  # 질문이 걸려 있으면 지금 경로 그대로
+        return _rule(IntentType.RECOMMEND)
     times = spoken_times(text, ctx.trip_id)
     return understand_time(text, ctx, times) or await understand_llm(text, ctx, times)
