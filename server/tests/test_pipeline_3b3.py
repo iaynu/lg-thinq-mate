@@ -156,7 +156,7 @@ def test_blocking_call_would_delay_cancels(monkeypatch):
     """대조군: 스레드 없이 부르면(예전 _call) 취소가 동기 함수가 끝날 때까지 밀린다. 위 테스트가 의미 있음을 보인다."""
     core, trip = fresh_core()
     engine(monkeypatch, sleepy(1.0))
-    monkeypatch.setattr(pipeline, "call_engine", _call)
+    monkeypatch.setattr(pipeline, "call_engine", lambda fn, *args, timeout_s=None: _call(fn, *args))
     other = new_turn(core, session="s2")
     turn_id = new_turn(core)
     cancelled_at = asyncio.run(_run_with_cancel(core, turn_id, other))
@@ -164,11 +164,11 @@ def test_blocking_call_would_delay_cancels(monkeypatch):
 
 
 def test_engine_limit_uses_remaining_turn_time(monkeypatch):
-    """엔진 제한 시간은 ENGINE_TIMEOUT_S(1.0)와 턴에 남은 시간 중 작은 값이다."""
+    """엔진 제한 시간은 ENGINE_TIMEOUT_S(1.0)와 (턴에 남은 시간 − 여유 0.5초) 중 작은 값이다."""
     assert engine_limit() == pipeline.ENGINE_TIMEOUT_S  # 파이프라인 밖: 남은 시간 없음
-    token = pipeline._TURN_DEADLINE.set(clock.monotonic() + 0.2)
+    token = pipeline._TURN_DEADLINE.set(clock.monotonic() + 0.8)
     try:
-        assert 0 < engine_limit() <= 0.2
+        assert 0.2 < engine_limit() <= 0.8 - pipeline.ENGINE_RESERVE_S
         core, trip = fresh_core()
 
         async def timed():

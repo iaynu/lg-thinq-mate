@@ -287,11 +287,17 @@ def remaining_s() -> Optional[float]:
     return None if deadline is None else deadline - clock.monotonic()
 
 
+# 엔진 뒤에 남겨 둘 시간(문장·반영). 엔진 제한 시간이 턴 전체 제한과 같은 순간에 끝나 턴이 응답 없이 failed가
+# 되지 않게 한다. 남은 시간에서 이것을 뺀 값이 ENGINE_MIN_S보다 작으면 엔진을 부르지 않고 바로 시간 초과로 본다.
+ENGINE_RESERVE_S = 0.5
+ENGINE_MIN_S = 0.1
+
+
 def engine_limit(timeout_s: Optional[float] = None) -> float:
-    """엔진 한 번의 제한 시간: ENGINE_TIMEOUT_S(또는 timeout_s)와 턴에 남은 시간 중 작은 값."""
+    """엔진 한 번의 제한 시간: ENGINE_TIMEOUT_S(또는 timeout_s)와 (턴에 남은 시간 − ENGINE_RESERVE_S) 중 작은 값."""
     base = ENGINE_TIMEOUT_S if timeout_s is None else timeout_s
     left = remaining_s()
-    return base if left is None else min(base, left)
+    return base if left is None else min(base, left - ENGINE_RESERVE_S)
 
 
 @dataclass(frozen=True)
@@ -306,19 +312,20 @@ def recommend_compute(ledger: ConditionLedger, recommend: Callable[[ConditionLed
                       timeout_s: Optional[float] = None) -> Callable[[TurnContext], Any]:
     """Plan.compute용. recommend에는 원장의 복사본을 넘겨 계산이 원장을 바꿀 수 없게 한다.
 
-    - 동기 recommend는 스레드에서 돈다(core.call_engine). 그동안 다른 요청의 취소·접수가 막히지 않는다.
-    - 제한 시간(engine_limit: ENGINE_TIMEOUT_S와 턴에 남은 시간 중 작은 값) 초과와 ApiError(코드 보존)는
-      실패 결과(Chained.error)로 돌려준다. 부르는 쪽은 조건만 반영한다.
+    - 동기 recommend는 엔진 전용 스레드 풀에서 돈다(core.call_engine). 그동안 다른 요청의 취소·접수가 막히지 않는다.
+    - 제한 시간(engine_limit) 초과와 ApiError(코드 보존)는 실패 결과(Chained.error)로 돌려준다.
+      부르는 쪽은 조건만 반영한다. 제한 시간이 ENGINE_MIN_S보다 작으면 부르지 않고 시간 초과로 본다.
     - 그 밖의 예외(TypeError 등)는 코드 잘못이라 삼키지 않고 그대로 올린다(턴은 failed).
     - 작업 취소(CancelledError)도 그대로 올린다.
     """
 
     async def compute(_ctx: TurnContext) -> Chained:
         limit = engine_limit(timeout_s)
-        if limit <= 0:  # 턴에 남은 시간이 없다: 부르지 않는다
+        if limit < ENGINE_MIN_S:  # 문장·반영할 시간을 남기면 엔진에 줄 시간이 없다: 부르지 않는다
+            log.warning("턴에 남은 시간이 모자라 엔진을 부르지 않았습니다(제한 %.2f초)", limit)
             return Chained(error=ENGINE_TIMEOUT)
         try:
-            candidates = await asyncio.wait_for(call_engine(recommend, ledger), limit)
+            candidates = await call_engine(recommend, ledger, timeout_s=limit)
         except asyncio.TimeoutError:
             log.warning("엔진 계산 시간 초과(%.1f초)", limit)
             return Chained(error=ENGINE_TIMEOUT)

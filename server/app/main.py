@@ -8,6 +8,7 @@
 
 import asyncio
 import os
+from contextlib import asynccontextmanager
 from typing import Annotated, Any, Dict, List, Set
 
 from fastapi import FastAPI, Form, Request, Response, UploadFile
@@ -16,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.exceptions import HTTPException
 
 from app import clock, ws
-from app.core import Core, fingerprint
+from app.core import Core, fingerprint, shutdown_engine_pool
 from app.pipeline import Pipeline
 from app.errors import ApiError, error_response
 from app.events import bus
@@ -73,8 +74,16 @@ def cors_origins() -> List[str]:
     return [o.strip().rstrip("/") for o in os.environ.get("CORS_ALLOW_ORIGINS", "").split(",") if o.strip()]
 
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    yield
+    # 서버 종료 때 엔진 전용 스레드 풀을 정리한다(줄 선 계산은 취소, 도는 스레드는 기다리지 않는다).
+    shutdown_engine_pool()
+
+
 app = FastAPI(
     title="Travel Mate Core API",
+    lifespan=lifespan,
     version=CONTRACT_VERSION,
     responses={code: {"model": ErrorResponse} for code in (404, 409, 422, 429, 500, 503)},
 )
