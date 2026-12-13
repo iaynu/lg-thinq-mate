@@ -1,6 +1,15 @@
 {
  "note": "팀 제작 더미. 좌표·장소·주행값·영업시간·예보는 실제 응답이 아니며 실제 지점과 무관하다. B의 녹화 응답이 나오면 교체한다. yangpyeong(목적지 점) 구간은 서버 연결용으로 팀이 손으로 더한 가상 값이다.",
  "recorded_at": "2026-12-09T20:00:00+09:00",
+ "day": "2026-12-19",
+ "home": "home",
+ "destinations": {
+  "양평": "yangpyeong"
+ },
+ "saved": [
+  "fx-bakery",
+  "fx-gallery"
+ ],
  "points": {
   "home": {
    "lat": 37.55,

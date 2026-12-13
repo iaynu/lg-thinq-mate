@@ -25,7 +25,7 @@ packages = ["app", "nlu", "stubs", "stubs.m5", "scripts", "planner", "travel", "
 py-modules = ["schemas", "recommend"]
 
 [tool.setuptools.package-data]
-travel = ["fixtures/yangpyeong.json"]
+travel = ["fixtures/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

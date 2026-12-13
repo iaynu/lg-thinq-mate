@@ -1,6 +1,6 @@
 """여행별 메모리 문맥. 계약의 recommend·plan 인자에 없는 값을 ConditionLedger.trip_id로 찾는다.
 
-지금은 fixture 값으로 시작한다(집에서 출발, 찜 2곳). 저장소(M6)가 이 값들을 인자로 넘기게 되면 없앤다.
+지금은 지역 파일(TRAVEL_FIXTURE, 기본 yangpyeong.json)의 값으로 시작한다(집에서 출발, 파일의 찜). 저장소(M6)가 이 값들을 인자로 넘기게 되면 없앤다.
 장소표와 경로 결과는 메모리에만 둔다. 파일로 남기지 않고, 여행이 끝나면 문맥째 버린다.
 엔진 스레드 8개에서 동시에 불린다: 문맥은 바꾸지 않는 값(frozen)이고, 사전을 읽고 바꿀 때만 잠근다.
 계산은 잠금 밖에서 하므로 버려진 느린 계산이 다른 여행을 막지 않는다.
@@ -17,10 +17,9 @@ from app.errors import ApiError
 from schemas import ErrorCode
 from travel.engine import PlaceInfo, SimClock, TasteProfile
 from travel.engine.schemas import GeoPoint, OpenInterval, WeatherSlot
-from travel.providers import FixtureProviders, Providers
+from travel.providers import FixtureProviders, Providers, fixture_name
 
 KST = timezone(timedelta(hours=9))  # Asia/Seoul. 서머타임이 없어 고정 오프셋과 같다
-FIXTURE_DAY = date(2026, 12, 19)    # yangpyeong.json의 영업시간·예보가 적힌 날
 
 
 SIM_START_ENV = "TRAVEL_SIM_START"
@@ -43,8 +42,8 @@ def make_providers(day: date) -> FixtureProviders:
     """장소 데이터 공급자. 카카오·기상청 공급자가 들어오면 여기서 고른다.
 
     fixture의 영업시간·예보는 하루치라 여행 날짜로 옮긴다(조회 시각 fetched_at은 그대로 둔다)."""
-    fixture = FixtureProviders()
-    shift = day - FIXTURE_DAY
+    fixture = FixtureProviders(fixture_name())
+    shift = day - fixture.day
     for place in fixture.places:
         if place.hours.value:
             place.hours.value = [OpenInterval(open=i.open + shift, close=i.close + shift) for i in place.hours.value]
@@ -146,10 +145,10 @@ def _fixture_context(trip_id: str, sim: Optional[SimClock]) -> TripContext:
     fixture = make_providers(day)
     return TripContext(
         trip_id=trip_id, trip_date=day, providers=fixture, sim=sim,
-        home=fixture.points["home"], position=fixture.points["home"],
+        home=fixture.points[fixture.home], position=fixture.points[fixture.home],
         places={p.place_id: p for p in fixture.places},
-        destinations={"양평": fixture.points["yangpyeong"]},
-        saved_ids=("fx-bakery", "fx-gallery"),
+        destinations={name: fixture.points[key] for name, key in fixture.destinations.items()},
+        saved_ids=tuple(fixture.saved),
     )
 
 

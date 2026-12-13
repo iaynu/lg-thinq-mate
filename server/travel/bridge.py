@@ -14,6 +14,7 @@ from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 import schemas as s
 from app.errors import ApiError
 from travel import engine as e
+from travel import taste
 from travel.context import KST, TripContext, contexts
 from travel.engine.schemas import GeoPoint, ItineraryStop, WeatherSlot
 from travel.providers import ProviderError
@@ -63,11 +64,14 @@ class Call:
         self.engine = e.TravelEngine(self.providers)
         now, basis = self.ctx.now()
         self.destination, destination_id, self.area = _destination(ledger, self.ctx)
+        # 분위기는 판정 조건이 아니라 취향이다(travel/taste.py). "상관없음"이면 없는 것과 같다
+        self.mood = next((c.value for c in ledger.conditions if c.key == "mood" and not c.stated_unlimited), None)
+        self.prefs = taste.with_mood(self.ctx.prefs, self.mood)
         self.snapshot = e.EngineSnapshot(
             trip_id=ledger.trip_id, conditions_version=ledger.version, now=now, basis_clock=basis,
             destination_place_id=destination_id,
-            # destination은 판정 조건이 아니라 검색 중심이다
-            conditions=[_condition(c, self.ctx) for c in ledger.conditions if c.key != "destination"],
+            # destination은 판정 조건이 아니라 검색 중심이고, mood는 취향이다
+            conditions=[_condition(c, self.ctx) for c in ledger.conditions if c.key not in ("destination", "mood")],
         )
         if any(c.key == "weather" and c.value is not None for c in ledger.conditions):
             self.snapshot.weather = self._forecast(now)
@@ -204,11 +208,12 @@ def _summary(place: e.PlaceInfo) -> s.PlaceSummary:
     return s.PlaceSummary(name=place.name, data_source=source, category=place.category, as_of=min(dates, default=None))
 
 
-def to_candidate(c: e.Candidate, place: e.PlaceInfo, detour_known: bool) -> s.Candidate:
+def to_candidate(c: e.Candidate, place: e.PlaceInfo, detour_known: bool, mood: Any = None) -> s.Candidate:
     return s.Candidate(
         id="candidate-" + c.place_id, list_version=c.list_version, place_id=c.place_id, rank=c.rank,
         origin=ORIGINS.get(c.origin, c.origin), area=AREAS.get(c.origin), similar_to=c.similar_to,
-        checks=[to_check(x) for x in c.checks], taste=s.Taste(score=c.taste.score, reasons=c.taste.reasons),
+        checks=[to_check(x) for x in c.checks],
+        taste=s.Taste(score=c.taste.score, reasons=taste.describe(c.taste.reasons, mood)),
         place=_summary(place), travel_min=minutes(c.drive_s), detour_min=minutes(c.detour_s) if detour_known else None)
 
 
