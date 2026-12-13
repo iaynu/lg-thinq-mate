@@ -90,5 +90,5 @@ async def understand(text: str, ctx: UnderstandContext) -> Intent:
                                                     ctx.open_proposals)
     if intent is not None:
         return intent
-    times = spoken_times(text)
+    times = spoken_times(text, ctx.trip_id)
     return understand_time(text, ctx, times) or await understand_llm(text, ctx, times)

@@ -27,14 +27,13 @@ python -m pytest tests/test_engine_connect.py tests/test_travel_engine.py tests/
 
 - **시각 조건:** "HH:MM"에 여행 날짜(문맥을 만든 날)와 +09:00을 붙인다. 이미 지난 시각도 다음 날로 넘기지 않고 `violated`로 낸다. 자정을 넘는 귀가("01:00까지")는 표현할 수 없다.
 - **도착 조건:** 목적지 도착 예상이 있을 때만 판정한다. 코스에 목적지가 방문지로 없으면 `unknown`이다.
-- **서버 시계:** `planner.clock.now()`는 늘 실제 시각이다. 가상 시계를 여기에 쓰면 30배속에서 2초 응답이 1분으로 기록되고 단말 시각과 순서가 뒤집힌다. 시연 시각은 여행 문맥에만 두고 판정에 `basis_clock="sim"`으로 적는다.
+- **서버 시계:** `planner.clock.now()`는 늘 실제 시각이다. 가상 시계를 여기에 쓰면 30배속에서 2초 응답이 1분으로 기록되고 단말 시각과 순서가 뒤집힌다. 시연 시각은 여행 문맥에만 두고 판정에 `basis_clock="sim"`으로 적는다. 말 이해는 `planner.clock.trip_now(trip_id)`로 같은 시각을 읽는다(문맥을 만들지 않는다).
 - **실패:** 장소마다 경로를 못 구하면 `travel_min`은 null이다. 코스를 못 만들면 `PROVIDER_UNAVAILABLE`, 한도 초과면 `PROVIDER_RATE_LIMITED`다.
 - **상황 주입 params:** rain `{start, end, prob}`, delay `{minutes}`, hours `{place_id, close}`, rest 없음. 값을 더하지 않고 덮어써서 같은 요청이 다시 와도 지연이 쌓이지 않는다. 대신 서로 다른 지연 두 번은 마지막 값만 남는다. 조건 원장에 날씨, 영업시간, 귀가 조건이 없으면 "바꿀 것 없음"이 된다.
 - **우회 시간(`detour_min`):** 늘어나는 주행만 센다(머무는 시간 제외). 코스 초안을 만든 뒤에는 다음 지점이 목적지인지 알 수 없어 null이다.
 
 ## 한계
 
-- 말 이해(M2)는 오전, 오후가 없는 시각을 실제 시각으로 푼다. 시연 시각과 다르면 "여섯 시까지"의 해석이 어긋날 수 있다.
 - 찜, 취향, 현재 위치는 문맥의 고정값이다. 서버가 찜을 늘 빈 목록으로 넘겨 "찜 0개"를 구분하지 못한다.
 - `similar`, `route`, `vehicle_stream`은 인자에 여행이 없어 `INVALID_STATE`를 낸다. 지금 부르는 곳은 없다.
 

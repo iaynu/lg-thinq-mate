@@ -99,6 +99,16 @@ class TripContexts:
                 self._trips[trip_id] = _fixture_context(trip_id, sim_from_env())
             return self._trips[trip_id]
 
+    def now(self, trip_id: Optional[str]) -> datetime:
+        """이 여행의 판단 시각을 읽기만 한다. 문맥이 없으면 만들지 않고, 지금 시작하면 될 시각을 돌려준다.
+        (문맥은 첫 계산 때 생기고 시연 시계도 그때 흐르기 시작한다. 여기서 만들면 시작 시점이 당겨진다.)"""
+        with self._lock:
+            ctx = self._trips.get(trip_id) if trip_id else None
+        if ctx is not None:
+            return ctx.now()[0]
+        sim = sim_from_env()
+        return (sim.now().sim if sim is not None else clock.now()).astimezone(KST)
+
     def start(self, trip_id: str, sim: Optional[SimClock] = None) -> TripContext:
         """문맥을 처음부터 다시 만든다. sim을 주면 그 시연 시각의 날짜가 여행 날짜가 된다(없으면 실제 시각)."""
         with self._lock:

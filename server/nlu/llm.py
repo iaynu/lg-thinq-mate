@@ -237,7 +237,7 @@ async def understand_llm(text: str, ctx: UnderstandContext, times: Optional[List
     key = openai_client.api_key()
     if key is None or not text.strip() or len(text) > MAX_UTTERANCE_CHARS:
         return fallback()
-    times = spoken_times(text) if times is None else times
+    times = spoken_times(text, ctx.trip_id) if times is None else times
     if any(t.value is None for t in times):
         return fallback()  # 정할 수 없는 시각을 LLM이 추측하게 두지 않는다
     try:

@@ -7,9 +7,17 @@ t_utterance_end(실제 시각)와 순서가 뒤집히며, 배속을 바꾸거나
 """
 
 from datetime import datetime, timedelta, timezone
+from typing import Optional
+
+from travel.context import contexts
 
 KST = timezone(timedelta(hours=9))
 
 
 def now() -> datetime:
     return datetime.now(KST)
+
+
+def trip_now(trip_id: Optional[str]) -> datetime:
+    """이 여행을 판단하는 시각(TRAVEL_SIM_START가 있으면 시연 시각). 기록에는 쓰지 않는다. 문맥을 만들거나 바꾸지 않는다."""
+    return contexts.now(trip_id)

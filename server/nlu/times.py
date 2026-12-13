@@ -4,7 +4,7 @@
 - 값은 발화에 있는 시각만 바꿔 적는다. 새 시각을 만들지 않는다.
 - 어느 키인지: ① 돌아오·귀가·집에 → return_by ② 도착이거나 목적지와 함께 → arrive_by
   ③ 걸린 질문의 condition_key ④ 그래도 모르면 되묻는다.
-- 오전·오후를 말하지 않은 시각은 clock.now() 기준 지금 이후 가장 가까운 시각이다. 다만 값에 날짜가 없어
+- 오전·오후를 말하지 않은 시각은 clock.trip_now() 기준 지금 이후 가장 가까운 시각이다. 다만 값에 날짜가 없어
   오늘 안에 남은 시각이 없으면(내일로 넘어가면) 정하지 않고 되묻는다.
   설계서는 이 일을 core에 두었지만 core는 "HH:MM"만 받아 모호했는지 알 수 없어, UnderstandContext에
   지금 시각이 생길 때까지 여기서 한다. 시계를 읽는 곳은 now_kst() 하나뿐이다.
@@ -64,12 +64,12 @@ class SpokenTime:
     value: Optional[str]    # "HH:MM". 정할 수 없으면 None(되묻는다)
 
 
-def now_kst() -> Optional[datetime]:
-    """지금 시각(KST). 읽지 못하면 None이고, 그때 모호한 시각은 되묻는다."""
-    from app import clock  # M5 clock.now()의 창구(통합 규칙 5). 부를 때 가져와 M2가 app에 묶이지 않게 한다
+def now_kst(trip_id: Optional[str] = None) -> Optional[datetime]:
+    """이 여행의 지금 시각(KST). 시연 시각이 있으면 엔진과 같은 시연 시각이다. 읽지 못하면 None이고, 그때 모호한 시각은 되묻는다."""
+    from app import clock  # M5 시계의 창구(통합 규칙 5). 부를 때 가져와 M2가 app에 묶이지 않게 한다
 
     try:
-        now = clock.now()
+        now = clock.trip_now(trip_id)
     except Exception as error:  # 진짜 M5가 아직 없는 설정(STUB_MODE=0) 등
         log.warning("지금 시각을 읽지 못해 모호한 시각은 되묻습니다: %s", type(error).__name__)
         return None
@@ -118,7 +118,7 @@ def _nearest_today(hour: int, minute: int, now: Optional[datetime]) -> Optional[
     return None
 
 
-def _value(m: "re.Match[str]", loose_half: bool) -> Optional[str]:
+def _value(m: "re.Match[str]", loose_half: bool, trip_id: Optional[str]) -> Optional[str]:
     if m.group("named"):
         return "12:00" if m.group("named") == "정오" else "00:00"
     if m.group("before"):
@@ -140,11 +140,11 @@ def _value(m: "re.Match[str]", loose_half: bool) -> Optional[str]:
     elif loose_half:
         resolved = None  # "밤에는 아홉 시까지", "저녁 먹고 아홉 시": 떨어져 있는 말이 이 시각에 걸리는지 알 수 없다
     else:
-        resolved = _nearest_today(hour, minute, now_kst())
+        resolved = _nearest_today(hour, minute, now_kst(trip_id))
     return None if resolved is None else "%02d:%02d" % (resolved, minute)
 
 
-def spoken_times(text: str) -> List[SpokenTime]:
+def spoken_times(text: str, trip_id: Optional[str] = None) -> List[SpokenTime]:
     """발화에 나온 시각을 말한 순서로("여섯 시 말고"처럼 버린 시각은 뺀다).
     시계는 오전·오후를 말하지 않은 시각이 있을 때만 읽는다."""
     other_day = bool(_OTHER_DAY.search(text))
@@ -154,7 +154,7 @@ def spoken_times(text: str) -> List[SpokenTime]:
         if _NOT_WANTED.match(text, m.end()):
             continue
         unusable = other_day or _NOT_DEADLINE.match(text, m.end())
-        out.append(SpokenTime(m.group(0).strip(), None if unusable else _value(m, loose_half)))
+        out.append(SpokenTime(m.group(0).strip(), None if unusable else _value(m, loose_half, trip_id)))
     return out
 
 
