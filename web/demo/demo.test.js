@@ -252,11 +252,11 @@ const course = (ids, eta) => ({ stops: ids.map((place_id) => ({ place_id })), re
 const NAMES = { a: "가상 전시관", b: "가상 강변 산책로" };
 
 test("변경 영향: 이유, 빠짐·추가, 귀가가 늦어짐·빨라짐·같음", () => {
-  const change = (eta, diff) => ({ base_version: 1, trigger: "rain", violations: [], proposed: course(["b"], eta),
-    diff: Object.assign({ removed_place_ids: ["a"], added_place_ids: ["b"] }, diff) });
+  const change = (eta, diff) => ({ base_version: 1, trigger: "rain", reason: "비 예보에 맞춘 변경", violations: [],
+    proposed: course(["b"], eta), diff: Object.assign({ removed_place_ids: ["a"], added_place_ids: ["b"] }, diff) });
   assert.strictEqual(X.impact(change("17:45", { return_eta_before: at("17:20"), return_eta_after: at("17:45"),
     return_delta_min: 25 }), null, NAMES),
-  "비 예보 때문에 가상 전시관 대신 가상 강변 산책로로 바꾸면 귀가가 25분 늦어져요(17:20 → 17:45).");
+  "비 예보에 맞춰 가상 전시관 대신 가상 강변 산책로로 바꾸면 귀가가 25분 늦어져요(17:20 → 17:45).");
   // diff에 시각이 없으면 두 일정의 return_eta로 계산한다
   assert.match(X.impact(change("17:00", {}), course(["a"], "17:20"), NAMES), /20분 빨라져요\(17:20 → 17:00\)/);
   assert.match(X.impact(change("17:20", {}), course(["a"], "17:20"), NAMES), /귀가 시각은 같아요\(17:20\)/);
@@ -271,9 +271,10 @@ test("변경 영향: 첫 초안, 되돌리기, 바로 귀가", () => {
     proposed: course(["a"], "13:00") };
   assert.strictEqual(X.impact(back, course(["a", "b"], "14:00"), NAMES),
     "이전 코스로 되돌려 가상 강변 산책로를 빼면 귀가가 60분 빨라져요(14:00 → 13:00).");
-  const home = { base_version: 1, trigger: "rain", violations: [{}], diff: {}, proposed: course([], "11:00") };
+  const home = { base_version: 1, trigger: "delay", reason: "지연으로 바로 귀가", violations: [{}], diff: {},
+    proposed: course([], "11:00") };
   assert.strictEqual(X.impact(home, course(["a"], "13:00"), NAMES),
-    "비 예보 때문에 방문지 없이 바로 귀가하면 귀가가 120분 빨라져요(13:00 → 11:00). 다만 지키지 못하는 조건이 있어요.");
+    "지연으로 방문지 없이 바로 귀가하면 귀가가 120분 빨라져요(13:00 → 11:00). 다만 지키지 못하는 조건이 있어요.");
   assert.match(X.impact(Object.assign({}, first, { proposed: course([], "11:00") }), null, NAMES), /바로 귀가하는 안/);
 });
 
@@ -348,4 +349,26 @@ test("상황을 넣은 뒤 코스가 그대로면 판정은 옛 것이고, 새 �
   assert.strictEqual(L.checksBeforeSituation(state), true);
   L.applyItinerary(state, { id: "i2", version: 2, status: "confirmed", stops: [], checks: [] });
   assert.strictEqual(L.checksBeforeSituation(state), false);
+});
+
+test("변경 영향: 상황 이유는 서버 reason에서만 말하고, 모르는 모양이면 뺀다", () => {
+  const say = (trigger, reason) => X.impact({ base_version: 1, trigger, reason, violations: [], diff: {},
+    proposed: course(["b"], "12:00") }, course(["a"], "13:00"), NAMES);
+  assert.match(say("rain", "귀가 시각에 맞춘 변경"), /^귀가 시각에 맞춰 /);
+  assert.doesNotMatch(say("rain", "귀가 시각에 맞춘 변경"), /비 예보/);
+  assert.match(say("rain", "비 예보·귀가 시각에 맞춘 변경"), /^비 예보·귀가 시각에 맞춰 /);
+  for (const reason of ["상황 변경", "기분에 맞춘 변경", "", undefined]) {
+    assert.match(say("rain", reason), /^가상 전시관 대신 /);
+  }
+  assert.match(say("rest", "쉬었다 가는 변경"), /^쉬어 가려고 /);
+  assert.match(say("revert", "되돌리기"), /^이전 코스로 되돌려 /);
+});
+
+test("변경 영향: 분은 화면에 보이는 두 시각의 차이이고, 시각이 하나면 서버 값이다", () => {
+  const proposal = (diff) => ({ base_version: 1, trigger: "user", violations: [], diff, proposed: course(["a"], "12:00") });
+  const shown = proposal({ return_eta_before: "2026-12-19T13:06:10+09:00",
+    return_eta_after: "2026-12-19T12:00:00+09:00", return_delta_min: -67 });
+  assert.match(X.impact(shown, null, NAMES), /66분 빨라져요\(13:06 → 12:00\)/);
+  const only = proposal({ return_delta_min: -67 });
+  assert.match(X.impact(only, null, NAMES), /67분 빨라져요\./);
 });

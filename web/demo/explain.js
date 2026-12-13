@@ -158,10 +158,21 @@
 
   // --- 2. 변경 영향 ---------------------------------------------------------
 
-  var LEAD = {
-    rain: "비 예보 때문에", delay: "지연을 반영해", hours: "영업 시간 때문에", rest: "쉬어 가려고",
-    revert: "이전 코스로 되돌려",
-  };
+  // 상황(비·지연·영업) 변경안의 이유는 누른 버튼이 아니라 서버가 reason에 적은 '푼 위반'으로 말한다.
+  var LEAD = { rest: "쉬어 가려고", revert: "이전 코스로 되돌려" };
+  var SITUATION = { rain: true, delay: true, hours: true };
+  // server/planner/__init__.py의 CONDITION_NAMES와 맞춘다.
+  var REASON_NAMES = ["비 예보", "귀가 시각", "도착 시각", "영업시간", "이동 거리", "주차", "혼잡", "장소 종류",
+    "동행", "걷기", "조건"];
+
+  /** 문장 앞머리. 서버 reason이 아는 모양이 아니면 이유를 지어내지 않고 비운다. */
+  function lead(proposal) {
+    if (!SITUATION[proposal.trigger]) return LEAD[proposal.trigger] || "";
+    if (proposal.reason === "지연으로 바로 귀가") return "지연으로";
+    var match = /^(.+)에 맞춘 변경$/.exec(proposal.reason || "");
+    var known = match && match[1].split("·").every(function (name) { return REASON_NAMES.indexOf(name) >= 0; });
+    return known ? match[1] + "에 맞춰" : "";
+  }
 
   function ids(itinerary) {
     return itinerary.stops.map(function (s) { return s.place_id; });
@@ -172,17 +183,18 @@
     return found.join(", ");
   }
 
-  /** 서버가 준 두 시각의 분 차이(늦어지면 양수, 서버처럼 0에서 먼 쪽으로 올림). */
+  /** 화면에 적는 두 시각(초는 버림)의 분 차이. 늦어지면 양수. */
   function minutesBetween(before, after) {
-    var diff = (new Date(after) - new Date(before)) / 60000;
-    if (isNaN(diff)) return null;
-    return diff >= 0 ? Math.ceil(diff) : -Math.ceil(-diff);
+    var diff = Math.floor(Date.parse(after) / 60000) - Math.floor(Date.parse(before) / 60000);
+    return isNaN(diff) ? null : diff;
   }
 
   function returnText(before, after, delta) {
     var to = after ? L.clockText(after) : null;
     var span = before && after ? "(" + L.clockText(before) + " → " + to + ")" : "";
-    if (typeof delta !== "number" && before && after) delta = minutesBetween(before, after);
+    // 두 시각이 다 보이면 그 차이를 적는다(서버 값은 초를 올려 1분 어긋날 수 있다). 하나뿐이면 서버 값.
+    var shown = before && after ? minutesBetween(before, after) : null;
+    if (shown !== null) delta = shown;
     if (typeof delta !== "number") {
       return to ? "귀가는 " + to + " 예정이에요" : "귀가 시각은 확인이 필요해요";
     }
@@ -219,8 +231,8 @@
     else if ((diff.dwell_changed_place_ids || []).length) action = "머무는 시간을 바꾸면";
     else action = "이 안으로 바꾸면";
 
-    var lead = LEAD[proposal.trigger] ? LEAD[proposal.trigger] + " " : "";
-    return lead + action + " " + returnText(before, after, diff.return_delta_min) + "." + warning;
+    var why = lead(proposal);
+    return (why ? why + " " : "") + action + " " + returnText(before, after, diff.return_delta_min) + "." + warning;
   }
 
   // --- 3. 직접 확인할 것 ----------------------------------------------------
