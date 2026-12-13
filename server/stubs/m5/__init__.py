@@ -7,7 +7,7 @@ from schemas import ConditionLedger, Itinerary, VehicleState
 from stubs.m5 import clock
 from stubs.types import Geometry, ProposalDraft
 
-__all__ = ["clock", "plan", "route", "replan", "vehicle_stream"]
+__all__ = ["clock", "plan", "route", "replan", "vehicle_stream", "discard_trip"]
 
 
 def plan(stops: List[str], snapshot: ConditionLedger) -> Itinerary:
@@ -63,3 +63,7 @@ async def vehicle_stream() -> AsyncIterator[VehicleState]:
         speed_kmh=0.0,
         t_sim=clock.now(),
     )
+
+
+def discard_trip(trip_id: str) -> None:
+    """끝난 여행의 계산 문맥을 버린다. stub은 문맥이 없어 할 일이 없다."""

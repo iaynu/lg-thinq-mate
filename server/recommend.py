@@ -1,0 +1,80 @@
+"""M4 추천·조건 판정(개발 C) 연결. 함수 모양은 stubs/m4.py와 같고 계산은 travel/engine이 한다.
+
+core를 부르지 않는다(규칙 13). 저장하지 않으며 여행별 문맥은 travel/context.py에서 읽는다.
+"""
+
+import logging
+from typing import Any, Dict, List, Union
+
+from pydantic import ValidationError
+
+from app.errors import ApiError
+from schemas import (
+    Candidate,
+    ConditionCheck,
+    ConditionLedger,
+    ErrorCode,
+    ExtractedPlace,
+    Itinerary,
+    MemoryItem,
+)
+from travel import engine as e
+from travel.bridge import Call, saved_places, to_candidate, to_check, to_engine_itinerary
+from travel.context import contexts
+
+log = logging.getLogger(__name__)
+
+
+def recommend(
+    snapshot: ConditionLedger, saved: List[ExtractedPlace], prefs: List[MemoryItem]
+) -> List[Candidate]:
+    """최대 5개. list_version은 M6가 매긴다.
+
+    prefs(문장 기억)를 취향 점수로 바꾸는 규칙이 아직 없어 문맥의 취향을 쓴다.
+    경로 조회에 실패한 후보는 travel_min이 None이다. 검색이 실패했고 낼 후보가 없으면 ApiError다."""
+    call = Call(snapshot)
+    if call.destination is None and call.snapshot.destination_place_id:  # 목적지가 없는 것처럼 추천하지 않는다
+        raise ApiError(ErrorCode.NOT_FOUND, "목적지의 위치를 찾을 수 없습니다")
+    with call.errors():
+        found, pool, warnings = call.engine.recommend_for(
+            call.snapshot, call.ctx.position, call.ctx.home, saved_places(call, saved), call.ctx.prefs,
+            destination=call.destination, area=call.area)
+    if warnings:
+        log.warning("추천 %s: 일부 후보가 빠졌습니다 %s", snapshot.trip_id, warnings)
+    places = {item.place.place_id: item.place for item in pool}
+    # 장소표에는 주입한 값을 덮어쓰지 않은 원래 정보를 넣는다(찜은 이미 장소표에 있다)
+    contexts.add_places(snapshot.trip_id, [p for i, p in call.providers.found.items() if i in places])
+    # 우회는 다음 지점이 목적지일 때만 목적지 도착이 늦어지는 분이다. 코스 초안을 만든 뒤에는 단정할 수 없다.
+    detour_known = call.destination is not None and not call.ctx.course_drafted
+    return [to_candidate(c, places[c.place_id], detour_known) for c in found]
+
+
+def check(
+    target: Union[Candidate, Itinerary], snapshot: ConditionLedger
+) -> List[ConditionCheck]:
+    """지금 위치·시각에서 후보 하나 또는 코스를 다시 판정한다."""
+    call = Call(snapshot)
+    with call.errors():
+        if isinstance(target, Itinerary):
+            course = to_engine_itinerary(target, call.ctx.visited_ids)
+            call.find([x.place_id for x in course.stops])
+            timed = call.engine.retime(course, call.places, call.position, call.ctx.home, call.snapshot)
+            if timed is None:
+                raise call.provider_error("코스의 구간 조회 실패")
+            return [to_check(c, call.places) for c in timed.checks]
+        [item] = call.engine.inputs(call.snapshot, call.ctx.position, call.ctx.home,
+                                    [(call.find([target.place_id])[0], "saved_exact")], dest=call.destination)
+    return [to_check(c) for c in e.check(item.target, call.snapshot)]
+
+
+def similar(place: ExtractedPlace, keep_attrs: List[str]) -> List[Candidate]:
+    # 인자에 여행(원장)이 없어 현재 위치와 조건을 알 수 없다. 조건을 검사하지 않은 후보를 내지 않는다.
+    raise ApiError(ErrorCode.INVALID_STATE, "비슷한 곳 찾기는 아직 연결되지 않았습니다(원장 인자 필요)")
+
+
+def should_suggest(state: Dict[str, Any]) -> bool:
+    """state는 엔진 SuggestState 모양이다."""
+    try:
+        return e.should_suggest(e.SuggestState.model_validate(state)).suggest
+    except ValidationError as exc:
+        raise ApiError(ErrorCode.VALIDATION_ERROR, "선제 제안 상태의 모양이 다릅니다") from exc

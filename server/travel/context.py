@@ -1,0 +1,146 @@
+"""여행별 메모리 문맥. 계약의 recommend·plan 인자에 없는 값을 ConditionLedger.trip_id로 찾는다.
+
+지금은 fixture 값으로 시작한다(집에서 출발, 찜 2곳). 저장소(M6)가 이 값들을 인자로 넘기게 되면 없앤다.
+장소표와 경로 결과는 메모리에만 둔다. 파일로 남기지 않고, 여행이 끝나면 문맥째 버린다.
+엔진 스레드 8개에서 동시에 불린다: 문맥은 바꾸지 않는 값(frozen)이고, 사전을 읽고 바꿀 때만 잠근다.
+계산은 잠금 밖에서 하므로 버려진 느린 계산이 다른 여행을 막지 않는다.
+"""
+
+import os
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime, timedelta, timezone
+from threading import Lock
+from typing import Any, Callable, Dict, Iterable, Optional, Tuple
+
+from app import clock
+from app.errors import ApiError
+from schemas import ErrorCode
+from travel.engine import PlaceInfo, SimClock, TasteProfile
+from travel.engine.schemas import GeoPoint, OpenInterval, WeatherSlot
+from travel.providers import FixtureProviders, Providers
+
+KST = timezone(timedelta(hours=9))  # Asia/Seoul. 서머타임이 없어 고정 오프셋과 같다
+FIXTURE_DAY = date(2026, 12, 19)    # yangpyeong.json의 영업시간·예보가 적힌 날
+
+
+SIM_START_ENV = "TRAVEL_SIM_START"
+
+
+def sim_from_env() -> Optional[SimClock]:
+    """TRAVEL_SIM_START(예: 2026-12-19T10:00+09:00)가 있으면 그 시각에서 시작하는 시연 시계(1배속), 없으면 None.
+    값이 잘못되면 실제 시각으로 넘어가지 않고 오류를 낸다."""
+    value = os.environ.get(SIM_START_ENV, "").strip()
+    if not value:
+        return None
+    try:
+        return SimClock(datetime.fromisoformat(value), speed=1.0)  # 시간대가 없으면 SimClock이 ValueError를 낸다
+    except ValueError as exc:
+        raise ApiError(ErrorCode.INTERNAL, "환경변수 {}의 값이 잘못됐습니다(시간대가 있는 ISO 시각이어야 합니다. "
+                                           "예: 2026-12-19T10:00+09:00): {}".format(SIM_START_ENV, value)) from exc
+
+
+def make_providers(day: date) -> FixtureProviders:
+    """장소 데이터 공급자. 카카오·기상청 공급자가 들어오면 여기서 고른다.
+
+    fixture의 영업시간·예보는 하루치라 여행 날짜로 옮긴다(조회 시각 fetched_at은 그대로 둔다)."""
+    fixture = FixtureProviders()
+    shift = day - FIXTURE_DAY
+    for place in fixture.places:
+        if place.hours.value:
+            place.hours.value = [OpenInterval(open=i.open + shift, close=i.close + shift) for i in place.hours.value]
+    fixture._weather = [w.model_copy(update={"start": w.start + shift, "end": w.end + shift}) for w in fixture._weather]
+    return fixture
+
+
+@dataclass(frozen=True)
+class TripContext:
+    trip_id: str
+    trip_date: date                          # "HH:MM" 조건에 붙이는 날짜
+    providers: Providers
+    home: GeoPoint
+    position: GeoPoint                       # 현재 위치
+    places: Dict[str, PlaceInfo]             # place_id → 장소 정보
+    destinations: Dict[str, GeoPoint]        # 이름만 아는 목적지의 좌표
+    saved_ids: Tuple[str, ...] = ()          # 찜한 장소
+    visited_ids: Tuple[str, ...] = ()        # 이미 들른 장소
+    prefs: TasteProfile = field(default_factory=TasteProfile)
+    injected_weather: Tuple[WeatherSlot, ...] = ()  # 주입한 예보(비)
+    injected_close: Dict[str, datetime] = field(default_factory=dict)  # 주입한 영업 종료(place_id → 시각)
+    head_delay_s: int = 0                    # 주입한 지연. 지금 위치에서 떠나는 첫 구간에 더한다
+    course_drafted: bool = False             # 코스 초안을 만든 적이 있다: 다음 지점이 목적지라고 단정할 수 없다
+    sim: Optional[SimClock] = None           # 시연 시계. 없으면 서버 시각으로 판단한다
+
+    def now(self) -> Tuple[datetime, str]:
+        """판단 기준 시각과 시계 종류(basis_clock)."""
+        if self.sim is not None:
+            return self.sim.now().sim.astimezone(KST), "sim"
+        return clock.now().astimezone(KST), "real"
+
+
+    def as_injected(self, place: PlaceInfo) -> PlaceInfo:
+        """주입한 영업 종료를 덮어쓴 장소 정보. 영업시간을 모르는 곳은 모르는 채로 둔다."""
+        close = self.injected_close.get(place.place_id)
+        if close is None or not place.hours.value:
+            return place
+        kept = [OpenInterval(open=i.open, close=min(i.close, close)) for i in place.hours.value if i.open < close]
+        hours = place.hours.model_copy(update={"value": kept, "source": "injected"})
+        return place.model_copy(update={"hours": hours})
+
+
+class TripContexts:
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._trips: Dict[str, TripContext] = {}
+
+    def get(self, trip_id: str) -> TripContext:
+        """여행의 문맥. 처음 보는 여행이면 fixture 값으로 만든다."""
+        with self._lock:
+            if trip_id not in self._trips:
+                self._trips[trip_id] = _fixture_context(trip_id, sim_from_env())
+            return self._trips[trip_id]
+
+    def start(self, trip_id: str, sim: Optional[SimClock] = None) -> TripContext:
+        """문맥을 처음부터 다시 만든다. sim을 주면 그 시연 시각의 날짜가 여행 날짜가 된다(없으면 실제 시각)."""
+        with self._lock:
+            self._trips[trip_id] = _fixture_context(trip_id, sim)
+            return self._trips[trip_id]
+
+    def update(self, trip_id: str, **changes: Any) -> Optional[TripContext]:
+        """일부 값만 바꾼다. 이미 시작한 계산은 바꾸기 전 값으로 끝난다."""
+        return self.edit(trip_id, lambda ctx: changes)
+
+    def edit(self, trip_id: str, change: Callable[[TripContext], Dict[str, Any]]) -> Optional[TripContext]:
+        """지금 값을 읽어 바꿀 값을 정하는 change를 잠금 안에서 부른다.
+        없는(이미 버린) 여행이면 만들지 않고 None: 늦게 끝난 계산이 끝난 여행의 문맥을 되살리지 않는다."""
+        with self._lock:
+            ctx = self._trips.get(trip_id)
+            if ctx is None:
+                return None
+            self._trips[trip_id] = replace(ctx, **change(ctx))
+            return self._trips[trip_id]
+
+    def add_places(self, trip_id: str, places: Iterable[PlaceInfo]) -> None:
+        """추천에 쓴 장소를 장소표에 합친다. 그래야 검색으로 새로 찾은 곳도 코스에서 place_id로 찾는다."""
+        found = {p.place_id: p for p in places}
+        self.edit(trip_id, lambda ctx: {"places": {**ctx.places, **found}})
+
+    def discard(self, trip_id: str) -> bool:
+        """여행이 끝나면 버린다. 없던 여행이면 False."""
+        with self._lock:
+            return self._trips.pop(trip_id, None) is not None
+
+
+def _fixture_context(trip_id: str, sim: Optional[SimClock]) -> TripContext:
+    now = sim.now().sim if sim is not None else clock.now()
+    day = now.astimezone(KST).date()
+    fixture = make_providers(day)
+    return TripContext(
+        trip_id=trip_id, trip_date=day, providers=fixture, sim=sim,
+        home=fixture.points["home"], position=fixture.points["home"],
+        places={p.place_id: p for p in fixture.places},
+        destinations={"양평": fixture.points["yangpyeong"]},
+        saved_ids=("fx-bakery", "fx-gallery"),
+    )
+
+
+contexts = TripContexts()
