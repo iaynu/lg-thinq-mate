@@ -3,6 +3,7 @@
 core를 부르지 않는다(규칙 13). 저장과 승인 확정은 하지 않는다.
 """
 
+from collections import Counter
 from datetime import datetime
 from typing import Any, AsyncIterator, Dict, List, Optional
 
@@ -18,8 +19,11 @@ from travel.engine.schemas import PlanStopInput, WeatherSlot
 
 __all__ = ["clock", "plan", "route", "replan", "resolve_destination", "vehicle_stream", "discard_trip", "NoProposal"]
 
-REASONS = {"rain": "비 예보에 맞춘 변경", "delay": "지연에 맞춘 변경", "hours": "영업시간에 맞춘 변경",
-           "rest": "쉬었다 가는 변경"}
+REST_REASON = "쉬었다 가는 변경"
+# 변경 이유에 쓰는 조건 이름. 누른 버튼(비·지연)이 아니라 그 안이 실제로 푼 위반으로 만든다.
+CONDITION_NAMES = {"weather": "비 예보", "return_by": "귀가 시각", "arrive_by": "도착 시각", "hours": "영업시간",
+                   "max_distance": "이동 거리", "parking": "주차", "crowd": "혼잡", "place_type": "장소 종류",
+                   "companions": "동행", "walking": "걷기"}
 
 
 class _Params(BaseModel):
@@ -105,7 +109,7 @@ def replan(
         if draft is None:
             raise call.provider_error("되돌릴 코스의 구간 조회 실패")
         reason = "이전 코스로 되돌리기"
-    elif kind in REASONS:
+    elif kind in ("rain", "delay", "hours", "rest"):
         draft, reason = _situation(call, kind, course)
     else:
         raise ApiError(ErrorCode.VALIDATION_ERROR, "모르는 상황입니다: " + str(kind))
@@ -158,20 +162,30 @@ def _situation(call: Call, kind: str, course: Any) -> Any:
         drafts = call.engine.replan(kind, *args, pool=list(call.places.values()))
         if drafts:
             if kind == "rest":
-                return drafts[0], REASONS[kind]
+                return drafts[0], REST_REASON
             usable = drafts if kind == "delay" else [d for d in drafts if _left(d)]
             if not usable:
                 raise NoProposal("no_solution", "조건에 맞는 변경안을 찾지 못했습니다")
             fewest = min(len(d.violations) for d in usable)
             best = [d for d in usable if len(d.violations) == fewest]
             draft = next((d for d in best if d.option == "replace"), best[0])
-            return draft, "지연으로 바로 귀가" if kind == "delay" and not _left(draft) else REASONS[kind]
+            if kind == "delay" and not _left(draft):
+                return draft, "지연으로 바로 귀가"
+            return draft, _reason(call.engine.current_violations(*args), draft.violations)
         broken = call.engine.current_violations(*args)
     if broken is None:
         raise call.provider_error("현재 코스의 구간 조회 실패")
     if kind != "rest" and not broken:
         raise NoProposal("no_violation", "지금 코스가 조건을 지키고 있어 바꿀 것이 없습니다")
     raise NoProposal("no_solution", "조건에 맞는 변경안을 찾지 못했습니다")
+
+
+def _reason(broken: Any, left: Any) -> str:
+    """지금 코스의 위반(broken) 중 이 안에서 줄어든 것. 줄어든 것이 없으면 지금 위반 전부."""
+    now, after = Counter(c.key for c in broken or ()), Counter(c.key for c in left)
+    keys = [k for k in now if now[k] > after[k]] or list(now)
+    names = [CONDITION_NAMES.get(k, "조건") for k in keys]
+    return "{}에 맞춘 변경".format("·".join(dict.fromkeys(names)) or "조건")
 
 
 def _left(draft: Any) -> bool:

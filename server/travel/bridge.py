@@ -73,6 +73,11 @@ class Call:
             # destination은 판정 조건이 아니라 검색 중심이고, mood는 취향이다
             conditions=[_condition(c, self.ctx) for c in ledger.conditions if c.key not in ("destination", "mood")],
         )
+        # 영업시간은 말하지 않아도 늘 확인한다. 원장에는 넣지 않고 판정 입력에만 더한다(원장·버전은 그대로)
+        if not any(c.key == "hours" for c in ledger.conditions):
+            self.snapshot.conditions.append(e.TripCondition(
+                key="hours", value="open_during_visit", scope="trip", source="profile", updated_at=now,
+                version=ledger.version))
         if any(c.key == "weather" and c.value is not None for c in ledger.conditions):
             self.snapshot.weather = self._forecast(now)
 

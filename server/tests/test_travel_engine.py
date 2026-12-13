@@ -16,6 +16,12 @@ FX = FixtureProviders()
 CASES = json.loads((Path(__file__).with_name("condition_cases.json")).read_text(encoding="utf-8"))
 
 
+def without_market_legs(fx):
+    """구간표에 없는 곳을 다루는 검사용: 지역 파일에서 오일장 구간만 뺀다."""
+    fx._legs = {k: v for k, v in fx._legs.items() if "fx-market" not in k}
+    return fx
+
+
 def at(hhmm: str, second: int = 0) -> datetime:
     h, m = map(int, hhmm.split(":"))
     return datetime(2026, 12, 19, h, m, second, tzinfo=KST)
@@ -92,8 +98,14 @@ class PlanTests(unittest.TestCase):
         self.assertNotIn(("return_by", "fx-bakery"), by)   # 코스 조건은 방문지마다 반복하지 않는다
 
     def test_missing_leg_is_route_fail_not_zero(self):
+        fx = without_market_legs(FixtureProviders())
+        points = [fx.points["home"], fx.place("fx-market").location, fx.place("fx-gallery").location, fx.points["home"]]
+        matrix = fx.route_matrix(points)
+        request = self.request(ids=("fx-market", "fx-gallery"), dwells=((40, 70), (60, 90))).model_copy(update={
+            "legs": [PlanLegInput(seconds=c.seconds, meters=c.meters, error=c.error)
+                     for c in (matrix.cells[i][i + 1] for i in range(3))]})
         with self.assertRaises(EngineError) as err:
-            plan(self.request(ids=("fx-market", "fx-gallery"), dwells=((40, 70), (60, 90))), snapshot(self.CONDS))
+            plan(request, snapshot(self.CONDS))
         self.assertEqual(err.exception.code, "ROUTE_FAIL")
 
     def test_dwell_default_and_missing(self):
@@ -219,8 +231,9 @@ class ProviderContractTests(unittest.TestCase):
         self.assertEqual([h.place.place_id for h in corridor], ["fx-bakery"])
 
     def test_route_matrix_marks_missing_cells(self):
-        pts = [FX.points["home"], FX.place("fx-riverwalk").location, FX.place("fx-market").location]
-        m = FX.route_matrix(pts)
+        fx = without_market_legs(FixtureProviders())
+        pts = [fx.points["home"], fx.place("fx-riverwalk").location, fx.place("fx-market").location]
+        m = fx.route_matrix(pts)
         self.assertEqual((m.cells[0][1].seconds, m.cells[0][0].seconds), (3400, 0))
         self.assertEqual((m.cells[1][2].seconds, m.cells[1][2].error), (None, "not_supported"))
 

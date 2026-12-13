@@ -64,16 +64,25 @@ def fail_provider(trip_id, **fail):
     return ctx
 
 
+def blank_cafe_hours(trip_id):
+    """카페는 11:00에 열어 10:00 출발이면 도착할 때 닫혀 있다. 그 밖의 것을 보는 테스트는 영업시간을 비운다."""
+    cafe = contexts.get(trip_id).providers.place("fx-cafe")  # 검색 결과와 장소표가 같은 객체를 본다
+    cafe.hours = type(cafe.hours)()
+
+
 # --- 추천: 계약 모양 ---------------------------------------------------------------
 
 
 def test_candidates_match_contract():
-    found = recommend(ledger(return_by="18:00", destination=YANGPYEONG))
+    trip = ledger(return_by="18:00", destination=YANGPYEONG)
+    blank_cafe_hours(trip.trip_id)
+    found = recommend(trip)
     TypeAdapter(list[s.Candidate]).validate_python([c.model_dump() for c in found])
     assert 0 < len(found) <= 5
     assert all(c.place and c.place.name for c in found)
     assert [c.rank for c in found] == list(range(1, len(found) + 1))
-    assert {c.key for c in found[0].checks} == {"return_by"}  # 목적지는 판정 조건이 아니다
+    # 목적지는 판정 조건이 아니다. 영업시간은 말하지 않아도 확인한다
+    assert {c.key for c in found[0].checks} == {"return_by", "hours"}
 
     bakery, cafe = by_place(found)["fx-bakery"], by_place(found)["fx-cafe"]
     assert (bakery.origin, bakery.area, bakery.travel_min) == ("saved_exact", None, 50)
@@ -113,6 +122,7 @@ def test_nameless_place_is_not_recommended():
 
 def test_detour_is_null_once_a_course_was_drafted():
     trip = ledger(destination=YANGPYEONG)
+    blank_cafe_hours(trip.trip_id)
     assert by_place(recommend(trip))["fx-cafe"].detour_min == 2
     planner().plan(["fx-bakery"], trip)
     assert by_place(recommend(trip))["fx-cafe"].detour_min is None
@@ -323,9 +333,9 @@ def test_no_violation_and_no_solution_are_told_apart():
     with pytest.raises(ApiError) as failed:
         planner().replan({"kind": "delay", "params": {"minutes": 1}}, course, trip)
     assert (failed.value.code, failed.value.reason) == (s.ErrorCode.INVALID_STATE, "no_violation")
-    trip = ledger(return_by="18:00")
-    with pytest.raises(ApiError) as failed:  # 방문을 줄이거나 빼도 18:00까지 올 수 없다
-        planner().replan({"kind": "delay", "params": {"minutes": 1200}}, course, trip)
+    trip = ledger(return_by="10:30")
+    with pytest.raises(ApiError) as failed:  # 바로 귀가해도 10:30까지 올 수 없다(영업시간에는 걸리지 않는 지연)
+        planner().replan({"kind": "delay", "params": {"minutes": 60}}, course, trip)
     assert (failed.value.code, failed.value.reason) == (s.ErrorCode.INVALID_STATE, "no_solution")
 
 

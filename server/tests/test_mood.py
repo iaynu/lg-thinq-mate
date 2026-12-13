@@ -49,7 +49,8 @@ def order(listed):
 
 def start(http, **conditions):
     demo = Demo(http)
-    patch(demo, destination=YANGPYEONG, **conditions).raise_for_status()
+    # 분위기만 보려고 영업시간은 "상관없음"으로 둔다(말하지 않으면 늘 확인해 닫힌 곳이 내려간다)
+    patch(demo, unlimited=["hours"], destination=YANGPYEONG, **conditions).raise_for_status()
     return demo
 
 

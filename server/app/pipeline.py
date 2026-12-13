@@ -37,7 +37,7 @@ from app.core import (  # noqa: F401 (effective_change: 테스트가 여기서 �
 )
 from app.errors import ApiError
 from schemas import (
-    Candidate, ConditionLedger, ErrorCode, Intent, IntentType, Itinerary, MetricEvent, PendingQuestion,
+    Candidate, ConditionCheck, ConditionLedger, ErrorCode, Intent, IntentType, Itinerary, MetricEvent, PendingQuestion,
     TripConditionInput, TurnReply,
 )
 
@@ -59,6 +59,9 @@ SORRY_RETRY = "sorry.retry"          # 다시 해도 버전이 맞지 않을 때
 CLARIFY_REPEAT = "clarify.repeat"            # 읽기 요청의 신뢰도 미달: "다시 말씀해 주세요."
 CLARIFY_NO_QUESTION = "clarify.no_question"  # 직전 질문이 승인 요청이 아닌데 온 "응"
 CONFIRM_COURSE = "ask.confirm_course"        # 승인 재확인: "이 코스로 확정할까요?"(approve_proposal 질문)
+CONFIRM_VIOLATION = CONFIRM_COURSE + ".violation"  # 위반이 있는 안의 확정 질문. 조건 하나면 아래의 문장
+CONFIRM_WARNED = {key: CONFIRM_COURSE + "." + name
+                  for key, name in (("weather", "rain"), ("hours", "hours"), ("return_by", "return"))}
 ASK_WHICH = "error.ambiguous_target"         # "어느 변경안인지 알려 주세요."(질문 유지)
 ALREADY_DONE = "error.proposal_not_open"     # "그 변경안은 이미 처리됐어요."(질문 지움)
 CANNOT_NOW = "error.invalid_state"           # "지금은 그 요청을 할 수 없어요."(질문 지움)
@@ -75,6 +78,8 @@ ALREADY_SET = "ack.already_set"              # 바뀌는 것이 없는 변경: "
 REC_MANY = "rec.many.noq"                    # 후보 2개 이상: 상위 2개(질문 없음)
 REC_MANY_CLOSED = "rec.many.closed"
 REC_ONE = "rec.one"                          # 후보 1개
+REC_TOP = "rec.top"                          # 둘째 후보는 조건을 다 채우지 못함: 첫째만
+REC_DOUBT = {"violated": "rec.violated", "unknown": "rec.unknown"}  # 첫 후보가 위반·확인 필요
 REC_NONE = "rec.none"                        # 후보 0개: 안내 문장(질문 없음). 후보 목록은 새로 만들지 않는다
 COND_APPLIED = "cond.applied"                # 조건만 반영(후보 목록이 아직 없음)
 COND_KEPT_ITINERARY = "cond.kept_itinerary"  # 조건만 반영(확정 일정이 있어 다시 추천하지 않음)
@@ -95,13 +100,14 @@ CLOSED = ".closed"
 CONDITION_TEMPLATE_IDS = (
     ALREADY_SET, REC_ENGINE_FAILED, REC_MANY, REC_MANY_CLOSED, REC_NONE, REC_NONE + CLOSED,
     REC_ONE, REC_ONE + CLOSED, COND_APPLIED, COND_APPLIED + CLOSED,
+    *(t + c for t in (REC_TOP, *REC_DOUBT.values()) for c in ("", CLOSED)),
     COND_KEPT_ITINERARY, COND_KEPT_ITINERARY + CLOSED, COND_ENGINE_FAILED, COND_ENGINE_FAILED + CLOSED,
     *(REC_ENGINE_FAILED + "." + r for r in ENGINE_FAILURE_REASONS.values()),
     *(COND_ENGINE_FAILED + "." + r for r in ENGINE_FAILURE_REASONS.values()),
     *(COND_ENGINE_FAILED + "." + r + CLOSED for r in ENGINE_FAILURE_REASONS.values()),
 )
 TEMPLATE_IDS = (CLARIFY_UNKNOWN, NEED_TRIP, NOT_READY, SORRY_RETRY, CLARIFY_REPEAT, CLARIFY_NO_QUESTION,
-                CONFIRM_COURSE, ASK_WHICH, ALREADY_DONE, CANNOT_NOW, PRESS_CONFIRM, AFTER_QUESTION, REREAD_LIST,
+                CONFIRM_COURSE, CONFIRM_VIOLATION, *CONFIRM_WARNED.values(), ASK_WHICH, ALREADY_DONE, CANNOT_NOW, PRESS_CONFIRM, AFTER_QUESTION, REREAD_LIST,
                 CLARIFY_DECISION, STALE_CLOSED, COURSE_FAILED, *DESTINATION_TEMPLATE_IDS, *ACK.values(), *CONDITION_TEMPLATE_IDS)  # 파이프라인이 쓰는 모든 템플릿 ID
 
 # 신뢰도 기준. 미달이면 되묻고 상태를 바꾸지 않는다. 규칙(source=rule)은 M2가 confidence 1.0으로 낸다.
@@ -185,7 +191,9 @@ def question_blocked(planned: Any, ctx: TurnContext) -> bool:
 
 def route(intent: Intent, ctx: TurnContext) -> Plan:
     """순수 함수. 상태를 읽거나 바꾸지 않는다(바꾸는 일은 Plan.apply가 commit_turn 안에서 한다)."""
-    if ctx.dropped_question == "proposal_closed" and _answers_question(intent):
+    # 다만 지금 열린 1개를 보고 하는 "아니"는 닫힌 질문의 답이 아니라 그 안의 거절이다
+    seen_no = intent.type == IntentType.REJECT and [p.id for p in ctx.open_proposals] == [ctx.observed.proposal_id]
+    if ctx.dropped_question == "proposal_closed" and _answers_question(intent) and not seen_no:
         # 질문의 변경안이 그사이 닫혔다: "모르겠어요"가 아니라 닫힌 까닭에 맞게 말한다(질문은 지운다).
         # 조건 변경으로 닫혔으면(까닭은 turn_context가 버전으로 판정) "조건이 바뀌어 그 안은 닫았어요",
         # 그 밖(다른 변경안 승인으로 stale, 화면에서 결정 등)은 "이미 처리됐어요".
@@ -239,7 +247,7 @@ def _decision(intent: Intent, ctx: TurnContext) -> Plan:
         if decision == "approve" and len(open_ids) == 1 and ctx.observed.proposal_id == open_ids[0]:
             # 다만 열린 1개를 보고 있는 긍정이면 그 변경안으로 확정할지 묻는다(승인은 다음 "응"에서).
             question = PendingQuestion(question_id=CONFIRM_COURSE, kind="approve_proposal", proposal_id=open_ids[0])
-            return Plan(CONFIRM_COURSE, pending_question=question, outcome="clarified")
+            return Plan(_confirm_open(ctx, question), pending_question=question, outcome="clarified")
         return Plan(CLARIFY_NO_QUESTION, pending_question=KEEP, outcome="clarified")
     if value == "ambiguous_target":
         return Plan(ASK_WHICH, pending_question=KEEP, outcome="clarified")
@@ -259,9 +267,22 @@ def _decision(intent: Intent, ctx: TurnContext) -> Plan:
             seen = ctx.observed.proposal_id == question.proposal_id
             template_id = AFTER_QUESTION if seen else PRESS_CONFIRM
             return Plan(template_id, pending_question=current, outcome="clarified")
-        return Plan(CONFIRM_COURSE, pending_question=question, outcome="clarified")
+        return Plan(_confirm_open(ctx, question), pending_question=question, outcome="clarified")
     # 확신도 낮은 거절·보류: 잘 못 들은 것이 아니라 어떻게 할지 확실하지 않다(상태는 바꾸지 않는다).
     return Plan(CLARIFY_DECISION, pending_question=KEEP, outcome="clarified")
+
+
+def _confirm_template(violations: Sequence[ConditionCheck]) -> str:
+    """확정 질문의 문장. 위반(violated)이 있으면 짧게 함께 말한다. 확인 불가(unknown)는 위반으로 말하지 않는다.
+    question_id는 문장과 상관없이 CONFIRM_COURSE다."""
+    keys = {c.key for c in violations if c.state == "violated"}
+    if not keys:
+        return CONFIRM_COURSE
+    return CONFIRM_WARNED.get(next(iter(keys)) if len(keys) == 1 else None, CONFIRM_VIOLATION)
+
+
+def _confirm_open(ctx: TurnContext, question: PendingQuestion) -> str:
+    return _confirm_template([c for p in ctx.open_proposals if p.id == question.proposal_id for c in p.violations])
 
 
 def _confirm_question(intent: Intent, ctx: TurnContext) -> Optional[PendingQuestion]:
@@ -465,7 +486,7 @@ def _course_reply(chained: Chained, candidate_ids: List[str]) -> Plan:
         return Plan(COURSE_FAILED, pending_question=None, outcome="engine_failed")
     proposal_id = new_proposal_id()  # 질문이 가리킬 ID를 반영 전에 정한다
     question = PendingQuestion(question_id=CONFIRM_COURSE, kind="approve_proposal", proposal_id=proposal_id)
-    return Plan(CONFIRM_COURSE, pending_question=question,
+    return Plan(_confirm_template(chained.course.checks), pending_question=question,
                 apply=lambda ops, _computed: ops.open_itinerary(candidate_ids, chained.course, proposal_id))
 
 
@@ -557,6 +578,12 @@ def _spoken_name(candidate: Candidate) -> str:
     return candidate.place.name if candidate.place and candidate.place.name else candidate.place_id
 
 
+def _standing(candidate: Candidate) -> str:
+    """후보의 판정 요약: 위반이 하나라도 있으면 violated, 그다음 unknown, 아니면 met."""
+    states = {c.state for c in candidate.checks}
+    return next((s for s in ("violated", "unknown") if s in states), "met")
+
+
 def _recommend_reply(chained: Chained, changed: bool, closed: bool,
                      apply: Callable[[TurnOps, Any], Any]) -> Plan:
     """계산 결과로 문장을 정한다. 숫자는 넣지 않는다(후보의 거리·시간은 M4 결과 필드가 생기면 그 값만)."""
@@ -567,10 +594,14 @@ def _recommend_reply(chained: Chained, changed: bool, closed: bool,
     ranked = sorted(chained.candidates or (), key=lambda c: c.rank)
     if not ranked:
         return Plan(_closed(REC_NONE, closed), apply=apply)
-    if len(ranked) == 1:
-        return Plan(_closed(REC_ONE, closed), values={"first": _spoken_name(ranked[0])}, apply=apply)
+    first = {"first": _spoken_name(ranked[0])}
+    doubt = REC_DOUBT.get(_standing(ranked[0]))
+    if doubt or len(ranked) == 1:
+        return Plan(_closed(doubt or REC_ONE, closed), values=first, apply=apply)
+    if _standing(ranked[1]) != "met":
+        return Plan(_closed(REC_TOP, closed), values=first, apply=apply)
     return Plan(REC_MANY_CLOSED if closed else REC_MANY,
-                values={"first": _spoken_name(ranked[0]), "second": _spoken_name(ranked[1])}, apply=apply)
+                values={**first, "second": _spoken_name(ranked[1])}, apply=apply)
 
 
 class _Stop(Exception):

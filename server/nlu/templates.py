@@ -26,6 +26,11 @@ _TEMPLATES: Dict[str, str] = {
     "clarify.rank_out_of_range": "그 번호의 후보는 없어요. 다시 말씀해 주세요.",
     "clarify.repeat": "다시 말씀해 주세요.",
     "ask.confirm_course": "이 코스로 확정할까요?",
+    # 위반이 있는 안의 확정 질문(app/pipeline.py _confirm_template)
+    "ask.confirm_course.rain": "비 예보가 있어요. 그래도 이 코스로 확정할까요?",
+    "ask.confirm_course.hours": "영업 시간이 맞지 않는 곳이 있어요. 그래도 이 코스로 확정할까요?",
+    "ask.confirm_course.return": "귀가 시각을 넘겨요. 그래도 이 코스로 확정할까요?",
+    "ask.confirm_course.violation": "조건에 맞지 않는 점이 있어요. 그래도 이 코스로 확정할까요?",
     "error.ambiguous_target": "어느 변경안인지 알려 주세요.",
     "error.proposal_not_open": "그 변경안은 이미 처리됐어요.",
     "error.invalid_state": "지금은 그 요청을 할 수 없어요.",
@@ -37,7 +42,11 @@ _TEMPLATES: Dict[str, str] = {
     "ack.already_set": "이미 그렇게 되어 있어요.",
     "rec.engine_failed": "추천을 가져오지 못했어요. 잠시 뒤 다시 요청해 주세요.",
     # 추천 응답은 질문 없는 문장만 쓴다(나머지 읽어 주기를 구현하면 "나머지도 들려 드릴까요?"를 더한다).
-    "rec.many.noq": "가장 잘 맞는 곳은 {first}, 그다음은 {second}예요.",
+    "rec.many.noq": "가장 잘 맞는 곳은 {first}, 그다음은 {second:이에요}.",
+    # 위반이 있거나 확인하지 못한 후보는 "맞는 곳"이라고 말하지 않는다. 순서는 목록 그대로.
+    "rec.top": "가장 잘 맞는 곳은 {first:이에요}.",
+    "rec.violated": "{first}부터 보여 드려요. 다만 조건에 맞지 않는 점이 있어요.",
+    "rec.unknown": "{first}부터 보여 드려요. 다만 확인이 필요한 조건이 있어요.",
     "rec.one": "조건에 맞는 곳은 {first} 한 곳이에요.",
     "rec.none": "조건에 맞는 곳을 찾지 못했어요. 조건을 바꿔서 다시 말씀해 주세요.",
     "cond.applied": "조건을 반영했어요.",
@@ -65,10 +74,20 @@ for _reason, _why in _ENGINE_REASONS.items():
     _TEMPLATES["cond.engine_failed." + _reason] = "조건은 반영했어요. " + _why + " 추천은 잠시 뒤 다시 요청해 주세요."
     _TEMPLATES["cond.engine_failed." + _reason + ".closed"] = CLOSED_NOTICE + _TEMPLATES["cond.engine_failed." + _reason]
 _TEMPLATES["rec.many.closed"] = CLOSED_NOTICE + _TEMPLATES["rec.many.noq"]
-for _base in ("rec.none", "rec.one", "cond.applied", "cond.kept_itinerary", "cond.engine_failed", "dest.set"):
+for _base in ("rec.none", "rec.one", "rec.top", "rec.violated", "rec.unknown", "cond.applied", "cond.kept_itinerary", "cond.engine_failed", "dest.set"):
     _TEMPLATES[_base + ".closed"] = CLOSED_NOTICE + _TEMPLATES[_base]
 
 TEMPLATE_IDS = tuple(_TEMPLATES)
+
+
+class _Word(str):
+    """"{name:이에요}"는 앞말의 받침에 맞춰 이에요/예요를 붙인다(한글이 아니면 예요)."""
+
+    def __format__(self, spec: str) -> str:
+        if spec != "이에요":
+            return super().__format__(spec)
+        last = ord(self[-1]) - 0xAC00 if self else -1
+        return str(self) + ("이에요" if 0 <= last < 11172 and last % 28 else "예요")
 
 
 def render(template_id: str, values: Dict[str, Any]) -> str:
@@ -76,6 +95,7 @@ def render(template_id: str, values: Dict[str, Any]) -> str:
     if template_id not in _TEMPLATES:
         raise KeyError("알 수 없는 template_id: " + template_id)
     try:
-        return _TEMPLATES[template_id].format(**values)
+        words = {k: _Word(v) if isinstance(v, str) else v for k, v in values.items()}
+        return _TEMPLATES[template_id].format(**words)
     except KeyError as missing:
         raise ValueError("{}에 필요한 값이 없습니다: {}".format(template_id, missing)) from None

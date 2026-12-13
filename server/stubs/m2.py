@@ -20,6 +20,10 @@ TEMPLATES = {
     "clarify.repeat": "다시 말씀해 주세요.",
     "clarify.no_question": "어떤 말씀에 대한 답인지 모르겠어요. 다시 말씀해 주세요.",
     "ask.confirm_course": "이 코스로 확정할까요?",
+    "ask.confirm_course.rain": "비 예보가 있어요. 그래도 이 코스로 확정할까요?",
+    "ask.confirm_course.hours": "영업 시간이 맞지 않는 곳이 있어요. 그래도 이 코스로 확정할까요?",
+    "ask.confirm_course.return": "귀가 시각을 넘겨요. 그래도 이 코스로 확정할까요?",
+    "ask.confirm_course.violation": "조건에 맞지 않는 점이 있어요. 그래도 이 코스로 확정할까요?",
     "error.ambiguous_target": "어느 변경안인지 알려 주세요.",
     "error.proposal_not_open": "그 변경안은 이미 처리됐어요.",
     "error.invalid_state": "지금은 그 요청을 할 수 없어요.",
@@ -34,6 +38,9 @@ TEMPLATES = {
     "ack.already_set": "이미 그렇게 되어 있어요.",
     "rec.engine_failed": "추천을 가져오지 못했어요. 잠시 뒤 다시 요청해 주세요.",
     "rec.many.noq": "추천 후보를 찾았어요.",
+    "rec.top": "추천 후보를 찾았어요.",
+    "rec.violated": "추천 후보를 찾았어요. 다만 조건에 맞지 않는 점이 있어요.",
+    "rec.unknown": "추천 후보를 찾았어요. 다만 확인이 필요한 조건이 있어요.",
     "rec.one": "조건에 맞는 곳을 한 곳 찾았어요.",
     "rec.none": "조건에 맞는 곳을 찾지 못했어요. 조건을 바꿔서 다시 말씀해 주세요.",
     "cond.applied": "조건을 반영했어요.",
@@ -48,7 +55,7 @@ TEMPLATES = {
 _CLOSED = "조건이 바뀌어 그 안은 닫았어요. "
 TEMPLATES["error.proposal_stale"] = "조건이 바뀌어 그 안은 닫았어요."
 TEMPLATES["rec.many.closed"] = _CLOSED + TEMPLATES["rec.many.noq"]
-for _base in ("rec.none", "rec.one", "cond.applied", "cond.kept_itinerary", "cond.engine_failed", "dest.set"):
+for _base in ("rec.none", "rec.one", "rec.top", "rec.violated", "rec.unknown", "cond.applied", "cond.kept_itinerary", "cond.engine_failed", "dest.set"):
     TEMPLATES[_base + ".closed"] = _CLOSED + TEMPLATES[_base]
 for _reason, _why in {"provider_unavailable": "바깥 정보를 지금 가져올 수 없어요.",
                       "provider_rate_limited": "요청이 많아서 바깥 정보를 잠시 가져올 수 없어요.",

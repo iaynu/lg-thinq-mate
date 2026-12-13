@@ -26,10 +26,14 @@ class TripRecord:
     itineraries: Dict[int, Itinerary] = field(default_factory=dict)  # 확정 버전 → 확정 일정
     # 후보 목록을 계산한 조건 원장 버전. 지금 원장 버전과 다르면 그 목록으로 번호 선택·코스 초안을 받지 않는다.
     candidates_condition_version: Optional[int] = None
+    # 상황(비·지연 등) 주입. 조건·일정 버전을 올리지 않으므로 따로 센다. 반영할 때마다 올라가고,
+    # 그 전에 읽고 계산한 변경안은 열지 않는다. pending은 주입을 계산 중(그동안 승인·다른 주입을 받지 않는다).
+    situation_version: int = 0
+    situation_pending: bool = False
 
     def copy(self) -> "TripRecord":
         return TripRecord(self.trip, self.ledger, list(self.candidates), dict(self.itineraries),
-                          self.candidates_condition_version)
+                          self.candidates_condition_version, self.situation_version, self.situation_pending)
 
 
 @dataclass
@@ -52,6 +56,7 @@ class TurnRecord:
     # 이 턴의 질문을 처음 물은 순간(단조 시계). 같은 질문을 다시 물으면(되묻기·재확인) 앞 턴의 값을 이어받아
     # 유효 시간이 다시 시작되지 않는다. 새 질문이면 applied_at과 같다. 질문이 없으면 None.
     question_asked_at: Optional[float] = None
+    question_dismissed: bool = False  # 화면에서 그 변경안을 보류했다: 이 응답의 질문은 더 묻지 않은 것으로 본다
 
     def copy(self) -> "TurnRecord":
         return replace(self)

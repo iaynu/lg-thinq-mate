@@ -42,6 +42,7 @@ class TravelPolicy:
         "해변": DwellDefault(60, 90, "[C제안] 임시"),
         "식당": DwellDefault(50, 80, "[C제안] 임시"),
         "마트": DwellDefault(8, 15, "[길목 목업]"),
+        "시장": DwellDefault(30, 60, "[C제안] 임시"),
     })
 
     def dwell_for(self, category: str | None) -> DwellDefault | None:
