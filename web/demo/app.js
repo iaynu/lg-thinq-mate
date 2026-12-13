@@ -3,6 +3,7 @@
   "use strict";
 
   var L = window.MateLogic;
+  var X = window.MateExplain;
   var HTTP_TIMEOUT_MS = 8000; // 서버 REST 계산 제한(1~3초)보다 길게
 
   function $(id) { return document.getElementById(id); }
@@ -431,7 +432,24 @@
     if (!c) return "정하지 않음";
     if (c.stated_unlimited) return "제한 없음";
     if (c.key === "destination") return (c.value && c.value.name) || L.UNKNOWN_NAME;
-    return String(c.value);
+    return X.valueText(c);
+  }
+
+  /** 조건 버튼: 시각 저장과 같은 PATCH를 쓴다. 켜진 것을 다시 누르면 지운다. */
+  function toggleCondition(key, value) {
+    var change = X.conditionToggle(state.ledger.conditions, key, value);
+    act(function () { return patchConditions(change.set, change.remove); });
+  }
+
+  function choiceRow(label, buttons, now) {
+    return h("div", { class: "field" }, h("span", {}, label), h("div", { class: "row" }, buttons), h("span", {}),
+      h("p", { class: "field-value" }, "지금: " + conditionText(now)));
+  }
+
+  function confirmList(items) {
+    var lines = X.toConfirm(items, state.ledger ? state.ledger.conditions : []);
+    return lines.length ? h("div", { class: "confirm" }, h("h3", {}, "직접 확인할 것"),
+      h("ul", {}, lines.map(function (line) { return h("li", {}, line); }))) : null;
   }
 
   function field(key, label, inputAttrs, buttonLabel, onSave, off) {
@@ -452,6 +470,7 @@
     var margins = times.map(function (c) { return c.margin_min; });
     var margin = margins.length && margins.every(function (m) { return m === margins[0]; }) ? margins[0] : undefined;
     var choices = ui.destChoices && (ui.destChoices.choices || []);
+    var rain = condition("weather");
     return [
       field("destination", "목적지", { maxlength: 50, placeholder: "예: 양평" }, "정하기", function () {
         var query = (ui.drafts.destination || "").trim();
@@ -464,6 +483,13 @@
       })) : null,
       field("arrive_by", "도착 시각", { type: "time" }, "저장", function () { saveTime("arrive_by"); }),
       field("return_by", "귀가 시각", { type: "time" }, "저장", function () { saveTime("return_by"); }),
+      choiceRow("동행", X.COMPANIONS.map(function (c) {
+        var now = condition("companions");
+        return button(c[1], function () { toggleCondition("companions", c[0]); },
+          { pressed: String(!!now && now.value === c[0]) });
+      }), condition("companions")),
+      choiceRow("날씨", [button("비 피하기", function () { toggleCondition("weather", X.AVOID_RAIN); },
+        { pressed: String(!!rain && X.avoidsRain(rain.value)) })], rain),
       h("div", { class: "field" },
         h("span", {}, "여유"),
         h("div", { class: "row" }, [10, 20, 30].map(function (m) {
@@ -483,6 +509,8 @@
     var source = place && L.SOURCE_LABEL[place.data_source];
     var destination = condition("destination");
     var example = L.isExampleId(c.place_id) || c.checks.some(function (x) { return x.data_source === "stub"; });
+    // 조건이 바뀐 옛 목록에는 지금 조건의 시각을 붙일 수 없어 이유를 말하지 않는다.
+    var why = L.listIsCurrent(state) ? X.reason(c, state.ledger.conditions) : { good: "", bad: "" };
     return h("button", {
       type: "button", class: "place", "aria-pressed": String(order >= 0),
       onclick: function () {
@@ -494,6 +522,8 @@
         h("span", { class: "badge" }, order >= 0 ? "고름 " + (order + 1) : c.rank + "순위"),
         h("span", { class: "badge" }, L.ORIGIN_LABEL[c.origin] || "추천"), exampleBadge(example)),
       h("span", { class: "place-name" }, (place && place.name) || L.UNKNOWN_NAME),
+      why.good ? h("span", { class: "why" }, why.good) : null,
+      why.bad ? h("span", { class: "why why-bad" }, why.bad) : null,
       h("span", { class: "place-meta" }, "이동 시간 " + L.minutesText(c.travel_min) +
         (typeof c.detour_min === "number" || destination ? " · 돌아가는 시간 " + L.minutesText(c.detour_min) : "")),
       checkList(c.checks),
@@ -508,6 +538,9 @@
         : h("p", { class: "banner", "data-kind": "info" }, "조건이 바뀌어 이 목록은 옛 것이에요. 추천을 다시 받아 주세요."),
       state.list.candidates.length === 0 ? h("p", { class: "empty" }, "조건에 맞는 곳이 없어요.")
         : h("div", { class: "places" }, state.list.candidates.map(candidateCard)),
+      L.listIsCurrent(state) ? confirmList([].concat.apply([], state.list.candidates.map(function (c) {
+        return c.checks.map(function (check) { return { name: c.place && c.place.name, check: check }; });
+      }))) : null,
       state.list.shortage && state.list.candidates.length ? h("p", { class: "note" }, "조건에 맞는 곳이 5곳보다 적어요.") : null,
     ];
   }
@@ -542,7 +575,7 @@
       h("div", { class: "row" },
         h("h2", {}, "승인 대기 · " + (L.TRIGGER_LABEL[p.trigger] || "변경안")),
         exampleBadge(isExampleItinerary(p.proposed))),
-      h("p", {}, p.reason),
+      h("p", { class: "impact" }, X.impact(p, now, state.names)),
       h("p", { class: "keep" }, state.itineraryVersion
         ? "승인하기 전에는 확정 코스(v" + state.itineraryVersion + ")는 그대로예요."
         : "승인하기 전에는 아무것도 확정되지 않아요."),
@@ -552,7 +585,8 @@
       h("h3", {}, "위반"),
       p.violations.length ? checkList(p.violations) : h("p", { class: "note" }, "서버가 알린 위반이 없어요."),
       h("h3", {}, "조건 판정"),
-      checkList(p.proposed.checks))];
+      checkList(p.proposed.checks),
+      confirmList(X.courseItems(p.proposed.checks, state.names)))];
   }
 
   function viewCourse() {
@@ -571,13 +605,17 @@
         exampleBadge(isExampleItinerary(state.itinerary))));
       parts.push(stopList(state.itinerary, false));
       parts.push(checkList(state.itinerary.checks));
+      if (state.ledger && state.itinerary.condition_version !== state.ledger.version) {
+        parts.push(h("p", { class: "note" }, "코스를 짠 뒤 조건이 바뀌었어요. 위 판정은 바뀌기 전 조건이에요."));
+      }
+      parts.push(confirmList(X.courseItems(state.itinerary.checks, state.names)));
     } else if (state.itineraryVersion) {
       parts.push(h("p", { class: "empty" }, "확정 코스(v" + state.itineraryVersion +
         ")가 있지만, 서버에 일정을 다시 읽는 API가 없어 내용을 보여 줄 수 없어요."));
     } else {
       parts.push(h("p", { class: "empty" }, "확정한 코스가 없어요. 후보에서 장소를 골라 코스를 짜 주세요."));
     }
-    return parts;
+    return parts.filter(Boolean);
   }
 
   function viewSituation() {

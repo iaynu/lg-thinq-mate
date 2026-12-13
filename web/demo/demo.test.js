@@ -3,6 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const L = require("./logic.js");
+const X = require("./explain.js");
 const { createTalk } = require("./talk.js");
 const { createFakeBridge } = require("../../contracts/fake-bridge.js");
 
@@ -216,4 +217,88 @@ test("상황: 이 요청의 이벤트로만 결과를 말한다", () => {
   assert.match(L.situationResult(result, [detected, event("proposal.open", "other")], true), /이미 열린 변경안/);
   assert.match(L.situationResult(result, [], false), /알림을 받지 못했어요/);
   assert.match(L.situationResult(Object.assign({}, result, { replayed: true }), [], false), /이미 접수한/);
+});
+
+const CONDITIONS = [{ key: "return_by", value: "18:00" }, { key: "parking", value: true }];
+const check = (key, state, reason_code, more) => Object.assign({ key, state, reason_code }, more);
+
+test("추천 이유: 있는 값으로만 말하고, 없는 값은 뺀다", () => {
+  const full = {
+    origin: "saved_exact", travel_min: 20, taste: { reasons: ["category:빵집", "tag:walking_light"] },
+    checks: [check("return_by", "met", "return_ok"), check("parking", "unknown", "parking_unknown")],
+  };
+  assert.deepStrictEqual(X.reason(full, CONDITIONS), {
+    good: "저장해 둔 곳이고 좋아하시는 빵집 특징이 있고 지금 위치에서 20분 거리이고 " +
+      "이곳만 들렀다 오면 18:00 전에 돌아올 수 있어요.", bad: "",
+  });
+  // 귀가 판정이 없으면 귀가를 말하지 않는다. 거리·취향이 없으면 뺀다.
+  const bare = { origin: "saved_exact", taste: { reasons: [] }, checks: [] };
+  assert.deepStrictEqual(X.reason(bare, CONDITIONS), { good: "저장해 둔 곳이에요.", bad: "" });
+  assert.doesNotMatch(X.reason(Object.assign({}, bare, { checks: [check("return_by", "unknown", "eta_unknown")] }),
+    CONDITIONS).good, /돌아/);
+  assert.deepStrictEqual(X.reason({ origin: "brand_new", checks: [] }, []), { good: "", bad: "" });
+  assert.match(X.reason({ origin: "destination_area", area: "on_route", checks: [] }, []).good, /가는 길/);
+});
+
+test("추천 이유: 위반이 있으면 함께 말한다", () => {
+  const why = X.reason({ origin: "saved_exact", checks: [check("return_by", "violated", "return_late"),
+    check("parking", "violated", "no_parking")] }, CONDITIONS);
+  assert.strictEqual(why.bad, "다만 이곳만 들렀다 와도 18:00보다 늦게 돌아와요. 주차할 수 없어요.");
+});
+
+const at = (hhmm) => "2026-12-19T" + hhmm + ":00+09:00";
+const course = (ids, eta) => ({ stops: ids.map((place_id) => ({ place_id })), return_eta: at(eta) });
+const NAMES = { a: "가상 전시관", b: "가상 강변 산책로" };
+
+test("변경 영향: 이유, 빠짐·추가, 귀가가 늦어짐·빨라짐·같음", () => {
+  const change = (eta, diff) => ({ base_version: 1, trigger: "rain", violations: [], proposed: course(["b"], eta),
+    diff: Object.assign({ removed_place_ids: ["a"], added_place_ids: ["b"] }, diff) });
+  assert.strictEqual(X.impact(change("17:45", { return_eta_before: at("17:20"), return_eta_after: at("17:45"),
+    return_delta_min: 25 }), null, NAMES),
+  "비 예보 때문에 가상 전시관 대신 가상 강변 산책로로 바꾸면 귀가가 25분 늦어져요(17:20 → 17:45).");
+  // diff에 시각이 없으면 두 일정의 return_eta로 계산한다
+  assert.match(X.impact(change("17:00", {}), course(["a"], "17:20"), NAMES), /20분 빨라져요\(17:20 → 17:00\)/);
+  assert.match(X.impact(change("17:20", {}), course(["a"], "17:20"), NAMES), /귀가 시각은 같아요\(17:20\)/);
+  assert.match(X.impact(change("17:20", {}), null, NAMES), /귀가는 17:20 예정이에요/);
+  assert.match(X.impact(change("17:20", {}), null, {}), /이름 확인이 필요한 곳 대신/);
+});
+
+test("변경 영향: 첫 초안, 되돌리기, 바로 귀가", () => {
+  const first = { base_version: 0, trigger: "user", violations: [], diff: null, proposed: course(["a"], "13:00") };
+  assert.strictEqual(X.impact(first, null, NAMES), "가상 전시관에 들르는 코스예요. 귀가는 13:00 예정이에요.");
+  const back = { base_version: 2, trigger: "revert", violations: [], diff: { removed_place_ids: ["b"], added_place_ids: [] },
+    proposed: course(["a"], "13:00") };
+  assert.strictEqual(X.impact(back, course(["a", "b"], "14:00"), NAMES),
+    "이전 코스로 되돌려 가상 강변 산책로를 빼면 귀가가 60분 빨라져요(14:00 → 13:00).");
+  const home = { base_version: 1, trigger: "rain", violations: [{}], diff: {}, proposed: course([], "11:00") };
+  assert.strictEqual(X.impact(home, course(["a"], "13:00"), NAMES),
+    "비 예보 때문에 방문지 없이 바로 귀가하면 귀가가 120분 빨라져요(13:00 → 11:00). 다만 지키지 못하는 조건이 있어요.");
+  assert.match(X.impact(Object.assign({}, first, { proposed: course([], "11:00") }), null, NAMES), /바로 귀가하는 안/);
+});
+
+test("직접 확인할 것: unknown만 조건별로 모으고, 충족처럼 말하지 않는다", () => {
+  const items = [
+    { name: "가상 전시관", check: check("parking", "unknown", "parking_unknown") },
+    { name: "가상 박물관", check: check("parking", "unknown", "parking_unknown") },
+    { name: "가상 전시관", check: check("return_by", "met", "return_ok") },
+  ];
+  assert.deepStrictEqual(X.toConfirm(items, CONDITIONS),
+    ["가상 전시관, 가상 박물관: 주차 정보가 없어요. 출발 전에 확인해 주세요."]);
+  assert.deepStrictEqual(X.toConfirm([], CONDITIONS), []);
+  const fromCourse = X.courseItems([check("parking", "unknown", "parking_unknown", { evidence: "가상 전시관" }),
+    check("return_by", "unknown", "eta_unknown", { evidence: null })], NAMES);
+  assert.deepStrictEqual(fromCourse.map((i) => i.name), ["가상 전시관", null]);
+});
+
+test("조건 버튼: 켜고, 다시 누르면 끄고, 다른 동행을 누르면 바꾼다", () => {
+  assert.deepStrictEqual(X.conditionToggle([], "weather", X.AVOID_RAIN),
+    { set: [{ key: "weather", value: { avoid: "rain" }, scope: "trip", source: "touch" }], remove: [] });
+  for (const value of ["avoid_rain", { avoid: "rain" }]) {
+    assert.deepStrictEqual(X.conditionToggle([{ key: "weather", value }], "weather", X.AVOID_RAIN),
+      { set: [], remove: ["weather"] });
+  }
+  const solo = [{ key: "companions", value: "solo" }];
+  assert.deepStrictEqual(X.conditionToggle(solo, "companions", "solo"), { set: [], remove: ["companions"] });
+  assert.strictEqual(X.conditionToggle(solo, "companions", "pet").set[0].value, "pet");
+  assert.deepStrictEqual(X.COMPANIONS.map((c) => c[0]), ["solo", "pet"]);
 });
