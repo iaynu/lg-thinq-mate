@@ -48,6 +48,10 @@ class TurnRecord:
     applied_at: Optional[float] = None         # 단조 시계(clock.monotonic). 질문 유효 시간 판정용
     asked_trip_id: Optional[str] = None        # 그때의 진행 중 여행
     asked_list_version: Optional[int] = None   # 그때의 후보 목록 버전
+    asked_condition_version: Optional[int] = None  # 그때의 조건 원장 버전
+    # 이 턴의 질문을 처음 물은 순간(단조 시계). 같은 질문을 다시 물으면(되묻기·재확인) 앞 턴의 값을 이어받아
+    # 유효 시간이 다시 시작되지 않는다. 새 질문이면 applied_at과 같다. 질문이 없으면 None.
+    question_asked_at: Optional[float] = None
 
     def copy(self) -> "TurnRecord":
         return replace(self)
