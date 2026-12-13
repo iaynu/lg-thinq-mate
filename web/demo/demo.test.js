@@ -372,3 +372,38 @@ test("변경 영향: 분은 화면에 보이는 두 시각의 차이이고, 시�
   const only = proposal({ return_delta_min: -67 });
   assert.match(X.impact(only, null, NAMES), /67분 빨라져요\./);
 });
+
+const onSituation = () => ({ tab: "situation", injectNote: "비 상황에 맞춘 변경안이 왔어요." });
+const resolved = (status, trip_id = "t1") => ({ type: "proposal.resolved",
+  data: { trip_id, proposal_id: "p1", status, itinerary_version: status === "approved" ? 2 : null } });
+const onTrip = () => Object.assign(L.emptyState(), { trip: { id: "t1", status: "active" } });
+
+test("말 승인: WS로 승인이 오면 안내를 지우고 코스 탭에서 새 확정 코스를 보인다", () => {
+  const state = onTrip(), ui = onSituation();
+  for (const event of [resolved("approved"), { type: "itinerary.updated",
+    data: { trip_id: "t1", itinerary: { id: "i2", version: 2, status: "confirmed", stops: [], checks: [] } } }]) {
+    assert.strictEqual(L.applyEvent(state, event), true);
+    L.applyDecisionScreen(state, ui, event);
+  }
+  assert.deepStrictEqual(ui, { tab: "course", injectNote: "" });
+  assert.strictEqual(state.itinerary.version, 2);
+});
+
+test("말 거절: 안내가 남지 않고 버튼 거절처럼 코스 탭으로 간다", () => {
+  const ui = onSituation();
+  assert.strictEqual(L.applyDecisionScreen(onTrip(), ui, resolved("rejected")), true);
+  assert.deepStrictEqual(ui, { tab: "course", injectNote: "" });
+});
+
+test("승인도 거절도 아닌 이벤트는 탭과 안내를 바꾸지 않는다", () => {
+  const ui = onSituation();
+  for (const event of [
+    { type: "proposal.open", data: { proposal: { id: "p2", trip_id: "t1" } } },
+    resolved("stale"), resolved("held"), resolved("approved", "other"), resolved("rejected", "other"),
+    { type: "itinerary.updated", data: { trip_id: "t1" } },
+    { type: "situation.detected", data: { trip_id: "t1", itinerary_version: 1 } },
+  ]) {
+    assert.strictEqual(L.applyDecisionScreen(onTrip(), ui, event), false);
+  }
+  assert.deepStrictEqual(ui, onSituation());
+});

@@ -936,6 +936,7 @@
       if (event.type === "turn.state") {
         talk.turnState(event.data);
       } else if (L.applyEvent(state, event)) {
+        L.applyDecisionScreen(state, ui, event);
         if (event.type === "proposal.open" && event.data.announce) {
           talk.announce(event.data.announce, "announce-" + event.data.proposal.id);
         }

@@ -333,6 +333,17 @@
     }
   }
 
+  /** 승인·거절이 끝난 화면: 상황 안내를 지우고 코스 탭. 버튼 승인(REST)과 말 승인(WS)이 같이 따른다.
+   * 새 변경안, 바뀌어 닫힌 안(stale), 다른 여행의 이벤트에는 손대지 않는다. */
+  function applyDecisionScreen(state, ui, event) {
+    var data = (event && event.data) || {};
+    if (!event || event.type !== "proposal.resolved" || !sameTrip(state, data.trip_id)) return false;
+    if (data.status !== "approved" && data.status !== "rejected") return false;
+    ui.injectNote = "";
+    ui.tab = "course";
+    return true;
+  }
+
   var api = {
     CONSENT_TEXT: CONSENT_TEXT, canSendWords: canSendWords, canSendDestination: canSendDestination,
     hasRecord: hasRecord, freshRecord: freshRecord, endTrips: endTrips,
@@ -344,6 +355,7 @@
     conditionLabel: conditionLabel, isExampleId: isExampleId, emptyState: emptyState,
     applyLedger: applyLedger, applyCandidates: applyCandidates, listIsCurrent: listIsCurrent,
     applyProposal: applyProposal, applyItinerary: applyItinerary, applyEvent: applyEvent,
+    applyDecisionScreen: applyDecisionScreen,
     noteItineraryVersion: noteItineraryVersion, frontProposal: frontProposal, closeProposal: close,
   };
 
