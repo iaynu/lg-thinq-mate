@@ -28,8 +28,8 @@ def built():
     return export.build()
 
 
-def test_there_are_nine_events(built):
-    assert len(EVENTS) == 9
+def test_there_are_ten_events(built):
+    assert len(EVENTS) == 10
     union = re.search(r"^export type WsEvent = (.*);$", built["events.ts"], re.M).group(1)
     assert union.split(" | ") == [name for name, _, _ in EVENTS]
 

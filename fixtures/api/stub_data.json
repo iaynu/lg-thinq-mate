@@ -47,7 +47,12 @@
       },
       {
         "key": "destination",
-        "value": "양평",
+        "value": {
+          "place_id": "kakao:stub-destination-1",
+          "name": "양평",
+          "area": "both",
+          "query": "양평"
+        },
         "scope": "trip",
         "source": "utterance",
         "updated_at": "2026-12-12T09:00:00+09:00",
@@ -321,5 +326,33 @@
   },
   "metrics_summary": {
     "metrics": {}
+  },
+  "session": {
+    "session_id": "session-stub-1",
+    "mode": "travel",
+    "mode_version": 1,
+    "active_trip_id": "trip-stub-1",
+    "updated_at": "2026-12-12T09:00:00+09:00"
+  },
+  "destination": {
+    "place_id": "kakao:stub-destination-1",
+    "name": "양평",
+    "area": "both",
+    "query": "양평"
+  },
+  "mode_switch_question": {
+    "question_id": "mode_switch:trip-stub-1",
+    "kind": "mode_switch",
+    "target_id": "trip-stub-1",
+    "choices": [
+      {
+        "value": "keep",
+        "label": "유지"
+      },
+      {
+        "value": "end",
+        "label": "종료"
+      }
+    ]
   }
 }

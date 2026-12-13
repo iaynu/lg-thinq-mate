@@ -149,6 +149,15 @@ Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.
 - 화면의 HTTP 제한 시간은 서버의 REST 제한 시간(지금 1초, 진짜 M4 연결 때 3초로 늘 수 있음)보다 길게 잡는다. 서버가 먼저 답을 줘야 화면이 원인을 알 수 있다.
 - 조건 버튼(`PATCH /v1/trips/{id}/conditions`)은 바뀌지 않은 값(같은 값 다시 설정, 없는 키 삭제, 빈 변경)을 보내도 서버가 무시한다. 조건 버전·열린 변경안·후보 목록이 그대로이고 `condition.updated` 이벤트도 오지 않으며, 응답은 지금 조건 원장이다.
 
+## 계약 1.4 (모드·질문 보기·목적지)
+
+- 모르는 이벤트 종류(WS `type`)와 질문 종류(`pending_question.kind`)는 무시한다. 1.4에서 `mode.changed` 이벤트와 질문 종류 5개(`place_confirm`, `rating`, `mode_switch`, `destination`, `condition_value`)가 늘었다.
+- 목적지는 조건 PATCH로 보내지 않는다. 확정은 목적지 확정 경로(`POST /v1/trips/{id}/destination`, `query` 또는 `place_id` 중 하나)로 한다.
+- 목적지의 `area`(`both`·`on_route`·`near_destination`, 보내지 않으면 `both`)는 추천을 가는 길·목적지 근처 중 어디서 찾을지이고, 음성 `set_destination`의 `area`와 같은 값이다. 확정된 `Destination`에는 서버가 `area`를 늘 채우고, `query`는 사용자가 말하거나 입력한 말 그대로다.
+- 후보 카드의 `place.as_of`(정보 기준일)는 날짜 `"YYYY-MM-DD"`다.
+- 호환 순서: 서버를 먼저 배포한다. 새 화면이 옛 서버에 `choice`·`observed.question_id`를 보내면 422, `PUT /v1/sessions/{id}/mode`는 404가 난다.
+- 아직 고정 응답: `GET /v1/sessions/{id}`, `PUT /v1/sessions/{id}/mode`, `POST /v1/trips/{id}/destination`은 계약 모양만 선언했고 상태를 바꾸지 않는다. 실제 동작은 후속 서버 PR에서 붙는다.
+
 ## 이벤트 순서도
 
 보통 흐름:

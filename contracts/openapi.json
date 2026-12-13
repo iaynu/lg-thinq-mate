@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Travel Mate Core API",
-    "version": "1.3.0-draft"
+    "version": "1.4.0-draft"
   },
   "paths": {
     "/v1/contents": {
@@ -747,6 +747,293 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RecommendResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
+    "/v1/sessions/{session_id}": {
+      "get": {
+        "summary": "Get Session",
+        "operationId": "get_session_v1_sessions__session_id__get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionState"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
+    "/v1/sessions/{session_id}/mode": {
+      "put": {
+        "summary": "Change Mode",
+        "operationId": "change_mode_v1_sessions__session_id__mode_put",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModeChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModeChangeResult"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
+    "/v1/trips/{trip_id}/destination": {
+      "post": {
+        "summary": "Set Destination",
+        "operationId": "set_destination_v1_trips__trip_id__destination_post",
+        "parameters": [
+          {
+            "name": "trip_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Trip Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DestinationSet"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DestinationResult"
                 }
               }
             }
@@ -2346,6 +2633,56 @@
           },
           "taste": {
             "$ref": "#/components/schemas/Taste"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "travel_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Travel Min",
+            "description": "지금 위치에서 이곳까지 걸리는 분. M4가 채운다."
+          },
+          "detour_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detour Min",
+            "description": "이곳에 들르면 목적지 도착이 몇 분 늦어지나. 목적지가 없으면 비운다. M4가 채운다."
+          },
+          "area": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "on_route",
+                  "near_destination"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Area",
+            "description": "어디에 있나. on_route=가는 길, near_destination=목적지 근처. TBD: 값 이름은 개발 C 확인."
           }
         },
         "additionalProperties": false,
@@ -2359,7 +2696,8 @@
           "checks",
           "taste"
         ],
-        "title": "Candidate"
+        "title": "Candidate",
+        "description": "origin은 왜 추천했나, area는 어디에 있나, place.data_source는 정보가 어디서 왔나.\n1.4의 새 칸(place, travel_min, detour_min, area)은 모두 선택 칸이다. 숫자는 M4만 채운다(통합 규칙 4).\n개발 C의 진짜 추천이 붙으면 place를 필수로 올린다."
       },
       "ChangeProposal": {
         "properties": {
@@ -2729,6 +3067,179 @@
         ],
         "title": "DemoInjectResult",
         "description": "POST /v1/demo/inject 응답. 감지 결과와 변경안은 WS(situation.detected, proposal.open)로 온다."
+      },
+      "Destination": {
+        "properties": {
+          "place_id": {
+            "type": "string",
+            "title": "Place Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "area": {
+            "type": "string",
+            "enum": [
+              "both",
+              "on_route",
+              "near_destination"
+            ],
+            "title": "Area",
+            "description": "추천을 어디서 찾을지. both=가는 길과 목적지 근처 모두, on_route=가는 길, near_destination=목적지 근처. 서버가 항상 채운다(말이 없으면 both). set_destination 슬롯 area와 같은 값이다."
+          },
+          "query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Query",
+            "description": "사용자가 말하거나 입력한 말(예: \"양평\"). 검색에 쓴 그대로."
+          },
+          "lat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat"
+          },
+          "lng": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lng"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "place_id",
+          "name",
+          "area"
+        ],
+        "title": "Destination",
+        "description": "조건 원장 destination 키의 값."
+      },
+      "DestinationResult": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "set",
+              "choose",
+              "not_found"
+            ],
+            "title": "Status"
+          },
+          "ledger": {
+            "$ref": "#/components/schemas/ConditionLedger"
+          },
+          "destination": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Destination"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PendingQuestion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "replayed": {
+            "type": "boolean",
+            "title": "Replayed",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status",
+          "ledger"
+        ],
+        "title": "DestinationResult",
+        "description": "POST /v1/trips/{id}/destination 응답.\nset=1곳이라 저장함, choose=2~3곳이라 destination_choice 질문, not_found=0곳(원장 그대로)."
+      },
+      "DestinationSet": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "base_version": {
+            "type": "integer",
+            "title": "Base Version"
+          },
+          "query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Query"
+          },
+          "place_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Id"
+          },
+          "area": {
+            "type": "string",
+            "enum": [
+              "both",
+              "on_route",
+              "near_destination"
+            ],
+            "title": "Area",
+            "default": "both"
+          },
+          "set": {
+            "items": {
+              "$ref": "#/components/schemas/TripConditionInput"
+            },
+            "type": "array",
+            "title": "Set"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "request_id",
+          "base_version"
+        ],
+        "title": "DestinationSet",
+        "description": "POST /v1/trips/{id}/destination 본문. query(검색할 말)와 place_id(보기에서 고른 장소) 중 하나만 보낸다.\nset의 조건(예: arrive_by)은 목적지와 한 번의 원장 반영으로 저장한다."
       },
       "DeviceLogAck": {
         "properties": {
@@ -3120,6 +3631,9 @@
           "find_similar",
           "request_rest",
           "end_trip",
+          "set_mode",
+          "ask_status",
+          "answer",
           "unknown"
         ],
         "title": "IntentType"
@@ -3569,6 +4083,71 @@
         "title": "MetricsSummary",
         "description": "GET /v1/metrics/summary 응답. TBD(0일차): 집계 항목은 C(M4)가 확정(C-5 두 기준, 대체율, 출처별 수락률)."
       },
+      "ModeChange": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "travel",
+              "care",
+              "daily"
+            ],
+            "title": "Mode"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "request_id",
+          "mode"
+        ],
+        "title": "ModeChange",
+        "description": "PUT /v1/sessions/{id}/mode 본문. request_id 멱등(같은 요청은 같은 결과를 replayed=true로)."
+      },
+      "ModeChangeResult": {
+        "properties": {
+          "session": {
+            "$ref": "#/components/schemas/SessionState"
+          },
+          "trip": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Trip"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PendingQuestion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "travel에서 나갈 때 진행 중 여행이 있으면 mode_switch 질문(여행당 한 번)."
+          },
+          "replayed": {
+            "type": "boolean",
+            "title": "Replayed",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "session"
+        ],
+        "title": "ModeChangeResult",
+        "description": "PUT /v1/sessions/{id}/mode 응답."
+      },
       "Observed": {
         "properties": {
           "proposal_id": {
@@ -3614,6 +4193,18 @@
               }
             ],
             "title": "Condition Version"
+          },
+          "question_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question Id",
+            "description": "화면에 보이던 질문의 question_id(1.4). 보기 버튼(TurnCreate.choice)은 반드시 넣는다."
           }
         },
         "additionalProperties": false,
@@ -3635,9 +4226,15 @@
               "keep_attrs",
               "destination_choice",
               "memory_scope",
-              "other"
+              "other",
+              "place_confirm",
+              "rating",
+              "mode_switch",
+              "destination",
+              "condition_value"
             ],
-            "title": "Kind"
+            "title": "Kind",
+            "description": "1.4에서 더한 종류: place_confirm(영상에서 찾은 장소 확인), rating(방문 평가), mode_switch(모드를 나갈 때 진행 중 여행을 둘지), destination(어디로 가는지), condition_value(조건 값, 어느 키인지는 condition_key). place_confirm·rating은 이름만 정했다."
           },
           "options": {
             "items": {
@@ -3657,6 +4254,38 @@
             ],
             "title": "Proposal Id",
             "description": "kind가 approve_proposal일 때 이 질문이 묻는 변경안 ID. \"응\"이 어느 변경안에 대한 답인지 보여준다."
+          },
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionChoice"
+            },
+            "type": "array",
+            "title": "Choices",
+            "description": "보기. 보기 버튼은 TurnCreate.choice에 value를 넣어 터치 턴으로 보낸다."
+          },
+          "target_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Id",
+            "description": "질문 대상 ID(mode_switch면 여행 ID, place_confirm이면 장소 ID 등)."
+          },
+          "condition_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Condition Key",
+            "description": "kind가 condition_value일 때 묻는 조건 키(예: arrive_by, return_by)."
           }
         },
         "additionalProperties": false,
@@ -3666,7 +4295,7 @@
           "kind"
         ],
         "title": "PendingQuestion",
-        "description": "시스템이 방금 물은 것. \"응\" 같은 긍정 답은 이 질문에 묶는다.\nkind가 approve_proposal일 때만 긍정 답이 approve가 된다."
+        "description": "시스템이 방금 물은 것. \"응\" 같은 짧은 답은 이 질문에 묶는다.\nkind가 approve_proposal일 때만 긍정 답이 approve가 된다. 그 밖의 질문에 대한 답은 answer 의도다\n(mode_switch면 answer{keep|end}, place_confirm이면 answer{yes|no}).\n화면 규칙: 모르는 kind는 무시한다(1.4에서 종류가 늘었다).\n1.4의 새 종류는 question_id에 대상까지 넣어 만든다(예: \"mode_switch:<trip_id>\")."
       },
       "PlaceConfirm": {
         "properties": {
@@ -3720,6 +4349,57 @@
         ],
         "title": "PlaceList",
         "description": "GET /v1/places 응답. TBD(0일차): 4-4 표에 없는 API. 찜 목록 화면(SCR-03)에 필요, B·UI-2 확인."
+      },
+      "PlaceSummary": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "data_source": {
+            "type": "string",
+            "enum": [
+              "video",
+              "team",
+              "kto",
+              "kakao"
+            ],
+            "title": "Data Source",
+            "description": "정보 출처. video=영상 분석, team=팀이 미리 등록, kto=한국관광공사, kakao=카카오 장소 검색."
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of",
+            "description": "정보 기준일(날짜, \"YYYY-MM-DD\")."
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "data_source"
+        ],
+        "title": "PlaceSummary",
+        "description": "후보 카드에 보일 장소 요약. 정보가 어디서 왔는지(data_source)와 기준일(as_of)을 카드에 보인다.\n문장에서는 제공처·기준일을 말하지 않는다. 영상에서 온 곳(video)이 아니면 \"영상에서 찾은 곳\"이라고 하지 않는다."
       },
       "ProposalDecision": {
         "properties": {
@@ -3778,6 +4458,26 @@
         ],
         "title": "ProposalResult",
         "description": "변경안을 만드는 API의 응답: POST /v1/itineraries(코스 초안), POST /v1/trips/{id}/revert.\n둘 다 승인 전에는 확정 일정을 바꾸지 않는다. 초안 승인도 변경안 하나로 다룬다\n(trigger=\"user\", 확정본이 없으면 base_version=0)."
+      },
+      "QuestionChoice": {
+        "properties": {
+          "value": {
+            "type": "string",
+            "title": "Value"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "QuestionChoice",
+        "description": "질문의 보기 하나. 음성 답은 answer{value}, 보기 버튼은 터치 턴의 choice로 같은 value를 보낸다."
       },
       "RecommendRequest": {
         "properties": {
@@ -3905,6 +4605,54 @@
           "job"
         ],
         "title": "SavedContent"
+      },
+      "SessionState": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "travel",
+              "care",
+              "daily"
+            ],
+            "title": "Mode"
+          },
+          "mode_version": {
+            "type": "integer",
+            "title": "Mode Version",
+            "description": "모드가 바뀔 때마다 1씩 오른다. 가진 것보다 낮은 mode.changed는 버린다."
+          },
+          "active_trip_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Trip Id"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "session_id",
+          "mode",
+          "mode_version",
+          "updated_at"
+        ],
+        "title": "SessionState",
+        "description": "GET /v1/sessions/{id} 응답. M6 세션 상태(Trip과 분리)."
       },
       "SpeechStartEvent": {
         "properties": {
@@ -4216,7 +4964,7 @@
               }
             ],
             "title": "Margin Min",
-            "description": "key == 'return_by'일 때만 사용. 기본 10분, 말로 변경 가능(C-2)."
+            "description": "key가 'return_by' 또는 'arrive_by'일 때만 사용. 기본 10분, 말로 변경 가능(C-2)."
           },
           "updated_at": {
             "type": "string",
@@ -4596,6 +5344,19 @@
           "barge_in": {
             "type": "boolean",
             "title": "Barge In"
+          },
+          "choice": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choice",
+            "description": "질문 보기 버튼으로 고른 값(PendingQuestion.choices[].value, 1.4). input_mode가 touch이고 observed.question_id가 있을 때만 넣을 수 있다. 서버는 M2를 거치지 않고 answer 의도로 처리한다."
           }
         },
         "additionalProperties": false,

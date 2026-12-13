@@ -1,4 +1,4 @@
-"""Travel 모드 스키마 원본 (contract v1.1 초안).
+"""Travel 모드 스키마 원본 (contract v1.4 초안).
 
 - 이 파일이 팀 전체 데이터 계약의 유일한 원본이다. openapi.json과 types.ts / events.ts는
   여기서 자동 생성한다. 손으로 고치지 않는다.
@@ -11,13 +11,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from enum import Enum
 from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "1.3.0-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
+CONTRACT_VERSION = "1.4.0-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
 
 ID = str
 
@@ -64,13 +64,19 @@ class ErrorResponse(Contract):
 
 ConditionKey = str
 """명세 필수 8항목 + 사용자 조건. 알려진 값:
-origin, return_by, max_distance, weather, hours, companions, parking, crowd,
-place_type, walking, destination(C-12). 그 밖의 문자열도 허용한다."""
+origin, return_by, arrive_by, max_distance, weather, hours, companions, parking, crowd,
+place_type, walking, destination(C-12). 그 밖의 문자열도 허용한다.
+
+- return_by: 귀가 시각(집에 돌아오는 시각). 값은 "HH:MM"(24시간).
+- arrive_by: 목적지 도착 시각. 값은 "HH:MM"(24시간). return_by와 합치지 않는 별개 키다(1.4).
+- destination: 확정된 목적지만 들어간다. 값은 Destination 모양이고, 확정은 POST /v1/trips/{id}/destination으로 한다."""
 
 KNOWN_CONDITION_KEYS = (
-    "origin", "return_by", "max_distance", "weather", "hours",
+    "origin", "return_by", "arrive_by", "max_distance", "weather", "hours",
     "companions", "parking", "crowd", "place_type", "walking", "destination",
 )
+
+TIME_CONDITION_KEYS = ("return_by", "arrive_by")  # 값이 "HH:MM"(24시간)이고 margin_min을 쓰는 키
 
 
 class TripCondition(Contract):
@@ -81,7 +87,7 @@ class TripCondition(Contract):
     stated_unlimited: Optional[bool] = None  # 사용자가 '제한 없음'이라고 직접 말함
     margin_min: Optional[int] = Field(
         default=None,
-        description="key == 'return_by'일 때만 사용. 기본 10분, 말로 변경 가능(C-2).",
+        description="key가 'return_by' 또는 'arrive_by'일 때만 사용. 기본 10분, 말로 변경 가능(C-2).",
     )
     updated_at: datetime
     version: int
@@ -163,21 +169,56 @@ class Taste(Contract):
     reasons: List[str]
 
 
+PLACE_ID_PREFIXES = {"kakao:": "kakao", "kto:": "kto"}
+"""place_id 접두어 → 제공처. 카카오 장소는 "kakao:<id>", 한국관광공사는 "kto:<contentid>".
+1.4에서는 주석과 판별 함수(place_id_provider)만 둔다. 접두어 검사는 개발 B 데이터가 들어올 때 한다.
+같은 곳이 둘 다 있으면 카카오 ID를 대표로 쓴다(TBD: 개발 B·C 확인)."""
+
+
+def place_id_provider(place_id: str) -> Optional[str]:
+    """place_id 접두어로 제공처("kakao" | "kto")를 돌려준다. 접두어가 없으면 None(막지 않는다)."""
+    for prefix, provider in PLACE_ID_PREFIXES.items():
+        if place_id.startswith(prefix):
+            return provider
+    return None
+
+
+class PlaceSummary(Contract):
+    """후보 카드에 보일 장소 요약. 정보가 어디서 왔는지(data_source)와 기준일(as_of)을 카드에 보인다.
+    문장에서는 제공처·기준일을 말하지 않는다. 영상에서 온 곳(video)이 아니면 "영상에서 찾은 곳"이라고 하지 않는다."""
+
+    name: str
+    data_source: Literal["video", "team", "kto", "kakao"] = Field(
+        description="정보 출처. video=영상 분석, team=팀이 미리 등록, kto=한국관광공사, kakao=카카오 장소 검색.")
+    as_of: Optional[date] = Field(default=None, description="정보 기준일(날짜, \"YYYY-MM-DD\").")
+    category: Optional[str] = None
+
+
 class Candidate(Contract):
+    """origin은 왜 추천했나, area는 어디에 있나, place.data_source는 정보가 어디서 왔나.
+    1.4의 새 칸(place, travel_min, detour_min, area)은 모두 선택 칸이다. 숫자는 M4만 채운다(통합 규칙 4).
+    개발 C의 진짜 추천이 붙으면 place를 필수로 올린다."""
+
     id: ID
     list_version: int
-    place_id: str  # 장소 검색 결과에 있는 실제 장소만(R-16)
+    place_id: str  # 장소 검색 결과에 있는 실제 장소만(R-16). 접두어는 PLACE_ID_PREFIXES
     rank: int
     origin: Literal[
         "saved_exact",       # 찜한 장소 그대로
         "preference",        # 취향 기반
         "similar_to",        # 비슷한 경험 대안
-        "destination_area",  # 목적지 주변 AI 추천(C-12) — TBD(0일차): C가 이름 확정
-        "preloaded",         # 미리 등록된 장소(C-11) — TBD(0일차)
+        "destination_area",  # 목적지 주변·가는 길 추천, 관광공사 후보 포함(C-12)
+        "preloaded",         # 영상 분석이 실패했을 때의 대체 장소 전용(C-11)
     ]
     similar_to: Optional[ID] = None
     checks: List[ConditionCheck]
     taste: Taste  # 취향과 조건은 분리한다
+    place: Optional[PlaceSummary] = None
+    travel_min: Optional[int] = Field(default=None, description="지금 위치에서 이곳까지 걸리는 분. M4가 채운다.")
+    detour_min: Optional[int] = Field(
+        default=None, description="이곳에 들르면 목적지 도착이 몇 분 늦어지나. 목적지가 없으면 비운다. M4가 채운다.")
+    area: Optional[Literal["on_route", "near_destination"]] = Field(
+        default=None, description="어디에 있나. on_route=가는 길, near_destination=목적지 근처. TBD: 값 이름은 개발 C 확인.")
 
 
 # ---------------------------------------------------------------------------
@@ -322,8 +363,148 @@ class IntentType(str, Enum):
     FORGET = "forget"                      # "그거 잊어줘"
     FIND_SIMILAR = "find_similar"          # "비슷한 곳 없을까"
     REQUEST_REST = "request_rest"          # "좀 쉬었다 가고 싶어"
-    END_TRIP = "end_trip"
+    END_TRIP = "end_trip"                  # "여행 끝내줘". "여행 모드 꺼줘"는 end_trip이 아니라 set_mode{daily}
+    SET_MODE = "set_mode"                  # "일상 모드로", "여행 모드 꺼줘"(1.4). 여행 모드로 들어가는 말은 start_travel
+    ASK_STATUS = "ask_status"              # "지금 무슨 모드야?", "조건 뭐였지?"(1.4, 읽기 전용)
+    ANSWER = "answer"                      # 걸린 질문(승인 질문 제외)의 보기 중 하나를 고른 답(1.4)
     UNKNOWN = "unknown"
+
+
+# --- 세션 모드 [주인: A / M6] -----------------------------------------------------
+
+Mode = Literal["travel", "care", "daily"]
+"""세션 모드. 여행(Trip)과 분리된 M6 세션 상태다. 처음 모드는 daily(DEFAULT_MODE)."""
+
+DEFAULT_MODE = "daily"
+
+
+# --- 의도별 슬롯 모델 [주인: A / M2] ------------------------------------------------
+# Intent.slots는 Dict 그대로 두고, 의도마다 슬롯 모양을 아래 모델로 정한다(SLOT_MODELS, validate_slots).
+# 1.4에서 새로 정한 것: set_mode, ask_status, answer, start_travel(place·conditions), set_destination(mode → area),
+# forget(target), set_margin(amount·key). 나머지는 지금 규칙 계층·골든셋이 내는 모양 그대로다.
+
+
+class ConditionSlot(Contract):
+    """conditions 슬롯 항목(app/pipeline.condition_patch가 읽는 모양)."""
+
+    key: ConditionKey
+    value: Any = None
+    unlimited: Optional[bool] = None  # 사용자가 '제한 없음'이라고 말함 → stated_unlimited
+    remove: Optional[bool] = None     # 이 키를 지운다
+    scope: Optional[Literal["trip", "long_term"]] = None  # 없으면 trip
+    replaces: Any = None              # 정정에서 버린 값("전시 말고 공원"의 "전시"). 무시한다
+    margin_min: Optional[int] = None
+
+
+class NoSlots(Contract):
+    """슬롯이 없는 의도: stop_suggestions, end_trip, unknown."""
+
+
+class ConditionsSlots(Contract):
+    """recommend, set_condition."""
+
+    conditions: Optional[List[ConditionSlot]] = None
+
+
+class StartTravelSlots(Contract):
+    place: Optional[str] = None  # 시작하며 말한 목적지("양평 가자"). 확정은 목적지 확정 연산이 한다
+    conditions: Optional[List[ConditionSlot]] = None
+
+
+DestinationArea = Literal["both", "on_route", "near_destination"]
+"""목적지 기준 추천 범위. 음성 슬롯 area, DestinationSet.area, Destination.area가 같은 값을 쓴다."""
+
+
+class SetDestinationSlots(Contract):
+    """1.3까지 골든셋의 mode(at|on_the_way)는 area로 바꾼다(mode는 세션 모드를 뜻하게 됐다)."""
+
+    place: str
+    area: Optional[DestinationArea] = None  # 없으면 서버가 both로 채운다
+    conditions: Optional[List[ConditionSlot]] = None  # "양평 세 시까지" → arrive_by를 한 번에
+
+
+class SetMarginSlots(Contract):
+    margin: Literal["less", "more", "none"]
+    amount: Optional[int] = Field(default=None, ge=0, description="사용자가 말한 여유 분(\"20분 여유\"). 말하지 않았으면 비운다.")
+    key: Optional[Literal["return_by", "arrive_by"]] = None  # 없으면 서버가 정한다
+
+
+class SelectCandidateSlots(Contract):
+    ranks: List[Annotated[int, Field(ge=1)]] = Field(min_length=1)  # 1개 이상, 각 1 이상
+
+
+class DecisionSlots(Contract):
+    """approve, reject, hold."""
+
+    proposal_id: Optional[ID] = None
+
+
+class RevertSlots(Contract):
+    which: Optional[Literal["previous", "first"]] = None
+
+
+class MoreDetailsSlots(Contract):
+    what: Optional[Literal["rest", "detail"]] = None
+
+
+class RememberSlots(Contract):
+    content: Optional[str] = None
+    scope: Optional[Literal["trip", "long_term"]] = None
+
+
+class ForgetSlots(Contract):
+    # 1.4. 기억(DELETE memory)인지 찜 장소(DELETE places)인지. 없으면 되묻고, 기본값으로 지우지 않는다.
+    target: Optional[Literal["memory", "saved_place"]] = None
+    content: Optional[str] = None
+
+
+class FindSimilarSlots(Contract):
+    place: Optional[str] = None
+    reason: Optional[str] = None
+    keep_attrs: Optional[List[str]] = None
+
+
+class RequestRestSlots(Contract):
+    place: Optional[str] = None
+    duration: Optional[str] = None
+
+
+class SetModeSlots(Contract):
+    mode: Mode
+
+
+class AskStatusSlots(Contract):
+    what: Literal["mode", "conditions", "saved", "memory", "itinerary"]
+
+
+class AnswerSlots(Contract):
+    value: str = Field(description="걸린 질문의 choices[].value 중 하나.")
+
+
+SLOT_MODELS: Dict[IntentType, type] = {
+    IntentType.START_TRAVEL: StartTravelSlots,
+    IntentType.RECOMMEND: ConditionsSlots,
+    IntentType.SET_CONDITION: ConditionsSlots,
+    IntentType.SET_DESTINATION: SetDestinationSlots,
+    IntentType.SET_MARGIN: SetMarginSlots,
+    IntentType.SELECT_CANDIDATE: SelectCandidateSlots,
+    IntentType.APPROVE: DecisionSlots,
+    IntentType.REJECT: DecisionSlots,
+    IntentType.HOLD: DecisionSlots,
+    IntentType.REVERT: RevertSlots,
+    IntentType.STOP_SUGGESTIONS: NoSlots,
+    IntentType.MORE_DETAILS: MoreDetailsSlots,
+    IntentType.REMEMBER: RememberSlots,
+    IntentType.FORGET: ForgetSlots,
+    IntentType.FIND_SIMILAR: FindSimilarSlots,
+    IntentType.REQUEST_REST: RequestRestSlots,
+    IntentType.END_TRIP: NoSlots,
+    IntentType.SET_MODE: SetModeSlots,
+    IntentType.ASK_STATUS: AskStatusSlots,
+    IntentType.ANSWER: AnswerSlots,
+    IntentType.UNKNOWN: NoSlots,
+}
+"""의도 → 슬롯 모델. 모든 IntentType이 한 번씩 있다."""
 
 
 class Intent(Contract):
@@ -341,20 +522,45 @@ class Intent(Contract):
     )
 
 
+def validate_slots(intent: Intent) -> Contract:
+    """의도의 slots를 SLOT_MODELS의 모델로 검증해 돌려준다. 모양이 틀리면 pydantic ValidationError."""
+    return SLOT_MODELS[intent.type].model_validate(intent.slots)
+
+
+class QuestionChoice(Contract):
+    """질문의 보기 하나. 음성 답은 answer{value}, 보기 버튼은 터치 턴의 choice로 같은 value를 보낸다."""
+
+    value: str
+    label: str  # 화면 버튼·음성 안내에 쓰는 말
+
+
 class PendingQuestion(Contract):
-    """시스템이 방금 물은 것. "응" 같은 긍정 답은 이 질문에 묶는다.
-    kind가 approve_proposal일 때만 긍정 답이 approve가 된다."""
+    """시스템이 방금 물은 것. "응" 같은 짧은 답은 이 질문에 묶는다.
+    kind가 approve_proposal일 때만 긍정 답이 approve가 된다. 그 밖의 질문에 대한 답은 answer 의도다
+    (mode_switch면 answer{keep|end}, place_confirm이면 answer{yes|no}).
+    화면 규칙: 모르는 kind는 무시한다(1.4에서 종류가 늘었다).
+    1.4의 새 종류는 question_id에 대상까지 넣어 만든다(예: "mode_switch:<trip_id>")."""
 
     question_id: str
     kind: Literal[
         "approve_proposal", "more_candidates", "keep_attrs",
         "destination_choice", "memory_scope", "other",
-    ]
+        "place_confirm", "rating", "mode_switch", "destination", "condition_value",
+    ] = Field(description=(
+        "1.4에서 더한 종류: place_confirm(영상에서 찾은 장소 확인), rating(방문 평가), "
+        "mode_switch(모드를 나갈 때 진행 중 여행을 둘지), destination(어디로 가는지), "
+        "condition_value(조건 값, 어느 키인지는 condition_key). place_confirm·rating은 이름만 정했다."))
     options: List[str] = Field(default_factory=list)
     proposal_id: Optional[ID] = Field(
         default=None,
         description="kind가 approve_proposal일 때 이 질문이 묻는 변경안 ID. \"응\"이 어느 변경안에 대한 답인지 보여준다.",
     )
+    choices: List[QuestionChoice] = Field(
+        default_factory=list, description="보기. 보기 버튼은 TurnCreate.choice에 value를 넣어 터치 턴으로 보낸다.")
+    target_id: Optional[ID] = Field(
+        default=None, description="질문 대상 ID(mode_switch면 여행 ID, place_confirm이면 장소 ID 등).")
+    condition_key: Optional[ConditionKey] = Field(
+        default=None, description="kind가 condition_value일 때 묻는 조건 키(예: arrive_by, return_by).")
 
 
 class ProposalSummary(Contract):
@@ -378,6 +584,7 @@ class UnderstandContext(Contract):
     candidate_ids: List[ID] = Field(default_factory=list)  # 순위 순서
     tts_active: bool = False  # TTS 중 승인 발화는 중단 후 재확인(5장 7번). TurnCreate.barge_in으로 채운다
     pending_question: Optional[PendingQuestion] = None
+    mode: Mode = Field(default="travel", description="지금 세션 모드(1.4). 필드가 없는 기존 값은 travel로 읽는다.")
 
 
 # ---------------------------------------------------------------------------
@@ -465,6 +672,8 @@ class Observed(Contract):
     itinerary_version: Optional[int] = None
     list_version: Optional[int] = None
     condition_version: Optional[int] = None
+    question_id: Optional[str] = Field(
+        default=None, description="화면에 보이던 질문의 question_id(1.4). 보기 버튼(TurnCreate.choice)은 반드시 넣는다.")
 
 
 class TurnCancel(Contract):
@@ -493,6 +702,20 @@ class TurnCreate(Contract):
     t_utterance_end: Optional[datetime] = None
     observed: Observed = Field(default_factory=Observed)
     barge_in: bool  # 발화 시작 때 TTS가 재생 중이었는지(터치·텍스트는 false)
+    choice: Optional[str] = Field(
+        default=None,
+        min_length=1,
+        description=(
+            "질문 보기 버튼으로 고른 값(PendingQuestion.choices[].value, 1.4). input_mode가 touch이고 "
+            "observed.question_id가 있을 때만 넣을 수 있다. 서버는 M2를 거치지 않고 answer 의도로 처리한다."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _choice_needs_touch_and_question(self) -> TurnCreate:
+        if self.choice is not None and (self.input_mode != "touch" or not self.observed.question_id):
+            raise ValueError("choice는 input_mode가 touch이고 observed.question_id가 있을 때만 넣는다")
+        return self
 
 
 class TripCreate(Contract):
@@ -508,7 +731,7 @@ class TripConditionInput(Contract):
     scope: Literal["trip", "long_term"]
     source: Literal["utterance", "touch", "location", "api", "injected", "profile"]
     stated_unlimited: Optional[bool] = None
-    margin_min: Optional[int] = None  # key == 'return_by'일 때만
+    margin_min: Optional[int] = None  # key가 'return_by' 또는 'arrive_by'일 때만
 
 
 class ConditionPatch(Contract):
@@ -749,6 +972,89 @@ class MetricsSummary(Contract):
 
 
 # ===========================================================================
+# 세션 모드 (1.4) [주인: A / M6]
+# 모드는 말한 즉시 바뀐다. 진행 중 여행이 있고 travel에서 나가면 "여행은 그대로 둘까요?"(mode_switch)를
+# 여행당 한 번 묻는다. 답이 없으면 유지. POST /v1/trips는 모드도 travel로 바꾸고, 여행을 끝내면 daily가 된다.
+# ===========================================================================
+
+
+class SessionState(Contract):
+    """GET /v1/sessions/{id} 응답. M6 세션 상태(Trip과 분리)."""
+
+    session_id: ID
+    mode: Mode  # 서버가 채운다. 처음 세션은 DEFAULT_MODE(daily)
+    mode_version: int = Field(description="모드가 바뀔 때마다 1씩 오른다. 가진 것보다 낮은 mode.changed는 버린다.")
+    active_trip_id: Optional[ID] = None  # 진행 중 여행. 모드가 travel이 아니어도 유지 중인 여행이 있을 수 있다
+    updated_at: datetime
+
+
+class ModeChange(Contract):
+    """PUT /v1/sessions/{id}/mode 본문. request_id 멱등(같은 요청은 같은 결과를 replayed=true로)."""
+
+    request_id: ID
+    mode: Mode
+
+
+class ModeChangeResult(Contract):
+    """PUT /v1/sessions/{id}/mode 응답."""
+
+    session: SessionState
+    trip: Optional[Trip] = None  # 진행 중(유지 중) 여행
+    question: Optional[PendingQuestion] = Field(
+        default=None, description="travel에서 나갈 때 진행 중 여행이 있으면 mode_switch 질문(여행당 한 번).")
+    replayed: bool = False
+
+
+# ===========================================================================
+# 목적지 (1.4) [주인: A / M6, 장소 검색은 B / M7]
+# 확정된 목적지만 조건 원장 destination에 들어간다. 음성(set_destination)과 버튼이 같은 "목적지 확정" 연산을 부른다.
+# 화면 규칙: 목적지는 조건 PATCH로 보내지 않는다.
+# ===========================================================================
+
+
+class Destination(Contract):
+    """조건 원장 destination 키의 값."""
+
+    place_id: str  # 장소 검색 결과의 실제 장소(K-02: place_id만 저장)
+    name: str
+    area: DestinationArea = Field(description=(
+        "추천을 어디서 찾을지. both=가는 길과 목적지 근처 모두, on_route=가는 길, near_destination=목적지 근처. "
+        "서버가 항상 채운다(말이 없으면 both). set_destination 슬롯 area와 같은 값이다."))
+    query: Optional[str] = Field(default=None, description="사용자가 말하거나 입력한 말(예: \"양평\"). 검색에 쓴 그대로.")
+    lat: Optional[float] = None  # TBD: 좌표 저장 가능 여부는 개발 B 확인(K-02)
+    lng: Optional[float] = None
+
+
+class DestinationSet(Contract):
+    """POST /v1/trips/{id}/destination 본문. query(검색할 말)와 place_id(보기에서 고른 장소) 중 하나만 보낸다.
+    set의 조건(예: arrive_by)은 목적지와 한 번의 원장 반영으로 저장한다."""
+
+    request_id: ID
+    base_version: int  # 조건 원장 버전
+    query: Optional[str] = None
+    place_id: Optional[str] = None
+    area: DestinationArea = "both"  # 음성 set_destination 슬롯 area와 같다
+    set: List[TripConditionInput] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _one_of_query_or_place(self) -> DestinationSet:
+        if (self.query is None) == (self.place_id is None):
+            raise ValueError("query와 place_id 중 하나만 넣는다")
+        return self
+
+
+class DestinationResult(Contract):
+    """POST /v1/trips/{id}/destination 응답.
+    set=1곳이라 저장함, choose=2~3곳이라 destination_choice 질문, not_found=0곳(원장 그대로)."""
+
+    status: Literal["set", "choose", "not_found"]
+    ledger: ConditionLedger
+    destination: Optional[Destination] = None  # status == set일 때
+    question: Optional[PendingQuestion] = None  # status == choose일 때
+    replayed: bool = False
+
+
+# ===========================================================================
 # WebSocket 이벤트 [주인: A / M6]
 # 클라이언트 규칙: 같은 자원에서 가진 것보다 낮은 버전의 이벤트·응답은 버린다.
 # 서버 규칙: 한 턴이 만든 상태 이벤트(candidates.ready 등)를 그 턴의 turn.state(speaking)보다 먼저 보낸다.
@@ -835,6 +1141,15 @@ class SituationDetectedData(Contract):
     details: Dict[str, Any] = Field(default_factory=dict)  # TBD(0일차): C(M5)가 확정
 
 
+class ModeChangedData(Contract):
+    """세션 모드가 바뀜(1.4). 말·버튼 어느 쪽으로 바꿔도 온다."""
+
+    session: SessionState = Field(description="mode_version 포함. 가진 mode_version보다 낮으면 버린다.")
+    previous_mode: Mode
+    announce: Optional[TurnReply] = Field(
+        default=None, description="사용자 턴 없이 읽어 주는 한 줄(예: mode_switch 질문). pending_question이 실릴 수 있다.")
+
+
 class TurnStateEvent(WsEnvelope):
     type: Literal["turn.state"]
     data: TurnStateData
@@ -880,15 +1195,20 @@ class VehicleStateEvent(WsEnvelope):
     data: VehicleState
 
 
+class ModeChangedEvent(WsEnvelope):
+    type: Literal["mode.changed"]
+    data: ModeChangedData
+
+
 WsEvent = Annotated[
     Union[
         TurnStateEvent, ContentJobEvent, CandidatesReadyEvent, ItineraryUpdatedEvent,
         ProposalOpenEvent, ProposalResolvedEvent, ConditionUpdatedEvent,
-        SituationDetectedEvent, VehicleStateEvent,
+        SituationDetectedEvent, VehicleStateEvent, ModeChangedEvent,
     ],
     Field(discriminator="type"),
 ]
-"""검증·스키마 생성은 TypeAdapter(WsEvent)로 한다."""
+"""검증·스키마 생성은 TypeAdapter(WsEvent)로 한다. 화면 규칙: 모르는 type의 이벤트는 무시한다(1.4에서 mode.changed가 늘었다)."""
 
 
 __all__ = [name for name in dir() if not name.startswith("_")]
