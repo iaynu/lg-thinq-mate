@@ -1,5 +1,5 @@
-"""understand(text, ctx) -> Intent. 고정 문구 규칙 → 짧은 답 조합(nlu/replies.py) → 시각 규칙(nlu/times.py)
-→ LLM 해석(nlu/llm.py).
+"""understand(text, ctx) -> Intent. 고정 문구 규칙 → 짧은 답 조합(nlu/replies.py) → 처음 코스로 되돌리기(nlu/reverts.py)
+→ 시각 규칙(nlu/times.py) → LLM 해석(nlu/llm.py).
 
 규칙은 정규화한 발화 전체가 목록의 문구와 같을 때만 맞는다. 남는 말이 있으면 규칙이 아니다.
 규칙이 맞으면 confidence=1.0, source="rule". 시각은 발화에 있는 것만 "HH:MM"으로 바꿔 적는다.
@@ -11,6 +11,7 @@ from nlu import rules
 from nlu.llm import understand_llm
 from nlu.normalize import variants
 from nlu.replies import is_question, reply_kind
+from nlu.reverts import reverts_to_first
 from nlu.times import spoken_times, understand_time
 from schemas import Intent, IntentType, PendingQuestion, UnderstandContext
 
@@ -90,5 +91,7 @@ async def understand(text: str, ctx: UnderstandContext) -> Intent:
                                                     ctx.open_proposals)
     if intent is not None:
         return intent
+    if reverts_to_first(text):
+        return _rule(IntentType.REVERT, {"which": "first"})
     times = spoken_times(text, ctx.trip_id)
     return understand_time(text, ctx, times) or await understand_llm(text, ctx, times)

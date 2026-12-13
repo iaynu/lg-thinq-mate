@@ -261,11 +261,12 @@ def test_instructions_inside_the_utterance_have_no_effect(monkeypatch, answer):
 def test_request_body(monkeypatch):
     sent = fake(monkeypatch, out("recommend"))
     run("공원 쪽으로 추천해 줘", ctx(candidates=2, conditions=[
-        ("place_type", "전시"), ("origin", {"lat": 1.0, "lng": 2.0}), ("destination", {"name": "비밀 장소"})]))
+        ("place_type", ["전시", "공원"]), ("origin", {"lat": 1.0, "lng": 2.0}), ("destination", {"name": "비밀 장소"}),
+        ("walking", [{"lat": 1.0}])]))
     body = sent[0]
     assert body["model"] == openai_client.DEFAULT_MODEL and body["store"] is False
     data = body["input"][1]["content"]
-    assert json.loads(data)["conditions"] == [{"key": "place_type", "value": "전시"}]
+    assert json.loads(data)["conditions"] == [{"key": "place_type", "value": ["전시", "공원"]}]
     for hidden in ("session-secret", "trip-secret", "cand-", "lat", "비밀 장소"):
         assert hidden not in data
 
@@ -439,7 +440,9 @@ def server(monkeypatch):
                         lambda _host, timeout, context: http.client.HTTPConnection(
                             "127.0.0.1", httpd.server_port, timeout=timeout))
     monkeypatch.setattr(openai_client, "_post", REAL_POST)
+    openai_client.close_idle()
     yield state
+    openai_client.close_idle()
     httpd.shutdown()
     httpd.server_close()
 
