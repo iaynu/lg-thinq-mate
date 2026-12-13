@@ -70,6 +70,7 @@ from schemas import (
     TurnReply,
     UnderstandContext,
 )
+from travel.taste import MOODS
 
 log = logging.getLogger(__name__)
 
@@ -343,13 +344,23 @@ def changed_keys(sets: Sequence[TripConditionInput], removes: Sequence[str]) -> 
     return sorted({c.key for c in sets} | set(removes))
 
 
+def _check_mood(sets: Sequence[TripConditionInput], origin: Optional[str]) -> None:
+    """mood는 닫힌 목록(travel/taste.MOODS)만 받는다. 값 없이 "상관없음"(stated_unlimited)은 된다."""
+    for c in sets:
+        if c.key != "mood" or (c.value is None and c.stated_unlimited):
+            continue
+        if not isinstance(c.value, str) or c.value not in MOODS:
+            raise ApiError(ErrorCode.VALIDATION_ERROR, "mood는 {} 중 하나여야 합니다".format(", ".join(MOODS)), origin)
+
+
 def apply_patch(ledger: ConditionLedger, sets: Sequence[TripConditionInput], removes: Sequence[str],
-                now: datetime) -> ConditionLedger:
+                now: datetime, origin: Optional[str] = None) -> ConditionLedger:
     """조건 변경을 적용한 다음 원장(순수 함수). 입력을 바꾸지 않고, 같은 입력이면 같은 결과를 낸다.
 
     set·remove한 키는 지우고 set한 조건을 version = ledger.version + 1, updated_at = now로 뒤에 붙인다.
     버전 검사·저장·이벤트는 하지 않는다(_op_patch_conditions·TurnOps.patch_conditions 몫).
     """
+    _check_mood(sets, origin)  # REST와 말이 모두 여기를 지난다
     version = ledger.version + 1
     changed = set(changed_keys(sets, removes))
     kept = [c.model_copy(deep=True) for c in ledger.conditions if c.key not in changed]
@@ -392,7 +403,7 @@ def _op_patch_conditions(w: Work, trip_id: str, base_version: int, sets: Sequenc
     sets, removes = effective_change(record.ledger, sets, removes)
     if not sets and not removes:
         return record.ledger  # 바뀌는 것이 없다: 버전·변경안·후보 목록·이벤트 모두 그대로(음성 경로와 같은 기준)
-    ledger = apply_patch(record.ledger, sets, removes, clock.now())
+    ledger = apply_patch(record.ledger, sets, removes, clock.now(), origin)
     return _store_ledger(w, record, ledger, changed_keys(sets, removes), origin)
 
 

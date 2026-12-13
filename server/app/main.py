@@ -76,6 +76,7 @@ from schemas import (
     TurnReply,
     TurnResult,
 )
+from travel.providers import check_fixture
 
 def cors_origins() -> List[str]:
     """CORS_ALLOW_ORIGINS(쉼표로 구분한 출처)에 적은 출처를 localhost 외에 더 허용한다. 비우면 localhost만."""
@@ -84,6 +85,7 @@ def cors_origins() -> List[str]:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    check_fixture()  # 지역 파일(TRAVEL_FIXTURE)이 잘못됐으면 여기서 시작에 실패한다
     yield
     # 서버 종료 때 엔진 전용 스레드 풀을 정리한다(줄 선 계산은 취소, 도는 스레드는 기다리지 않는다).
     shutdown_engine_pool()

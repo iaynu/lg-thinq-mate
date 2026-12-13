@@ -1,4 +1,6 @@
-"""고정 데이터(fixture) 공급자. 이 저장소의 travel/fixtures/yangpyeong.json은 팀이 만든 가상 데이터다. 키 없이 M4·M5를 단독 테스트할 때 쓴다(실제 응답 녹화로 교체 예정).
+"""고정 데이터(fixture) 공급자. 이 저장소의 travel/fixtures/yangpyeong.json은 팀이 만든 가상 데이터다.
+환경변수 TRAVEL_FIXTURE로 같은 폴더의 다른 지역 파일을 고른다(파일에 필요한 칸은 REQUIRED_KEYS).
+ 키 없이 M4·M5를 단독 테스트할 때 쓴다(실제 응답 녹화로 교체 예정).
 
 장애 주입: fail={"search": "timeout", "route": "quota", "weather": "network"} 처럼 종류를 지정하면
 해당 호출이 ProviderError를 올린다.
@@ -6,8 +8,9 @@
 from __future__ import annotations
 
 import json
+import os
 from math import ceil
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 from math import cos, pi, radians, sin
@@ -21,17 +24,70 @@ from .interface import Area, PlaceHit, PreloadedPlace, ProviderError, RouteCell,
 ON_ROAD_M = 15   # GPS 점을 도로 좌표선에 맞출 때 허용하는 거리
 
 FIXTURE_DIR = Path(__file__).resolve().parents[1] / "fixtures"
+FIXTURE_ENV = "TRAVEL_FIXTURE"
+DEFAULT_FIXTURE = "yangpyeong.json"
+# day: 영업시간·예보가 적힌 날, home: points의 키, destinations: 이름 → points의 키, saved: 찜한 place_id
+REQUIRED_KEYS = ("recorded_at", "day", "home", "destinations", "saved", "points", "places", "legs", "weather",
+                 "preloaded")
+
+
+class FixtureError(ValueError):
+    """지역 파일을 쓸 수 없다. 메시지에 파일 이름과 잘못된 곳이 있다."""
+
+
+def fixture_name() -> str:
+    return os.environ.get(FIXTURE_ENV, "").strip() or DEFAULT_FIXTURE
+
+
+def load_fixture(name: str) -> dict:
+    """FIXTURE_DIR 안의 파일 하나를 읽고 필요한 칸과 서로 가리키는 키를 확인한다. 경로는 받지 않는다."""
+    if any(x in name for x in "/\\:") or name.startswith(".") or not name.endswith(".json"):
+        raise FixtureError("{}에는 travel/fixtures 안의 .json 파일 이름만 쓸 수 있습니다: {}".format(FIXTURE_ENV, name))
+    path = FIXTURE_DIR / name
+    if not path.is_file():
+        found = ", ".join(sorted(p.name for p in FIXTURE_DIR.glob("*.json")))
+        raise FixtureError("지역 파일이 없습니다: {} (있는 파일: {})".format(name, found or "없음"))
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        raise FixtureError("지역 파일 {}을 읽을 수 없습니다(UTF-8 JSON이어야 합니다): {}".format(name, exc)) from exc
+    missing = [k for k in REQUIRED_KEYS if not isinstance(data, dict) or k not in data]
+    if missing:
+        raise FixtureError("지역 파일 {}에 빠진 칸: {}".format(name, ", ".join(missing)))
+    try:
+        date.fromisoformat(data["day"])
+        points, places = data["points"], {p["place_id"] for p in data["places"]}
+        unknown = ["points." + str(k) for k in [data["home"], *data["destinations"].values()] if k not in points]
+        unknown += ["places의 " + str(i) for i in data["saved"] if i not in places]
+        unknown += ["legs.{}의 s·m".format(k) for k, v in data["legs"].items() if not {"s", "m"} <= set(v)]
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise FixtureError("지역 파일 {}의 값이 잘못됐습니다: {!r}".format(name, exc)) from exc
+    if unknown:
+        raise FixtureError("지역 파일 {}에 빠진 칸: {}".format(name, ", ".join(unknown)))
+    return data
+
+
+def check_fixture() -> None:
+    """서버 시작 때 고른 지역 파일을 끝까지 읽어 본다. 못 쓰면 FixtureError."""
+    FixtureProviders(fixture_name())
 
 
 class FixtureProviders:
-    def __init__(self, name: str = "yangpyeong.json", fail: dict[str, str] | None = None):
-        data = json.loads((FIXTURE_DIR / name).read_text(encoding="utf-8"))
-        self.recorded_at = datetime.fromisoformat(data["recorded_at"])
-        self.points = {k: GeoPoint(**v) for k, v in data["points"].items()}
-        self.places = [PlaceInfo(**p) for p in data["places"]]
+    def __init__(self, name: str = DEFAULT_FIXTURE, fail: dict[str, str] | None = None):
+        data = load_fixture(name)
+        try:  # pydantic ValidationError는 ValueError다. 어느 칸이 빠졌는지 메시지에 있다
+            self.recorded_at = datetime.fromisoformat(data["recorded_at"])
+            self.points = {k: GeoPoint(**v) for k, v in data["points"].items()}
+            self.places = [PlaceInfo(**p) for p in data["places"]]
+            self._weather = [WeatherSlot(**w) for w in data["weather"]]
+            self._preloaded = [PreloadedPlace(**p) for p in data["preloaded"]]
+        except (TypeError, ValueError) as exc:
+            raise FixtureError("지역 파일 {}의 값이 잘못됐습니다: {}".format(name, exc)) from exc
+        self.day = date.fromisoformat(data["day"])
+        self.home: str = data["home"]
+        self.destinations: dict[str, str] = data["destinations"]
+        self.saved: list[str] = data["saved"]
         self._legs = data["legs"]
-        self._weather = [WeatherSlot(**w) for w in data["weather"]]
-        self._preloaded = [PreloadedPlace(**p) for p in data["preloaded"]]
         self._fail = fail or {}
         self._enroute: dict[tuple[float, float], tuple[str, str, float]] = {}
         # 도로 좌표선: 녹화본에 roads가 있으면 실제 도로(record_roads로 녹화), 없으면 구간 거리·시간에 맞춘 합성 좌표선
