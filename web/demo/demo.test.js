@@ -407,3 +407,49 @@ test("승인도 거절도 아닌 이벤트는 탭과 안내를 바꾸지 않는�
   }
   assert.deepStrictEqual(ui, onSituation());
 });
+
+const listed = (list_version) => ({ list_version, condition_version: 1, candidates: [] });
+const withList = () => {
+  const state = onTrip();
+  L.applyLedger(state, { trip_id: "t1", version: 1, conditions: [] });
+  L.noteRequest(state, "r1");
+  L.applyCandidates(state, listed(1), "r1");
+  return state;
+};
+const situation = (trip_id = "t1") => ({ type: "situation.detected", data: { trip_id, itinerary_version: 1 } });
+
+test("상황 뒤: 그 전에 받은 목록은 옛 것이고, 다시 받으면 정상이다", () => {
+  const state = withList();
+  assert.strictEqual(L.listIsCurrent(state), true);
+  L.applyEvent(state, situation("other"));
+  assert.strictEqual(L.listIsCurrent(state), true);
+  L.applyEvent(state, situation());
+  assert.strictEqual(L.listIsCurrent(state), false);
+  assert.strictEqual(L.listBeforeSituation(state), true);
+  L.noteRequest(state, "r2");
+  L.applyCandidates(state, listed(2), "r2");
+  assert.strictEqual(L.listIsCurrent(state), true);
+});
+
+test("상황 전에 보낸 추천 요청의 답은 늦게 와도, 같은 요청으로 다시 받아도 옛 것이다", () => {
+  const state = withList();
+  L.noteRequest(state, "rest");
+  L.noteRequest(state, "voice");
+  L.markSituation(state);
+  L.applyCandidates(state, listed(2), "rest");
+  assert.strictEqual(L.listIsCurrent(state), false);
+  L.applyEvent(state, { type: "candidates.ready", request_id: "voice", data: { trip_id: "t1", ...listed(3) } });
+  assert.strictEqual(L.listIsCurrent(state), false);
+  L.noteRequest(state, "rest"); // 답을 못 받아 다시 보냄
+  L.applyCandidates(state, listed(3), "rest");
+  assert.strictEqual(L.listIsCurrent(state), false);
+});
+
+test("실패한 주입: 값을 틀린 거절 말고는 상황이 들어왔을 수 있다고 본다", () => {
+  for (const code of ["VALIDATION_ERROR", "NOT_FOUND", "INVALID_STATE"]) {
+    assert.strictEqual(L.situationMayHaveApplied(code), false);
+  }
+  for (const code of ["PROVIDER_UNAVAILABLE", "INTERNAL", "NETWORK", "TIMEOUT"]) {
+    assert.strictEqual(L.situationMayHaveApplied(code), true);
+  }
+});
