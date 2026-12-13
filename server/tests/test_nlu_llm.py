@@ -24,6 +24,8 @@ I = s.IntentType
 KEY = "test-key-not-real"
 KST = timezone(timedelta(hours=9))
 ALL_SLOTS = tuple(llm._Slots.model_fields)
+# LLM까지 가는 추천 요청. ASK는 규칙이 처리한다(tests/test_nlu_recommend.py)
+ASK = "어디 갈지 골라 줘"
 REAL_POST = openai_client._post
 
 
@@ -88,7 +90,7 @@ def is_fallback(intent):
 
 
 @pytest.mark.parametrize("text,answer,slots", [
-    ("추천해 줘", out("recommend"), {}),
+    (ASK, out("recommend"), {}),
     ("주차 되는 전시 추천해 줘", out("recommend", conditions=[cond("parking", True), cond("place_type", "전시")]),
      {"conditions": [{"key": "parking", "value": True}, {"key": "place_type", "value": "전시"}]}),
     ("전시 말고 공원으로", out("set_condition", conditions=[cond("place_type", "공원")]),
@@ -186,9 +188,9 @@ def test_start_travel_slots_must_be_spoken(monkeypatch, answer):
 
 def test_llm_is_told_whether_a_trip_is_running(monkeypatch):
     sent = fake(monkeypatch, out("recommend"))
-    run("추천해 줘", ctx())
-    run("추천해 줘", ctx().model_copy(update={"trip_id": None}))
-    run("추천해 줘", ctx().model_copy(update={"mode": "daily"}))
+    run(ASK, ctx())
+    run(ASK, ctx().model_copy(update={"trip_id": None}))
+    run(ASK, ctx().model_copy(update={"mode": "daily"}))
     assert [json.loads(b["input"][1]["content"])["traveling"] for b in sent] == [True, False, False]
 
 
@@ -276,7 +278,7 @@ def test_reasoning_is_off_only_for_the_default_model(monkeypatch):
     for name in (None, "", openai_client.DEFAULT_MODEL, "other-model"):
         if name is not None:
             monkeypatch.setenv(openai_client.MODEL_ENV, name)
-        run("추천해 줘")
+        run(ASK)
     assert [(body["model"], body.get("reasoning")) for body in sent] == [
         ("gpt-6-luna", {"effort": "none"})] * 3 + [("other-model", None)]
     assert "reasoning" not in sent[3]
@@ -308,12 +310,12 @@ def test_without_key_nothing_is_called(monkeypatch, value):
         monkeypatch.setenv(openai_client.KEY_ENV, value)
     calls = []
     monkeypatch.setattr(openai_client, "_post", lambda *a: calls.append(a))
-    assert is_fallback(run("추천해 줘")) and calls == []
+    assert is_fallback(run(ASK)) and calls == []
 
 
 def test_too_long_utterance_is_not_sent(monkeypatch):
     sent = fake(monkeypatch, out("recommend"))
-    assert is_fallback(run("추천해 줘 " * 100)) and sent == []
+    assert is_fallback(run((ASK + " ") * 100)) and sent == []
 
 
 @pytest.mark.parametrize("answer", [
@@ -331,7 +333,7 @@ def test_too_long_utterance_is_not_sent(monkeypatch):
 ])
 def test_bad_answers_fall_back(monkeypatch, answer):
     fake(monkeypatch, answer)
-    assert is_fallback(run("추천해 줘", ctx(candidates=3)))
+    assert is_fallback(run(ASK, ctx(candidates=3)))
 
 
 @pytest.mark.parametrize("raw", [
@@ -343,7 +345,7 @@ def test_bad_answers_fall_back(monkeypatch, answer):
 ])
 def test_bad_envelopes_fall_back(monkeypatch, raw):
     monkeypatch.setattr(openai_client, "_post", lambda *a: raw)
-    assert is_fallback(run("추천해 줘"))
+    assert is_fallback(run(ASK))
 
 
 @pytest.mark.parametrize("error", [
@@ -355,8 +357,8 @@ def test_errors_fall_back_and_log_no_secrets(monkeypatch, caplog, error):
 
     monkeypatch.setattr(openai_client, "_post", broken)
     with caplog.at_level(logging.DEBUG):
-        assert is_fallback(run("추천해 줘"))
-    assert KEY not in caplog.text and "추천해" not in caplog.text
+        assert is_fallback(run(ASK))
+    assert KEY not in caplog.text and "골라" not in caplog.text
 
 
 def test_timeout_is_shorter_than_the_pipeline_limit():
@@ -375,7 +377,7 @@ def test_timeout_falls_back_without_blocking_the_loop(monkeypatch):
 
     async def scenario():
         ticks = 0
-        task = asyncio.ensure_future(understand("추천해 줘", ctx()))
+        task = asyncio.ensure_future(understand(ASK, ctx()))
         while not task.done():
             await asyncio.sleep(0.01)
             ticks += 1
@@ -401,7 +403,7 @@ def test_cancellation_is_passed_on(monkeypatch):
     monkeypatch.setattr(openai_client, "_post", slow)
 
     async def scenario():
-        task = asyncio.ensure_future(understand("추천해 줘", ctx()))
+        task = asyncio.ensure_future(understand(ASK, ctx()))
         while not entered.is_set():
             await asyncio.sleep(0.01)
         task.cancel()
@@ -458,16 +460,16 @@ def send(handler, status, body, **headers):
 
 def test_http_round_trip(server):
     server["reply"] = lambda h: send(h, 200, envelope(json.dumps(out("recommend"))))
-    assert run("추천해 줘").type == I.RECOMMEND
+    assert run(ASK).type == I.RECOMMEND
     [(path, authorization, body)] = server["requests"]
     assert path == "/v1/responses" and authorization == "Bearer " + KEY
-    assert json.loads(body["input"][1]["content"])["utterance"] == "추천해 줘"
+    assert json.loads(body["input"][1]["content"])["utterance"] == ASK
 
 
 @pytest.mark.parametrize("status", [302, 401, 429, 500])
 def test_http_errors_fall_back_once(server, status):
     server["reply"] = lambda h: send(h, status, b"{}", Location="http://127.0.0.1:1/")
-    assert is_fallback(run("추천해 줘")) and len(server["requests"]) == 1  # 다시 부르거나 따라가지 않는다
+    assert is_fallback(run(ASK)) and len(server["requests"]) == 1  # 다시 부르거나 따라가지 않는다
 
 
 def test_dripping_response_stops_at_the_deadline(server):
@@ -504,7 +506,7 @@ def test_pipeline_recommends(monkeypatch):
     fake(monkeypatch, out("recommend"))
     core, trip = fresh_core()
     before = core.store.get_trip(trip.id).trip.list_version or 0
-    reply, metric = say(core, "t1", "추천해 줘")
+    reply, metric = say(core, "t1", ASK)
     assert reply.template_id == REC_MANY
     assert (core.store.get_trip(trip.id).trip.list_version or 0) == before + 1
     assert (metric["intent_type"], metric["understand_source"], metric["outcome"]) == ("recommend", "llm", "spoken")
@@ -531,14 +533,14 @@ def test_candidate_places_are_never_sent(monkeypatch):
     monkeypatch.setattr(pipeline, "m4_recommend", recommend)
     sent = fake(monkeypatch, out("recommend"))
     core, trip = fresh_core()
-    say(core, "t1", "추천해 줘")
+    say(core, "t1", ASK)
     stored = core.store.get_trip(trip.id).candidates
     assert stored and all(c.place.name == "비밀식당" for c in stored)
     say(core, "t2", "다시 추천해 줘")
 
     pending = s.PendingQuestion(question_id="q", kind="destination_choice", options=["비밀식당"], target_id="kakao:990",
                                 choices=[s.QuestionChoice(value="kakao:990", label="비밀식당")])
-    run("추천해 줘", ctx(pending=pending))
+    run(ASK, ctx(pending=pending))
 
     data = [json.loads(body["input"][1]["content"]) for body in sent]
     assert [d["candidate_count"] for d in data] == [len(stored), len(stored), 0]
