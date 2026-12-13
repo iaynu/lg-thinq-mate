@@ -180,8 +180,9 @@ def route(intent: Intent, ctx: TurnContext) -> Plan:
     """순수 함수. 상태를 읽거나 바꾸지 않는다(바꾸는 일은 Plan.apply가 commit_turn 안에서 한다)."""
     if ctx.dropped_question == "proposal_closed" and _answers_question(intent):
         # 질문의 변경안이 그사이 닫혔다: "모르겠어요"가 아니라 닫힌 까닭에 맞게 말한다(질문은 지운다).
-        # 조건 변경으로 stale이면 "조건이 바뀌어 그 안은 닫았어요", 화면 등에서 처리됐으면 "이미 처리됐어요".
-        template_id = STALE_CLOSED if ctx.dropped_proposal_status == "stale" else ALREADY_DONE
+        # 조건 변경으로 닫혔으면(까닭은 turn_context가 버전으로 판정) "조건이 바뀌어 그 안은 닫았어요",
+        # 그 밖(다른 변경안 승인으로 stale, 화면에서 결정 등)은 "이미 처리됐어요".
+        template_id = STALE_CLOSED if ctx.dropped_reason == "conditions_changed" else ALREADY_DONE
         return Plan(template_id, pending_question=None, outcome="refused",
                     spoken_error=ErrorCode.PROPOSAL_NOT_OPEN.value)
     if intent.type == IntentType.UNKNOWN or intent.needs_clarification:

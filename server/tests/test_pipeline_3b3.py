@@ -301,6 +301,37 @@ def test_answer_to_question_already_decided_elsewhere_keeps_old_sentence():
     assert reply.template_id == ALREADY_DONE and reply.pending_question is None
 
 
+def test_answer_to_question_closed_by_other_proposal_approval():
+    """변경안 2개 → 첫째 안의 승인을 물음 → 화면에서 둘째 안 승인 → 첫째 안 stale(조건 버전은 그대로).
+    이때 "응"은 조건 변경 문장이 아니라 "그 변경안은 이미 처리됐어요."이고 승인 질문은 싣지 않는다."""
+    core, trip = fresh_core()
+    first, second = plan(core, trip, "plan-1"), plan(core, trip, "plan-2")
+    ask(core, first.id)
+    fp = core_module.fingerprint("decide", {"p": second.id})
+    core.decide(second.id, "touch-2", 0, "approve", "touch", fp)
+    assert core.store.get_proposal(first.id).status == "stale"
+    assert core.store.get_proposal(first.id).condition_version == core.get_ledger(trip.id).version
+    ctx = core.turn_context(new_turn(core))
+    assert ctx.dropped_question == "proposal_closed" and ctx.dropped_reason is None
+    _, reply = say(core, yes(first.id), observed=s.Observed(proposal_id=first.id))
+    assert reply.template_id == ALREADY_DONE and reply.text == "그 변경안은 이미 처리됐어요."
+    assert reply.pending_question is None
+    assert core.turn_context(new_turn(core)).pending_question is None
+
+
+def test_closed_reason_is_conditions_changed_only_when_versions_differ():
+    """조건 변경으로 stale이 되면 까닭은 conditions_changed(변경안의 조건 버전 ≠ 지금 원장 버전)."""
+    core, trip = fresh_core()
+    proposal = plan(core, trip, "plan-1")
+    ask(core, proposal.id)
+    core.patch_conditions(trip.id, s.ConditionPatch(request_id="p", base_version=1, set=[condition("x")]))
+    assert core.store.get_proposal(proposal.id).condition_version != core.get_ledger(trip.id).version
+    ctx = core.turn_context(new_turn(core))
+    assert ctx.dropped_question == "proposal_closed" and ctx.dropped_reason == "conditions_changed"
+    _, reply = say(core, yes(proposal.id), observed=s.Observed(proposal_id=proposal.id))
+    assert reply.template_id == STALE_CLOSED and reply.pending_question is None
+
+
 # === 3. 외부 모듈 오류 문장 =========================================================
 
 REASONS = [

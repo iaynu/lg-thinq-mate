@@ -572,6 +572,18 @@ def _valid_question(w: "Work", last: Optional[TurnRecord], trip: Optional[TripRe
     return question, None, interrupted
 
 
+def _closed_reason(w: "Work", proposal_id: Optional[str]) -> Optional[str]:
+    """닫힌 변경안의 까닭. stale은 조건 변경(_store_ledger)과 다른 변경안 승인(_close_open_proposals keep=)에서
+    모두 생기므로, 변경안의 condition_version이 그 여행의 지금 조건 원장 버전과 다를 때만 조건 변경으로 본다."""
+    proposal = w.proposal(proposal_id) if proposal_id else None
+    if proposal is None or proposal.status != "stale":
+        return None
+    record = w.trip(proposal.trip_id)
+    if record is not None and proposal.condition_version != record.ledger.version:
+        return "conditions_changed"
+    return None
+
+
 @dataclass(frozen=True)
 class TurnContext:
     """대화 파이프라인이 턴 처리를 시작할 때 한 번의 잠금으로 읽는 값(core.turn_context).
@@ -593,9 +605,10 @@ class TurnContext:
     now: Optional[datetime] = None          # turn_context가 잠금 안에서 한 번 읽은 clock.now(). 조건의 updated_at
     list_condition_version: Optional[int] = None  # 지금 후보 목록을 계산한 조건 원장 버전(목록이 없으면 None)
     itinerary_version: int = 0              # 확정 일정 버전(0이면 확정본 없음)
-    # 직전 질문을 proposal_closed로 버렸을 때 그 변경안의 상태(stale·approved·rejected·cancelled).
-    # stale이면 "조건이 바뀌어 그 안은 닫았어요"로 답한다.
-    dropped_proposal_status: Optional[str] = None
+    # 직전 질문을 proposal_closed로 버렸을 때 닫힌 까닭. "conditions_changed"면 그 변경안이 stale이고
+    # 변경안의 condition_version이 지금 조건 원장 버전과 다르다(조건 변경으로 닫힘). 그 밖(다른 변경안 승인으로
+    # stale, 화면에서 결정, 여행 종료)은 None. 까닭은 상태가 아니라 버전으로 판정한다.
+    dropped_reason: Optional[str] = None
 
     def understand_context(self) -> UnderstandContext:
         """M2 understand()에 넘기는 읽기 전용 스냅샷."""
@@ -889,10 +902,8 @@ class Core:
             applied = [r for r in w.turns_for_session(session_id) if r.applied_seq is not None]
             last = max(applied, key=lambda r: r.applied_seq, default=None)
             pending, dropped, interrupted = _valid_question(w, last, trip, record.barge_in)
-            dropped_status = None
-            if dropped == "proposal_closed":
-                asked = w.proposal(last.reply.pending_question.proposal_id)
-                dropped_status = asked.status if asked else None
+            dropped_reason = _closed_reason(w, last.reply.pending_question.proposal_id) \
+                if dropped == "proposal_closed" else None
             return TurnContext(
                 turn=record.turn, observed=record.observed, barge_in=record.barge_in,
                 t_utterance_end=record.t_utterance_end, accepted_at=record.accepted_at,
@@ -902,7 +913,7 @@ class Core:
                 now=clock.now(),
                 list_condition_version=trip.candidates_condition_version if trip else None,
                 itinerary_version=trip.trip.itinerary_version if trip else 0,
-                dropped_proposal_status=dropped_status,
+                dropped_reason=dropped_reason,
             )
 
     def snapshot(self, trip_id: str) -> Basis:
