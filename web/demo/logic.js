@@ -78,6 +78,66 @@
     })).then(function (left) { return left.filter(Boolean); });
   }
 
+  var SITUATION_LABEL = { rain: "비", delay: "지연", rest: "휴식" };
+  var RAIN_PROB = 90;
+  // 귀가 시각을 넘기는 폭. 너무 크면 방문을 빼도 맞출 수 없어 서버가 낼 변경안이 없다.
+  var DELAY_OVER_MINUTES = 30;
+
+  /** 상황 값의 기본값. 확정 코스가 있으면 그 시각에 맞춘다: 비는 코스 시간대(시 단위),
+   *  지연은 귀가 시각("HH:MM", 없으면 30분)을 30분 넘기는 분. */
+  function situationDefaults(itinerary, returnBy) {
+    var values = { start: "10:00", end: "16:00", minutes: String(DELAY_OVER_MINUTES) };
+    var first = itinerary && itinerary.stops[0] ? clockText(itinerary.stops[0].arrive) : "";
+    var last = itinerary ? clockText(itinerary.return_eta) : "";
+    if (/^\d\d:/.test(first) && /^\d\d:/.test(last)) {
+      var end = Number(last.slice(0, 2)) + (last.slice(3) === "00" ? 0 : 1);
+      values.start = first.slice(0, 2) + ":00";
+      values.end = end > 23 ? "23:59" : String(end).padStart(2, "0") + ":00";
+      if (values.end <= values.start) values.end = "23:59";
+    }
+    var toMinutes = function (hhmm) { return Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3)); };
+    if (/^\d\d:\d\d$/.test(returnBy || "") && /^\d\d:/.test(last) && toMinutes(returnBy) >= toMinutes(last)) {
+      values.minutes = String(Math.min(1440, toMinutes(returnBy) - toMinutes(last) + DELAY_OVER_MINUTES));
+    }
+    return values;
+  }
+
+  /** 계약의 params. 서버가 받지 않을 값이면 null. */
+  function situationParams(kind, values) {
+    if (kind === "rest") return {};
+    if (kind === "delay") {
+      var minutes = Number(values.minutes);
+      return Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440 ? { minutes: minutes } : null;
+    }
+    var time = /^([01]\d|2[0-3]):[0-5]\d$/;
+    return time.test(values.start) && time.test(values.end) && values.start < values.end
+      ? { start: values.start, end: values.end, prob: RAIN_PROB } : null;
+  }
+
+  /** 버튼에 적는 글: 실제로 보내는 값. */
+  function situationButton(kind, params) {
+    if (!params) return SITUATION_LABEL[kind] + " (값 확인)";
+    if (kind === "rain") return "비 " + params.start + "~" + params.end + " · " + params.prob + "%";
+    if (kind === "delay") return "지연 " + params.minutes + "분";
+    return SITUATION_LABEL[kind];
+  }
+
+  /** 주입 응답(result)과 그 요청의 WS 이벤트로 실제 결과를 말한다. hadOpen: 누르기 전에 열린 변경안이 있었는가. */
+  function situationResult(result, events, hadOpen) {
+    var label = SITUATION_LABEL[result.kind] + " 상황";
+    if (result.replayed) return "이미 접수한 요청이에요. 코스 탭을 확인해 주세요.";
+    var types = events.filter(function (e) { return e.request_id === result.request_id; })
+      .map(function (e) { return e.type; });
+    if (types.indexOf("proposal.open") >= 0) {
+      return label + "에 맞춘 변경안이 왔어요. 승인하기 전에는 코스가 바뀌지 않아요.";
+    }
+    if (types.indexOf("situation.detected") < 0) {
+      return label + "이 이 여행에 적용됐다는 알림을 받지 못했어요. 변경안도 오지 않았어요.";
+    }
+    return hadOpen ? "이미 열린 변경안이 있어 새 변경안은 만들지 않았어요. 열린 안을 먼저 정해 주세요."
+      : label + "은 알렸지만 지금 코스에서 바꿀 안이 없어요.";
+  }
+
   var QUESTION_KINDS = [
     "approve_proposal", "more_candidates", "keep_attrs", "destination_choice", "memory_scope",
     "other", "place_confirm", "rating", "mode_switch", "destination", "condition_value",
@@ -253,6 +313,8 @@
   var api = {
     CONSENT_TEXT: CONSENT_TEXT, canSendWords: canSendWords,
     hasRecord: hasRecord, freshRecord: freshRecord, endTrips: endTrips,
+    situationDefaults: situationDefaults, situationParams: situationParams,
+    situationButton: situationButton, situationResult: situationResult,
     UNKNOWN_NAME: UNKNOWN_NAME, CHECK_STATE: CHECK_STATE, ORIGIN_LABEL: ORIGIN_LABEL,
     SOURCE_LABEL: SOURCE_LABEL, TRIGGER_LABEL: TRIGGER_LABEL, QUESTION_KINDS: QUESTION_KINDS,
     errorText: errorText, clockText: clockText, minutesText: minutesText,

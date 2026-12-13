@@ -189,3 +189,31 @@ test("새 참가자: 종료에 실패한 여행은 남기고, 서버에 없는 �
   assert.deepStrictEqual(left, ["down", "bad"]);
   assert.strictEqual(L.hasRecord({ state: L.emptyState(), log: [], unended: left }), true); // 다시 누를 수 있다
 });
+
+test("상황: 계약의 params를 만들고, 버튼에는 보내는 값을 적는다", () => {
+  const course = { stops: [{ arrive: "2026-12-19T10:55:00+09:00" }], return_eta: "2026-12-19T13:20:00+09:00" };
+  assert.deepStrictEqual(L.situationDefaults(course), { start: "10:00", end: "14:00", minutes: "30" });
+  assert.deepStrictEqual(L.situationDefaults(null, "18:00"), { start: "10:00", end: "16:00", minutes: "30" });
+  const values = L.situationDefaults(course, "18:00"); // 13:20 귀가 → 18:00까지 280분 + 30분
+  assert.deepStrictEqual(L.situationParams("rain", values), { start: "10:00", end: "14:00", prob: 90 });
+  assert.deepStrictEqual(L.situationParams("delay", values), { minutes: 310 });
+  assert.deepStrictEqual(L.situationParams("rest", values), {});
+  for (const minutes of ["", "0", "-5", "1.5", "1441", "abc"]) {
+    assert.strictEqual(L.situationParams("delay", { minutes }), null, minutes);
+  }
+  assert.strictEqual(L.situationParams("rain", { start: "14:00", end: "10:00" }), null);
+  assert.strictEqual(L.situationParams("rain", { start: "", end: "10:00" }), null);
+  assert.strictEqual(L.situationButton("delay", { minutes: 30 }), "지연 30분");
+  assert.strictEqual(L.situationButton("rain", L.situationParams("rain", values)), "비 10:00~14:00 · 90%");
+});
+
+test("상황: 이 요청의 이벤트로만 결과를 말한다", () => {
+  const result = { request_id: "r1", kind: "delay", replayed: false };
+  const event = (type, request_id = "r1") => ({ type, request_id });
+  const detected = event("situation.detected");
+  assert.match(L.situationResult(result, [detected, event("proposal.open")], false), /변경안이 왔어요/);
+  assert.match(L.situationResult(result, [detected], false), /바꿀 안이 없어요/);
+  assert.match(L.situationResult(result, [detected, event("proposal.open", "other")], true), /이미 열린 변경안/);
+  assert.match(L.situationResult(result, [], false), /알림을 받지 못했어요/);
+  assert.match(L.situationResult(Object.assign({}, result, { replayed: true }), [], false), /이미 접수한/);
+});

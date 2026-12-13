@@ -70,6 +70,7 @@
     conn: "connecting",
     drafts: {},
     injectNote: "",
+    events: null,                      // 상황을 넣는 동안 받은 WS 이벤트
   };
 
   var talk;
@@ -305,6 +306,7 @@
   }
 
   function decide(proposal, decision) {
+    ui.injectNote = "";
     act(function () {
       return mutate("POST", "/v1/proposals/" + encodeURIComponent(proposal.id) + "/decision", {
         base_version: state.itineraryVersion, decision: decision, input_mode: "touch",
@@ -350,11 +352,51 @@
     });
   }
 
-  function inject(kind, label) {
+  function situationValues() {
+    var returnBy = condition("return_by");
+    var values = L.situationDefaults(state.itinerary, returnBy && returnBy.value);
+    if (ui.drafts.rainStart !== undefined) values.start = ui.drafts.rainStart;
+    if (ui.drafts.rainEnd !== undefined) values.end = ui.drafts.rainEnd;
+    if (ui.drafts.delay !== undefined) values.minutes = ui.drafts.delay;
+    return values;
+  }
+
+  function situationLabel(kind) {
+    return L.situationButton(kind, L.situationParams(kind, situationValues()));
+  }
+
+  /** 이 요청의 변경안이 오면 바로, 아니면 잠깐 기다린 뒤 넘어간다(변경안이 없으면 이벤트가 더 오지 않는다). */
+  function awaitProposal(requestId) {
+    var until = Date.now() + 1500;
+    return new Promise(function (resolve) {
+      (function check() {
+        var came = ui.events.some(function (e) { return e.type === "proposal.open" && e.request_id === requestId; });
+        if (came || Date.now() >= until) resolve(); else setTimeout(check, 100);
+      })();
+    });
+  }
+
+  function inject(kind) {
+    var params = L.situationParams(kind, situationValues());
+    if (!params) {
+      banner(kind === "rain" ? "비 시간대를 시작이 끝보다 이르게 골라 주세요." : "지연은 1~1440 사이의 정수(분)로 적어 주세요.");
+      return;
+    }
+    if (ui.conn !== "open") { banner("서버와 연결이 끊겨 결과를 받을 수 없어요. 다시 연결한 뒤 눌러 주세요."); return; }
     act(function () {
-      return mutate("POST", "/v1/demo/inject", { kind: kind, simulated: true }).then(function () {
-        ui.injectNote = label + " 상황을 접수했어요. 지금 서버는 접수만 해서 변경안은 오지 않아요.";
-      });
+      var hadOpen = state.proposals.length > 0;
+      ui.events = [];
+      ui.injectNote = "";
+      return mutate("POST", "/v1/demo/inject", { kind: kind, params: params, simulated: true }).then(function (result) {
+        return awaitProposal(result.request_id).then(function () {
+          ui.injectNote = L.situationResult(result, ui.events, hadOpen);
+          say("system", ui.injectNote);
+        });
+      }, function (error) {
+        if (error.code !== "VALIDATION_ERROR" || !error.message) throw error;
+        ui.failed = true;
+        banner("서버가 상황을 받지 않았어요: " + error.message); // 여행이 여러 개일 때 등 까닭이 여러 가지다
+      }).finally(function () { ui.events = null; });
     });
   }
 
@@ -539,9 +581,23 @@
   }
 
   function viewSituation() {
+    var values = situationValues();
+    // 다시 그리면 누르는 중인 버튼이 바뀌므로 글자만 고친다.
+    function input(key, id, value, kind, attrs) {
+      return h("input", Object.assign({ id: id, value: value, oninput: function (e) {
+        ui.drafts[key] = e.target.value;
+        $("sit-" + kind).textContent = situationLabel(kind);
+      } }, attrs));
+    }
     return [
-      h("p", { class: "banner", "data-kind": "info" }, "시뮬레이션 버튼이에요. 지금 서버는 접수만 하고 변경안을 만들지 않아요."),
-      h("p", {}, "주행 중 생긴 일을 흉내 냅니다."),
+      h("p", { class: "banner", "data-kind": "info" }, "시뮬레이션이에요. 지금 코스가 조건을 어기게 될 때 서버가 변경안을 보내요."),
+      state.itineraryVersion ? null : h("p", { class: "note" }, "확정 코스가 없어 지금은 상황을 넣을 수 없어요."),
+      h("div", { class: "field" }, h("label", { for: "rain-start" }, "비 시작"),
+        input("rainStart", "rain-start", values.start, "rain", { type: "time" })),
+      h("div", { class: "field" }, h("label", { for: "rain-end" }, "비 끝"),
+        input("rainEnd", "rain-end", values.end, "rain", { type: "time" })),
+      h("div", { class: "field" }, h("label", { for: "delay-min" }, "지연(분)"),
+        input("delay", "delay-min", values.minutes, "delay", { type: "number", min: 1, max: 1440, step: 1 })),
       ui.injectNote ? h("p", { class: "keep", role: "status" }, ui.injectNote) : null,
     ];
   }
@@ -610,8 +666,10 @@
         ];
       } else if (ui.tab === "situation") {
         body = viewSituation();
-        foot = [["rain", "비"], ["delay", "지연"], ["rest", "휴식"]].map(function (k) {
-          return button(k[1], function () { inject(k[0], k[1]); });
+        foot = ["rain", "delay", "rest"].map(function (kind) {
+          var node = button(situationLabel(kind), function () { inject(kind); }, { disabled: !state.itineraryVersion });
+          node.id = "sit-" + kind;
+          return node;
         });
       } else {
         body = viewConditions();
@@ -811,6 +869,7 @@
       var event;
       try { event = JSON.parse(message.data); } catch (error) { return; }
       if (!event || !event.data) return;
+      if (ui.events) ui.events.push(event);
       if (event.type === "turn.state") {
         talk.turnState(event.data);
       } else if (L.applyEvent(state, event)) {
