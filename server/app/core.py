@@ -684,7 +684,7 @@ def _valid_question(w: "Work", last: Optional[TurnRecord], trip: Optional[TripRe
     if "list" in rules and (trip is None or last.asked_list_version != trip.trip.list_version):
         return None, "list_changed", False
     if "conditions" in rules and (trip is None or last.asked_condition_version != trip.ledger.version):
-        return None, "conditions_changed", False
+        return None, "condition_version_changed", False
     return question, None, interrupted
 
 
@@ -1092,7 +1092,8 @@ class Core:
             if reply.pending_question is None:
                 record.question_asked_at = None
             elif _same_question(reply.pending_question, carried):
-                record.question_asked_at = previous.question_asked_at                     if previous.question_asked_at is not None else previous.applied_at
+                first_asked = previous.question_asked_at
+                record.question_asked_at = first_asked if first_asked is not None else previous.applied_at
             else:
                 record.question_asked_at = record.applied_at
             w.put_turn(record)

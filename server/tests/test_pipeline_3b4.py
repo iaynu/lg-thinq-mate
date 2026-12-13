@@ -269,7 +269,7 @@ def test_destination_choice_dropped_when_conditions_change():
     destination_choice(core)
     change_conditions(core, trip)
     ctx = context(core)
-    assert ctx.pending_question is None and ctx.dropped_question == "conditions_changed"
+    assert ctx.pending_question is None and ctx.dropped_question == "condition_version_changed"
 
 
 def test_destination_choice_asked_by_condition_changing_turn_is_bound_to_new_version():
