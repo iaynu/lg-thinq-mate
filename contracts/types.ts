@@ -1,5 +1,5 @@
 // 자동 생성: server/ 에서 `python -m scripts.export_contracts`. 손으로 고치지 않는다.
-// contract_version: 1.3.0-draft
+// contract_version: 1.4.0-draft
 
 export interface BridgeErrorEvent {
   t_device: number;
@@ -8,6 +8,9 @@ export interface BridgeErrorEvent {
   error_code: string;
 }
 
+/** origin은 왜 추천했나, area는 어디에 있나, place.data_source는 정보가 어디서 왔나.
+ * 1.4의 새 칸(place, travel_min, detour_min, area)은 모두 선택 칸이다. 숫자는 M4만 채운다(통합 규칙 4).
+ * 개발 C의 진짜 추천이 붙으면 place를 필수로 올린다. */
 export interface Candidate {
   id: string;
   list_version: number;
@@ -17,6 +20,13 @@ export interface Candidate {
   similar_to?: string | null;
   checks: ConditionCheck[];
   taste: Taste;
+  place?: PlaceSummary | null;
+  /** 지금 위치에서 이곳까지 걸리는 분. M4가 채운다. */
+  travel_min?: number | null;
+  /** 이곳에 들르면 목적지 도착이 몇 분 늦어지나. 목적지가 없으면 비운다. M4가 채운다. */
+  detour_min?: number | null;
+  /** 어디에 있나. on_route=가는 길, near_destination=목적지 근처. TBD: 값 이름은 개발 C 확인. */
+  area?: "on_route" | "near_destination" | null;
 }
 
 export interface ChangeProposal {
@@ -94,6 +104,36 @@ export interface DemoInjectResult {
   replayed?: boolean;
 }
 
+/** 조건 원장 destination 키의 값. */
+export interface Destination {
+  place_id: string;
+  name: string;
+  /** 사용자가 말하거나 입력한 지역 말(예: "양평"). 검색에 쓴 그대로. */
+  search_area: string;
+  lat?: number | null;
+  lng?: number | null;
+}
+
+/** POST /v1/trips/{id}/destination 응답.
+ * set=1곳이라 저장함, choose=2~3곳이라 destination_choice 질문, not_found=0곳(원장 그대로). */
+export interface DestinationResult {
+  status: "set" | "choose" | "not_found";
+  ledger: ConditionLedger;
+  destination?: Destination | null;
+  question?: PendingQuestion | null;
+  replayed?: boolean;
+}
+
+/** POST /v1/trips/{id}/destination 본문. query(검색할 말)와 place_id(보기에서 고른 장소) 중 하나만 보낸다.
+ * set의 조건(예: arrive_by)은 목적지와 한 번의 원장 반영으로 저장한다. */
+export interface DestinationSet {
+  request_id: string;
+  base_version: number;
+  query?: string | null;
+  place_id?: string | null;
+  set?: TripConditionInput[];
+}
+
 /** POST /v1/metrics/device-logs 응답. */
 export interface DeviceLogAck {
   batch_id: string;
@@ -158,7 +198,7 @@ export interface Intent {
   source?: "rule" | "llm" | "fallback";
 }
 
-export type IntentType = "start_travel" | "recommend" | "set_condition" | "set_destination" | "set_margin" | "select_candidate" | "approve" | "reject" | "hold" | "revert" | "stop_suggestions" | "more_details" | "remember" | "forget" | "find_similar" | "request_rest" | "end_trip" | "unknown";
+export type IntentType = "start_travel" | "recommend" | "set_condition" | "set_destination" | "set_margin" | "select_candidate" | "approve" | "reject" | "hold" | "revert" | "stop_suggestions" | "more_details" | "remember" | "forget" | "find_similar" | "request_rest" | "end_trip" | "set_mode" | "ask_status" | "answer" | "unknown";
 
 export interface Itinerary {
   id: string;
@@ -246,22 +286,49 @@ export interface MetricsSummary {
   metrics?: Record<string, unknown>;
 }
 
+/** PUT /v1/sessions/{id}/mode 본문. request_id 멱등(같은 요청은 같은 결과를 replayed=true로). */
+export interface ModeChange {
+  request_id: string;
+  mode: "travel" | "care" | "daily";
+}
+
+/** PUT /v1/sessions/{id}/mode 응답. */
+export interface ModeChangeResult {
+  session: SessionState;
+  trip?: Trip | null;
+  /** travel에서 나갈 때 진행 중 여행이 있으면 mode_switch 질문(여행당 한 번). */
+  question?: PendingQuestion | null;
+  replayed?: boolean;
+}
+
 /** 턴을 보낼 때 사용자가 화면·음성으로 보고 들은 것. 승인과 번호 선택은 여기에 묶는다. */
 export interface Observed {
   proposal_id?: string | null;
   itinerary_version?: number | null;
   list_version?: number | null;
   condition_version?: number | null;
+  /** 화면에 보이던 질문의 question_id(1.4). 보기 버튼(TurnCreate.choice)은 반드시 넣는다. */
+  question_id?: string | null;
 }
 
-/** 시스템이 방금 물은 것. "응" 같은 긍정 답은 이 질문에 묶는다.
- * kind가 approve_proposal일 때만 긍정 답이 approve가 된다. */
+/** 시스템이 방금 물은 것. "응" 같은 짧은 답은 이 질문에 묶는다.
+ * kind가 approve_proposal일 때만 긍정 답이 approve가 된다. 그 밖의 질문에 대한 답은 answer 의도다
+ * (mode_switch면 answer{keep|end}, place_confirm이면 answer{yes|no}).
+ * 화면 규칙: 모르는 kind는 무시한다(1.4에서 종류가 늘었다).
+ * 1.4의 새 종류는 question_id에 대상까지 넣어 만든다(예: "mode_switch:<trip_id>"). */
 export interface PendingQuestion {
   question_id: string;
-  kind: "approve_proposal" | "more_candidates" | "keep_attrs" | "destination_choice" | "memory_scope" | "other";
+  /** 1.4에서 더한 종류: place_confirm(영상에서 찾은 장소 확인), rating(방문 평가), mode_switch(모드를 나갈 때 진행 중 여행을 둘지), destination(어디로 가는지), condition_value(조건 값, 어느 키인지는 condition_key). place_confirm·rating은 이름만 정했다. */
+  kind: "approve_proposal" | "more_candidates" | "keep_attrs" | "destination_choice" | "memory_scope" | "other" | "place_confirm" | "rating" | "mode_switch" | "destination" | "condition_value";
   options?: string[];
   /** kind가 approve_proposal일 때 이 질문이 묻는 변경안 ID. "응"이 어느 변경안에 대한 답인지 보여준다. */
   proposal_id?: string | null;
+  /** 보기. 보기 버튼은 TurnCreate.choice에 value를 넣어 터치 턴으로 보낸다. */
+  choices?: QuestionChoice[];
+  /** 질문 대상 ID(mode_switch면 여행 ID, place_confirm이면 장소 ID 등). */
+  target_id?: string | null;
+  /** kind가 condition_value일 때 묻는 조건 키(예: arrive_by, return_by). */
+  condition_key?: string | null;
 }
 
 /** POST /v1/places/{id}/confirm 본문. 응답은 ExtractedPlace. */
@@ -274,6 +341,17 @@ export interface PlaceConfirm {
 /** GET /v1/places 응답. TBD(0일차): 4-4 표에 없는 API. 찜 목록 화면(SCR-03)에 필요, B·UI-2 확인. */
 export interface PlaceList {
   places: ExtractedPlace[];
+}
+
+/** 후보 카드에 보일 장소 요약. 정보가 어디서 왔는지(data_source)와 기준일(as_of)을 카드에 보인다.
+ * 문장에서는 제공처·기준일을 말하지 않는다. 영상에서 온 곳(video)이 아니면 "영상에서 찾은 곳"이라고 하지 않는다. */
+export interface PlaceSummary {
+  name: string;
+  /** 정보 출처. video=영상 분석, team=팀이 미리 등록, kto=한국관광공사, kakao=카카오 장소 검색. */
+  data_source: "video" | "team" | "kto" | "kakao";
+  /** 정보 기준일. TBD: 관광공사 기준일 단위는 개발 B 확인. */
+  as_of?: string | null;
+  category?: string | null;
 }
 
 export interface ProposalDecision {
@@ -289,6 +367,12 @@ export interface ProposalDecision {
 export interface ProposalResult {
   proposal: ChangeProposal;
   replayed?: boolean;
+}
+
+/** 질문의 보기 하나. 음성 답은 answer{value}, 보기 버튼은 터치 턴의 choice로 같은 value를 보낸다. */
+export interface QuestionChoice {
+  value: string;
+  label: string;
 }
 
 export interface RecommendRequest {
@@ -316,6 +400,16 @@ export interface SavedContent {
   source_url?: string | null;
   title?: string | null;
   job: JobState;
+}
+
+/** GET /v1/sessions/{id} 응답. M6 세션 상태(Trip과 분리). */
+export interface SessionState {
+  session_id: string;
+  mode?: "travel" | "care" | "daily";
+  /** 모드가 바뀔 때마다 1씩 오른다. 가진 것보다 낮은 mode.changed는 버린다. */
+  mode_version: number;
+  active_trip_id?: string | null;
+  updated_at: string;
 }
 
 export interface SpeechStartEvent {
@@ -373,7 +467,7 @@ export interface TripCondition {
   scope: "trip" | "long_term";
   source: "utterance" | "touch" | "location" | "api" | "injected" | "profile";
   stated_unlimited?: boolean | null;
-  /** key == 'return_by'일 때만 사용. 기본 10분, 말로 변경 가능(C-2). */
+  /** key가 'return_by' 또는 'arrive_by'일 때만 사용. 기본 10분, 말로 변경 가능(C-2). */
   margin_min?: number | null;
   updated_at: string;
   version: number;
@@ -464,6 +558,8 @@ export interface TurnCreate {
   t_utterance_end?: string | null;
   observed?: Observed;
   barge_in: boolean;
+  /** 질문 보기 버튼으로 고른 값(PendingQuestion.choices[].value, 1.4). input_mode가 touch이고 observed.question_id가 있을 때만 넣을 수 있다. 서버는 M2를 거치지 않고 answer 의도로 처리한다. */
+  choice?: string | null;
 }
 
 /** 응답 문장. 숫자는 M4·M5가 만든 값을 values로 받아 끼우기만 한다(통합 규칙 4). */

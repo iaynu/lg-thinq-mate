@@ -34,6 +34,9 @@ from schemas import (
     DecisionResult,
     DemoInject,
     DemoInjectResult,
+    Destination,
+    DestinationResult,
+    DestinationSet,
     DeviceLogAck,
     DeviceLogBatch,
     ErrorCode,
@@ -50,6 +53,8 @@ from schemas import (
     MemoryUpdate,
     MetricEventList,
     MetricsSummary,
+    ModeChange,
+    ModeChangeResult,
     PlaceConfirm,
     PlaceList,
     ProposalDecision,
@@ -58,6 +63,7 @@ from schemas import (
     RecommendResponse,
     RevertRequest,
     SavedContent,
+    SessionState,
     Trip,
     TripCreate,
     TripEnd,
@@ -212,6 +218,31 @@ async def patch_conditions(trip_id: str, body: ConditionPatch):
 async def recommend(trip_id: str, body: RecommendRequest):
     # 5개 미만이어도 오류가 아니라 shortage=true(R-16).
     return await core.recommend(trip_id, body, fixed_recommend)
+
+
+# --- 세션 모드·목적지 (계약 1.4) ------------------------------------------------
+# 고정 응답만 돌려준다: 계약 모양을 먼저 선언했고 실제 동작(세션 상태, 모드 검사, mode_switch 질문,
+# 목적지 확정 연산, mode.changed 이벤트)은 후속 PR(서버 ①·③)에서 core에 연결한다.
+# 그전까지 상태를 바꾸지 않고, 여행·세션 ID도 확인하지 않는다.
+
+
+@app.get("/v1/sessions/{session_id}", response_model=SessionState)
+async def get_session(session_id: str):
+    return load("session", SessionState, session_id=session_id)
+
+
+@app.put("/v1/sessions/{session_id}/mode", response_model=ModeChangeResult)
+async def change_mode(session_id: str, body: ModeChange):
+    return ModeChangeResult(session=load("session", SessionState, session_id=session_id, mode=body.mode))
+
+
+@app.post("/v1/trips/{trip_id}/destination", response_model=DestinationResult)
+async def set_destination(trip_id: str, body: DestinationSet):
+    destination = load("destination", Destination, **({"place_id": body.place_id} if body.place_id else {}))
+    if body.query:
+        destination = destination.model_copy(update={"search_area": body.query})
+    return DestinationResult(status="set", ledger=load("ledger", ConditionLedger, trip_id=trip_id),
+                             destination=destination)
 
 
 # --- 계산 콜백 --------------------------------------------------------------

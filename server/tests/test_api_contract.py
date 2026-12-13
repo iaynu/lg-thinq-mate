@@ -39,6 +39,10 @@ CASES = [
     ("GET", "/v1/trips/{trip_id}/conditions", {}, 200, s.ConditionLedger),
     ("PATCH", "/v1/trips/{trip_id}/conditions", {"json": W_CONDITION}, 200, s.ConditionLedger),
     ("POST", "/v1/trips/{trip_id}/recommend", {"json": W_CONDITION}, 200, s.RecommendResponse),
+    # 계약 1.4: 아직 고정 응답(동작 연결은 후속 PR)
+    ("GET", "/v1/sessions/{session_id}", {}, 200, s.SessionState),
+    ("PUT", "/v1/sessions/{session_id}/mode", {"json": {**REQ, "mode": "daily"}}, 200, s.ModeChangeResult),
+    ("POST", "/v1/trips/{trip_id}/destination", {"json": {**W_CONDITION, "query": "양평"}}, 200, s.DestinationResult),
     ("POST", "/v1/itineraries",
      {"json": {**REQ, "trip_id": "{trip_id}", "candidate_ids": ["candidate-stub-1"], "list_version": 1}},
      200, s.ProposalResult),

@@ -321,5 +321,17 @@
   },
   "metrics_summary": {
     "metrics": {}
+  },
+  "session": {
+    "session_id": "session-stub-1",
+    "mode": "travel",
+    "mode_version": 1,
+    "active_trip_id": "trip-stub-1",
+    "updated_at": "2026-12-12T09:00:00+09:00"
+  },
+  "destination": {
+    "place_id": "kakao:stub-destination-1",
+    "name": "양평",
+    "search_area": "양평"
   }
 }
