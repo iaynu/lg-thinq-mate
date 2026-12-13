@@ -313,8 +313,8 @@ def test_engine_timeout_applies_conditions_only(monkeypatch):
 
     engine(monkeypatch, slow)
     turn_id, reply = say(core, change(item("place_type", "전시")))
-    assert reply.template_id == COND_ENGINE_FAILED
-    assert reply.text == "조건은 반영했어요. 추천은 다시 요청해 주세요."
+    assert reply.template_id == COND_ENGINE_FAILED + ".timeout"  # 3-B3: 사유별 문장
+    assert reply.text == "조건은 반영했어요. 추천을 찾는 데 시간이 너무 오래 걸렸어요. 추천은 잠시 뒤 다시 요청해 주세요."
     assert trip_state(core, trip) == (2, 1, 1)
     event = metric(core, turn_id)
     assert event.payload["outcome"] == "engine_failed" and event.payload["engine_error"] == "timeout"
@@ -329,7 +329,7 @@ def test_engine_api_error_keeps_code(monkeypatch):
 
     engine(monkeypatch, down)
     turn_id, reply = say(core, change(item("place_type", "전시")))
-    assert reply.template_id == COND_ENGINE_FAILED
+    assert reply.template_id == COND_ENGINE_FAILED + ".provider_unavailable"
     assert metric(core, turn_id).payload["engine_error"] == "PROVIDER_UNAVAILABLE"
     assert metric(core, turn_id).payload["outcome"] == "engine_failed"
 
@@ -352,7 +352,7 @@ def test_recommend_only_engine_failure_changes_nothing(monkeypatch):
     core, trip = fresh_core()
     engine(monkeypatch, lambda _l: (_ for _ in ()).throw(ApiError(s.ErrorCode.PROVIDER_RATE_LIMITED, "x")))
     turn_id, reply = say(core, change(type_=I.RECOMMEND))
-    assert reply.template_id == REC_ENGINE_FAILED
+    assert reply.template_id == REC_ENGINE_FAILED + ".provider_rate_limited"
     assert trip_state(core, trip) == (1, 1, 1) and events(core, turn_id) == []
     assert metric(core, turn_id).payload["outcome"] == "engine_failed"
 
@@ -457,9 +457,9 @@ def test_zero_candidates_keeps_old_list(monkeypatch):
 
 
 @pytest.mark.parametrize("n,template_id,text", [
-    (5, "rec.many.closed", "아까 코스 안은 닫았어요. 가장 잘 맞는 곳은 stub-place-1, 그다음은 stub-place-2예요."),
-    (1, REC_ONE + ".closed", "아까 코스 안은 닫았어요. 조건에 맞는 곳은 stub-place-1 한 곳이에요."),
-    (0, REC_NONE + ".closed", "아까 코스 안은 닫았어요. 조건에 맞는 곳을 찾지 못했어요. 조건을 바꿔서 다시 말씀해 주세요."),
+    (5, "rec.many.closed", "조건이 바뀌어 그 안은 닫았어요. 가장 잘 맞는 곳은 stub-place-1, 그다음은 stub-place-2예요."),
+    (1, REC_ONE + ".closed", "조건이 바뀌어 그 안은 닫았어요. 조건에 맞는 곳은 stub-place-1 한 곳이에요."),
+    (0, REC_NONE + ".closed", "조건이 바뀌어 그 안은 닫았어요. 조건에 맞는 곳을 찾지 못했어요. 조건을 바꿔서 다시 말씀해 주세요."),
 ])
 def test_closing_open_proposal_is_announced_without_new_question(monkeypatch, n, template_id, text):
     core, trip = fresh_core()
@@ -476,8 +476,8 @@ def test_engine_failure_with_open_proposal_announces_close(monkeypatch):
     plan(core, trip, "plan-1")
     engine(monkeypatch, lambda _l: (_ for _ in ()).throw(ApiError(s.ErrorCode.PROVIDER_UNAVAILABLE, "x")))
     _, reply = say(core, change(item("place_type", "전시")))
-    assert reply.template_id == COND_ENGINE_FAILED + ".closed"
-    assert reply.text == "아까 코스 안은 닫았어요. 조건은 반영했어요. 추천은 다시 요청해 주세요."
+    assert reply.template_id == COND_ENGINE_FAILED + ".provider_unavailable.closed"
+    assert reply.text == "조건이 바뀌어 그 안은 닫았어요. 조건은 반영했어요. 장소 정보를 지금 가져올 수 없어요. 추천은 잠시 뒤 다시 요청해 주세요."
 
 
 def test_recommend_without_change_and_open_proposal_uses_no_question_sentence():

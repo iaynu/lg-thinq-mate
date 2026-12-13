@@ -25,13 +25,14 @@
 
 import asyncio
 import logging
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import stubs
 from app import clock
 from app.approval import DECISION_INTENTS, resolve_decision_target
-from app.core import Core, Projection, TurnContext, TurnOps, _call
+from app.core import Core, Projection, TurnContext, TurnOps, _call, call_engine
 from app.errors import ApiError
 from schemas import (
     Candidate, ConditionLedger, ErrorCode, Intent, IntentType, MetricEvent, PendingQuestion, TripConditionInput,
@@ -64,7 +65,8 @@ AFTER_QUESTION = "ask.after_question"        # 같은 대상 재확인 반복(�
 REREAD_LIST = "clarify.reread_list"          # 번호 선택인데 본 목록 버전이 다르거나 빔: 목록을 다시 보게 한다
 CLARIFY_DECISION = "clarify.decision"        # 확신도 낮은 거절·보류: 어떻게 할지 확실하지 않다
 ACK = {"approve": "ack.approved", "reject": "ack.rejected", "hold": "ack.held"}
-# 조건 변경·추천. ".closed"는 앞에 "아까 코스 안은 닫았어요."를 붙인 문장(조건 변경으로 열린 변경안이 stale).
+STALE_CLOSED = "error.proposal_stale"         # 답하려던 질문의 변경안이 조건 변경으로 stale: "조건이 바뀌어 그 안은 닫았어요."
+# 조건 변경·추천. ".closed"는 앞에 "조건이 바뀌어 그 안은 닫았어요."를 붙인 문장(조건 변경으로 열린 변경안이 stale).
 # 추천 응답은 모두 질문 없는 문장이다: "나머지도 들려 드릴까요?"·"조건을 바꿔 볼까요?"의 답을 처리할 곳이
 # 아직 없다(나머지 읽어 주기를 구현하면 질문 있는 문장을 더한다). 숫자는 넣지 않는다.
 ALREADY_SET = "ack.already_set"              # 바뀌는 것이 없는 변경: "이미 그렇게 되어 있어요."
@@ -76,15 +78,24 @@ COND_APPLIED = "cond.applied"                # 조건만 반영(후보 목록이
 COND_KEPT_ITINERARY = "cond.kept_itinerary"  # 조건만 반영(확정 일정이 있어 다시 추천하지 않음)
 COND_ENGINE_FAILED = "cond.engine_failed"    # 계산 실패: "조건은 반영했어요. 추천은 다시 요청해 주세요."
 REC_ENGINE_FAILED = "rec.engine_failed"      # 조건 변경 없는 추천 요청의 계산 실패(아무것도 반영하지 않음)
+# 계산 실패 사유별 문장. 템플릿 ID는 위 두 ID 뒤에 ".사유"를 붙인다. 표에 없는 사유는 사유 없는 문장.
+ENGINE_FAILURE_REASONS = {
+    ErrorCode.PROVIDER_UNAVAILABLE.value: "provider_unavailable",    # 장소·경로·날씨 외부 API 실패
+    ErrorCode.PROVIDER_RATE_LIMITED.value: "provider_rate_limited",  # 외부 API 호출 한도
+    "timeout": "timeout",                                            # 엔진 제한 시간 초과
+}
 CLOSED = ".closed"
 CONDITION_TEMPLATE_IDS = (
     ALREADY_SET, REC_ENGINE_FAILED, REC_MANY, REC_MANY_CLOSED, REC_NONE, REC_NONE + CLOSED,
     REC_ONE, REC_ONE + CLOSED, COND_APPLIED, COND_APPLIED + CLOSED,
     COND_KEPT_ITINERARY, COND_KEPT_ITINERARY + CLOSED, COND_ENGINE_FAILED, COND_ENGINE_FAILED + CLOSED,
+    *(REC_ENGINE_FAILED + "." + r for r in ENGINE_FAILURE_REASONS.values()),
+    *(COND_ENGINE_FAILED + "." + r for r in ENGINE_FAILURE_REASONS.values()),
+    *(COND_ENGINE_FAILED + "." + r + CLOSED for r in ENGINE_FAILURE_REASONS.values()),
 )
 TEMPLATE_IDS = (CLARIFY_UNKNOWN, NEED_TRIP, NOT_READY, SORRY_RETRY, CLARIFY_REPEAT, CLARIFY_NO_QUESTION,
                 CONFIRM_COURSE, ASK_WHICH, ALREADY_DONE, CANNOT_NOW, PRESS_CONFIRM, AFTER_QUESTION, REREAD_LIST,
-                CLARIFY_DECISION, *ACK.values(), *CONDITION_TEMPLATE_IDS)  # 파이프라인이 쓰는 모든 템플릿 ID
+                CLARIFY_DECISION, STALE_CLOSED, *ACK.values(), *CONDITION_TEMPLATE_IDS)  # 파이프라인이 쓰는 모든 템플릿 ID
 
 # 신뢰도 기준. 미달이면 되묻고 상태를 바꾸지 않는다. 규칙(source=rule)은 M2가 confidence 1.0으로 낸다.
 MIN_CONFIDENCE_APPROVE = 0.9  # 승인
@@ -168,8 +179,11 @@ def question_blocked(planned: Any, ctx: TurnContext) -> bool:
 def route(intent: Intent, ctx: TurnContext) -> Plan:
     """순수 함수. 상태를 읽거나 바꾸지 않는다(바꾸는 일은 Plan.apply가 commit_turn 안에서 한다)."""
     if ctx.dropped_question == "proposal_closed" and _answers_question(intent):
-        # 질문의 변경안이 그사이 화면 등에서 처리됐다: "모르겠어요"가 아니라 이미 처리됐다고 말한다.
-        return Plan(ALREADY_DONE, pending_question=None, outcome="refused",
+        # 질문의 변경안이 그사이 닫혔다: "모르겠어요"가 아니라 닫힌 까닭에 맞게 말한다(질문은 지운다).
+        # 조건 변경으로 닫혔으면(까닭은 turn_context가 버전으로 판정) "조건이 바뀌어 그 안은 닫았어요",
+        # 그 밖(다른 변경안 승인으로 stale, 화면에서 결정 등)은 "이미 처리됐어요".
+        template_id = STALE_CLOSED if ctx.dropped_reason == "conditions_changed" else ALREADY_DONE
+        return Plan(template_id, pending_question=None, outcome="refused",
                     spoken_error=ErrorCode.PROPOSAL_NOT_OPEN.value)
     if intent.type == IntentType.UNKNOWN or intent.needs_clarification:
         return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
@@ -263,6 +277,22 @@ def _confirm_question(intent: Intent, ctx: TurnContext) -> Optional[PendingQuest
 
 ENGINE_TIMEOUT = "timeout"  # Chained.error: 엔진 제한 시간 초과. 그 밖에는 ApiError의 코드 값
 
+# 턴 전체 마감 시각(clock.monotonic). Pipeline.run이 턴마다 정하고, 엔진 제한 시간은 남은 시간을 넘지 않는다.
+_TURN_DEADLINE: ContextVar[Optional[float]] = ContextVar("turn_deadline", default=None)
+
+
+def remaining_s() -> Optional[float]:
+    """이 턴에 남은 시간(초). 파이프라인 밖(테스트에서 compute를 바로 부를 때 등)이면 None."""
+    deadline = _TURN_DEADLINE.get()
+    return None if deadline is None else deadline - clock.monotonic()
+
+
+def engine_limit(timeout_s: Optional[float] = None) -> float:
+    """엔진 한 번의 제한 시간: ENGINE_TIMEOUT_S(또는 timeout_s)와 턴에 남은 시간 중 작은 값."""
+    base = ENGINE_TIMEOUT_S if timeout_s is None else timeout_s
+    left = remaining_s()
+    return base if left is None else min(base, left)
+
 
 @dataclass(frozen=True)
 class Chained:
@@ -276,16 +306,19 @@ def recommend_compute(ledger: ConditionLedger, recommend: Callable[[ConditionLed
                       timeout_s: Optional[float] = None) -> Callable[[TurnContext], Any]:
     """Plan.compute용. recommend에는 원장의 복사본을 넘겨 계산이 원장을 바꿀 수 없게 한다.
 
-    - 제한 시간(ENGINE_TIMEOUT_S) 초과와 ApiError(코드 보존)는 실패 결과(Chained.error)로 돌려준다.
-      부르는 쪽은 조건만 반영한다.
+    - 동기 recommend는 스레드에서 돈다(core.call_engine). 그동안 다른 요청의 취소·접수가 막히지 않는다.
+    - 제한 시간(engine_limit: ENGINE_TIMEOUT_S와 턴에 남은 시간 중 작은 값) 초과와 ApiError(코드 보존)는
+      실패 결과(Chained.error)로 돌려준다. 부르는 쪽은 조건만 반영한다.
     - 그 밖의 예외(TypeError 등)는 코드 잘못이라 삼키지 않고 그대로 올린다(턴은 failed).
     - 작업 취소(CancelledError)도 그대로 올린다.
     """
 
     async def compute(_ctx: TurnContext) -> Chained:
-        limit = ENGINE_TIMEOUT_S if timeout_s is None else timeout_s
+        limit = engine_limit(timeout_s)
+        if limit <= 0:  # 턴에 남은 시간이 없다: 부르지 않는다
+            return Chained(error=ENGINE_TIMEOUT)
         try:
-            candidates = await asyncio.wait_for(_call(recommend, ledger.model_copy(deep=True)), limit)
+            candidates = await asyncio.wait_for(call_engine(recommend, ledger), limit)
         except asyncio.TimeoutError:
             log.warning("엔진 계산 시간 초과(%.1f초)", limit)
             return Chained(error=ENGINE_TIMEOUT)
@@ -428,12 +461,20 @@ def _closed(template_id: str, closed: bool) -> str:
     return template_id + CLOSED if closed else template_id
 
 
+def _engine_failed_template(error: str, changed: bool, closed: bool) -> str:
+    reason = ENGINE_FAILURE_REASONS.get(error)
+    base = COND_ENGINE_FAILED if changed else REC_ENGINE_FAILED
+    template_id = base + "." + reason if reason else base
+    return _closed(template_id, closed) if changed else template_id
+
+
 def _recommend_reply(chained: Chained, changed: bool, closed: bool,
                      apply: Callable[[TurnOps, Any], Any]) -> Plan:
     """계산 결과로 문장을 정한다. 숫자는 넣지 않는다(후보의 거리·시간은 M4 결과 필드가 생기면 그 값만)."""
     if chained.error is not None:
-        template_id = _closed(COND_ENGINE_FAILED, closed) if changed else REC_ENGINE_FAILED
-        return Plan(template_id, apply=apply if changed else None, outcome="engine_failed")
+        # 직전 질문은 유지한다(되묻기·사과와 같다). 다만 이 변경으로 열린 변경안을 닫았으면 그 승인 질문은 지운다.
+        return Plan(_engine_failed_template(chained.error, changed, closed), apply=apply if changed else None,
+                    pending_question=None if closed else KEEP, outcome="engine_failed")
     ranked = sorted(chained.candidates or (), key=lambda c: c.rank)
     if not ranked:
         return Plan(_closed(REC_NONE, closed), apply=apply)
@@ -485,6 +526,7 @@ class Pipeline:
 
     async def run(self, turn_id: str) -> None:
         run = _Run(turn_id, clock.monotonic())
+        deadline = _TURN_DEADLINE.set(run.started + self.timeout_s)  # 엔진 제한 시간이 남은 시간을 넘지 않게
         try:
             await asyncio.wait_for(self._steps(run), self.timeout_s)
         except _Stop:
@@ -504,7 +546,10 @@ class Pipeline:
             turn = self.core.turn(turn_id)
             if turn is not None and turn.state == "processing":
                 self.core.fail_turn(turn_id, ApiError(ErrorCode.INTERNAL, "턴 처리가 중단됐습니다"))
-            self._record(run)
+            try:
+                self._record(run)
+            finally:
+                _TURN_DEADLINE.reset(deadline)
 
     # --- 단계 -------------------------------------------------------------------
 
