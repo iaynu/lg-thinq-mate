@@ -477,7 +477,7 @@ def test_engine_failure_with_open_proposal_announces_close(monkeypatch):
     engine(monkeypatch, lambda _l: (_ for _ in ()).throw(ApiError(s.ErrorCode.PROVIDER_UNAVAILABLE, "x")))
     _, reply = say(core, change(item("place_type", "전시")))
     assert reply.template_id == COND_ENGINE_FAILED + ".provider_unavailable.closed"
-    assert reply.text == "조건이 바뀌어 그 안은 닫았어요. 조건은 반영했어요. 장소 정보를 지금 가져올 수 없어요. 추천은 잠시 뒤 다시 요청해 주세요."
+    assert reply.text == "조건이 바뀌어 그 안은 닫았어요. 조건은 반영했어요. 바깥 정보를 지금 가져올 수 없어요. 추천은 잠시 뒤 다시 요청해 주세요."
 
 
 def test_recommend_without_change_and_open_proposal_uses_no_question_sentence():

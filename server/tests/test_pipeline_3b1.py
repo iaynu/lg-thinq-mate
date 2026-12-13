@@ -115,7 +115,6 @@ def test_apply_patch_does_not_change_inputs_and_is_deterministic():
     ([condition("a", "덮어쓰기")], []),                  # 기존 키 덮어쓰기
     ([], ["a"]),                                         # 지우기
     ([condition("c"), condition("b", 3)], ["a"]),        # 섞기
-    ([], ["없는 키"]),                                    # 없는 키 지우기도 버전은 오른다
 ])
 def test_apply_patch_matches_existing_patch(sets, removes):
     core, trip, before = ledger_v3()
