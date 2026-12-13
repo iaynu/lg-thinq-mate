@@ -69,7 +69,8 @@ def test_engine_and_nlu_read_the_same_time(monkeypatch):
     real_time_is(monkeypatch, 21)
     trip_id = new_id()
     ctx = contexts.get(trip_id)
-    assert timedelta(0) <= clock.trip_now(trip_id) - ctx.now()[0] < timedelta(seconds=5)
+    engine_now = ctx.now()[0]  # 먼저 읽은 쪽이 늘 이르다
+    assert timedelta(0) <= clock.trip_now(trip_id) - engine_now < timedelta(seconds=5)
     contexts.discard(trip_id)
 
 
