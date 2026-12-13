@@ -34,8 +34,9 @@ from app import clock
 from app.errors import ApiError
 from app.events import EventBus, ws_event
 from app.metrics import MetricStore
-from app.store import Idempotent, Store, TripRecord, TurnRecord
+from app.store import Idempotent, SessionRecord, Store, TripRecord, TurnRecord
 from schemas import (
+    DEFAULT_MODE,
     Candidate,
     ChangeProposal,
     ConditionCheck,
@@ -46,6 +47,8 @@ from schemas import (
     Itinerary,
     ItineraryCreate,
     MetricEvent,
+    ModeChange,
+    ModeChangeResult,
     Observed,
     PendingQuestion,
     ProposalSummary,
@@ -53,6 +56,7 @@ from schemas import (
     RecommendRequest,
     RecommendResponse,
     RevertRequest,
+    SessionState,
     Trip,
     TripCondition,
     TripConditionInput,
@@ -203,6 +207,7 @@ class Work:
         self._trips: Dict[str, TripRecord] = {}
         self._proposals: Dict[str, ChangeProposal] = {}
         self._turns: Dict[str, TurnRecord] = {}
+        self._sessions: Dict[str, SessionRecord] = {}
         self._tombstones: Dict[str, str] = {}
         self._idempotent: Dict[str, Idempotent] = {}
         self._events: List[Tuple[str, str, Any, Optional[str]]] = []
@@ -222,6 +227,19 @@ class Work:
         merged = {r.trip.id: r.copy() for r in self.store.trips_for_session(session_id)}
         merged.update({k: r.copy() for k, r in self._trips.items() if r.trip.session_id == session_id})
         return list(merged.values())
+
+    def session(self, session_id: str) -> SessionRecord:
+        """세션 상태. 처음 보는 세션이면 DEFAULT_MODE(daily)로 등록한다(이 Work를 반영할 때 저장된다)."""
+        if session_id in self._sessions:
+            return self._sessions[session_id].copy()
+        record = self.store.get_session(session_id)
+        if record is None:
+            record = SessionRecord(session_id, DEFAULT_MODE, 1, clock.now())
+            self._sessions[session_id] = record.copy()
+        return record.copy()
+
+    def put_session(self, record: SessionRecord) -> None:
+        self._sessions[record.session_id] = record.copy()
 
     def proposal(self, proposal_id: str) -> Optional[ChangeProposal]:
         return self._proposals.get(proposal_id) or self.store.get_proposal(proposal_id)
@@ -274,6 +292,8 @@ class Work:
         """검사가 모두 끝난 뒤에만 부른다. 저장소에 옮긴 다음 이벤트를 발행한다."""
         for record in self._trips.values():
             self.store.put_trip(record)
+        for record in self._sessions.values():
+            self.store.put_session(record)
         for proposal in self._proposals.values():
             self.store.put_proposal(proposal)
         for record in self._turns.values():
@@ -306,6 +326,64 @@ def _active_trip(w: Work, session_id: str) -> Optional[TripRecord]:
     """세션의 진행 중 여행. 세션당 1개 규칙이라 많아야 하나다."""
     active = [r for r in w.trips_for_session(session_id) if r.trip.status == "active"]
     return active[0] if active else None
+
+
+MODE_ERROR_MESSAGE = "여행 모드에서만 할 수 있습니다"
+
+
+def _require_travel(w: Work, session_id: str, origin: Optional[str]) -> None:
+    """모드 검사(버튼·음성 공통). 조건 변경·추천·코스·변경안 결정·되돌리기는 세션이 여행 모드일 때만 한다.
+    상태를 바꾸기 전에 부른다. 어기면 INVALID_STATE이고 아무것도 쓰지 않는다."""
+    if w.session(session_id).mode != "travel":
+        raise ApiError(ErrorCode.INVALID_STATE, MODE_ERROR_MESSAGE, origin)
+
+
+def _session_state(w: Work, session_id: str) -> SessionState:
+    record = w.session(session_id)
+    trip = _active_trip(w, session_id)
+    return SessionState(session_id=session_id, mode=record.mode, mode_version=record.mode_version,
+                        active_trip_id=trip.trip.id if trip else None, updated_at=record.updated_at)
+
+
+def _set_mode(w: Work, session_id: str, mode: str, origin: Optional[str]) -> bool:
+    """모드를 바꾼다. 같은 모드면 아무것도 하지 않는다(버전·이벤트 없음). 바꿨으면 True."""
+    record = w.session(session_id)
+    if record.mode == mode:
+        return False
+    previous = record.mode
+    record.mode, record.mode_version, record.updated_at = mode, record.mode_version + 1, clock.now()
+    w.put_session(record)
+    w.publish(session_id, "mode.changed",
+              {"session": _session_state(w, session_id), "previous_mode": previous}, origin)
+    return True
+
+
+def _op_create_trip(w: Work, session_id: str, origin: str) -> Trip:
+    # 세션당 진행 중 여행 1개. 턴은 세션으로 여행을 찾는다(turn_context).
+    if _active_trip(w, session_id) is not None:
+        raise ApiError(ErrorCode.INVALID_STATE, "이 세션에 이미 진행 중인 여행이 있습니다", origin)
+    trip_id = "trip-" + uuid.uuid4().hex
+    trip = Trip(id=trip_id, session_id=session_id, status="active", condition_version=1,
+                itinerary_id="itinerary-" + trip_id[5:], itinerary_version=0, started_at=clock.now())
+    w.put_trip(TripRecord(trip=trip, ledger=ConditionLedger(trip_id=trip_id, version=1, conditions=[])))
+    return trip
+
+
+def _op_start_trip(w: Work, session_id: str, origin: str) -> Trip:
+    """여행 시작(POST /v1/trips): 여행을 만들고 모드도 travel로 바꾼다(옛 화면 흐름 유지)."""
+    trip = _op_create_trip(w, session_id, origin)
+    _set_mode(w, session_id, "travel", origin)
+    return trip
+
+
+def _op_set_mode(w: Work, session_id: str, mode: str, origin: str) -> ModeChangeResult:
+    """모드 변경(PUT mode, 음성 set_mode·start_travel). 즉시 바꾼다. travel로 가는데 진행 중 여행이 없으면
+    새로 만든다. travel에서 나가도 진행 중 여행은 그대로 둔다(여행을 둘지 묻는 질문은 서버 ②)."""
+    if mode == "travel" and _active_trip(w, session_id) is None:
+        _op_create_trip(w, session_id, origin)
+    _set_mode(w, session_id, mode, origin)
+    active = _active_trip(w, session_id)
+    return ModeChangeResult(session=_session_state(w, session_id), trip=active.trip if active else None)
 
 
 def _set_trip(w: Work, record: TripRecord, **update: Any) -> None:
@@ -380,6 +458,7 @@ def effective_change(ledger: ConditionLedger, sets: Sequence[TripConditionInput]
 def _op_patch_conditions(w: Work, trip_id: str, base_version: int, sets: Sequence[TripConditionInput],
                          removes: Sequence[str], origin: str) -> ConditionLedger:
     record = _require_trip(w, trip_id, origin)
+    _require_travel(w, record.trip.session_id, origin)
     if base_version != record.ledger.version:
         raise _stale(origin, record.ledger.version, "조건 원장")
     sets, removes = effective_change(record.ledger, sets, removes)
@@ -393,6 +472,7 @@ def _op_set_candidates(w: Work, trip_id: str, condition_version: int, candidates
                        origin: str, publish: bool) -> RecommendResponse:
     """condition_version은 계산이 읽은 원장 버전. 그사이 원장이 바뀌었으면 반영하지 않는다."""
     record = _require_trip(w, trip_id, origin)
+    _require_travel(w, record.trip.session_id, origin)
     if condition_version != record.ledger.version:
         raise _stale(origin, record.ledger.version, "조건 원장")
     list_version = (record.trip.list_version or 0) + 1
@@ -462,6 +542,7 @@ def _open_proposal(w: Work, record: TripRecord, origin: str, trigger: str, reaso
 def _op_open_itinerary(w: Work, trip_id: str, list_version: Optional[int], candidate_ids: Sequence[str],
                        proposed: Itinerary, origin: str) -> ChangeProposal:
     record = _require_trip(w, trip_id, origin)
+    _require_travel(w, record.trip.session_id, origin)
     current = record.trip.list_version
     if current is None or list_version != current:
         raise _stale(origin, current or 0, "후보 목록")
@@ -493,6 +574,7 @@ def _op_open_revert(w: Work, trip_id: str, base_version: int, target_version: Op
                     draft: Dict[str, Any], origin: str) -> ChangeProposal:
     """draft는 M5 replan의 ProposalDraft(proposed, reason, diff, violations)."""
     record = _require_trip(w, trip_id, origin)
+    _require_travel(w, record.trip.session_id, origin)
     _revert_target(record, base_version, target_version, origin)
     proposed = Itinerary.model_validate(draft["proposed"])
     return _open_proposal(w, record, origin, "revert", draft.get("reason") or "되돌리기", proposed,
@@ -517,6 +599,8 @@ def _op_decide(w: Work, proposal_id: str, request_id: str, base_version: int, de
         raise ApiError(ErrorCode.PROPOSAL_NOT_OPEN, "열려 있지 않은 변경안입니다", request_id)
 
     record = _require_trip(w, proposal.trip_id, request_id)
+    # 승인 게이트가 세션 모드를 직접 본다: 여행 모드 밖에서는 승인·거절·보류 모두 받지 않는다(질문이 남아 있어도).
+    _require_travel(w, record.trip.session_id, request_id)
     current = record.trip.itinerary_version
     # 열린 변경안은 늘 현재 버전과 같다(조건 변경·승인이 그 순간 stale로 돌린다). 다르면 방어 분기: 쓰지 않는다.
     if proposal.base_version != current or proposal.condition_version != record.ledger.version:
@@ -552,6 +636,8 @@ def _op_end_trip(w: Work, trip_id: str, origin: str, summarize: SummaryFn) -> Tr
         done = w.idempotent("end:" + trip_id)
         return done.result.model_copy(update={"replayed": True})
     _set_trip(w, record, status="ended", ended_at=clock.now())
+    if w.session(record.trip.session_id).mode == "travel":
+        _set_mode(w, record.trip.session_id, "daily", origin)  # 여행을 끝내면 일상으로(care는 그대로 둔다)
     _close_open_proposals(w, trip_id, "cancelled", origin)
     # 처리 중인 턴을 취소한다. 종료를 말한 턴(같은 request_id) 자신은 두고 결과를 반영하게 한다.
     for turn in w.turns_for_session(record.trip.session_id):
@@ -636,15 +722,16 @@ PENDING_QUESTION_TTL_S = 60.0  # 직전 질문의 유효 시간(처음 물은 �
 # conditions: 물은 때의 조건 원장 버전이 지금과 같음(보기 장소가 그 조건으로 찾은 것이라).
 # 모든 질문 공통: 물은 턴이 취소되지 않았고(speaking 중 취소 포함) 처음 물은 지 TTL 이내.
 # 표에 없는 종류는 ("trip",)으로 본다.
+# mode: 물은 때의 세션 모드(mode_version)가 지금과 같음(모드가 바뀌면 이전 질문은 버린다). 모든 종류에 붙는다.
 QUESTION_RULES: Dict[str, Tuple[str, ...]] = {
-    "approve_proposal": ("proposal", "trip"),
-    "more_candidates": ("trip", "list"),
-    "keep_attrs": ("trip", "list"),
-    "destination_choice": ("trip", "conditions"),  # question_id는 "destination_choice:<turn_id>"(계약 1.4)
-    "destination": ("trip",),
-    "condition_value": ("trip",),
-    "memory_scope": (),
-    "other": ("trip",),
+    "approve_proposal": ("proposal", "trip", "mode"),
+    "more_candidates": ("trip", "list", "mode"),
+    "keep_attrs": ("trip", "list", "mode"),
+    "destination_choice": ("trip", "conditions", "mode"),  # question_id는 "destination_choice:<turn_id>"(계약 1.4)
+    "destination": ("trip", "mode"),
+    "condition_value": ("trip", "mode"),
+    "memory_scope": ("mode",),
+    "other": ("trip", "mode"),
 }
 
 
@@ -657,7 +744,8 @@ def _same_question(a: Optional[PendingQuestion], b: Optional[PendingQuestion]) -
 
 
 def _valid_question(w: "Work", last: Optional[TurnRecord], trip: Optional[TripRecord],
-                    barge_in: bool = False) -> Tuple[Optional[PendingQuestion], Optional[str], bool]:
+                    barge_in: bool = False, mode_version: Optional[int] = None
+                    ) -> Tuple[Optional[PendingQuestion], Optional[str], bool]:
     """가장 최근에 반영된 턴의 질문이 아직 유효하면 (질문, None, 끊김), 아니면 (None, 버린 이유, False).
     질문이 처음부터 없으면 (None, None, False).
 
@@ -672,7 +760,7 @@ def _valid_question(w: "Work", last: Optional[TurnRecord], trip: Optional[TripRe
     asked_at = last.question_asked_at if last.question_asked_at is not None else last.applied_at
     if asked_at is not None and clock.monotonic() - asked_at > PENDING_QUESTION_TTL_S:
         return None, "expired", False
-    rules = QUESTION_RULES.get(question.kind, ("trip",))
+    rules = QUESTION_RULES.get(question.kind, ("trip", "mode"))
     if "proposal" in rules:
         if question.proposal_id is None:
             return None, "no_target", False
@@ -685,6 +773,8 @@ def _valid_question(w: "Work", last: Optional[TurnRecord], trip: Optional[TripRe
         return None, "list_changed", False
     if "conditions" in rules and (trip is None or last.asked_condition_version != trip.ledger.version):
         return None, "condition_version_changed", False
+    if "mode" in rules and mode_version is not None and last.asked_mode_version != mode_version:
+        return None, "mode_changed", False  # 모드가 바뀌었다(다시 돌아와도 mode_version이 올랐으므로 되살아나지 않는다)
     return question, None, interrupted
 
 
@@ -730,6 +820,7 @@ class TurnContext:
     # 변경안의 condition_version이 지금 조건 원장 버전과 다르다(조건 변경으로 닫힘). 그 밖(다른 변경안 승인으로
     # stale, 화면에서 결정, 여행 종료)은 None. 까닭은 상태가 아니라 버전으로 판정한다.
     dropped_reason: Optional[str] = None
+    mode: str = "travel"                    # 지금 세션 모드(turn_context가 잠금 안에서 읽는다)
 
     def understand_context(self) -> UnderstandContext:
         """M2 understand()에 넘기는 읽기 전용 스냅샷."""
@@ -742,6 +833,7 @@ class TurnContext:
             candidate_ids=[c.id for c in self.candidates],
             tts_active=self.barge_in,
             pending_question=self.pending_question,
+            mode=self.mode,
         )
 
 
@@ -751,16 +843,21 @@ class TurnOps:
 
     w: Work
     turn: Turn
-    basis: Basis
+    basis: Optional[Basis]  # 진행 중 여행이 없는 턴(여행 시작·모드 변경)은 None. 여행 연산은 basis가 있어야 한다
     versions: Dict[str, Optional[int]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        self.versions = {"condition": self.basis.condition_version, "list": self.basis.list_version,
-                         "itinerary": self.basis.itinerary_version}
+        if self.basis is not None:
+            self.versions = {"condition": self.basis.condition_version, "list": self.basis.list_version,
+                             "itinerary": self.basis.itinerary_version}
 
     @property
     def origin(self) -> str:
         return self.turn.request_id
+
+    def set_mode(self, mode: str) -> ModeChangeResult:
+        """모드를 바꾼다(여행 시작 포함). 버튼 PUT /v1/sessions/{id}/mode와 같은 연산."""
+        return _op_set_mode(self.w, self.turn.session_id, mode, self.origin)
 
     def patch_conditions(self, projection: Projection) -> ConditionLedger:
         """projection.ledger를 저장한다(다시 만들지 않으므로 updated_at도 계산 때와 같다).
@@ -775,6 +872,7 @@ class TurnOps:
             log.error("turn %s: 한 턴에서 조건을 두 번 반영하려 했습니다", self.turn.id)
             raise ApiError(ErrorCode.INTERNAL, "한 턴에서 조건을 두 번 바꿀 수 없습니다", self.origin)
         record = _require_trip(self.w, self.basis.trip_id, self.origin)
+        _require_travel(self.w, record.trip.session_id, self.origin)
         current = record.ledger.version
         if current != self.basis.condition_version or projection.base_version != current:
             raise _stale(self.origin, current, "조건 원장")
@@ -863,17 +961,24 @@ class Core:
     # --- 여행·조건·후보 ---------------------------------------------------------
 
     def create_trip(self, body: TripCreate) -> Trip:
-        def op(w: Work) -> Trip:
-            # 세션당 진행 중 여행 1개. 턴은 세션으로 여행을 찾는다(turn_context).
-            if _active_trip(w, body.session_id) is not None:
-                raise ApiError(ErrorCode.INVALID_STATE, "이 세션에 이미 진행 중인 여행이 있습니다", body.request_id)
-            trip_id = "trip-" + uuid.uuid4().hex
-            trip = Trip(id=trip_id, session_id=body.session_id, status="active", condition_version=1,
-                        itinerary_id="itinerary-" + trip_id[5:], itinerary_version=0, started_at=clock.now())
-            w.put_trip(TripRecord(trip=trip, ledger=ConditionLedger(trip_id=trip_id, version=1, conditions=[])))
-            return trip
+        return self._run(body.request_id, fingerprint("trip.create", body),
+                         lambda w: _op_start_trip(w, body.session_id, body.request_id))
 
-        return self._run(body.request_id, fingerprint("trip.create", body), op)
+    # --- 세션·모드 ---------------------------------------------------------------
+
+    def get_session(self, session_id: str) -> SessionState:
+        """처음 보는 세션은 daily로 등록해 돌려준다."""
+        with self.store.transaction():
+            w = self._work()
+            state = _session_state(w, session_id)
+            self._commit(w)
+            return state
+
+    def change_mode(self, session_id: str, body: ModeChange) -> ModeChangeResult:
+        """같은 모드면 변화 없음(버전·이벤트 없음). 다르면 즉시 바꾸고 mode_version+1, mode.changed 발행.
+        request_id 멱등: 재전송은 처음 결과를 replayed=true로."""
+        return self._run(body.request_id, fingerprint("session.mode", body, session_id=session_id),
+                         lambda w: _op_set_mode(w, session_id, body.mode, body.request_id))
 
     def get_ledger(self, trip_id: str) -> ConditionLedger:
         with self.store.transaction():
@@ -888,7 +993,9 @@ class Core:
         fp = fingerprint("recommend", body, trip_id=trip_id)
 
         def read(w: Work) -> ConditionLedger:
-            ledger = _require_trip(w, trip_id, body.request_id).ledger
+            record = _require_trip(w, trip_id, body.request_id)
+            _require_travel(w, record.trip.session_id, body.request_id)
+            ledger = record.ledger
             if body.base_version != ledger.version:
                 raise _stale(body.request_id, ledger.version, "조건 원장")
             return ledger
@@ -909,6 +1016,7 @@ class Core:
 
         def read(w: Work):
             record = _require_trip(w, body.trip_id, body.request_id)
+            _require_travel(w, record.trip.session_id, body.request_id)
             if record.trip.list_version is None or body.list_version != record.trip.list_version:
                 raise _stale(body.request_id, record.trip.list_version or 0, "후보 목록")
             _require_list_matches_ledger(record, body.request_id)
@@ -929,6 +1037,7 @@ class Core:
 
         def read(w: Work):
             record = _require_trip(w, trip_id, body.request_id)
+            _require_travel(w, record.trip.session_id, body.request_id)
             target = _revert_target(record, body.base_version, body.target_version, body.request_id)
             return target, record.ledger
 
@@ -1025,7 +1134,9 @@ class Core:
                 proposals = [p for p in w.proposals_for_trip(trip.trip.id) if p.status == "open"]
                 candidates = list(trip.candidates)
             last = _last_applied(w, session_id)
-            pending, dropped, interrupted = _valid_question(w, last, trip, record.barge_in)
+            session = w.session(session_id)
+            mode = session.mode
+            pending, dropped, interrupted = _valid_question(w, last, trip, record.barge_in, session.mode_version)
             dropped_reason = _closed_reason(w, last.reply.pending_question.proposal_id) \
                 if dropped == "proposal_closed" else None
             return TurnContext(
@@ -1038,6 +1149,7 @@ class Core:
                 list_condition_version=trip.candidates_condition_version if trip else None,
                 itinerary_version=trip.trip.itinerary_version if trip else 0,
                 dropped_reason=dropped_reason,
+                mode=mode,
             )
 
     def snapshot(self, trip_id: str) -> Basis:
@@ -1048,13 +1160,14 @@ class Core:
                          record.trip.itinerary_version, record.ledger)
 
     def commit_turn(self, turn_id: str, basis: Optional[Basis], reply: TurnReply,
-                    apply: Optional[Callable[[TurnOps], Any]] = None) -> Any:
+                    apply: Optional[Callable[[TurnOps], Any]] = None, session_level: bool = False) -> Any:
         """턴 결과를 반영한다. 계산은 이 호출 전에 끝낸다(잠금 밖).
 
         - 턴이 취소됐으면 apply를 실행하지 않고 TURN_CANCELLED(늦은 결과 버리기, 지표 기록).
         - apply 안의 연산은 basis의 버전을 base_version으로 쓴다. 그사이 다른 요청이 버전을 올렸으면 STALE_VERSION.
         - apply가 실패하면 아무것도 반영하지 않고 오류를 그대로 낸다. 턴은 processing으로 남으므로
           파이프라인이 fail_turn을 부른다.
+        - session_level=True면 여행 없이(basis 없이) 세션 연산(여행 시작·모드 변경)만 반영한다.
         - 상태 이벤트를 먼저, 그 턴의 turn.state(speaking)를 마지막에 보낸다.
         """
         with self.store.transaction():
@@ -1069,15 +1182,17 @@ class Core:
                 raise ApiError(ErrorCode.INVALID_STATE, "이미 결과가 반영된 턴입니다", record.turn.request_id)
             # 반영 전 상태로 직전 질문을 본다: 아직 유효한 같은 질문을 다시 묻는 것이면 처음 물은 시각을 이어받는다.
             previous = _last_applied(w, record.turn.session_id)
-            carried, _, _ = _valid_question(w, previous, _active_trip(w, record.turn.session_id), record.barge_in)
+            carried, _, _ = _valid_question(w, previous, _active_trip(w, record.turn.session_id), record.barge_in,
+                                            w.session(record.turn.session_id).mode_version)
             result = None
             if apply is not None:
-                if basis is None:
+                if basis is None and not session_level:
                     raise ApiError(ErrorCode.INVALID_STATE, "상태를 바꾸는 턴 결과에는 basis가 필요합니다")
-                trip = w.trip(basis.trip_id)
-                if trip is None or trip.trip.session_id != record.turn.session_id:
-                    raise ApiError(ErrorCode.INVALID_STATE, "턴의 세션과 여행의 세션이 다릅니다",
-                                   record.turn.request_id)
+                if basis is not None:
+                    trip = w.trip(basis.trip_id)
+                    if trip is None or trip.trip.session_id != record.turn.session_id:
+                        raise ApiError(ErrorCode.INVALID_STATE, "턴의 세션과 여행의 세션이 다릅니다",
+                                       record.turn.request_id)
                 result = apply(TurnOps(w, record.turn, basis))
             record = w.turn(turn_id)  # end_trip 같은 연산이 바꿨을 수 있다
             record.turn = record.turn.model_copy(update={"state": "speaking"})
@@ -1089,6 +1204,7 @@ class Core:
             record.asked_trip_id = asked.trip.id if asked else None
             record.asked_list_version = asked.trip.list_version if asked else None
             record.asked_condition_version = asked.ledger.version if asked else None
+            record.asked_mode_version = w.session(record.turn.session_id).mode_version
             if reply.pending_question is None:
                 record.question_asked_at = None
             elif _same_question(reply.pending_question, carried):

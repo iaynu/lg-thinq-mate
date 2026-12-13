@@ -222,25 +222,18 @@ async def recommend(trip_id: str, body: RecommendRequest):
 
 
 # --- 세션 모드·목적지 (계약 1.4) ------------------------------------------------
-# 고정 응답만 돌려준다: 계약 모양을 먼저 선언했고 실제 동작(세션 상태, 모드 검사, mode_switch 질문,
-# 목적지 확정 연산, mode.changed 이벤트)은 후속 PR(서버 ①·③)에서 core에 연결한다.
-# 그전까지 상태를 바꾸지 않고, 여행·세션 ID도 확인하지 않는다.
+# 세션 모드(서버 ①)는 core가 맡는다. mode_switch 질문(서버 ②)과 목적지 확정 연산(서버 ③)은 아직 고정 응답이다
+# (목적지는 상태를 바꾸지 않고, 여행 ID도 확인하지 않는다).
 
 
 @app.get("/v1/sessions/{session_id}", response_model=SessionState)
 async def get_session(session_id: str):
-    return load("session", SessionState, session_id=session_id)
+    return core.get_session(session_id)
 
 
 @app.put("/v1/sessions/{session_id}/mode", response_model=ModeChangeResult)
 async def change_mode(session_id: str, body: ModeChange):
-    # 고정 응답: 진행 중 여행(trip-stub-1)이 있다고 보고, travel에서 나가면 mode_switch 질문을 함께 돌려준다.
-    question = None if body.mode == "travel" else load("mode_switch_question", PendingQuestion)
-    return ModeChangeResult(
-        session=load("session", SessionState, session_id=session_id, mode=body.mode),
-        trip=load("trip", Trip, session_id=session_id),
-        question=question,
-    )
+    return core.change_mode(session_id, body)
 
 
 @app.post("/v1/trips/{trip_id}/destination", response_model=DestinationResult)
