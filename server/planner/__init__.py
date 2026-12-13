@@ -4,19 +4,19 @@ core를 부르지 않는다(규칙 13). 저장과 승인 확정은 하지 않는
 """
 
 from datetime import datetime
-from typing import Any, AsyncIterator, Dict, List
+from typing import Any, AsyncIterator, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, model_validator
 
 from app.errors import ApiError
 from planner import clock
-from schemas import ConditionLedger, ErrorCode, Itinerary, VehicleState
+from schemas import ConditionLedger, Destination, ErrorCode, Itinerary, VehicleState
 from stubs.types import Geometry, ProposalDraft
 from travel.bridge import HHMM, Call, at_trip_day, to_engine_itinerary, to_itinerary
 from travel.context import contexts
 from travel.engine.schemas import PlanStopInput, WeatherSlot
 
-__all__ = ["clock", "plan", "route", "replan", "vehicle_stream", "discard_trip", "NoProposal"]
+__all__ = ["clock", "plan", "route", "replan", "resolve_destination", "vehicle_stream", "discard_trip", "NoProposal"]
 
 REASONS = {"rain": "비 예보에 맞춘 변경", "delay": "지연에 맞춘 변경", "hours": "영업시간에 맞춘 변경",
            "rest": "쉬었다 가는 변경"}
@@ -52,6 +52,7 @@ class _Hours(_Params):
     close: str = Field(pattern=_HHMM)
 
 
+MIN_QUERY_CHARS = 2  # 한 글자("집", "가")가 아무 이름에나 맞지 않게
 PARAMS = {"rain": _Rain, "delay": _Delay, "hours": _Hours, "rest": _Params}
 
 
@@ -105,7 +106,7 @@ def replan(
             raise call.provider_error("되돌릴 코스의 구간 조회 실패")
         reason = "이전 코스로 되돌리기"
     elif kind in REASONS:
-        draft, reason = _situation(call, kind, course), REASONS[kind]
+        draft, reason = _situation(call, kind, course)
     else:
         raise ApiError(ErrorCode.VALIDATION_ERROR, "모르는 상황입니다: " + str(kind))
     diff = {} if current is None else draft.diff.model_dump(mode="json")
@@ -146,18 +147,57 @@ def _inject(kind: str, raw: Any, itinerary: Itinerary, snapshot: ConditionLedger
 
 
 def _situation(call: Call, kind: str, course: Any) -> Any:
-    """엔진은 변경안 목록을 좋은 순서로 준다. 계약은 하나라 첫 번째를 쓴다. 비었으면 까닭을 가려 실패로 올린다."""
+    """(변경안, reason). 계약은 하나라 엔진 목록에서 고른다. 낼 것이 없으면 까닭을 가려 실패로 올린다.
+
+    - 비·영업시간: 남은 방문지(이미 다녀온 곳은 세지 않는다)가 없는 안은 내지 않는다. 지연은 바로 귀가가 답일 수 있다.
+    - 위반 수가 가장 적은 안 중 대체(replace)가 있으면 그것, 없으면 엔진 순서의 첫 번째(엔진은 귀가가 이른 빼기를
+      대체보다 앞에 둔다). 휴식은 엔진의 첫 번째를 그대로 쓴다.
+    """
     args = (course, call.places, call.position, call.ctx.home, call.snapshot)
     with call.errors():
         drafts = call.engine.replan(kind, *args, pool=list(call.places.values()))
         if drafts:
-            return drafts[0]
+            if kind == "rest":
+                return drafts[0], REASONS[kind]
+            usable = drafts if kind == "delay" else [d for d in drafts if _left(d)]
+            if not usable:
+                raise NoProposal("no_solution", "조건에 맞는 변경안을 찾지 못했습니다")
+            fewest = min(len(d.violations) for d in usable)
+            best = [d for d in usable if len(d.violations) == fewest]
+            draft = next((d for d in best if d.option == "replace"), best[0])
+            return draft, "지연으로 바로 귀가" if kind == "delay" and not _left(draft) else REASONS[kind]
         broken = call.engine.current_violations(*args)
     if broken is None:
         raise call.provider_error("현재 코스의 구간 조회 실패")
     if kind != "rest" and not broken:
         raise NoProposal("no_violation", "지금 코스가 조건을 지키고 있어 바꿀 것이 없습니다")
     raise NoProposal("no_solution", "조건에 맞는 변경안을 찾지 못했습니다")
+
+
+def _left(draft: Any) -> bool:
+    """이 안에 앞으로 들를 곳이 남는가."""
+    return any(not stop.visited for stop in draft.itinerary.stops)
+
+
+def resolve_destination(trip_id: str, query: Optional[str], place_id: Optional[str]) -> List[dict]:
+    """목적지 후보(계약 Destination 모양, area는 both). 외부 검색 없이 여행 문맥의 목적지 이름과 장소표에서 찾는다.
+    place_id는 정확히 같아야 하고, query는 공백을 뺀 이름이 같거나 한쪽이 다른 쪽을 포함해야 한다.
+    이름만 아는 목적지에는 "fx-dest-이름"을 ID로 붙인다(좌표는 문맥에서 이름으로 찾는다)."""
+    ctx = contexts.get(trip_id)
+    known = {"fx-dest-" + name: name for name in ctx.destinations}
+    known.update({i: p.name for i, p in ctx.places.items() if p.name and p.location})
+    if place_id is not None:
+        found = [place_id] if place_id in known else []
+    else:
+        said = _squeeze(query or "")
+        found = [i for i, name in known.items() if len(said) >= MIN_QUERY_CHARS
+                 and (said in _squeeze(name) or _squeeze(name) in said)]
+    return [Destination(place_id=i, name=known[i], area="both", query=query).model_dump(mode="json", exclude_none=True)
+            for i in found]
+
+
+def _squeeze(value: str) -> str:
+    return "".join(value.split()).lower()
 
 
 async def vehicle_stream() -> AsyncIterator[VehicleState]:

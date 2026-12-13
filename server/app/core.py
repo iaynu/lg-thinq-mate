@@ -44,6 +44,9 @@ from schemas import (
     DecisionResult,
     DemoInject,
     DemoInjectResult,
+    Destination,
+    DestinationResult,
+    DestinationSet,
     ErrorCode,
     Itinerary,
     ItineraryCreate,
@@ -80,6 +83,7 @@ Maybe = Union[Any, Awaitable[Any]]
 RecommendFn = Callable[[ConditionLedger], Maybe]           # m4.recommend(snapshot, saved, prefs) -> List[Candidate]
 PlanFn = Callable[[List[str], ConditionLedger], Maybe]     # m5.plan(stops, snapshot) -> Itinerary
 ReplanFn = Callable[[Dict[str, Any], Itinerary, ConditionLedger], Maybe]  # m5.replan(...) -> ProposalDraft
+ResolveFn = Callable[[str, Optional[str], Optional[str]], List[dict]]  # m5.resolve_destination(trip_id, query, place_id)
 SummaryFn = Callable[[Trip], TripSummary]
 
 
@@ -392,6 +396,26 @@ def _op_patch_conditions(w: Work, trip_id: str, base_version: int, sets: Sequenc
     return _store_ledger(w, record, ledger, changed_keys(sets, removes), origin)
 
 
+def pick_destination(found: Sequence[dict], query: Optional[str]) -> Optional[Destination]:
+    """후보에서 저장할 1곳. 1곳이면 그곳, 여러 곳이면 이름이 정확히 같은(공백 무시) 1곳. 정할 수 없으면 None."""
+    if len(found) > 1:
+        said = "".join((query or "").split()).lower()
+        found = [d for d in found if "".join(d["name"].split()).lower() == said]
+    return Destination.model_validate(found[0]) if len(found) == 1 else None
+
+
+def _op_set_destination(w: Work, trip_id: str, base_version: int, destination: Destination,
+                        sets: Sequence[TripConditionInput], origin: str, removes: Sequence[str] = (),
+                        source: str = "touch") -> ConditionLedger:
+    """목적지와 함께 말한(보낸) 조건을 원장에 한 번에 반영한다. 조건 PATCH와 같은 연산이라 버전 검사,
+    열린 변경안 닫기, 후보 목록 무효화가 같다. sets에 destination 키가 있으면 확정한 목적지가 대신한다."""
+    stored = TripConditionInput(key="destination", value=destination.model_dump(mode="json", exclude_none=True),
+                                scope="trip", source=source)
+    others = [c for c in sets if c.key != "destination"]
+    return _op_patch_conditions(w, trip_id, base_version, [*others, stored],
+                                [k for k in removes if k != "destination"], origin)
+
+
 def _op_set_candidates(w: Work, trip_id: str, condition_version: int, candidates: Sequence[Candidate],
                        origin: str, publish: bool) -> RecommendResponse:
     """condition_version은 계산이 읽은 원장 버전. 그사이 원장이 바뀌었으면 반영하지 않는다."""
@@ -516,6 +540,11 @@ def _op_open_situation(w: Work, trip_id: str, base_version: int, kind: str, draf
     return _open_proposal(w, record, origin, kind, draft.get("reason") or "상황 변경",
                           Itinerary.model_validate(draft["proposed"]), draft.get("diff"),
                           [ConditionCheck.model_validate(v) for v in draft.get("violations", [])])
+
+
+def _takes_situation(record: Optional[TripRecord]) -> bool:
+    """상황 주입을 받을 여행인가: 진행 중이고 확정 코스가 있다."""
+    return record is not None and record.trip.status == "active" and record.trip.itinerary_version > 0
 
 
 def _op_decide(w: Work, proposal_id: str, request_id: str, base_version: int, decision: str,
@@ -801,6 +830,14 @@ class TurnOps:
         self.versions["condition"] = ledger.version
         return ledger
 
+    def set_destination(self, destination: Destination, sets: Sequence[TripConditionInput],
+                        removes: Sequence[str]) -> ConditionLedger:
+        """말한 목적지와 조건을 한 번에 저장한다. 그사이 원장이 바뀌었으면 STALE_VERSION."""
+        ledger = _op_set_destination(self.w, self.basis.trip_id, self.versions["condition"], destination, sets,
+                                     self.origin, removes=removes, source="utterance")
+        self.versions["condition"] = ledger.version
+        return ledger
+
     def set_candidates(self, candidates: Sequence[Candidate], condition_version: int) -> RecommendResponse:
         """condition_version은 후보를 계산한 원장의 버전(조건을 바꾼 턴이면 projection.ledger.version).
         지금 원장 버전과 다르면 STALE_VERSION."""
@@ -908,6 +945,23 @@ class Core:
                          lambda w: _op_patch_conditions(w, trip_id, body.base_version, body.set, body.remove,
                                                         body.request_id))
 
+    def set_destination(self, trip_id: str, body: DestinationSet, resolve: ResolveFn) -> DestinationResult:
+        """목적지 확정. 못 정하면 not_found이고 함께 보낸 조건도 반영하지 않는다. resolve는 메모리 조회라
+        잠금 안에서 부른다(외부 검색이 되면 recommend처럼 잠금 밖으로 옮긴다)."""
+
+        def op(w: Work) -> DestinationResult:
+            record = _require_trip(w, trip_id, body.request_id)
+            if body.base_version != record.ledger.version:
+                raise _stale(body.request_id, record.ledger.version, "조건 원장")
+            found = pick_destination(resolve(trip_id, body.query, body.place_id), body.query)
+            if found is None:
+                return DestinationResult(status="not_found", ledger=record.ledger)
+            destination = found.model_copy(update={"area": body.area})
+            ledger = _op_set_destination(w, trip_id, body.base_version, destination, body.set, body.request_id)
+            return DestinationResult(status="set", ledger=ledger, destination=destination)
+
+        return self._run(body.request_id, fingerprint("destination.set", body, trip_id=trip_id), op)
+
     async def recommend(self, trip_id: str, body: RecommendRequest, compute: RecommendFn) -> RecommendResponse:
         fp = fingerprint("recommend", body, trip_id=trip_id)
 
@@ -976,7 +1030,7 @@ class Core:
 
         def read(w: Work):
             records = [w.trip(i) for i in self._trip_ids]
-            found = [r for r in records if r and r.trip.status == "active" and r.trip.itinerary_version > 0]
+            found = [r for r in records if _takes_situation(r)]
             if len(found) > 1:
                 raise ApiError(ErrorCode.VALIDATION_ERROR, "확정 코스가 있는 진행 중 여행이 여러 개라 고를 수 없습니다",
                                body.request_id)

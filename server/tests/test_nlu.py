@@ -182,7 +182,7 @@ def test_golden_non_rule_types_are_not_rule_matched():
 
 def test_render_returns_nonempty_str_for_all_templates():
     for template_id in TEMPLATE_IDS:
-        text = render(template_id, {"rank": 2, "first": "A", "second": "B"})
+        text = render(template_id, {"rank": 2, "first": "A", "second": "B", "name": "C"})
         assert isinstance(text, str) and text and "{" not in text
 
 

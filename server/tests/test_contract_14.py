@@ -313,14 +313,16 @@ def test_fixed_destination_values_are_destination_objects():
     assert recorded and all(s.Destination.model_validate(v) for v in recorded)
 
 
-def test_fixed_destination_route_checks_one_of():
-    ok = client.post("/v1/trips/tr-1/destination", json={"request_id": "r", "base_version": 1, "place_id": "kakao:9"})
+def test_destination_route_checks_one_of(monkeypatch):
+    monkeypatch.setenv("STUB_MODE", "1")  # stub M5는 받은 말로 예시 1곳을 낸다
+    trip = client.post("/v1/trips", json={"request_id": "c14-trip", "session_id": "c14-destination"}).json()
+    url = "/v1/trips/%s/destination" % trip["id"]
+    ok = client.post(url, json={"request_id": "c14-place", "base_version": 1, "place_id": "kakao:9"})
     picked = s.DestinationResult.model_validate(ok.json()).destination
     assert picked.place_id == "kakao:9" and picked.area == "both" and picked.query is None
-    said = client.post("/v1/trips/tr-1/destination",
-                       json={"request_id": "r", "base_version": 1, "query": "양평", "area": "near_destination"})
+    said = client.post(url, json={"request_id": "c14-query", "base_version": 2, "query": "양평",
+                                  "area": "near_destination"})
     destination = s.DestinationResult.model_validate(said.json()).destination
     assert (destination.query, destination.area) == ("양평", "near_destination")
-    both = client.post("/v1/trips/tr-1/destination",
-                       json={"request_id": "r", "base_version": 1, "query": "양평", "place_id": "kakao:9"})
+    both = client.post(url, json={"request_id": "c14-both", "base_version": 3, "query": "양평", "place_id": "kakao:9"})
     assert both.status_code == 422 and both.json()["code"] == "VALIDATION_ERROR"

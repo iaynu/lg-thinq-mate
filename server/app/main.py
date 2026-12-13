@@ -10,7 +10,7 @@
 import asyncio
 import os
 from contextlib import asynccontextmanager
-from typing import Annotated, Any, Dict, List, Set
+from typing import Annotated, Any, Dict, List, Optional, Set
 
 from fastapi import FastAPI, Form, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
@@ -36,7 +36,6 @@ from schemas import (
     DecisionResult,
     DemoInject,
     DemoInjectResult,
-    Destination,
     DestinationResult,
     DestinationSet,
     DeviceLogAck,
@@ -224,9 +223,9 @@ async def recommend(trip_id: str, body: RecommendRequest):
 
 
 # --- 세션 모드·목적지 (계약 1.4) ------------------------------------------------
-# 고정 응답만 돌려준다: 계약 모양을 먼저 선언했고 실제 동작(세션 상태, 모드 검사, mode_switch 질문,
-# 목적지 확정 연산, mode.changed 이벤트)은 후속 PR(서버 ①·③)에서 core에 연결한다.
-# 그전까지 상태를 바꾸지 않고, 여행·세션 ID도 확인하지 않는다.
+# 세션 모드는 고정 응답만 돌려준다: 계약 모양을 먼저 선언했고 실제 동작(세션 상태, 모드 검사, mode_switch 질문,
+# mode.changed 이벤트)은 후속 PR(서버 ①)에서 core에 연결한다. 그전까지 상태를 바꾸지 않고, 세션 ID도 확인하지 않는다.
+# 목적지 확정은 core가 맡는다(고르기 질문 choose는 아직 없다).
 
 
 @app.get("/v1/sessions/{session_id}", response_model=SessionState)
@@ -247,12 +246,7 @@ async def change_mode(session_id: str, body: ModeChange):
 
 @app.post("/v1/trips/{trip_id}/destination", response_model=DestinationResult)
 async def set_destination(trip_id: str, body: DestinationSet):
-    overrides = {"area": body.area, "query": body.query}
-    if body.place_id:
-        overrides["place_id"] = body.place_id
-    destination = load("destination", Destination, **overrides)
-    return DestinationResult(status="set", ledger=load("ledger", ConditionLedger, trip_id=trip_id),
-                             destination=destination)
+    return core.set_destination(trip_id, body, fixed_destination)
 
 
 # --- 계산 콜백 --------------------------------------------------------------
@@ -270,6 +264,10 @@ def fixed_plan(stops: List[str], snapshot: ConditionLedger) -> Itinerary:
 
 def fixed_replan(event: Dict[str, Any], itinerary: Itinerary, snapshot: ConditionLedger) -> Dict[str, Any]:
     return stubs.load("m5").replan(event, itinerary, snapshot)
+
+
+def fixed_destination(trip_id: str, query: Optional[str], place_id: Optional[str]) -> List[dict]:
+    return stubs.load("m5").resolve_destination(trip_id, query, place_id)
 
 
 def fixed_summary(trip: Trip) -> TripSummary:

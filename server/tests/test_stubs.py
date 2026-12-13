@@ -29,6 +29,7 @@ SIGNATURES = {
         "plan": ["stops", "snapshot"],
         "route": ["itinerary"],
         "replan": ["event", "itinerary", "snapshot"],
+        "resolve_destination": ["trip_id", "query", "place_id"],
         "vehicle_stream": [],
     },
     "m7": {
