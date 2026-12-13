@@ -53,7 +53,12 @@ def _strip(value: str, allowed=_AFTER_BATCHIM + _AFTER_VOWEL + _AFTER_ANY) -> st
 
 # 실내·실외는 담을 조건 키가 없다. place_type에 넣으면 엔진이 모든 장소를 위반으로 본다.
 _IN_OR_OUT = re.compile(r"실내|실외|야외|옥외")
-_EITHER_WAY = re.compile(r"(?:실내|실외|야외|옥외)[^,.]{0,12}(?:상관|관계)\s?없")  # "실내든 야외든 상관없어"는 조건이 아니다
+# 어느 쪽이든 좋다는 말. 둘을 나란히 말했거나("실내든 야외든 상관없어") 한쪽도 괜찮다는 말("야외여도 상관없어")만 본다.
+# "야외는 상관없고", "야외만 아니면 상관없어"는 한쪽을 원하는 말이라 맞지 않는다.
+_SIDE, _OR = r"(?:실내|실외|야외|옥외)", r"(?:(?:이|이여|여|라)?(?:든지|든|나|도|건)|인지|이랑|랑|와|하고)"
+_EITHER_WAY = re.compile(
+    r"(?:" + _SIDE + _OR + r"?\s?[,/·]?\s?" + _SIDE + _OR + r"?|실내[/·]?외|" + _SIDE + r"(?:이여|여|라)?(?:도|든))"
+    r"\s?(?:(?:여부|구분)(?:는|은|도)?\s?)?(?:(?:다|둘\s?다|전혀|별로|크게)\s?)?(?:상관|관계)\s?없(?!지\s?않|는\s?(?:건|게|것)\s?아니)")
 _GENERIC = r"(?:곳|데|장소)(?:으로|로|을|를|은|는|이|가|에|에서|도)?"
 # 어떤 곳인지 꾸미기만 하는 말. 장소 종류가 아니다("조용한", "가까운 곳", "앉을 데").
 _NOT_A_KIND = re.compile(r"(?:" + _GENERIC + r"|한|쁜|까운|거운|러운|로운|있는|없는|좋은|싼|바깥|^밖)$")
@@ -72,7 +77,7 @@ def is_generic_place(value: str) -> bool:
 
 
 def place_kinds(value: str) -> List[str]:
-    """"수목원이나 미술관으로" → ["수목원", "미술관"]. 장소 종류가 아닌 말이 섞이면 빈 목록."""
+    """"수목원이나 미술관으로" → ["수목원", "미술관"]. 장소 종류가 아닌 말(실내·야외 포함)이 섞이면 빈 목록."""
     kinds = []  # type: List[str]
     for piece in re.split(r"[,./·]", value):
         kind, words = [], piece.split()  # type: List[str], List[str]
@@ -85,7 +90,7 @@ def place_kinds(value: str) -> List[str]:
                 kind = []
         kinds.append(" ".join(kind))
     kinds = [_strip(k) for k in kinds if k]
-    return [] if any(_NOT_A_KIND.search(k) for k in kinds) else list(dict.fromkeys(kinds))
+    return [] if any(_NOT_A_KIND.search(k) or _IN_OR_OUT.search(k) for k in kinds) else list(dict.fromkeys(kinds))
 
 
 def is_excluded(kind: str, text: str) -> bool:
@@ -188,11 +193,39 @@ _ALL = re.compile(r"전부|모두|(둘|셋|넷)\s?다|다\s?(?:넣|갈|가자|�
 _COURSE_OR_UNDO = re.compile(r"되돌|돌아|돌려|원래|이전|아까|코스|일정|계획|바꿔|바꾸|바꿀")
 
 
-def spoken_ranks(text: str, count: int) -> Set[int]:
-    """발화에 나온 후보 번호. 순서로 말한 것("맨 위", "처음 나온 데", "마지막")도 센다."""
+# 거절이나 부정. 절 안에서 이 말 앞의 번호는 빼 달라는 번호다("2번 말고 3번"의 2번).
+_REFUSAL = re.compile(
+    r"(?:말고|빼|제외|만\s?아니면|아니(?!면)|아닌|아냐|싫|별로|별루|됐|취소|거절|패스|탈락|그만|않|지\s?(?:마|말)|(?<![가-힣])못\s?\S|"
+    r"(?<![가-힣])안\s?(?:가|갈|할|해|하|좋|들|고를|골라|넣|되|돼|땡기|당기|내켜)|(?:필요|관심|생각|재미|맘에|마음에)(?:는|은|도|가|이)?\s?없)[가-힣]*")
+_LEAD_NO = re.compile(r"^\s*(?:아\s)?(?:아니야|아니요|아니|아냐|아뇨)[\s,.]+(?=\S)")  # "아니, 3번으로"의 "아니"는 번호를 거절하는 말이 아니다
+# 절이 나뉘는 자리. "1번하고", "1번, 3번"처럼 번호를 잇는 곳에서는 나누지 않는다.
+_BREAK = re.compile(r"[.!?~]|(?<![\d번]),|(?<!번하)(?<!거하)(?<!곳하)(?<!째하)(?<!데하)고\s|(?:지만|는데|은데|니까)\s|"
+                    r"(?:할게|할래|하자|가자|갈게|갈래|좋아|줘)(?:요)?\s")
+_CHOOSING = re.compile(r"(?:으로|로)(?![가-힣])|할게|할래|하자|갈래|갈게|가자|좋|넣|골라|선택|줘")
+
+
+def _split_by_refusal(text: str) -> Tuple[str, str, bool]:
+    """발화를 (고른 부분, 거절한 부분, 무엇을 거절하는지 앞에 없는 거절이 있는가)로 나눈다."""
+    text = _LEAD_NO.sub("", text)
+    chosen, refused, dangling, start = [], [], False, 0  # type: List[str], List[str], bool, int
+    for m in sorted(list(_REFUSAL.finditer(text)) + list(_BREAK.finditer(text)), key=lambda m: m.start()):
+        if m.start() < start:
+            continue
+        part = text[start:m.start()]
+        if m.re is _REFUSAL:
+            refused.append(part)
+            dangling = dangling or not (_numbers_in(part, 0) or _LAST.search(part) or _ALL.search(part))
+        else:
+            chosen.append(text[start:m.end()])
+        start = m.end()
+    chosen.append(text[start:])
+    return " | ".join(chosen), " | ".join(refused), dangling
+
+
+def _numbers_in(text: str, count: int) -> Set[int]:
     found = {int(words[0]) if words[0] else _NUMBERS["".join(words)] for words in _RANK.findall(text)}
     found |= {int(n) for n in _LISTED.findall(text)}
-    if _TOP.search(text) or (_FIRST.search(text) and not _COURSE_OR_UNDO.search(text)):
+    if _TOP.search(text) or _FIRST.search(text):
         found.add(1)
     if count and _LAST.search(text):
         found.add(count)
@@ -201,10 +234,23 @@ def spoken_ranks(text: str, count: int) -> Set[int]:
     return found
 
 
+def spoken_ranks(text: str, count: int) -> Set[int]:
+    """고르겠다고 말한 후보 번호. 순서로 말한 것("맨 위", "처음 나온 데", "마지막")도 세고, 빼 달라고 한 번호는 뺀다."""
+    if _COURSE_OR_UNDO.search(text):
+        text = _FIRST.sub(" ", text)
+    chosen, refused, dangling = _split_by_refusal(text)
+    if dangling and not _CHOOSING.search(chosen):
+        return set()  # "별로야 2번은"
+    return _numbers_in(chosen, count) - _numbers_in(refused, count)
+
+
 def ranks_are_spoken(ranks: List[int], text: str, count: int) -> bool:
-    every = _ALL.search(text)
-    if every and set(ranks) == set(range(1, count + 1)) and _NUMBERS.get(every.group(1) or "", count) == count:
-        return True  # "둘 다"는 후보가 둘일 때만 전부다
+    chosen, refused, dangling = _split_by_refusal(text)
+    every = _ALL.search(chosen)
+    if every and not dangling and not _ALL.search(refused) and _NUMBERS.get(every.group(1) or "", count) == count:
+        # "둘 다"는 후보가 둘일 때만 전부다. "2번 빼고 전부"는 2번을 뺀 나머지다.
+        if set(ranks) == set(range(1, count + 1)) - _numbers_in(refused, count):
+            return True
     return set(ranks) <= spoken_ranks(text, count)
 
 

@@ -85,6 +85,36 @@ def test_order_words_respect_the_list(monkeypatch):
     assert run("둘 다 좋아 보여", ctx(candidates=2)).slots == {"ranks": [1, 2]}
 
 
+@pytest.mark.parametrize("text", [
+    "전부 별로야", "모두 싫어", "넷 다 마음에 안 들어", "전부 다 필요 없어", "싫어 전부", "별로야, 전부 다시 골라 줘", "모두 넣지 마", "전부 빼 줘",
+    "전부 말고", "다 넣는 건 안 할래", "전부는 못 가", "모두 취소해", "전부 됐어", "아니 전부 싫어", "전부 좋지는 않아", "2번 빼고 전부",
+])
+def test_refusing_all_never_selects_all(monkeypatch, text):
+    fake(monkeypatch, out("select_candidate", ranks=[1, 2, 3, 4]))
+    assert run(text, ctx(candidates=4)).type != I.SELECT_CANDIDATE
+
+
+@pytest.mark.parametrize("text,right,wrong", [
+    ("2번 말고 3번", [3], [2]), ("2번 말고 3번", [3], [2, 3]), ("2번은 빼고 1번이랑 3번으로", [1, 3], [1, 2, 3]),
+    ("3번으로 하고 2번은 빼 줘", [3], [2]), ("3번이 좋아 2번은 별로야", [3], [2]), ("2번은 별로고 3번", [3], [2]),
+    ("3번으로, 2번은 싫어", [3], [2]), ("1번하고 2번은 빼고 3번으로", [3], [1]), ("맨 위 거 말고 마지막 거", [4], [1]),
+    ("마지막 거 말고 첫 번째로", [1], [4]), ("2번 빼고 전부 넣어 줘", [1, 3, 4], [1, 2, 3, 4]), ("2번이 아니라 3번", [3], [2]),
+    ("전부 말고 2번만", [2], [1, 2, 3, 4]), ("아니, 3번으로 할게", [3], [2]), ("싫어, 3번으로 할래", [3], [1]),
+    ("1, 3번으로 할게 2번은 안 갈래", [1, 3], [2]), ("2번은 넣지 말고 4번 넣어", [4], [2]), ("1번 아니면 2번으로", [1], [3]),
+])
+def test_only_the_refused_rank_is_blocked(monkeypatch, text, right, wrong):
+    fake(monkeypatch, out("select_candidate", ranks=right))
+    assert run(text, ctx(candidates=4)).slots == {"ranks": right}
+    fake(monkeypatch, out("select_candidate", ranks=wrong))
+    assert is_fallback(run(text, ctx(candidates=4)))
+
+
+@pytest.mark.parametrize("text", ["2번은 별로야", "별로야 2번은", "2번 싫어", "2번은 필요 없어", "2번만 아니면 돼", "2번 안 갈래"])
+def test_a_refused_rank_is_not_selected(monkeypatch, text):
+    fake(monkeypatch, out("select_candidate", ranks=[2]))
+    assert is_fallback(run(text, ctx(candidates=4)))
+
+
 # --- 3. 일상 모드 -------------------------------------------------------------------------
 
 
@@ -123,6 +153,9 @@ def test_ending_a_trip_is_still_its_own_rule():
     ("집에 도착", True, False), ("집 도착", True, False), ("우리 집에 무사히 도착", True, False), ("집까지 늦게 도착", True, False),
     ("집에 저녁 여덟 시까지 도착", True, False), ("귀가 도착", True, False), ("집에 돌아와서 도착", True, False),
     ("맛집에 도착", False, True), ("빵집으로 가서", False, False), ("도착", False, True), ("집에서 출발해 도착", False, True),
+    ("집에 여유 있게 도착하고 싶어", True, False), ("집에 여유 십 분 두고 도착", True, False), ("집에는 여유 없이 도착", True, False),
+    ("집에 여유 시간 좀 더 갖고 도착", True, False), ("집에 여유 있게 가게 강릉 도착", True, True),
+    ("집에 여유 있게 가고 강릉에는 일찍 도착", True, True), ("맛집에 여유 있게 도착", False, True),
     ("집에 있기 싫어", False, False), ("강릉 도착하고 집에 도착", True, True), ("도착도 귀가도", True, True),
 ])
 def test_arriving_home_is_returning(text, home, arrival):
@@ -133,6 +166,9 @@ def test_arriving_home_is_returning(text, home, arrival):
     ("집에 도착할 때 여유 좀 더 줘", dict(margin="more"), dict(margin="more", key="return_by")),
     ("집 도착은 여유 없어도 돼", dict(margin="none", key="arrive_by"), dict(margin="none", key="return_by")),
     ("집에 늦게 도착해도 되니까 빠듯하게", dict(margin="less"), dict(margin="less", key="return_by")),
+    ("집에 여유 있게 도착하고 싶어", dict(margin="more", key="arrive_by"), dict(margin="more", key="return_by")),
+    ("집에 여유 십 분 두고 도착하자", dict(margin="more", amount=10), dict(margin="more", amount=10, key="return_by")),
+    ("맛집에 여유 있게 도착하고 싶어", dict(margin="more", key="return_by"), dict(margin="more", key="arrive_by")),
     ("맛집에 도착할 때 여유 십 분 줘", dict(margin="more", amount=10), dict(margin="more", amount=10, key="arrive_by")),
 ])
 def test_margin_for_arriving_home(monkeypatch, text, answer, expected):
@@ -140,7 +176,7 @@ def test_margin_for_arriving_home(monkeypatch, text, answer, expected):
     assert run(text).slots == expected
 
 
-@pytest.mark.parametrize("text", ["강릉 도착이랑 집에 도착 둘 다 여유 있게", "도착도 귀가도 넉넉하게", "도착해서 집에 갈 때까지 여유 있게"])
+@pytest.mark.parametrize("text", ["강릉 도착이랑 집에 도착 둘 다 여유 있게", "도착도 귀가도 넉넉하게", "강릉에도 집에도 여유 있게 도착하고 귀가하자", "도착해서 집에 갈 때까지 여유 있게"])
 def test_margin_for_both_still_asks_again(monkeypatch, text):
     fake(monkeypatch, out("set_margin", margin="more", key="return_by"))
     assert is_fallback(run(text))
@@ -191,6 +227,42 @@ def test_indifference_to_indoor_is_not_a_condition(monkeypatch):
     assert is_fallback(run("실내로 찾아 봐, 거리는 상관없어"))
 
 
+EITHER = ["실내든 야외든 상관없어", "실내나 실외나 상관없으니 찾아 봐", "실내 야외 상관없이 찾아 봐", "실내외 구분은 상관없어",
+          "야외여도 상관없어", "실내든 야외든 다 상관없어"]
+ONE_SIDE = ["실내가 좋아 야외는 상관없고", "야외만 아니면 상관없어", "실내면 좋겠어 거리는 상관없어", "실내만 되면 나머지는 상관없어",
+            "야외는 상관없고 실내로", "실내든 야외든 상관없는데 실내가 더 좋아", "실내든 야외든 상관없는 건 아니야", "실내, 야외는 상관없어"]
+
+
+@pytest.mark.parametrize("type_", ["recommend", "set_condition"])
+@pytest.mark.parametrize("text", EITHER + ONE_SIDE)
+def test_indoor_or_outdoor_is_never_a_place_type(monkeypatch, type_, text):
+    """상관없다는 말이 함께 나와도 값 자체를 버린다."""
+    for side in ("실내", "야외", "실외"):
+        for value in (side, side + "든", side + "가", side + "는", [side], ["실내", "야외"]):
+            fake(monkeypatch, out(type_, conditions=[cond("place_type", value)]))
+            assert is_fallback(run(text))
+
+
+def test_indoor_inside_a_list_or_with_a_generic_word(monkeypatch):
+    for value in (["서점", "실내"], "실내 서점", "실내 곳", "실내인 곳", "서점이나 실내"):
+        fake(monkeypatch, out("recommend", conditions=[cond("place_type", value)]))
+        assert is_fallback(run("실내든 야외든 상관없으니 서점이나 실내 곳, 실내 서점, 실내인 곳"))
+        assert grounding.place_kinds(value if isinstance(value, str) else value[1]) == []
+
+
+@pytest.mark.parametrize("text", EITHER)
+def test_either_way_goes_on_without_a_condition(monkeypatch, text):
+    fake(monkeypatch, out("recommend"))
+    intent = run(text)
+    assert (intent.type, intent.slots) == (I.RECOMMEND, {})
+
+
+@pytest.mark.parametrize("text", ONE_SIDE)
+def test_wanting_one_side_asks_again_even_if_the_model_drops_it(monkeypatch, text):
+    fake(monkeypatch, out("recommend"))
+    assert is_fallback(run(text))
+
+
 def test_repeated_known_time_is_fine_but_a_new_one_is_not(monkeypatch):
     fake(monkeypatch, out("set_margin", margin="none"))
     text, known = "여섯 시 귀가인데 여유 없어도 돼", [("return_by", "18:00")]
@@ -224,9 +296,11 @@ def test_long_repetitive_speech_is_read_quickly():
     import time
 
     started = time.perf_counter()
-    for unit in ("까지", "늦게 ", "쯤게히", "이제그냥", "여행모드끄고", "놀러", "좀 ", "처음 ", "강릉 말고 ", "귀가", "집에 "):
+    for unit in ("까지", "늦게 ", "쯤게히", "이제그냥", "여행모드끄고", "놀러", "좀 ", "처음 ", "강릉 말고 ", "귀가", "집에 ",
+                 "여유 ", "십 ", "2번 말고 ", "1번하고 ", "전부 ", "싫고 ", "실내든 야외든 ", "실내 ", "안 "):
         for head in ("", "집에 ", "나들이 "):
             text = (head + unit * 150)[:300]
             says_arrival(text), says_return(text), asks_daily_mode(text)
             grounding.refuses_to_start(text, "강릉"), grounding.spoken_ranks(text, 5), grounding.says_in_or_out(text, None)
+            grounding.ranks_are_spoken([1, 2], text, 2), grounding.place_kinds(text)
     assert time.perf_counter() - started < 2
