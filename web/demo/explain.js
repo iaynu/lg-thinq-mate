@@ -10,6 +10,8 @@
   // 엔진(server/travel/engine/conditions.py)이 읽는 값. 동행은 혼자(solo)와 pet_ok·no_pet 태그를 보는 pet만 낸다.
   var COMPANIONS = [["solo", "혼자"], ["pet", "반려동물"]];
   var AVOID_RAIN = { avoid: "rain" };
+  var MOODS = [["relaxed", "느긋한 휴식"], ["food", "맛집"], ["view", "풍경·산책"], ["culture", "전시·역사"]];
+  var CHOICES = { companions: COMPANIONS, mood: MOODS };
 
   function avoidsRain(value) { // 엔진은 "avoid_rain" 문자열도 읽는다
     return value === "avoid_rain" || !!(value && value.avoid === "rain");
@@ -30,7 +32,7 @@
   /** 조건 값을 화면 말로. 모르는 값은 그대로 보인다. */
   function valueText(c) {
     if (c.key === "weather" && avoidsRain(c.value)) return "비 피하기";
-    var known = c.key === "companions" && COMPANIONS.filter(function (x) { return x[0] === c.value; })[0];
+    var known = (CHOICES[c.key] || []).filter(function (x) { return x[0] === c.value; })[0];
     return known ? known[1] : String(c.value);
   }
 
@@ -112,15 +114,16 @@
     }
   }
 
-  /** 취향 사유("category:빵집", "tag:…", "avoid:…"). 내부용 영문 태그는 말하지 않는다. */
+  /** 취향 사유. "category:빵집"·"tag:…"·"avoid:…" 꼴과, 접두어 없는 한글 명사구("…에 어울리는 카페")를 읽는다.
+   *  내부용 영문 태그는 말하지 않는다. */
   function taste(candidate) {
-    var good = [], bad = [];
+    var good = [], bad = [], phrases = [];
     ((candidate.taste && candidate.taste.reasons) || []).forEach(function (reason) {
       var match = /^(category|tag|avoid):(.*[가-힣].*)$/.exec(reason);
-      if (!match) return;
-      (match[1] === "avoid" ? bad : good).push(match[2]);
+      if (match) (match[1] === "avoid" ? bad : good).push(match[2]);
+      else if (/^[^:]*[가-힣][^:]*$/.test(reason)) phrases.push(reason);
     });
-    return { good: good, bad: bad };
+    return { good: good, bad: bad, phrases: phrases };
   }
 
   /** {good: 좋은 점 한 문장 또는 "", bad: 위반을 말하는 문장 또는 ""} */
@@ -130,6 +133,7 @@
       (candidate.origin === "destination_area" ? AREA[candidate.area] || "목적지 쪽에서 찾은 곳" : null);
     if (origin) parts.push(place(origin));
     var likes = taste(candidate);
+    likes.phrases.forEach(function (phrase) { parts.push(place(phrase)); });
     if (likes.good.length) {
       var liked = "좋아하시는 " + likes.good.join("·") + " 특징이 있";
       parts.push([liked + "고", liked + "어요"]);
@@ -267,7 +271,7 @@
   }
 
   var api = {
-    COMPANIONS: COMPANIONS, AVOID_RAIN: AVOID_RAIN, avoidsRain: avoidsRain, conditionToggle: conditionToggle,
+    COMPANIONS: COMPANIONS, MOODS: MOODS, AVOID_RAIN: AVOID_RAIN, avoidsRain: avoidsRain, conditionToggle: conditionToggle,
     valueText: valueText, josa: josa, reason: reason, impact: impact, toConfirm: toConfirm, courseItems: courseItems,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

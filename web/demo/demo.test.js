@@ -302,3 +302,36 @@ test("조건 버튼: 켜고, 다시 누르면 끄고, 다른 동행을 누르면
   assert.strictEqual(X.conditionToggle(solo, "companions", "pet").set[0].value, "pet");
   assert.deepStrictEqual(X.COMPANIONS.map((c) => c[0]), ["solo", "pet"]);
 });
+
+test("동의: 목적지 글은 거부해도 보내고, 고르기 전에는 막는다", () => {
+  assert.deepStrictEqual([null, "declined", "agreed"].map(L.canSendDestination), [false, true, true]);
+  assert.deepStrictEqual([null, "declined", "agreed"].map(L.canSendWords), [false, false, true]);
+  const refusal = L.CONSENT_TEXT.details.filter((d) => d[0] === "거부")[0][1];
+  for (const text of [L.CONSENT_TEXT.declined, refusal]) assert.match(text, /목적지 입력과 버튼은 쓸 수 있/);
+});
+
+test("분위기: 하나만 고르고 다시 누르면 지운다", () => {
+  assert.deepStrictEqual(X.MOODS.map((m) => m[0]), ["relaxed", "food", "view", "culture"]);
+  assert.deepStrictEqual(X.conditionToggle([], "mood", "relaxed"),
+    { set: [{ key: "mood", value: "relaxed", scope: "trip", source: "touch" }], remove: [] });
+  const on = [{ key: "mood", value: "relaxed" }];
+  assert.deepStrictEqual(X.conditionToggle(on, "mood", "relaxed"), { set: [], remove: ["mood"] });
+  assert.strictEqual(X.conditionToggle(on, "mood", "food").set[0].value, "food");
+  assert.strictEqual(X.valueText(on[0]), "느긋한 휴식");
+  assert.strictEqual(L.conditionLabel("mood"), "분위기");
+});
+
+test("추천 이유: 접두어 없는 한글 문구는 명사구로 잇고, 접두어 꼴도 그대로 읽는다", () => {
+  const candidate = (reasons) => ({ origin: "saved_exact", checks: [], taste: { reasons } });
+  assert.strictEqual(X.reason(candidate(["느긋한 휴식에 어울리는 카페"]), []).good,
+    "저장해 둔 곳이고 느긋한 휴식에 어울리는 카페예요.");
+  assert.strictEqual(X.reason(Object.assign(candidate(["풍경이 좋은 산책길"]), { travel_min: 5 }), []).good,
+    "저장해 둔 곳이고 풍경이 좋은 산책길이고 지금 위치에서 5분 거리예요.");
+  assert.strictEqual(X.reason(candidate(["category:빵집", "tag:pet_ok", "brand:새것", "walking_light"]), []).good,
+    "저장해 둔 곳이고 좋아하시는 빵집 특징이 있어요.");
+});
+
+test("안내 첫 문장은 대화로 보낸 글을 말하고, 목적지 글은 들지 않는다고 적는다", () => {
+  assert.match(L.CONSENT_TEXT.notice, /^대화로 보낸 글과 여행 조건은/);
+  assert.match(L.CONSENT_TEXT.details[0][1], /목적지 칸에 쓴 글은 들지 않음/);
+});

@@ -11,7 +11,7 @@
   var CONDITION_LABEL = {
     origin: "출발지", return_by: "귀가 시각", arrive_by: "도착 시각", max_distance: "이동 거리",
     weather: "날씨", hours: "영업 시간", companions: "동행", parking: "주차", crowd: "혼잡",
-    place_type: "장소 종류", walking: "걷기", destination: "목적지",
+    place_type: "장소 종류", walking: "걷기", destination: "목적지", mood: "분위기",
   };
   var ORIGIN_LABEL = {
     saved_exact: "찜한 곳", preference: "취향에 맞는 곳", similar_to: "비슷한 곳",
@@ -25,23 +25,25 @@
   // 외부 AI 안내·동의 문구. 확정 전 초안이며 화면의 문구는 여기서만 바꾼다(README '남은 확인거리').
   var CONSENT_TEXT = {
     title: "말 이해를 위한 외부 전송 안내",
-    notice: "입력한 글자와 여행 조건은 말을 이해하기 위해 OpenAI(미국 등)로 보내며, 악용 감시를 위해 최대 30일 " +
+    notice: "대화로 보낸 글과 여행 조건은 말을 이해하기 위해 OpenAI(미국 등)로 보내며, 악용 감시를 위해 최대 30일 " +
       "보관될 수 있습니다. 위치는 저희가 따로 보내지 않습니다. 동의하지 않아도 버튼으로 쓸 수 있습니다.",
     more: "자세히 보기",
     // 항목은 server/nlu/llm.py의 _payload가 보내는 값과 맞춘다.
     details: [
       ["항목", "발화 글자, 말 속에서 읽은 시각(말한 표현과 '시:분' 값. 말한 때의 시각은 보내지 않음), " +
         "여행 조건(귀가·도착 시각, 이동 거리, 동행, 주차, 혼잡, 장소 종류, 걷기), 여행 중인지, 후보 개수, " +
-        "대기 중인 질문 종류와 그 질문이 묻는 조건 이름"],
+        "대기 중인 질문 종류와 그 질문이 묻는 조건 이름. 목적지 칸에 쓴 글은 들지 않음"],
       ["받는 곳", "OpenAI OpCo, LLC, 1455 3rd Street, San Francisco, CA 94158, privacy@openai.com"],
       ["국가·시기·방법", "미국 등(재수탁자 국가는 https://openai.com/policies/sub-processor-list/), " +
         "서버의 정해진 규칙으로 알아듣지 못한 말을 보냈을 때마다, HTTPS 전송"],
       ["목적·기간", "발화 이해. 악용 감시 기록은 최대 30일. 기본 설정에서 학습에 쓰지 않음"],
-      ["거부", "'동의하지 않고 버튼으로만 쓰기'를 누릅니다. 글과 말로 하는 조작(목적지 입력 포함)을 쓸 수 없습니다"],
+      ["거부", "'동의하지 않고 버튼으로만 쓰기'를 누릅니다. 말과 대화 글은 꺼집니다. 목적지 입력과 버튼은 쓸 수 있고, " +
+        "목적지 글은 우리 서버에서만 찾아 OpenAI로 보내지 않습니다."],
     ],
     agree: "동의하고 시작",
     decline: "동의하지 않고 버튼으로만 쓰기",
-    declined: "OpenAI 전송에 동의하지 않아 글자 입력과 음성은 꺼 두었어요. 버튼으로 써 주세요.",
+    declined: "OpenAI 전송에 동의하지 않아 말과 대화 글은 꺼 두었어요. 목적지 입력과 버튼은 쓸 수 있고, " +
+      "목적지 글은 우리 서버에서만 찾아 OpenAI로 보내지 않아요.",
     agreed: "OpenAI 전송에 동의한 상태예요.",
     change: "선택 바꾸기",
     newVisitor: "새 참가자로 시작",
@@ -50,7 +52,7 @@
       "그대로 두면 비 상황 넣기가 오류가 될 수 있어요.",
   };
 
-  /** 사용자가 쓰거나 말한 글을 서버로 보내도 되는가. 고르기 전(null)과 거부는 안 된다. */
+  /** 대화 글과 말(OpenAI로 갈 수 있는 길)을 보내도 되는가. 고르기 전(null)과 거부는 안 된다. */
   function canSendWords(consent) {
     return consent === "agreed";
   }
@@ -76,6 +78,11 @@
         return error && error.code === "NOT_FOUND" ? null : id;
       });
     })).then(function (left) { return left.filter(Boolean); });
+  }
+
+  /** 목적지 글은 우리 서버의 장소표에서만 찾는다(OpenAI를 부르지 않는다). 고르기 전만 막는다. */
+  function canSendDestination(consent) {
+    return consent === "agreed" || consent === "declined";
   }
 
   var SITUATION_LABEL = { rain: "비", delay: "지연", rest: "휴식" };
@@ -311,7 +318,7 @@
   }
 
   var api = {
-    CONSENT_TEXT: CONSENT_TEXT, canSendWords: canSendWords,
+    CONSENT_TEXT: CONSENT_TEXT, canSendWords: canSendWords, canSendDestination: canSendDestination,
     hasRecord: hasRecord, freshRecord: freshRecord, endTrips: endTrips,
     situationDefaults: situationDefaults, situationParams: situationParams,
     situationButton: situationButton, situationResult: situationResult,
