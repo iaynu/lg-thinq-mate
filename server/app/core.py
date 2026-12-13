@@ -629,19 +629,31 @@ class Projection:
         return changed_keys(self.sets, self.removes)
 
 
-PENDING_QUESTION_TTL_S = 60.0  # 직전 질문의 유효 시간(반영 뒤, 단조 시계)
+PENDING_QUESTION_TTL_S = 60.0  # 직전 질문의 유효 시간(처음 물은 때부터, 단조 시계). 되묻기는 연장하지 않는다
 
 # 질문 종류별 유효 조건. proposal: proposal_id가 있고 그 변경안이 열려 있음,
-# trip: 물은 때의 여행이 지금 진행 중 여행과 같음, list: 물은 때의 후보 목록 버전이 지금과 같음.
-# 모든 질문 공통: 물은 턴이 취소되지 않았고(speaking 중 취소 포함) 반영한 지 TTL 이내.
+# trip: 물은 때의 여행이 지금 진행 중 여행과 같음, list: 물은 때의 후보 목록 버전이 지금과 같음,
+# conditions: 물은 때의 조건 원장 버전이 지금과 같음(보기 장소가 그 조건으로 찾은 것이라).
+# 모든 질문 공통: 물은 턴이 취소되지 않았고(speaking 중 취소 포함) 처음 물은 지 TTL 이내.
+# 표에 없는 종류는 ("trip",)으로 본다.
 QUESTION_RULES: Dict[str, Tuple[str, ...]] = {
     "approve_proposal": ("proposal", "trip"),
     "more_candidates": ("trip", "list"),
     "keep_attrs": ("trip", "list"),
-    "destination_choice": ("trip",),
+    "destination_choice": ("trip", "conditions"),  # question_id는 "destination_choice:<turn_id>"(계약 1.4)
+    "destination": ("trip",),
+    "condition_value": ("trip",),
     "memory_scope": (),
     "other": ("trip",),
 }
+
+
+def _same_question(a: Optional[PendingQuestion], b: Optional[PendingQuestion]) -> bool:
+    """같은 질문을 다시 묻는가. question_id만으로는 부족하다(승인 질문은 변경안이 달라도 ID가 같다)."""
+    if a is None or b is None:
+        return False
+    key = ("question_id", "kind", "proposal_id", "target_id", "condition_key")
+    return all(getattr(a, k) == getattr(b, k) for k in key)
 
 
 def _valid_question(w: "Work", last: Optional[TurnRecord], trip: Optional[TripRecord],
@@ -657,7 +669,8 @@ def _valid_question(w: "Work", last: Optional[TurnRecord], trip: Optional[TripRe
     interrupted = last.turn.state == "cancelled"
     if interrupted and not barge_in:
         return None, "turn_cancelled", False
-    if last.applied_at is not None and clock.monotonic() - last.applied_at > PENDING_QUESTION_TTL_S:
+    asked_at = last.question_asked_at if last.question_asked_at is not None else last.applied_at
+    if asked_at is not None and clock.monotonic() - asked_at > PENDING_QUESTION_TTL_S:
         return None, "expired", False
     rules = QUESTION_RULES.get(question.kind, ("trip",))
     if "proposal" in rules:
@@ -670,7 +683,14 @@ def _valid_question(w: "Work", last: Optional[TurnRecord], trip: Optional[TripRe
         return None, "other_trip", False
     if "list" in rules and (trip is None or last.asked_list_version != trip.trip.list_version):
         return None, "list_changed", False
+    if "conditions" in rules and (trip is None or last.asked_condition_version != trip.ledger.version):
+        return None, "condition_version_changed", False
     return question, None, interrupted
+
+
+def _last_applied(w: "Work", session_id: str) -> Optional[TurnRecord]:
+    applied = [r for r in w.turns_for_session(session_id) if r.applied_seq is not None]
+    return max(applied, key=lambda r: r.applied_seq, default=None)
 
 
 def _closed_reason(w: "Work", proposal_id: Optional[str]) -> Optional[str]:
@@ -1004,8 +1024,7 @@ class Core:
                               trip.trip.itinerary_version, trip.ledger)
                 proposals = [p for p in w.proposals_for_trip(trip.trip.id) if p.status == "open"]
                 candidates = list(trip.candidates)
-            applied = [r for r in w.turns_for_session(session_id) if r.applied_seq is not None]
-            last = max(applied, key=lambda r: r.applied_seq, default=None)
+            last = _last_applied(w, session_id)
             pending, dropped, interrupted = _valid_question(w, last, trip, record.barge_in)
             dropped_reason = _closed_reason(w, last.reply.pending_question.proposal_id) \
                 if dropped == "proposal_closed" else None
@@ -1048,6 +1067,9 @@ class Core:
                 raise ApiError(ErrorCode.TURN_CANCELLED, "취소된 턴의 늦은 결과를 버렸습니다", record.turn.request_id)
             if record.turn.state != "processing":
                 raise ApiError(ErrorCode.INVALID_STATE, "이미 결과가 반영된 턴입니다", record.turn.request_id)
+            # 반영 전 상태로 직전 질문을 본다: 아직 유효한 같은 질문을 다시 묻는 것이면 처음 물은 시각을 이어받는다.
+            previous = _last_applied(w, record.turn.session_id)
+            carried, _, _ = _valid_question(w, previous, _active_trip(w, record.turn.session_id), record.barge_in)
             result = None
             if apply is not None:
                 if basis is None:
@@ -1066,6 +1088,14 @@ class Core:
             asked = _active_trip(w, record.turn.session_id)  # apply가 바꾼 뒤의 여행·후보 버전
             record.asked_trip_id = asked.trip.id if asked else None
             record.asked_list_version = asked.trip.list_version if asked else None
+            record.asked_condition_version = asked.ledger.version if asked else None
+            if reply.pending_question is None:
+                record.question_asked_at = None
+            elif _same_question(reply.pending_question, carried):
+                first_asked = previous.question_asked_at
+                record.question_asked_at = first_asked if first_asked is not None else previous.applied_at
+            else:
+                record.question_asked_at = record.applied_at
             w.put_turn(record)
             _publish_turn(w, record.turn, record.turn.request_id, reply=reply)
             self._commit(w)
