@@ -2,7 +2,7 @@
 
 근거: docs/iaynu/contract-1.4-design.md 5절(도착 시간).
 - 값은 발화에 있는 시각만 바꿔 적는다. 새 시각을 만들지 않는다.
-- 어느 키인지: ① 돌아오·귀가·집에 → return_by ② 도착이거나 목적지와 함께 → arrive_by
+- 어느 키인지: ① 돌아오·귀가·집에("집에 도착" 포함) → return_by ② 그 밖의 도착이거나 목적지와 함께 → arrive_by
   ③ 걸린 질문의 condition_key ④ 그래도 모르면 되묻는다.
 - 오전·오후를 말하지 않은 시각은 clock.trip_now() 기준 지금 이후 가장 가까운 시각이다. 다만 값에 날짜가 없어
   오늘 안에 남은 시각이 없으면(내일로 넘어가면) 정하지 않고 되묻는다.
@@ -43,15 +43,22 @@ _NOT_DEADLINE = re.compile(r"\s*(?:이후|부터|넘|지나|지났|후)")  # "�
 _HALF_WORD = re.compile(_HALVES)
 _OTHER_DAY = re.compile(r"내일|모레|글피|다음\s?날|다음\s?주|요일|주말")  # "HH:MM"에는 날짜를 담을 수 없다
 
-RETURN_CUE = re.compile(r"돌아\s?(?:오|와|올|온|가|갈)|귀가|집에(?!서)|집으로")
-ARRIVE_CUE = re.compile(r"도착")
+# 돌아가는 집만 본다. "맛집에", "빵집으로"는 가려는 곳이고 "집에 있기 싫어"는 돌아가는 말이 아니다.
+_HOME = r"(?:(?<![가-힣])|(?<=우리)|(?<=저희)|(?<=까지)|(?<=전에))집"
+_RETURN_CUE = re.compile(r"돌아\s?(?:오|와|올|온|가|갈)|귀가|복귀|" + _HOME + r"(?:에(?!서|만|\s?있)|엔|까지|으로|\s?도착)")
+_ARRIVE_CUE = re.compile(r"도착")
+# "집에 도착", "집에 여섯 시까지 무사히 도착"의 도착은 귀가다. 시각을 뺀 글자에서 찾는다.
+# 사이에 올 수 있는 낱말은 공백으로만 나눈다(붙은 글자를 여러 방법으로 나누면 긴 발화에서 아주 느려진다).
+_HOW = r"(?:[가-힣]*(?:게|히|쯤|까지|전에)|늦어도|돌아와서?|돌아가서?|다|딱|일찍|빨리|제때|좀)"
+_HOME_ARRIVAL = re.compile(r"(?:" + _HOME + r"(?:에|까지|으로|엔)?|귀가|복귀)\s*(?:" + _HOW + r"\s+)*" + _HOW + "?도착")
+_CLAUSE = re.compile(r"(?<!말)(?:고|다가|서|지만|는데|은데|인데)\s+|[,.]\s*")  # 절이 나뉘는 자리
 
 # 시각만 말한 문장에 남아도 되는 말(공백·문장부호 제거 뒤). 이 밖의 말("필요 없어", "말고", "출발", "수 있어" 등)이
 # 하나라도 남으면 규칙으로 처리하지 않는다.
 _FILLER = re.compile(
     r"(?:로바꿔줘|로바꿔|로해줘|로|시간은|시간을|시간|전까지|까지는|까지만|까지|이전에|전에는|전에|안으로|안에|쯤|정도|경|에는|에|"
     r"늦어도|적어도|오늘은|오늘|나는|난|나|우리는|우리|저는|저|응|음|그럼|근데|그리고|"
-    r"집에|집으로|목적지에|목적지|거기에|거기|귀가|복귀|도착|"
+    r"집에|집으로|집까지|집엔|집(?=도착)|목적지에|목적지|거기에|거기|귀가|복귀|도착|"
     r"돌아오|돌아와|돌아올|돌아가|돌아갈|들어가|들어와|들어갈|가|와|갈|오|올|"
     r"하고싶어|고싶어|해야|야|하면|되면|면|해줘|해|돼|되|할거야|할게|할래|거야|건데|게|래|하자|자|"
     r"합니다|됩니다|한다|된다|도록|으면좋겠어|좋겠어|요)*"
@@ -158,14 +165,51 @@ def spoken_times(text: str, trip_id: Optional[str] = None) -> List[SpokenTime]:
     return out
 
 
+def says_return(text: str) -> bool:
+    """집으로 돌아가는 것을 말했는가."""
+    return bool(_RETURN_CUE.search(text))
+
+
+def says_arrival(text: str) -> bool:
+    """가려는 곳에 도착하는 것을 말했는가. "집에 도착"은 귀가라 세지 않는다."""
+    return bool(_ARRIVE_CUE.search(_HOME_ARRIVAL.sub(" ", _TIME.sub(" ", text))))
+
+
 def time_key(text: str, pending: Optional[PendingQuestion], with_destination: bool = False) -> Optional[str]:
     """이 발화의 시각이 어느 조건인지(설계서 5절 순서). 모르면 None."""
-    if RETURN_CUE.search(text):
+    if says_return(text):
         return "return_by"
-    if with_destination or ARRIVE_CUE.search(text):
+    if with_destination or says_arrival(text):
         return "arrive_by"
     key = pending.condition_key if pending is not None and pending.kind == "condition_value" else None
     return key if key in TIME_CONDITION_KEYS else None
+
+
+def keys_of_times(times: List[SpokenTime], text: str, pending: Optional[PendingQuestion],
+                  place: Optional[str]) -> Tuple[str, ...]:
+    """이 발화의 시각이 들어갈 수 있는 조건 키. place는 함께 말한 목적지("할머니 집"처럼 "집"이 들어도 귀가가 아니다).
+
+    시각이 하나이고 귀가와 도착을 함께 말했으면 시각이 든 절을 먼저 본다
+    ("강릉에 네 시까지 도착해서 놀다가 집에 가자"의 네 시는 도착)."""
+    mark = "○"
+    text = text.replace(place, mark) if place else text
+    if len(times) > 1:
+        return cues(text, place is not None)
+    if times and says_return(text) and (place or says_arrival(text)):
+        at, start, end = text.find(times[0].text), 0, len(text)
+        for m in _CLAUSE.finditer(text):
+            if m.end() <= at:
+                start = m.end()
+            elif m.start() >= at + len(times[0].text):
+                end = m.start()
+                break
+        clause = text[start:end]
+        if says_return(clause):
+            return ("return_by",)
+        if says_arrival(clause) or mark in clause:
+            return ("arrive_by",)
+    key = time_key(text, pending, place is not None)
+    return (key,) if key else ()
 
 
 def clarify() -> Intent:
@@ -193,8 +237,8 @@ def understand_time(text: str, ctx: UnderstandContext, times: List[SpokenTime]) 
 def cues(text: str, with_destination: bool) -> Tuple[str, ...]:
     """시각이 둘 이상일 때 이 발화에서 쓸 수 있는 시각 키."""
     out = []
-    if RETURN_CUE.search(text):
+    if says_return(text):
         out.append("return_by")
-    if with_destination or ARRIVE_CUE.search(text):
+    if with_destination or says_arrival(text):
         out.append("arrive_by")
     return tuple(out)
