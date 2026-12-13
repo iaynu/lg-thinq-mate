@@ -21,6 +21,7 @@ import itertools
 import json
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from app import clock
@@ -227,24 +228,43 @@ def _close_open_proposals(w: Work, trip_id: str, status: str, origin: Optional[s
             _resolve(w, proposal, status, origin)
 
 
+def changed_keys(sets: Sequence[TripConditionInput], removes: Sequence[str]) -> List[str]:
+    return sorted({c.key for c in sets} | set(removes))
+
+
+def apply_patch(ledger: ConditionLedger, sets: Sequence[TripConditionInput], removes: Sequence[str],
+                now: datetime) -> ConditionLedger:
+    """조건 변경을 적용한 다음 원장(순수 함수). 입력을 바꾸지 않고, 같은 입력이면 같은 결과를 낸다.
+
+    set·remove한 키는 지우고 set한 조건을 version = ledger.version + 1, updated_at = now로 뒤에 붙인다.
+    버전 검사·저장·이벤트는 하지 않는다(_op_patch_conditions·TurnOps.patch_conditions 몫).
+    """
+    version = ledger.version + 1
+    changed = set(changed_keys(sets, removes))
+    kept = [c.model_copy(deep=True) for c in ledger.conditions if c.key not in changed]
+    added = [TripCondition(**c.model_dump(), updated_at=now, version=version) for c in sets]
+    return ConditionLedger(trip_id=ledger.trip_id, version=version, conditions=kept + added)
+
+
+def _store_ledger(w: Work, record: TripRecord, ledger: ConditionLedger, changed: Sequence[str],
+                  origin: str) -> ConditionLedger:
+    """다음 원장을 그대로 저장한다(다시 만들지 않는다). 버전 검사는 부르는 쪽이 끝냈다."""
+    record.ledger = ledger
+    _set_trip(w, record, condition_version=ledger.version)
+    # 조건이 바뀌면 열린 변경안은 모두 stale(승인 규칙). 그래서 열린 변경안은 늘 현재 조건 버전과 같다.
+    _close_open_proposals(w, record.trip.id, "stale", origin)
+    w.publish(record.trip.session_id, "condition.updated",
+              {"ledger": record.ledger, "changed_keys": list(changed)}, origin)
+    return record.ledger
+
+
 def _op_patch_conditions(w: Work, trip_id: str, base_version: int, sets: Sequence[TripConditionInput],
                          removes: Sequence[str], origin: str) -> ConditionLedger:
     record = _require_trip(w, trip_id, origin)
-    ledger = record.ledger
-    if base_version != ledger.version:
-        raise _stale(origin, ledger.version, "조건 원장")
-    version = ledger.version + 1
-    now = clock.now()
-    changed = {c.key for c in sets} | set(removes)
-    kept = [c for c in ledger.conditions if c.key not in changed]
-    added = [TripCondition(**c.model_dump(), updated_at=now, version=version) for c in sets]
-    record.ledger = ConditionLedger(trip_id=trip_id, version=version, conditions=kept + added)
-    _set_trip(w, record, condition_version=version)
-    # 조건이 바뀌면 열린 변경안은 모두 stale(승인 규칙). 그래서 열린 변경안은 늘 현재 조건 버전과 같다.
-    _close_open_proposals(w, trip_id, "stale", origin)
-    w.publish(record.trip.session_id, "condition.updated",
-              {"ledger": record.ledger, "changed_keys": sorted(changed)}, origin)
-    return record.ledger
+    if base_version != record.ledger.version:
+        raise _stale(origin, record.ledger.version, "조건 원장")
+    ledger = apply_patch(record.ledger, sets, removes, clock.now())
+    return _store_ledger(w, record, ledger, changed_keys(sets, removes), origin)
 
 
 def _op_set_candidates(w: Work, trip_id: str, condition_version: int, candidates: Sequence[Candidate],
@@ -437,6 +457,35 @@ class Basis:
     itinerary_version: int
     ledger: ConditionLedger
 
+    def project(self, sets: Sequence[TripConditionInput] = (), removes: Sequence[str] = (),
+                now: Optional[datetime] = None) -> "Projection":
+        """조건 변경을 반영했을 때의 원장(잠금 밖, 저장하지 않는다). 계산은 projection.ledger로 하고,
+        반영은 commit_turn 안에서 ops.patch_conditions(projection)으로 이 원장을 그대로 저장한다."""
+        if self.ledger.version != self.condition_version:
+            raise ValueError("basis의 원장과 조건 버전이 다릅니다")
+        ledger = apply_patch(self.ledger, sets, removes, now if now is not None else clock.now())
+        return Projection(tuple(sets), tuple(removes), ledger)
+
+
+@dataclass(frozen=True)
+class Projection:
+    """basis 원장에 조건 변경을 적용한 결과. ledger.version == basis.condition_version + 1.
+
+    잠금 밖에서 만들고 저장하지 않는다. 계산(④)과 반영(⑥)이 같은 원장(updated_at까지)을 쓰게 한다.
+    """
+
+    sets: Tuple[TripConditionInput, ...]
+    removes: Tuple[str, ...]
+    ledger: ConditionLedger
+
+    @property
+    def base_version(self) -> int:
+        return self.ledger.version - 1
+
+    @property
+    def changed_keys(self) -> List[str]:
+        return changed_keys(self.sets, self.removes)
+
 
 PENDING_QUESTION_TTL_S = 60.0  # 직전 질문의 유효 시간(반영 뒤, 단조 시계)
 
@@ -532,14 +581,26 @@ class TurnOps:
     def origin(self) -> str:
         return self.turn.request_id
 
-    def patch_conditions(self, sets: Sequence[TripConditionInput] = (), removes: Sequence[str] = ()):
-        ledger = _op_patch_conditions(self.w, self.basis.trip_id, self.versions["condition"], sets, removes,
-                                      self.origin)
+    def patch_conditions(self, projection: Projection) -> ConditionLedger:
+        """projection.ledger를 그대로 저장한다(다시 만들지 않으므로 updated_at도 계산 때와 같다).
+
+        지금 원장 버전이 basis의 조건 버전이고 projection도 그 버전에서 만든 것일 때만 저장한다.
+        그사이 다른 요청이 원장을 바꿨으면(또는 이 턴에서 이미 바꿨으면) STALE_VERSION.
+        """
+        if projection.ledger.trip_id != self.basis.trip_id:
+            raise ApiError(ErrorCode.INVALID_STATE, "다른 여행의 조건 변경입니다", self.origin)
+        record = _require_trip(self.w, self.basis.trip_id, self.origin)
+        current = record.ledger.version
+        if current != self.basis.condition_version or projection.base_version != current:
+            raise _stale(self.origin, current, "조건 원장")
+        ledger = _store_ledger(self.w, record, projection.ledger, projection.changed_keys, self.origin)
         self.versions["condition"] = ledger.version
         return ledger
 
-    def set_candidates(self, candidates: Sequence[Candidate]) -> RecommendResponse:
-        response = _op_set_candidates(self.w, self.basis.trip_id, self.versions["condition"], candidates,
+    def set_candidates(self, candidates: Sequence[Candidate], condition_version: int) -> RecommendResponse:
+        """condition_version은 후보를 계산한 원장의 버전(조건을 바꾼 턴이면 projection.ledger.version).
+        지금 원장 버전과 다르면 STALE_VERSION."""
+        response = _op_set_candidates(self.w, self.basis.trip_id, condition_version, candidates,
                                       self.origin, publish=True)
         self.versions["list"] = response.list_version
         return response

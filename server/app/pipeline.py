@@ -23,14 +23,14 @@
 import asyncio
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Optional, Tuple
 
 import stubs
 from app import clock
 from app.approval import DECISION_INTENTS, resolve_decision_target
-from app.core import Core, TurnContext, TurnOps, _call
+from app.core import Core, Projection, TurnContext, TurnOps, _call
 from app.errors import ApiError
-from schemas import ErrorCode, Intent, IntentType, MetricEvent, PendingQuestion, TurnReply
+from schemas import Candidate, ConditionLedger, ErrorCode, Intent, IntentType, MetricEvent, PendingQuestion, TurnReply
 
 log = logging.getLogger(__name__)
 
@@ -218,6 +218,53 @@ def _confirm_question(intent: Intent, ctx: TurnContext) -> Optional[PendingQuest
     if target is None:
         return None
     return PendingQuestion(question_id=CONFIRM_COURSE, kind="approve_proposal", proposal_id=target)
+
+
+# --- 조건 변경 체인: 조건 변경 → 계산 1단계 -------------------------------------------
+# ③ route가 ctx.basis.project(sets, removes)로 Projection을 만든다(잠금 밖, 저장하지 않는다).
+# ④ chain_compute가 projection.ledger로 계산 1단계(recommend)만 한다. 부작용 없음.
+# ⑥ chain_apply가 한 commit_turn 안에서 조건과 후보를 함께 반영한다. 계산이 실패했으면 조건만 반영한다.
+#    그사이 원장이 바뀌었으면 STALE_VERSION으로 둘 다 남지 않는다(파이프라인이 새 문맥으로 1번 다시 한다).
+
+
+@dataclass(frozen=True)
+class Chained:
+    """조건 변경 뒤 계산 1단계의 결과. 계산이 실패하면 candidates는 None이고 error에 사유를 둔다."""
+
+    candidates: Optional[Tuple[Candidate, ...]] = None
+    error: Optional[str] = None
+
+
+def chain_compute(projection: Projection,
+                  recommend: Callable[[ConditionLedger], Any]) -> Callable[[TurnContext], Any]:
+    """Plan.compute용. recommend에는 projection 원장의 복사본을 넘겨 계산이 원장을 바꿀 수 없게 한다."""
+
+    async def compute(_ctx: TurnContext) -> Chained:
+        try:
+            candidates = await _call(recommend, projection.ledger.model_copy(deep=True))
+        except Exception as error:  # 계산 실패는 조건만 반영하는 경로로(취소는 BaseException이라 잡지 않는다)
+            log.warning("조건 변경 뒤 계산 실패: %r", error)
+            return Chained(error=type(error).__name__)
+        return Chained(candidates=tuple(candidates))
+
+    return compute
+
+
+def chain_apply(projection: Projection) -> Callable[[TurnOps, Any], Any]:
+    """Plan.apply용. 조건을 저장하고, 계산 결과가 있으면 같은 원장 버전으로 후보를 저장한다."""
+
+    def apply(ops: TurnOps, chained: Any) -> Any:
+        ledger = ops.patch_conditions(projection)
+        if isinstance(chained, Chained) and chained.candidates is not None:
+            ops.set_candidates(chained.candidates, projection.ledger.version)
+        return ledger
+
+    return apply
+
+
+def conditions_only_apply(projection: Projection) -> Callable[[TurnOps, Any], Any]:
+    """Plan.apply용. 계산 없이(또는 계산 결과를 버리고) 조건만 반영한다."""
+    return lambda ops, _computed: ops.patch_conditions(projection)
 
 
 class _Stop(Exception):

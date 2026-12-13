@@ -325,7 +325,7 @@ def raising_route(code):
     """반영 중에 조건을 바꾼 뒤 오류를 낸다. 쓴 것은 모두 버려져야 한다."""
 
     def apply(ops, _):
-        ops.patch_conditions([condition("written")])
+        ops.patch_conditions(ops.basis.project([condition("written")]))
         raise ApiError(code, "boom")
 
     return lambda intent, ctx: Plan("ack.approved", apply=apply)
@@ -403,7 +403,7 @@ def test_apology_after_two_stale_commits_keeps_question():
             version = core.get_ledger(trip.id).version
             core.patch_conditions(trip.id, s.ConditionPatch(request_id="b-%d" % len(bumps), base_version=version,
                                                             set=[condition("k%d" % len(bumps))]))
-        return Plan("ack.approved", compute=compute, apply=lambda ops, _: ops.patch_conditions([condition("v")]))
+        return Plan("ack.approved", compute=compute, apply=lambda ops, _: ops.patch_conditions(ops.basis.project([condition("v")])))
 
     # 조건 변경은 변경안을 stale로 만들어 질문도 무효가 되므로, 질문이 변경안에 묶이지 않은 경우로 본다.
     core.commit_turn(say_turn(core), None, s.TurnReply(template_id="ask", text="?",
