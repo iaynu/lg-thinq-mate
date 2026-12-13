@@ -255,7 +255,7 @@
 
   /** target: {query} 또는 {place_id}. 저장됐는지는 응답이 아니라 조건 원장으로 확인한다. */
   function setDestination(target) {
-    if (target.query !== undefined && !canSendWords()) return; // 쓴 글은 동의해야 나간다
+    if (target.query !== undefined && !L.canSendDestination(consent)) return; // 고르기 전에는 쓴 글이 나가지 않는다
     act(function () {
       return mutate("POST", tripPath("/destination"),
         Object.assign({ base_version: state.ledger.version }, target)).then(function (result) {
@@ -452,17 +452,24 @@
       h("ul", {}, lines.map(function (line) { return h("li", {}, line); }))) : null;
   }
 
-  function field(key, label, inputAttrs, buttonLabel, onSave, off) {
+  function field(key, label, inputAttrs, buttonLabel, onSave) {
     var id = "field-" + key;
     var input = h("input", Object.assign({
       id: id, value: ui.drafts[key] || "",
       oninput: function (e) { ui.drafts[key] = e.target.value; },
     }, inputAttrs));
     input.onkeydown = function (e) { if (e.key === "Enter") onSave(); };
-    if (off) input.disabled = true;
     return h("div", { class: "field" },
-      h("label", { for: id }, label), input, button(buttonLabel, onSave, { disabled: off }),
+      h("label", { for: id }, label), input, button(buttonLabel, onSave),
       h("p", { class: "field-value" }, "지금: " + conditionText(condition(key))));
+  }
+
+  /** 값 하나를 고르는 조건. 다시 누르면 지운다. */
+  function pickRow(label, key, choices) {
+    var now = condition(key);
+    return choiceRow(label, choices.map(function (c) {
+      return button(c[1], function () { toggleCondition(key, c[0]); }, { pressed: String(!!now && now.value === c[0]) });
+    }), now);
   }
 
   function viewConditions() {
@@ -476,18 +483,14 @@
         var query = (ui.drafts.destination || "").trim();
         if (!query) { banner("목적지를 입력해 주세요."); return; }
         setDestination({ query: query });
-      }, !canSendWords()),
-      canSendWords() ? null : h("p", { class: "note" }, L.CONSENT_TEXT.declined),
+      }),
       choices ? h("div", { class: "row" }, choices.map(function (c) {
         return button(c.label, function () { setDestination({ place_id: c.value }); });
       })) : null,
       field("arrive_by", "도착 시각", { type: "time" }, "저장", function () { saveTime("arrive_by"); }),
       field("return_by", "귀가 시각", { type: "time" }, "저장", function () { saveTime("return_by"); }),
-      choiceRow("동행", X.COMPANIONS.map(function (c) {
-        var now = condition("companions");
-        return button(c[1], function () { toggleCondition("companions", c[0]); },
-          { pressed: String(!!now && now.value === c[0]) });
-      }), condition("companions")),
+      pickRow("동행", "companions", X.COMPANIONS),
+      pickRow("분위기", "mood", X.MOODS),
       choiceRow("날씨", [button("비 피하기", function () { toggleCondition("weather", X.AVOID_RAIN); },
         { pressed: String(!!rain && X.avoidsRain(rain.value)) })], rain),
       h("div", { class: "field" },
@@ -805,7 +808,6 @@
       if (ui.listening) window.mateBridge.stopListening();
       ui.listening = false;
       ui.partial = "";
-      ui.drafts.destination = "";
       $("text").value = "";
     }
     if (value !== null && unended.length) banner(L.CONSENT_TEXT.endFailed);
