@@ -18,3 +18,12 @@
 | 2 | 계약 정리 (`feat/iaynu/contract-cleanup`) | Sonnet | 완료 (미커밋, 1015개 통과) | 계약 1.2.0, 재생성 일치 | 커밋 A 확인 대기 |
 | 7 | Android 셸 골격 (`feat/iaynu/android-shell`) | Sonnet | 완료 (미커밋, APK 빌드 확인) | 빌드·브리지 연결 | 실기기 STT·영상 선택 미확인 |
 | 8 | S1·S2 실험 절차서 (`docs/iaynu/s1s2-sheet`) | Hiku | 대기 | 체크리스트 | A가 Hiku 대화에서 직접 지시해야 시작 |
+
+## 3일차 (12-13, 상세 기록은 milestones.md)
+
+| # | 작업 | 담당 | 상태 | 완료 기준 | 막힌 점 |
+|---|---|---|---|---|---|
+| 9 | 파이프라인 단위 2·3-A·3-B1·3-B2·3-B3 (PR #14~#18) | Opus, Fable 검토 | 완료·merge (서버 1417개 통과) | 승인 경로, 질문 유효 조건, 조건 반영, 추천 응답, 엔진 스레드 | |
+| 10 | 후보 표시값 계약(Candidate.place, travel_min) | Sonnet, Fable | 대기 | 계약 1.4, 생성 파일 일치 | 개발 C·B 답변 대기(team-questions.md) |
+| 11 | 진짜 엔진 연결 전 안전장치(전용 스레드 풀, REST 제한 시간) | Opus | 분담안 승인 대기 | 멈춘 호출이 쌓여도 정상 요청 성공 | |
+| 12 | 3-B4, 단위 4, 단위 5·6 | Opus, Fable | 선행 작업 대기 | 보고서 8번 표 참고 | LLM 모델·키 미정 |
