@@ -42,6 +42,8 @@ from schemas import (
     ConditionLedger,
     ConditionPatch,
     DecisionResult,
+    DemoInject,
+    DemoInjectResult,
     ErrorCode,
     Itinerary,
     ItineraryCreate,
@@ -71,6 +73,7 @@ log = logging.getLogger(__name__)
 LIVE_TURN_STATES = ("processing", "speaking")
 DECISION_STATUS = {"approve": "approved", "reject": "rejected"}
 MAX_CANDIDATES = 5
+NO_PROPOSAL_REASONS = ("no_violation", "no_solution")  # M5 NoProposal.reason: 상황은 봤고 낼 변경안이 없다
 
 Maybe = Union[Any, Awaitable[Any]]
 # 계산 콜백. 모양은 server/stubs의 M4·M5 시그니처를 따른다.
@@ -430,9 +433,13 @@ def _violations(proposed: Itinerary, extra: Sequence[ConditionCheck]) -> List[Co
     return found + [c for c in extra if c.key not in keys]
 
 
+def new_proposal_id() -> str:
+    return "proposal-" + uuid.uuid4().hex
+
+
 def _open_proposal(w: Work, record: TripRecord, origin: str, trigger: str, reason: str,
-                   proposed: Itinerary, diff: Any = None,
-                   violations: Sequence[ConditionCheck] = ()) -> ChangeProposal:
+                   proposed: Itinerary, diff: Any = None, violations: Sequence[ConditionCheck] = (),
+                   proposal_id: Optional[str] = None) -> ChangeProposal:
     trip = record.trip
     # condition_version은 계산이 읽은 버전 그대로 싣고 현재와 비교한다(덮어쓰지 않는다).
     if proposed.condition_version != record.ledger.version:
@@ -441,7 +448,7 @@ def _open_proposal(w: Work, record: TripRecord, origin: str, trigger: str, reaso
         "id": trip.itinerary_id, "version": trip.itinerary_version + 1, "status": "draft",
     })
     proposal = ChangeProposal(
-        id="proposal-" + uuid.uuid4().hex,
+        id=proposal_id or new_proposal_id(),
         trip_id=trip.id,
         itinerary_id=trip.itinerary_id,
         created_by_request_id=origin,
@@ -460,14 +467,14 @@ def _open_proposal(w: Work, record: TripRecord, origin: str, trigger: str, reaso
 
 
 def _op_open_itinerary(w: Work, trip_id: str, list_version: Optional[int], candidate_ids: Sequence[str],
-                       proposed: Itinerary, origin: str) -> ChangeProposal:
+                       proposed: Itinerary, origin: str, proposal_id: Optional[str] = None) -> ChangeProposal:
     record = _require_trip(w, trip_id, origin)
     current = record.trip.list_version
     if current is None or list_version != current:
         raise _stale(origin, current or 0, "후보 목록")
     _require_list_matches_ledger(record, origin)
     _stops(record, candidate_ids, origin)
-    return _open_proposal(w, record, origin, "user", "코스 초안", proposed)
+    return _open_proposal(w, record, origin, "user", "코스 초안", proposed, proposal_id=proposal_id)
 
 
 def _stops(record: TripRecord, candidate_ids: Sequence[str], origin: Optional[str]) -> List[str]:
@@ -497,6 +504,18 @@ def _op_open_revert(w: Work, trip_id: str, base_version: int, target_version: Op
     proposed = Itinerary.model_validate(draft["proposed"])
     return _open_proposal(w, record, origin, "revert", draft.get("reason") or "되돌리기", proposed,
                           draft.get("diff"), [ConditionCheck.model_validate(v) for v in draft.get("violations", [])])
+
+
+def _op_open_situation(w: Work, trip_id: str, base_version: int, kind: str, draft: Dict[str, Any],
+                       origin: str) -> ChangeProposal:
+    """상황(비·지연·영업시간·휴식) 변경안. draft는 M5 replan의 ProposalDraft이고, base_version은 계산이 읽은
+    확정 버전이다."""
+    record = _require_trip(w, trip_id, origin)
+    if base_version != record.trip.itinerary_version:
+        raise _stale(origin, record.trip.itinerary_version, "일정")
+    return _open_proposal(w, record, origin, kind, draft.get("reason") or "상황 변경",
+                          Itinerary.model_validate(draft["proposed"]), draft.get("diff"),
+                          [ConditionCheck.model_validate(v) for v in draft.get("violations", [])])
 
 
 def _op_decide(w: Work, proposal_id: str, request_id: str, base_version: int, decision: str,
@@ -790,9 +809,11 @@ class TurnOps:
         self.versions["list"] = response.list_version
         return response
 
-    def open_itinerary(self, candidate_ids: Sequence[str], proposed: Itinerary) -> ChangeProposal:
+    def open_itinerary(self, candidate_ids: Sequence[str], proposed: Itinerary,
+                       proposal_id: Optional[str] = None) -> ChangeProposal:
+        """proposal_id는 응답의 승인 질문이 가리키도록 미리 정한 ID(new_proposal_id)."""
         return _op_open_itinerary(self.w, self.basis.trip_id, self.versions["list"], candidate_ids, proposed,
-                                  self.origin)
+                                  self.origin, proposal_id)
 
     def open_revert(self, draft: Dict[str, Any], target_version: Optional[int] = None) -> ChangeProposal:
         return _op_open_revert(self.w, self.basis.trip_id, self.versions["itinerary"], target_version, draft,
@@ -821,6 +842,8 @@ class Core:
         self.bus = bus
         self.metrics = metrics
         self._applied_seq = itertools.count(1)  # 턴 반영 순서(잠금 안에서만 올린다)
+        # 반영한 여행 ID. 상황 주입은 여행 ID를 받지 않는데 Store에는 전체 여행 조회가 없다.
+        self._trip_ids: Dict[str, None] = {}
         self.engine_timeout_s = REST_ENGINE_TIMEOUT_S  # REST 계산 한 번의 제한 시간
 
     def _work(self) -> Work:
@@ -828,6 +851,7 @@ class Core:
 
     def _commit(self, w: Work) -> None:
         w.commit(self.bus, self.metrics)
+        self._trip_ids.update(dict.fromkeys(w._trips))  # 여행을 만드는 경로가 늘어도 여기를 지난다
 
     @staticmethod
     def _replay(w: Work, request_id: str, fp: str) -> Optional[Any]:
@@ -941,6 +965,54 @@ class Core:
                                    request_id=body.request_id)  # 잠금 밖(동기 함수는 엔진 스레드)
         return self._run(body.request_id, fp, lambda w: ProposalResult(proposal=_op_open_revert(
             w, trip_id, body.base_version, body.target_version, draft, body.request_id)))
+
+    async def inject_situation(self, body: DemoInject, replan: ReplanFn) -> DemoInjectResult:
+        """상황 주입. 요청에 여행 ID가 없어, 진행 중이고 확정 코스가 있는 여행이 1개일 때 그 여행에 적용한다
+        (0개면 접수만, 2개 이상이면 VALIDATION_ERROR). params 검사와 여행 문맥 반영은 M5 replan이 한다.
+
+        낼 변경안이 없으면(NoProposal) 오류가 아니다. 열린 변경안이 있으면 새로 열지 않는다(상황은 반영된다)."""
+        fp = fingerprint("demo.inject", body)
+        result = DemoInjectResult(request_id=body.request_id, kind=body.kind)
+
+        def read(w: Work):
+            records = [w.trip(i) for i in self._trip_ids]
+            found = [r for r in records if r and r.trip.status == "active" and r.trip.itinerary_version > 0]
+            if len(found) > 1:
+                raise ApiError(ErrorCode.VALIDATION_ERROR, "확정 코스가 있는 진행 중 여행이 여러 개라 고를 수 없습니다",
+                               body.request_id)
+            if not found:
+                return None
+            record = found[0]
+            return record.trip.id, record.itineraries[record.trip.itinerary_version], record.ledger
+
+        replayed, target = self._read(body.request_id, fp, read)
+        if replayed is not None:
+            return replayed
+        if target is None:
+            return self._run(body.request_id, fp, lambda w: result)
+        trip_id, current, snapshot = target
+        event = {"kind": body.kind, "params": body.params, "current": current}
+        draft = None
+        try:
+            draft = await call_engine(replan, event, current, snapshot, timeout_s=self.engine_timeout_s)  # 잠금 밖
+        except asyncio.TimeoutError:
+            raise ApiError(ErrorCode.PROVIDER_UNAVAILABLE, "엔진 계산 시간이 초과됐습니다", body.request_id)
+        except ApiError as error:
+            if getattr(error, "reason", None) not in NO_PROPOSAL_REASONS:
+                error.request_id = body.request_id
+                raise
+
+        def op(w: Work) -> DemoInjectResult:
+            record = _require_trip(w, trip_id, body.request_id)
+            w.publish(record.trip.session_id, "situation.detected", {
+                "trip_id": trip_id, "kind": body.kind, "simulated": True, "itinerary_version": current.version,
+                "basis_time": clock.trip_now(trip_id), "details": {},
+            }, body.request_id)
+            if draft is not None and not any(p.status == "open" for p in w.proposals_for_trip(trip_id)):
+                _op_open_situation(w, trip_id, current.version, body.kind, draft, body.request_id)
+            return result
+
+        return self._run(body.request_id, fp, op)
 
     # --- 승인 게이트 -------------------------------------------------------------
 

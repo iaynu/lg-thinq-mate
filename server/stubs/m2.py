@@ -39,6 +39,8 @@ TEMPLATES = {
     "cond.applied": "조건을 반영했어요.",
     "cond.kept_itinerary": "조건을 반영했어요. 확정한 코스는 그대로 두었어요.",
     "cond.engine_failed": "조건은 반영했어요. 추천은 다시 요청해 주세요.",
+    # 번호 선택의 코스 계산 실패. 변경안은 열지 않는다.
+    "course.failed": "코스를 만들지 못했어요. 잠시 뒤 다시 말씀해 주세요.",
 }
 _CLOSED = "조건이 바뀌어 그 안은 닫았어요. "
 TEMPLATES["error.proposal_stale"] = "조건이 바뀌어 그 안은 닫았어요."
