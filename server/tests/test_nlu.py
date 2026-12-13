@@ -243,3 +243,25 @@ def test_nlu_injected_into_pipeline_ends_with_normal_sentence():
     assert metric.payload["intent_type"] == "approve"
     assert metric.payload["understand_source"] == "rule"
     assert metric.payload["outcome"] == "spoken"  # fallback(render_invalid 등)이 아니다
+
+
+@pytest.mark.parametrize("text,mode", [
+    ("일상 모드로 바꿔줘", "daily"), ("일상 모드", "daily"), ("케어 모드", "care"), ("케어 모드로 바꿔줘", "care"),
+    ("여행 모드 꺼줘", "daily"),
+])
+def test_set_mode_rules(text, mode):
+    intent = run(text)
+    assert intent.type == s.IntentType.SET_MODE and intent.slots == {"mode": mode}
+    assert intent.source == "rule" and intent.confidence == 1.0
+
+
+def test_travel_mode_off_is_not_end_trip_and_end_trip_phrases_are_unchanged():
+    assert run("여행 모드 꺼줘").type != s.IntentType.END_TRIP
+    assert run("여행 끝내줘").type == s.IntentType.END_TRIP
+    assert run("여행 모드로").type == s.IntentType.START_TRAVEL
+
+
+def test_mode_rules_need_the_whole_sentence():
+    """전체 일치 규칙을 지킨다: 남는 말이 있으면 규칙이 아니다."""
+    for text in ("케어 모드로 바꾸고 추천해줘", "일상 모드 말고 여행 모드 꺼줘 제발"):
+        assert run(text).source != "rule"

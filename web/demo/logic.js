@@ -344,6 +344,23 @@
     return true;
   }
 
+  /** 이 이벤트 뒤에는 서버의 세션 상태를 다시 읽는다: 말로 바꾼 모드·여행은 화면이 요청한 것이 아니다.
+   * 여행 모드 밖에서 말로 끝낸 여행은 mode.changed 없이 응답 문장만 온다. */
+  function needsSessionSync(event) {
+    var data = (event && event.data) || {};
+    if (!event) return false;
+    if (event.type === "mode.changed") return true;
+    return event.type === "turn.state" && !!data.reply && data.reply.template_id === "ack.end_trip";
+  }
+
+  /** 서버 세션(SessionState)과 화면의 여행이 다른가. "started": 화면에 없는 여행이 진행 중,
+   * "ended": 화면의 진행 중 여행이 서버에서 끝났다. 같으면 null(모드만 바뀐 것은 여행을 건드리지 않는다). */
+  function tripChange(state, session) {
+    var active = session && session.active_trip_id;
+    if (active) return !state.trip || state.trip.id !== active ? "started" : null;
+    return state.trip && state.trip.status === "active" ? "ended" : null;
+  }
+
   var api = {
     CONSENT_TEXT: CONSENT_TEXT, canSendWords: canSendWords, canSendDestination: canSendDestination,
     hasRecord: hasRecord, freshRecord: freshRecord, endTrips: endTrips,
@@ -355,7 +372,7 @@
     conditionLabel: conditionLabel, isExampleId: isExampleId, emptyState: emptyState,
     applyLedger: applyLedger, applyCandidates: applyCandidates, listIsCurrent: listIsCurrent,
     applyProposal: applyProposal, applyItinerary: applyItinerary, applyEvent: applyEvent,
-    applyDecisionScreen: applyDecisionScreen,
+    applyDecisionScreen: applyDecisionScreen, needsSessionSync: needsSessionSync, tripChange: tripChange,
     noteItineraryVersion: noteItineraryVersion, frontProposal: frontProposal, closeProposal: close,
   };
 

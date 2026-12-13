@@ -213,6 +213,56 @@ def test_slow_engine_and_route_failure_are_not_500(http, monkeypatch):
         assert open_proposals(demo) == []
 
 
+# --- 여행 모드 밖의 상황 주입 --------------------------------------------------------
+
+
+def set_mode(demo, mode):
+    demo.http.put("/v1/sessions/%s/mode" % demo.session,
+                  json={"request_id": new_id("flow-mode"), "mode": mode}).raise_for_status()
+
+
+def situation_pending(demo):
+    with main.core.store.transaction():
+        return main.core.store.get_trip(demo.trip_id).situation_pending
+
+
+@pytest.mark.parametrize("mode", ["daily", "care"])
+def test_outside_travel_mode_a_situation_is_refused(http, mode):
+    demo = confirmed_outdoor_course(http)
+    set_mode(demo, mode)
+    before, count = contexts.get(demo.trip_id), len(proposals(demo))
+
+    response = inject(demo, request_id="flow-outside-" + mode)
+    assert (response.status_code, response.json()["code"]) == (409, "INVALID_STATE")
+    assert contexts.get(demo.trip_id) is before and not situation_pending(demo)
+    assert len(proposals(demo)) == count and events(demo, "situation.detected") == []
+
+    set_mode(demo, "travel")  # 거절은 저장되지 않는다: 같은 요청을 여행 모드에서 다시 보내면 적용한다
+    assert inject(demo, request_id="flow-outside-" + mode).status_code == 200
+    assert [p.trigger for p in open_proposals(demo)] == ["rain"]
+
+
+def test_a_trip_outside_travel_mode_is_not_a_situation_target(http):
+    idle, travelling = confirmed_outdoor_course(http), confirmed_outdoor_course(http)
+    set_mode(idle, "daily")
+    assert inject(travelling).status_code == 200
+    assert len(open_proposals(travelling)) == 1 and open_proposals(idle) == []
+
+
+def test_leaving_travel_mode_while_computing_opens_nothing(http, monkeypatch):
+    demo = confirmed_outdoor_course(http)
+
+    def leave(real, *args):
+        draft = real(*args)
+        main.core.change_mode(demo.session, s.ModeChange(request_id=new_id("flow-leave"), mode="daily"))
+        return draft
+
+    replan_with(monkeypatch, leave)
+    assert inject(demo).status_code == 200
+    assert open_proposals(demo) == [] and not situation_pending(demo)
+    assert len(events(demo, "situation.detected")) == 1  # 비는 여행에 남는다
+
+
 # --- 3. 번호 선택 → 코스 초안 ---------------------------------------------------------
 
 

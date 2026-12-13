@@ -121,9 +121,12 @@ def test_route_is_pure_and_covers_unit1_cases():
     turn(no_trip, "b")
     bare = no_trip.turn_context("b")
     assert bare.trip is None and bare.basis is None
-    assert route(recommend, bare).template_id == NEED_TRIP
+    assert bare.mode == "daily"  # 처음 보는 세션은 일상 모드: 여행 모드 밖의 요청은 모드 안내(refused)
+    assert route(recommend, bare).template_id == "error.travel_only"
+    import dataclasses
+    assert route(recommend, dataclasses.replace(bare, mode="travel")).template_id == NEED_TRIP
     start = s.Intent(type=s.IntentType.START_TRAVEL, confidence=0.9, source="rule")
-    assert route(start, bare).template_id == NOT_READY
+    assert route(start, bare).template_id == "ack.start_travel"  # 여행 시작(서버 ①)
 
 
 def test_metric_shape_and_stage_lengths():
@@ -325,7 +328,7 @@ def test_superseded_rest_turns_speak_once(live, monkeypatch):
     speaking = [e.data.turn_id for e in bus.history("live-s") if e.type == "turn.state" and e.data.state == "speaking"]
     assert speaking == ["c"]
     late = [e.payload["outcome"] for e in store.all() if e.type == "turn_completed"]
-    assert sorted(late) == ["cancelled", "cancelled", "clarified"]  # 여행이 없어 need_trip
+    assert sorted(late) == ["cancelled", "cancelled", "refused"]  # 여행이 없어 need_trip
 
 
 def test_timeout_fails_turn():

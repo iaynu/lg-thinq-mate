@@ -53,12 +53,26 @@ class TurnRecord:
     asked_trip_id: Optional[str] = None        # 그때의 진행 중 여행
     asked_list_version: Optional[int] = None   # 그때의 후보 목록 버전
     asked_condition_version: Optional[int] = None  # 그때의 조건 원장 버전
+    asked_mode_version: Optional[int] = None   # 그때의 세션 모드 버전. 모드가 바뀌면(돌아와도) 이전 질문은 버린다
     # 이 턴의 질문을 처음 물은 순간(단조 시계). 같은 질문을 다시 물으면(되묻기·재확인) 앞 턴의 값을 이어받아
     # 유효 시간이 다시 시작되지 않는다. 새 질문이면 applied_at과 같다. 질문이 없으면 None.
     question_asked_at: Optional[float] = None
     question_dismissed: bool = False  # 화면에서 그 변경안을 보류했다: 이 응답의 질문은 더 묻지 않은 것으로 본다
 
     def copy(self) -> "TurnRecord":
+        return replace(self)
+
+
+@dataclass
+class SessionRecord:
+    """세션 상태(M6). 모드와 모드 버전. 진행 중 여행은 여행 기록에서 찾는다(active_trip_id를 따로 저장하지 않는다)."""
+
+    session_id: str
+    mode: str
+    mode_version: int
+    updated_at: datetime
+
+    def copy(self) -> "SessionRecord":
         return replace(self)
 
 
@@ -83,6 +97,13 @@ class Store(ABC):
 
     @abstractmethod
     def trips_for_session(self, session_id: str) -> List[TripRecord]: ...
+
+    # 세션
+    @abstractmethod
+    def get_session(self, session_id: str) -> Optional[SessionRecord]: ...
+
+    @abstractmethod
+    def put_session(self, record: SessionRecord) -> None: ...
 
     # 변경안
     @abstractmethod
@@ -132,6 +153,7 @@ class MemoryStore(Store):
     def clear(self) -> None:
         self._trips: Dict[str, TripRecord] = {}
         self._proposals: Dict[str, ChangeProposal] = {}
+        self._sessions: Dict[str, SessionRecord] = {}
         self._turns: Dict[str, TurnRecord] = {}
         self._tombstones: Dict[str, str] = {}
         self._idempotent: Dict[str, Idempotent] = {}
@@ -149,6 +171,12 @@ class MemoryStore(Store):
 
     def trips_for_session(self, session_id):
         return [r for r in self._trips.values() if r.trip.session_id == session_id]
+
+    def get_session(self, session_id):
+        return self._sessions.get(session_id)
+
+    def put_session(self, record):
+        self._sessions[record.session_id] = record
 
     def get_proposal(self, proposal_id):
         return self._proposals.get(proposal_id)

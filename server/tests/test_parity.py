@@ -1,0 +1,184 @@
+"""동등성 테스트 틀(설계서 7절): 같은 동작을 버튼(REST 연산)과 음성(정해진 말을 파이프라인에)으로 같은 세계에서
+한 번씩 실행해 상태와 나간 이벤트를 비교한다.
+
+같아야 하는 것: 세션 모드·모드 버전, 여행 상태, 조건 원장 버전, 후보 목록 버전, 변경안 상태, 확정 일정 버전,
+나간 상태 이벤트의 종류(turn.state 제외). 달라도 되는 것: ID, 시각, source, input_mode, 음성 답 문장.
+거절(여행 모드 밖 등)은 오류 코드도 같아야 한다.
+
+새 동작을 더할 때는 ROWS에 한 줄을 더한다: (이름, 세계 만들기, 버튼 동작, 음성 발화).
+"""
+
+import asyncio
+import itertools
+from dataclasses import dataclass
+from typing import Callable, Optional
+
+import pytest
+
+import nlu
+import schemas as s
+from app.core import Core
+from app.errors import ApiError
+from app.events import EventBus
+from app.main import fixed_plan, fixed_recommend, fixed_summary
+from app.metrics import MetricStore
+from app.pipeline import Pipeline
+from app.store import MemoryStore
+
+SESSION = "s"
+_ids = itertools.count(1)
+
+
+def new_core() -> Core:
+    return Core(MemoryStore(), EventBus(), MetricStore())
+
+
+def rid(prefix="r") -> str:
+    return "%s-%d" % (prefix, next(_ids))
+
+
+# --- 세계 -----------------------------------------------------------------------------------
+
+
+def world_nothing() -> Core:
+    """처음 보는 세션(일상 모드, 여행 없음)."""
+    return new_core()
+
+
+def world_trip() -> Core:
+    """여행 모드 + 후보 목록 + 열린 코스 초안."""
+    core = new_core()
+    trip = core.create_trip(s.TripCreate(request_id=rid("trip"), session_id=SESSION))
+    asyncio.run(core.recommend(trip.id, s.RecommendRequest(request_id=rid("rec"), base_version=1), fixed_recommend))
+    asyncio.run(core.create_itinerary(s.ItineraryCreate(
+        request_id=rid("plan"), trip_id=trip.id, candidate_ids=["candidate-stub-1"], list_version=1), fixed_plan))
+    return core
+
+
+def world_trip_in(mode: str) -> Core:
+    core = world_trip()
+    core.change_mode(SESSION, s.ModeChange(request_id=rid("mode"), mode=mode))
+    return core
+
+
+def active_trip(core: Core):
+    state = core.get_session(SESSION)
+    return core.store.get_trip(state.active_trip_id) if state.active_trip_id else None
+
+
+def open_proposal(core: Core):
+    [proposal] = [p for r in core.store.trips_for_session(SESSION) for p in core.proposals(r.trip.id)
+                  if p.status == "open"]
+    return proposal
+
+
+# --- 버튼 동작(REST 연산) -----------------------------------------------------------------------
+
+
+def button_mode(mode: str) -> Callable[[Core], None]:
+    return lambda core: core.change_mode(SESSION, s.ModeChange(request_id=rid("btn"), mode=mode))
+
+
+def button_start_trip(core: Core) -> None:
+    core.create_trip(s.TripCreate(request_id=rid("btn"), session_id=SESSION))
+
+
+def button_end_trip(core: Core) -> None:
+    core.end_trip(active_trip(core).trip.id, s.TripEnd(request_id=rid("btn")), fixed_summary)
+
+
+def button_approve(core: Core) -> None:
+    proposal = open_proposal(core)
+    core.decide(proposal.id, rid("btn"), 0, "approve", "touch", rid("fp"))
+
+
+# --- 음성 --------------------------------------------------------------------------------------
+
+
+def speak(text: str, observed: Optional[Callable[[Core], s.Observed]] = None) -> Callable[[Core], None]:
+    def run(core: Core) -> None:
+        turn_id = rid("turn")
+        core.create_turn(s.TurnCreate(
+            id=turn_id, session_id=SESSION, request_id="req-" + turn_id, input_mode="voice", text=text,
+            barge_in=False, observed=observed(core) if observed else s.Observed()))
+        asyncio.run(Pipeline(core, m2=lambda: nlu).run(turn_id))
+    return run
+
+
+def seeing_open_proposal(core: Core) -> s.Observed:
+    return s.Observed(proposal_id=open_proposal(core).id)
+
+
+# --- 비교할 값 --------------------------------------------------------------------------------------
+
+
+def snapshot(core: Core) -> dict:
+    state = core.get_session(SESSION)
+    trips = core.store.trips_for_session(SESSION)
+    return {
+        "mode": state.mode,
+        "mode_version": state.mode_version,
+        "has_active_trip": state.active_trip_id is not None,
+        "trips": sorted((r.trip.status, r.ledger.version, r.trip.list_version, r.trip.itinerary_version)
+                        for r in trips),
+        "proposals": sorted(p.status for r in trips for p in core.proposals(r.trip.id)),
+        "events": [e.type for e in core.bus.history(SESSION) if e.type != "turn.state"],
+    }
+
+
+def refusal(core: Core) -> Optional[str]:
+    """음성 턴의 거절 이유(지표 payload.spoken_error)."""
+    done = [e for e in core.metrics.all() if e.type == "turn_completed"]
+    return done[-1].payload.get("spoken_error") if done else None
+
+
+@dataclass(frozen=True)
+class Row:
+    name: str
+    world: Callable[[], Core]
+    button: Callable[[Core], None]
+    voice: Callable[[Core], None]
+    refused: bool = False  # 둘 다 INVALID_STATE로 거절되고 상태가 그대로여야 한다
+
+
+ROWS = [
+    Row("모드 전환 travel→daily", world_trip, button_mode("daily"), speak("일상 모드로 바꿔줘")),
+    Row("모드 전환 travel→care", world_trip, button_mode("care"), speak("케어 모드로 바꿔줘")),
+    Row("모드 전환 travel→daily('여행 모드 꺼줘')", world_trip, button_mode("daily"), speak("여행 모드 꺼줘")),
+    Row("모드 전환 daily→care", world_nothing, button_mode("care"), speak("케어 모드")),
+    Row("모드 전환 daily→travel", world_nothing, button_mode("travel"), speak("여행 모드")),
+    Row("모드 전환 care→travel(여행 이어서)", lambda: world_trip_in("care"), button_mode("travel"),
+        speak("여행 모드 켜줘")),
+    Row("같은 모드(변화 없음)", world_nothing, button_mode("daily"), speak("일상 모드로 바꿔줘")),
+    Row("여행 시작", world_nothing, button_start_trip, speak("여행 모드")),
+    Row("여행 종료", world_trip, button_end_trip, speak("여행 끝내줘")),
+    Row("여행 모드 밖의 승인 거절", lambda: world_trip_in("daily"), button_approve,
+        speak("응", seeing_open_proposal), refused=True),
+]
+
+
+@pytest.mark.parametrize("row", ROWS, ids=lambda row: row.name)
+def test_button_and_voice_end_in_the_same_state(row):
+    button_core, voice_core = row.world(), row.world()
+    before = snapshot(button_core)
+    assert snapshot(voice_core) == before  # 같은 세계에서 시작한다
+
+    if row.refused:
+        with pytest.raises(ApiError) as failed:
+            row.button(button_core)
+        assert failed.value.code == s.ErrorCode.INVALID_STATE
+        row.voice(voice_core)
+        assert refusal(voice_core) == s.ErrorCode.INVALID_STATE.value
+        assert snapshot(button_core) == before and snapshot(voice_core) == before  # 상태 불변
+        return
+
+    row.button(button_core)
+    row.voice(voice_core)
+    assert snapshot(voice_core) == snapshot(button_core)
+
+
+def test_rows_cover_every_session_mode_change():
+    """모드 전환 줄이 (travel, care, daily)의 서로 다른 짝을 빠짐없이 다룬다(같은 모드 포함)."""
+    names = " ".join(row.name for row in ROWS)
+    for pair in ("travel→daily", "travel→care", "daily→care", "daily→travel", "care→travel", "같은 모드"):
+        assert pair in names

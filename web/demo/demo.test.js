@@ -407,3 +407,26 @@ test("승인도 거절도 아닌 이벤트는 탭과 안내를 바꾸지 않는�
   }
   assert.deepStrictEqual(ui, onSituation());
 });
+
+test("말로 바꾼 모드·여행: 모드 변경과 여행 종료 응답 뒤에 서버 세션을 다시 읽는다", () => {
+  const speakingEvent = (template_id) => ({ type: "turn.state", data: { state: "speaking", reply: { template_id } } });
+  for (const event of [{ type: "mode.changed", data: {} }, speakingEvent("ack.end_trip")]) {
+    assert.strictEqual(L.needsSessionSync(event), true);
+  }
+  for (const event of [speakingEvent("ack.approved"), { type: "turn.state", data: { state: "processing" } },
+    resolved("approved"), undefined]) {
+    assert.strictEqual(L.needsSessionSync(event), false);
+  }
+});
+
+test("서버 세션과 비교: 끝난 여행은 끝내고, 없던 여행만 열고, 같은 여행은 다시 시작하지 않는다", () => {
+  const session = (active_trip_id, mode = "travel") => ({ mode, active_trip_id });
+  const ended = Object.assign(L.emptyState(), { trip: { id: "t1", status: "ended" } });
+  assert.strictEqual(L.tripChange(onTrip(), session(null, "daily")), "ended");
+  assert.strictEqual(L.tripChange(L.emptyState(), session("t1")), "started");
+  assert.strictEqual(L.tripChange(ended, session("t2")), "started");
+  assert.strictEqual(L.tripChange(onTrip(), session("t1")), null);
+  assert.strictEqual(L.tripChange(onTrip(), session("t1", "daily")), null); // 모드만 바뀌었다
+  assert.strictEqual(L.tripChange(ended, session(null, "daily")), null);
+  assert.strictEqual(L.tripChange(L.emptyState(), session(null, "daily")), null);
+});

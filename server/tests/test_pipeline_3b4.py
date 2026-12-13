@@ -80,12 +80,12 @@ def destination_choice(core, turn_id=None):
 
 
 def test_rules_table_has_new_kinds():
-    assert QUESTION_RULES["destination_choice"] == ("trip", "conditions")
-    assert QUESTION_RULES["destination"] == ("trip",)
-    assert QUESTION_RULES["condition_value"] == ("trip",)
+    assert QUESTION_RULES["destination_choice"] == ("trip", "conditions", "mode")
+    assert QUESTION_RULES["destination"] == ("trip", "mode")
+    assert QUESTION_RULES["condition_value"] == ("trip", "mode")
     # 기존 종류는 그대로
-    assert QUESTION_RULES["approve_proposal"] == ("proposal", "trip")
-    assert QUESTION_RULES["more_candidates"] == QUESTION_RULES["keep_attrs"] == ("trip", "list")
+    assert QUESTION_RULES["approve_proposal"] == ("proposal", "trip", "mode")
+    assert QUESTION_RULES["more_candidates"] == QUESTION_RULES["keep_attrs"] == ("trip", "list", "mode")
 
 
 # --- ① 유효 시간은 처음 물은 시각부터 ----------------------------------------------------

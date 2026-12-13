@@ -167,10 +167,13 @@
     render();
     work().catch(function (error) {
       return recover(error);
-    }).finally(function () {
-      ui.busy = false;
-      render();
-    });
+    }).finally(release);
+  }
+
+  function release() {
+    ui.busy = false;
+    render();
+    runSync(); // 요청 중에 온 세션 변화
   }
 
   function recover(error) {
@@ -193,31 +196,37 @@
     return http("GET", "/v1/trips/" + encodeURIComponent(tripId) + "/conditions").then(function (ledger) {
       if (L.applyLedger(state, ledger)) render();
     }, function (error) {
-      if (error.code === "NOT_FOUND" && state.trip && state.trip.id === tripId) {
-        state = L.emptyState();
-        ui.question = ui.destChoices = null;
-        banner("서버가 다시 시작돼 여행 기록이 없어요. 여행을 새로 시작해 주세요.");
-        render();
-        return;
-      }
+      if (error.code === "NOT_FOUND" && state.trip && state.trip.id === tripId) return forgetTrip();
       throw error;
     });
+  }
+
+  function forgetTrip() {
+    state = L.emptyState();
+    ui.question = ui.destChoices = null;
+    banner("서버가 다시 시작돼 여행 기록이 없어요. 여행을 새로 시작해 주세요.");
+    render();
   }
 
   function tripPath(suffix) {
     return "/v1/trips/" + encodeURIComponent(state.trip.id) + suffix;
   }
 
+  /** 새 여행을 화면에 연다(버튼으로 시작했거나 서버에서 이미 시작됐다). */
+  function openTrip(tripId, ledger) {
+    state = L.emptyState();
+    state.trip = { id: tripId, status: "active" };
+    state.ledger = ledger;
+    ui.tab = "conditions";
+    ui.question = ui.destChoices = null;
+    ui.injectNote = "";
+    say("system", "여행을 시작했어요.");
+  }
+
   function startTrip() {
     act(function () {
       return mutate("POST", "/v1/trips", { session_id: sessionId }).then(function (trip) {
-        state = L.emptyState();
-        state.trip = { id: trip.id, status: trip.status };
-        state.ledger = { trip_id: trip.id, version: trip.condition_version, conditions: [] };
-        ui.tab = "conditions";
-        ui.question = ui.destChoices = null;
-        ui.injectNote = "";
-        say("system", "여행을 시작했어요.");
+        openTrip(trip.id, { trip_id: trip.id, version: trip.condition_version, conditions: [] });
       }, function (error) {
         // 이 세션의 여행을 화면이 잃었다(저장이 지워짐). 진행 중 여행 조회 API가 없어 새 세션으로 시작한다.
         if (error.code === "INVALID_STATE") {
@@ -352,15 +361,57 @@
     });
   }
 
+  function showSummary(summary) {
+    state.summary = summary;
+    state.trip.status = summary.trip.status;
+    state.proposals = [];
+    ui.question = ui.destChoices = null;
+    ui.injectNote = "";
+    say("system", "여행을 마쳤어요.");
+  }
+
   function endTrip() {
     act(function () {
       return mutate("POST", tripPath("/end"), {}).then(function (summary) {
         talk.stopSpeech();
-        state.summary = summary;
-        state.trip.status = summary.trip.status;
-        state.proposals = [];
-        ui.question = ui.destChoices = null;
-        say("system", "여행을 마쳤어요.");
+        showSummary(summary);
+      });
+    });
+  }
+
+  // --- 말로 바꾼 모드·여행 따라가기 ------------------------------------------
+
+  var syncWanted = false;
+
+  function syncSession() {
+    syncWanted = true;
+    runSync();
+  }
+
+  /** 버튼 요청 중에는 미룬다: 그 요청의 응답이 같은 변화를 반영한다. 읽는 동안에는 버튼을 막는다.
+   * act와 달리 떠 있는 안내는 지우지 않는다. */
+  function runSync() {
+    if (!syncWanted || ui.busy || leaving) return;
+    syncWanted = false;
+    ui.busy = true;
+    render();
+    followSession().catch(function (error) { banner(L.errorText(error)); }).finally(release);
+  }
+
+  function followSession() {
+    return http("GET", "/v1/sessions/" + encodeURIComponent(sessionId)).then(function (session) {
+      var change = L.tripChange(state, session);
+      if (change === "started") {
+        var id = session.active_trip_id;
+        return http("GET", "/v1/trips/" + encodeURIComponent(id) + "/conditions").then(function (ledger) {
+          openTrip(id, ledger);
+        });
+      }
+      if (change !== "ended") return null;
+      // 끝난 여행의 종료는 처음 요약을 다시 돌려준다. 읽고 있는 응답("여행을 마칠게요")은 멈추지 않는다.
+      return mutate("POST", tripPath("/end"), {}).then(showSummary, function (error) {
+        if (error.code !== "NOT_FOUND") throw error;
+        forgetTrip();
       });
     });
   }
@@ -920,7 +971,7 @@
       setConnection("open");
       if (wasDown) banner("");
       // 끊긴 동안의 이벤트는 다시 오지 않는다. 읽을 수 있는 것만 다시 읽는다.
-      refresh().catch(function (error) { banner(L.errorText(error)); }).then(render);
+      refresh().catch(function (error) { banner(L.errorText(error)); }).then(render).then(syncSession);
     };
     ws.onclose = function () {
       setConnection("closed");
@@ -933,6 +984,7 @@
       try { event = JSON.parse(message.data); } catch (error) { return; }
       if (!event || !event.data) return;
       if (ui.events) ui.events.push(event);
+      if (L.needsSessionSync(event)) syncSession();
       if (event.type === "turn.state") {
         talk.turnState(event.data);
       } else if (L.applyEvent(state, event)) {
