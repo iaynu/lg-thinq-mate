@@ -190,7 +190,7 @@ class PlaceSummary(Contract):
     name: str
     data_source: Literal["video", "team", "kto", "kakao"] = Field(
         description="정보 출처. video=영상 분석, team=팀이 미리 등록, kto=한국관광공사, kakao=카카오 장소 검색.")
-    as_of: Optional[date] = Field(default=None, description="정보 기준일. TBD: 관광공사 기준일 단위는 개발 B 확인.")
+    as_of: Optional[date] = Field(default=None, description="정보 기준일(날짜, \"YYYY-MM-DD\").")
     category: Optional[str] = None
 
 
@@ -411,22 +411,26 @@ class StartTravelSlots(Contract):
     conditions: Optional[List[ConditionSlot]] = None
 
 
+DestinationArea = Literal["both", "on_route", "near_destination"]
+"""목적지 기준 추천 범위. 음성 슬롯 area, DestinationSet.area, Destination.area가 같은 값을 쓴다."""
+
+
 class SetDestinationSlots(Contract):
     """1.3까지 골든셋의 mode(at|on_the_way)는 area로 바꾼다(mode는 세션 모드를 뜻하게 됐다)."""
 
     place: str
-    area: Optional[Literal["both", "on_route", "near_destination"]] = None
+    area: Optional[DestinationArea] = None  # 없으면 서버가 both로 채운다
     conditions: Optional[List[ConditionSlot]] = None  # "양평 세 시까지" → arrive_by를 한 번에
 
 
 class SetMarginSlots(Contract):
     margin: Literal["less", "more", "none"]
-    amount: Optional[int] = Field(default=None, description="사용자가 말한 여유 분(\"20분 여유\"). 말하지 않았으면 비운다.")
+    amount: Optional[int] = Field(default=None, ge=0, description="사용자가 말한 여유 분(\"20분 여유\"). 말하지 않았으면 비운다.")
     key: Optional[Literal["return_by", "arrive_by"]] = None  # 없으면 서버가 정한다
 
 
 class SelectCandidateSlots(Contract):
-    ranks: List[int]
+    ranks: List[Annotated[int, Field(ge=1)]] = Field(min_length=1)  # 1개 이상, 각 1 이상
 
 
 class DecisionSlots(Contract):
@@ -449,7 +453,8 @@ class RememberSlots(Contract):
 
 
 class ForgetSlots(Contract):
-    target: Optional[Literal["memory", "saved_place"]] = None  # 1.4. 기억(DELETE memory)인지 찜 장소(DELETE places)인지
+    # 1.4. 기억(DELETE memory)인지 찜 장소(DELETE places)인지. 없으면 되묻고, 기본값으로 지우지 않는다.
+    target: Optional[Literal["memory", "saved_place"]] = None
     content: Optional[str] = None
 
 
@@ -699,6 +704,7 @@ class TurnCreate(Contract):
     barge_in: bool  # 발화 시작 때 TTS가 재생 중이었는지(터치·텍스트는 false)
     choice: Optional[str] = Field(
         default=None,
+        min_length=1,
         description=(
             "질문 보기 버튼으로 고른 값(PendingQuestion.choices[].value, 1.4). input_mode가 touch이고 "
             "observed.question_id가 있을 때만 넣을 수 있다. 서버는 M2를 거치지 않고 answer 의도로 처리한다."
@@ -976,7 +982,7 @@ class SessionState(Contract):
     """GET /v1/sessions/{id} 응답. M6 세션 상태(Trip과 분리)."""
 
     session_id: ID
-    mode: Mode = DEFAULT_MODE
+    mode: Mode  # 서버가 채운다. 처음 세션은 DEFAULT_MODE(daily)
     mode_version: int = Field(description="모드가 바뀔 때마다 1씩 오른다. 가진 것보다 낮은 mode.changed는 버린다.")
     active_trip_id: Optional[ID] = None  # 진행 중 여행. 모드가 travel이 아니어도 유지 중인 여행이 있을 수 있다
     updated_at: datetime
@@ -1011,7 +1017,10 @@ class Destination(Contract):
 
     place_id: str  # 장소 검색 결과의 실제 장소(K-02: place_id만 저장)
     name: str
-    search_area: str = Field(description="사용자가 말하거나 입력한 지역 말(예: \"양평\"). 검색에 쓴 그대로.")
+    area: DestinationArea = Field(description=(
+        "추천을 어디서 찾을지. both=가는 길과 목적지 근처 모두, on_route=가는 길, near_destination=목적지 근처. "
+        "서버가 항상 채운다(말이 없으면 both). set_destination 슬롯 area와 같은 값이다."))
+    query: Optional[str] = Field(default=None, description="사용자가 말하거나 입력한 말(예: \"양평\"). 검색에 쓴 그대로.")
     lat: Optional[float] = None  # TBD: 좌표 저장 가능 여부는 개발 B 확인(K-02)
     lng: Optional[float] = None
 
@@ -1024,6 +1033,7 @@ class DestinationSet(Contract):
     base_version: int  # 조건 원장 버전
     query: Optional[str] = None
     place_id: Optional[str] = None
+    area: DestinationArea = "both"  # 음성 set_destination 슬롯 area와 같다
     set: List[TripConditionInput] = Field(default_factory=list)
 
     @model_validator(mode="after")

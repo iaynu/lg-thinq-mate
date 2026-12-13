@@ -3078,10 +3078,27 @@
             "type": "string",
             "title": "Name"
           },
-          "search_area": {
+          "area": {
             "type": "string",
-            "title": "Search Area",
-            "description": "사용자가 말하거나 입력한 지역 말(예: \"양평\"). 검색에 쓴 그대로."
+            "enum": [
+              "both",
+              "on_route",
+              "near_destination"
+            ],
+            "title": "Area",
+            "description": "추천을 어디서 찾을지. both=가는 길과 목적지 근처 모두, on_route=가는 길, near_destination=목적지 근처. 서버가 항상 채운다(말이 없으면 both). set_destination 슬롯 area와 같은 값이다."
+          },
+          "query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Query",
+            "description": "사용자가 말하거나 입력한 말(예: \"양평\"). 검색에 쓴 그대로."
           },
           "lat": {
             "anyOf": [
@@ -3111,7 +3128,7 @@
         "required": [
           "place_id",
           "name",
-          "search_area"
+          "area"
         ],
         "title": "Destination",
         "description": "조건 원장 destination 키의 값."
@@ -3196,6 +3213,16 @@
               }
             ],
             "title": "Place Id"
+          },
+          "area": {
+            "type": "string",
+            "enum": [
+              "both",
+              "on_route",
+              "near_destination"
+            ],
+            "title": "Area",
+            "default": "both"
           },
           "set": {
             "items": {
@@ -4351,7 +4378,7 @@
               }
             ],
             "title": "As Of",
-            "description": "정보 기준일. TBD: 관광공사 기준일 단위는 개발 B 확인."
+            "description": "정보 기준일(날짜, \"YYYY-MM-DD\")."
           },
           "category": {
             "anyOf": [
@@ -4592,8 +4619,7 @@
               "care",
               "daily"
             ],
-            "title": "Mode",
-            "default": "daily"
+            "title": "Mode"
           },
           "mode_version": {
             "type": "integer",
@@ -4621,6 +4647,7 @@
         "type": "object",
         "required": [
           "session_id",
+          "mode",
           "mode_version",
           "updated_at"
         ],
@@ -5321,7 +5348,8 @@
           "choice": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "minLength": 1
               },
               {
                 "type": "null"

@@ -200,7 +200,7 @@ export interface PlaceSummary {
   name: string;
   /** 정보 출처. video=영상 분석, team=팀이 미리 등록, kto=한국관광공사, kakao=카카오 장소 검색. */
   data_source: "video" | "team" | "kto" | "kakao";
-  /** 정보 기준일. TBD: 관광공사 기준일 단위는 개발 B 확인. */
+  /** 정보 기준일(날짜, "YYYY-MM-DD"). */
   as_of?: string | null;
   category?: string | null;
 }
@@ -257,7 +257,7 @@ export interface SavedContent {
 /** GET /v1/sessions/{id} 응답. M6 세션 상태(Trip과 분리). */
 export interface SessionState {
   session_id: string;
-  mode?: "travel" | "care" | "daily";
+  mode: "travel" | "care" | "daily";
   /** 모드가 바뀔 때마다 1씩 오른다. 가진 것보다 낮은 mode.changed는 버린다. */
   mode_version: number;
   active_trip_id?: string | null;

@@ -1,6 +1,9 @@
 """계약 1.4 모양 검증: 새 의도·슬롯 모델, 질문 보기, choice 조건, 모드, 목적지, arrive_by, 후보 출처.
 동작 연결(세션 상태·모드 검사·질문 답·목적지 확정)은 후속 PR이라 여기서는 모델과 고정 응답만 본다."""
 
+import json
+from typing import Optional
+
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter, ValidationError
@@ -71,6 +74,10 @@ def test_valid_slots(type_, slots):
     (I.FORGET, {"target": "everything"}),
     (I.SET_MARGIN, {"margin": "more", "key": "max_distance"}),
     (I.SELECT_CANDIDATE, {}),
+    (I.SELECT_CANDIDATE, {"ranks": []}),                  # 1개 이상
+    (I.SELECT_CANDIDATE, {"ranks": [0]}),                 # 각 1 이상
+    (I.SET_MARGIN, {"margin": "more", "amount": -5}),     # 0 이상
+    (I.SET_DESTINATION, {"place": "양평", "area": "at"}),
     (I.END_TRIP, {"proposal_id": "pr-1"}),
     (I.SET_CONDITION, {"conditions": [{"value": "공원"}]}),  # key 필수
 ])
@@ -123,6 +130,7 @@ def test_choice_with_touch_and_question_id():
     {"choice": "keep", "observed": {"question_id": ""}},                          # 빈 question_id
     {"choice": "keep", "input_mode": "voice", "observed": {"question_id": "q"}},  # 터치가 아님
     {"choice": "keep", "input_mode": "text", "observed": {"question_id": "q"}},
+    {"choice": "", "observed": {"question_id": "q"}},                            # 빈 choice
 ])
 def test_choice_needs_touch_and_question_id(extra):
     with pytest.raises(ValidationError):
@@ -141,9 +149,11 @@ def test_question_id_without_choice_is_fine():
 # --- 모드 ---------------------------------------------------------------------
 
 
-def test_session_state_defaults_to_daily():
-    state = s.SessionState(session_id="s1", mode_version=0, updated_at=NOW)
-    assert state.mode == s.DEFAULT_MODE == "daily" and state.active_trip_id is None
+def test_session_state_mode_is_required():
+    state = s.SessionState(session_id="s1", mode=s.DEFAULT_MODE, mode_version=0, updated_at=NOW)
+    assert state.mode == "daily" and state.active_trip_id is None
+    with pytest.raises(ValidationError):
+        s.SessionState(session_id="s1", mode_version=0, updated_at=NOW)  # 기본값 없음: 서버가 채운다
     with pytest.raises(ValidationError):
         s.SessionState(session_id="s1", mode="sleep", mode_version=0, updated_at=NOW)
 
@@ -176,16 +186,28 @@ def test_understand_context_mode_defaults_to_travel():
 
 
 def test_destination_requires_place_name_and_area():
-    d = s.Destination(place_id="kakao:1", name="양평역", search_area="양평")
-    assert d.lat is None and d.lng is None
+    d = s.Destination(place_id="kakao:1", name="양평역", area="both", query="양평")
+    assert d.lat is None and d.lng is None and d.query == "양평"
+    assert s.Destination(place_id="kakao:1", name="양평역", area="on_route").query is None
     with pytest.raises(ValidationError):
-        s.Destination(place_id="kakao:1", name="양평역")
+        s.Destination(place_id="kakao:1", name="양평역")  # area 필수
+    with pytest.raises(ValidationError):
+        s.Destination(place_id="kakao:1", name="양평역", area="anywhere")
+    with pytest.raises(ValidationError):
+        s.Destination(place_id="kakao:1", name="양평역", area="both", search_area="양평")  # 없어진 이름
+
+
+def test_area_values_match_between_voice_and_button():
+    slot = s.SetDestinationSlots.model_fields["area"].annotation
+    assert s.DestinationSet.model_fields["area"].annotation is s.DestinationArea
+    assert s.Destination.model_fields["area"].annotation is s.DestinationArea
+    assert slot == Optional[s.DestinationArea]
 
 
 @pytest.mark.parametrize("extra", [{"query": "양평"}, {"place_id": "kakao:1"}])
 def test_destination_set_takes_one_of_query_or_place(extra):
     body = s.DestinationSet(request_id="r", base_version=1, **extra)
-    assert body.set == []
+    assert body.set == [] and body.area == "both"
 
 
 @pytest.mark.parametrize("extra", [{}, {"query": "양평", "place_id": "kakao:1"}])
@@ -254,16 +276,51 @@ def test_place_id_provider(place_id, provider):
 # --- 고정 응답 경로 -------------------------------------------------------------------
 
 
+def mode_change(mode):
+    return s.ModeChangeResult.model_validate(
+        client.put("/v1/sessions/s9/mode", json={"request_id": "r", "mode": mode}).json())
+
+
 def test_fixed_session_routes():
     assert client.get("/v1/sessions/s9").json()["session_id"] == "s9"
-    result = s.ModeChangeResult.model_validate(
-        client.put("/v1/sessions/s9/mode", json={"request_id": "r", "mode": "care"}).json())
-    assert result.session.session_id == "s9" and result.session.mode == "care"
+
+
+@pytest.mark.parametrize("mode", ["care", "daily"])
+def test_fixed_mode_change_out_of_travel_asks_mode_switch(mode):
+    result = mode_change(mode)
+    assert result.session.session_id == "s9" and result.session.mode == mode
+    assert result.trip.id == "trip-stub-1"
+    q = result.question
+    assert (q.kind, q.question_id, q.target_id) == ("mode_switch", "mode_switch:trip-stub-1", "trip-stub-1")
+    assert [c.value for c in q.choices] == ["keep", "end"]
+
+
+def test_fixed_mode_change_to_travel_has_no_question():
+    result = mode_change("travel")
+    assert result.trip.id == "trip-stub-1" and result.question is None
+
+
+def test_fixed_destination_values_are_destination_objects():
+    """고정 원장·WS 녹화의 destination 값이 Destination 모양이다(고정 응답끼리 어긋나지 않게)."""
+    from app import ws
+    from app.fixtures import load
+    ledger = load("ledger", s.ConditionLedger)
+    [value] = [c.value for c in ledger.conditions if c.key == "destination"]
+    assert s.Destination.model_validate(value) == load("destination", s.Destination)
+    lines = (ws.FIXTURES_DIR / "ws" / "demo02.jsonl").read_text(encoding="utf-8").splitlines()
+    recorded = [c["value"] for line in lines for c in json.loads(line).get("data", {}).get("ledger", {}).get(
+        "conditions", []) if c["key"] == "destination"]
+    assert recorded and all(s.Destination.model_validate(v) for v in recorded)
 
 
 def test_fixed_destination_route_checks_one_of():
     ok = client.post("/v1/trips/tr-1/destination", json={"request_id": "r", "base_version": 1, "place_id": "kakao:9"})
-    assert s.DestinationResult.model_validate(ok.json()).destination.place_id == "kakao:9"
+    picked = s.DestinationResult.model_validate(ok.json()).destination
+    assert picked.place_id == "kakao:9" and picked.area == "both" and picked.query is None
+    said = client.post("/v1/trips/tr-1/destination",
+                       json={"request_id": "r", "base_version": 1, "query": "양평", "area": "near_destination"})
+    destination = s.DestinationResult.model_validate(said.json()).destination
+    assert (destination.query, destination.area) == ("양평", "near_destination")
     both = client.post("/v1/trips/tr-1/destination",
                        json={"request_id": "r", "base_version": 1, "query": "양평", "place_id": "kakao:9"})
     assert both.status_code == 422 and both.json()["code"] == "VALIDATION_ERROR"

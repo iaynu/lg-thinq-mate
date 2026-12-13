@@ -55,6 +55,7 @@ from schemas import (
     MetricsSummary,
     ModeChange,
     ModeChangeResult,
+    PendingQuestion,
     PlaceConfirm,
     PlaceList,
     ProposalDecision,
@@ -233,14 +234,21 @@ async def get_session(session_id: str):
 
 @app.put("/v1/sessions/{session_id}/mode", response_model=ModeChangeResult)
 async def change_mode(session_id: str, body: ModeChange):
-    return ModeChangeResult(session=load("session", SessionState, session_id=session_id, mode=body.mode))
+    # 고정 응답: 진행 중 여행(trip-stub-1)이 있다고 보고, travel에서 나가면 mode_switch 질문을 함께 돌려준다.
+    question = None if body.mode == "travel" else load("mode_switch_question", PendingQuestion)
+    return ModeChangeResult(
+        session=load("session", SessionState, session_id=session_id, mode=body.mode),
+        trip=load("trip", Trip, session_id=session_id),
+        question=question,
+    )
 
 
 @app.post("/v1/trips/{trip_id}/destination", response_model=DestinationResult)
 async def set_destination(trip_id: str, body: DestinationSet):
-    destination = load("destination", Destination, **({"place_id": body.place_id} if body.place_id else {}))
-    if body.query:
-        destination = destination.model_copy(update={"search_area": body.query})
+    overrides = {"area": body.area, "query": body.query}
+    if body.place_id:
+        overrides["place_id"] = body.place_id
+    destination = load("destination", Destination, **overrides)
     return DestinationResult(status="set", ledger=load("ledger", ConditionLedger, trip_id=trip_id),
                              destination=destination)
 
