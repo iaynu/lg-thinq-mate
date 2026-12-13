@@ -12,7 +12,7 @@
 
 - 취소 확인은 ②와 ④ 뒤에 한다. 취소된 턴이면 다음 단계를 부르지 않는다. 정확성은 commit_turn이 보장한다
   (확인과 반영 사이에 취소돼도 commit_turn이 TURN_CANCELLED로 버린다).
-- 반영이 STALE_VERSION이면 새 문맥으로 ③부터 1번만 다시 한다. 또 실패하면 사과 문장으로 끝낸다.
+- 반영이 STALE_VERSION·PROPOSAL_NOT_OPEN이면 새 문맥으로 ③부터 1번만 다시 한다. 또 실패하면 사과 문장으로 끝낸다.
 - M2(understand·render)가 예외·시간 초과·잘못된 Intent를 내면 실패로 끝내지 않고 unknown 의도로 바꿔
   되묻기 문장을 말한다(상태는 바꾸지 않는다). 그 되묻기 문장마저 만들 수 없을 때만 failed다.
 - 어떤 경우에도 턴을 processing에 남기지 않는다: 전체 제한 시간 초과, 작업 취소, 그 밖의 예외는 fail_turn.
@@ -32,7 +32,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 import stubs
 from app import clock
 from app.approval import DECISION_INTENTS, resolve_decision_target
-from app.core import Core, Projection, TurnContext, TurnOps, _call, call_engine
+from app.core import Core, Projection, TurnContext, TurnOps, _call, call_engine, effective_change  # noqa: F401 (effective_change: 테스트가 여기서 가져온다)
 from app.errors import ApiError
 from schemas import (
     Candidate, ConditionLedger, ErrorCode, Intent, IntentType, MetricEvent, PendingQuestion, TripConditionInput,
@@ -289,6 +289,7 @@ def remaining_s() -> Optional[float]:
 
 # 엔진 뒤에 남겨 둘 시간(문장·반영). 엔진 제한 시간이 턴 전체 제한과 같은 순간에 끝나 턴이 응답 없이 failed가
 # 되지 않게 한다. 남은 시간에서 이것을 뺀 값이 ENGINE_MIN_S보다 작으면 엔진을 부르지 않고 바로 시간 초과로 본다.
+# (문장 만들기가 템플릿처럼 빠르다는 전제. LLM으로 문장을 만들면 여유를 다시 정한다.)
 ENGINE_RESERVE_S = 0.5
 ENGINE_MIN_S = 0.1
 
@@ -420,20 +421,6 @@ def condition_patch(items: Any) -> Optional[Tuple[List[TripConditionInput], List
     except Exception:  # pydantic 검증 실패(잘못된 scope 등)
         return None
     return sets, removes
-
-
-def _same(current: Any, new: TripConditionInput) -> bool:
-    return (current is not None and current.value == new.value and current.scope == new.scope
-            and current.stated_unlimited == new.stated_unlimited and current.margin_min == new.margin_min)
-
-
-def effective_change(ledger: ConditionLedger, sets: Sequence[TripConditionInput],
-                     removes: Sequence[str]) -> Tuple[List[TripConditionInput], List[str]]:
-    """실제로 바뀌는 것만 남긴다: 같은 값을 다시 설정, 없는 키 삭제는 뺀다."""
-    current = {c.key: c for c in ledger.conditions}
-    set_keys = {c.key for c in sets}
-    return ([c for c in sets if not _same(current.get(c.key), c)],
-            [k for k in removes if k in current and k not in set_keys])
 
 
 def _conditions(intent: Intent, ctx: TurnContext) -> Plan:
@@ -607,6 +594,12 @@ class Pipeline:
             try:
                 self._commit(run, ctx, reply, apply)                 # ⑥
             except ApiError as error:
+                if error.code == ErrorCode.PROPOSAL_NOT_OPEN and attempt == 0:
+                    # 처리하는 도중 변경안이 닫혔다(조건 변경·화면 결정 등): STALE_VERSION처럼 새 문맥으로 1번 다시 한다.
+                    # route의 첫 갈래가 닫힌 까닭에 맞는 문장을 고른다. 두 번째에도 나면 아래 SPOKEN_ERRORS가 말한다.
+                    run.retried = True
+                    ctx = self._context(run)
+                    continue
                 if error.code in SPOKEN_ERRORS:
                     # 반영 중 오류를 말로 바꾼다. apply가 쓴 것은 버려졌고, 말만 한 번 반영한다.
                     template_id, keep = SPOKEN_ERRORS[error.code]

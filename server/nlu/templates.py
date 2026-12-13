@@ -50,8 +50,8 @@ CLOSED_NOTICE = "조건이 바뀌어 그 안은 닫았어요. "
 _TEMPLATES["error.proposal_stale"] = "조건이 바뀌어 그 안은 닫았어요."
 # 계산 실패 사유별 문장(app/pipeline.py ENGINE_FAILURE_REASONS). 숫자·시각은 넣지 않는다.
 _ENGINE_REASONS = {
-    "provider_unavailable": "장소 정보를 지금 가져올 수 없어요.",
-    "provider_rate_limited": "요청이 많아서 장소 정보를 잠시 가져올 수 없어요.",
+    "provider_unavailable": "바깥 정보를 지금 가져올 수 없어요.",
+    "provider_rate_limited": "요청이 많아서 바깥 정보를 잠시 가져올 수 없어요.",
     "timeout": "추천을 찾는 데 시간이 너무 오래 걸렸어요.",
 }
 for _reason, _why in _ENGINE_REASONS.items():

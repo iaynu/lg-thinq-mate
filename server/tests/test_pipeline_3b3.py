@@ -335,8 +335,8 @@ def test_closed_reason_is_conditions_changed_only_when_versions_differ():
 # === 3. 외부 모듈 오류 문장 =========================================================
 
 REASONS = [
-    (s.ErrorCode.PROVIDER_UNAVAILABLE, "provider_unavailable", "장소 정보를 지금 가져올 수 없어요."),
-    (s.ErrorCode.PROVIDER_RATE_LIMITED, "provider_rate_limited", "요청이 많아서 장소 정보를 잠시 가져올 수 없어요."),
+    (s.ErrorCode.PROVIDER_UNAVAILABLE, "provider_unavailable", "바깥 정보를 지금 가져올 수 없어요."),
+    (s.ErrorCode.PROVIDER_RATE_LIMITED, "provider_rate_limited", "요청이 많아서 바깥 정보를 잠시 가져올 수 없어요."),
 ]
 
 
@@ -392,10 +392,10 @@ def test_engine_error_without_change_or_question_carries_none(monkeypatch):
 
 def success_rate(events):
     """dev-a-rules 응답 지연 예산 절의 규칙: outcome 기준, 분모는 cancelled를 뺀 전체,
-    분자는 spoken·clarified(되묻기는 응답 성공). refused·engine_failed·fallback·apologized·failed는 성공이 아니다."""
+    분자는 spoken만. clarified(되묻기)·refused·engine_failed·fallback·apologized·failed는 성공이 아니고 따로 센다."""
     outcomes = [e.payload["outcome"] for e in events]
     denominator = [o for o in outcomes if o != "cancelled"]
-    numerator = [o for o in denominator if o in ("spoken", "clarified")]
+    numerator = [o for o in denominator if o == "spoken"]
     return len(numerator), len(denominator)
 
 
@@ -409,8 +409,8 @@ def test_engine_failure_is_counted_once_and_not_as_success(monkeypatch):
 
     cancelled = new_turn(core)
 
-    def cancel_then_fail(_ledger):                               # 계산 중 취소 + 엔진 실패 → cancelled
-        core.cancel_turn(cancelled, s.TurnCancel(reason="user"))
+    async def cancel_then_fail(_ledger):                         # 계산 중 취소 + 엔진 실패 → cancelled
+        core.cancel_turn(cancelled, s.TurnCancel(reason="user"))  # async 엔진 함수: 이벤트 루프에서 돈다
         raise ApiError(s.ErrorCode.PROVIDER_UNAVAILABLE, "x")
 
     engine(monkeypatch, cancel_then_fail)
@@ -432,7 +432,7 @@ def test_engine_failure_after_stale_retry_is_counted_once(monkeypatch):
     core, trip = fresh_core()
     calls = []
 
-    def recommend(ledger):
+    async def recommend(ledger):                                 # async 엔진 함수: 이벤트 루프에서 돈다
         calls.append(1)
         if len(calls) == 1:
             core.patch_conditions(trip.id, s.ConditionPatch(request_id="race", base_version=1,
@@ -447,3 +447,11 @@ def test_engine_failure_after_stale_retry_is_counted_once(monkeypatch):
     assert events[0].payload["outcome"] == "engine_failed"
     assert events[0].payload["engine_error"] == "PROVIDER_RATE_LIMITED"
     assert reply.template_id == COND_ENGINE_FAILED + ".provider_rate_limited"
+
+
+def test_success_rate_counts_only_spoken_as_success():
+    """분자는 spoken만, clarified·refused·engine_failed는 성공이 아니고, 분모는 cancelled만 뺀다."""
+    from types import SimpleNamespace
+    events = [SimpleNamespace(payload={"outcome": o})
+              for o in ["spoken", "clarified", "refused", "engine_failed", "cancelled", "spoken"]]
+    assert success_rate(events) == (2, 5)

@@ -269,6 +269,6 @@ def test_rest_timeout_is_500_over_http():
         response = client.post("/v1/trips/%s/recommend" % trip["id"], json={"request_id": "eg-rec", "base_version": 1})
     finally:
         main.fixed_recommend = original
-        main.core.engine_timeout_s = core_module.ENGINE_TIMEOUT_S
+        main.core.engine_timeout_s = core_module.REST_ENGINE_TIMEOUT_S
         client.post("/v1/trips/%s/end" % trip["id"], json={"request_id": "eg-end"})
     assert response.status_code == 500 and response.json()["code"] == "INTERNAL"

@@ -97,12 +97,13 @@ async def _call(fn: Callable[..., Maybe], *args: Any) -> Any:
 # 풀이 차면 새 호출은 줄을 서고, 부르는 쪽의 제한 시간이 지나면 시간 초과로 끝난다(따로 빨리 실패하지 않는다).
 ENGINE_POOL_SIZE = 8
 ENGINE_THREAD_PREFIX = "engine"
-ENGINE_TIMEOUT_S = 1.0  # REST 추천·코스 초안·되돌리기 계산 한 번의 제한 시간(Core.engine_timeout_s 기본값)
+REST_ENGINE_TIMEOUT_S = 1.0  # REST 추천·코스 초안·되돌리기 계산 한 번의 제한 시간(Core.engine_timeout_s 기본값). 음성은 pipeline.ENGINE_TIMEOUT_S
 
 _engine_pool: Optional[ThreadPoolExecutor] = None
 _engine_lock = threading.Lock()
 # 끊고 버린 호출: total은 누적, running은 버렸지만 아직 스레드에서 도는 수(풀을 차지하고 있다).
-_engine_stats = {"abandoned_total": 0, "abandoned_running": 0}
+# rest_timeouts는 REST 계산이 제한 시간을 넘겨 500으로 답한 횟수(누적). GET /v1/metrics/summary가 싣는다.
+_engine_stats = {"abandoned_total": 0, "abandoned_running": 0, "rest_timeouts": 0}
 
 
 def engine_pool() -> ThreadPoolExecutor:
@@ -123,9 +124,10 @@ def shutdown_engine_pool() -> None:
 
 
 def engine_stats() -> Dict[str, int]:
-    """끊고 버린 엔진 호출 수(로그와 같은 값). abandoned_running이 ENGINE_POOL_SIZE에 가까우면 풀이 곧 찬다."""
+    """끊고 버린 엔진 호출 수(로그와 같은 값). abandoned_running이 ENGINE_POOL_SIZE에 가까우면 풀이 곧 찬다.
+    pool_size는 풀 크기, rest_timeouts는 REST 계산 시간 초과 누적 횟수."""
     with _engine_lock:
-        return dict(_engine_stats)
+        return {**_engine_stats, "pool_size": ENGINE_POOL_SIZE}
 
 
 def _abandoned(name: str, future: Any, reason: str) -> None:
@@ -180,6 +182,9 @@ async def _rest_engine(fn: Callable[..., Maybe], *args: Any, timeout_s: float, r
     try:
         return await call_engine(fn, *args, timeout_s=timeout_s)
     except asyncio.TimeoutError:
+        with _engine_lock:
+            _engine_stats["rest_timeouts"] += 1
+        log.warning("REST 엔진 계산이 %.2f초를 넘겨 500으로 답합니다(누적 %d)", timeout_s, _engine_stats["rest_timeouts"])
         raise ApiError(ErrorCode.INTERNAL, "엔진 계산 시간이 초과됐습니다", request_id)
 
 
@@ -358,11 +363,28 @@ def _store_ledger(w: Work, record: TripRecord, ledger: ConditionLedger, changed:
     return record.ledger
 
 
+def _same(current: Any, new: TripConditionInput) -> bool:
+    return (current is not None and current.value == new.value and current.scope == new.scope
+            and current.stated_unlimited == new.stated_unlimited and current.margin_min == new.margin_min)
+
+
+def effective_change(ledger: ConditionLedger, sets: Sequence[TripConditionInput],
+                     removes: Sequence[str]) -> Tuple[List[TripConditionInput], List[str]]:
+    """실제로 바뀌는 것만 남긴다: 같은 값을 다시 설정, 없는 키 삭제는 뺀다."""
+    current = {c.key: c for c in ledger.conditions}
+    set_keys = {c.key for c in sets}
+    return ([c for c in sets if not _same(current.get(c.key), c)],
+            [k for k in removes if k in current and k not in set_keys])
+
+
 def _op_patch_conditions(w: Work, trip_id: str, base_version: int, sets: Sequence[TripConditionInput],
                          removes: Sequence[str], origin: str) -> ConditionLedger:
     record = _require_trip(w, trip_id, origin)
     if base_version != record.ledger.version:
         raise _stale(origin, record.ledger.version, "조건 원장")
+    sets, removes = effective_change(record.ledger, sets, removes)
+    if not sets and not removes:
+        return record.ledger  # 바뀌는 것이 없다: 버전·변경안·후보 목록·이벤트 모두 그대로(음성 경로와 같은 기준)
     ledger = apply_patch(record.ledger, sets, removes, clock.now())
     return _store_ledger(w, record, ledger, changed_keys(sets, removes), origin)
 
@@ -779,7 +801,7 @@ class Core:
         self.bus = bus
         self.metrics = metrics
         self._applied_seq = itertools.count(1)  # 턴 반영 순서(잠금 안에서만 올린다)
-        self.engine_timeout_s = ENGINE_TIMEOUT_S  # REST 계산 한 번의 제한 시간
+        self.engine_timeout_s = REST_ENGINE_TIMEOUT_S  # REST 계산 한 번의 제한 시간
 
     def _work(self) -> Work:
         return Work(self.store)

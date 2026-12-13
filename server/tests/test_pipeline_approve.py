@@ -12,7 +12,7 @@ from app.errors import ApiError
 from app.main import fixed_summary
 from app.pipeline import (
     ALREADY_DONE, ASK_WHICH, CANNOT_NOW, CLARIFY_DECISION, PRESS_CONFIRM, CLARIFY_NO_QUESTION, CLARIFY_REPEAT, CLARIFY_UNKNOWN, CONFIRM_COURSE,
-    MIN_CONFIDENCE_APPROVE, MIN_CONFIDENCE_CHANGE, MIN_CONFIDENCE_READ, NOT_READY, TEMPLATE_IDS, Pipeline, Plan,
+    MIN_CONFIDENCE_APPROVE, MIN_CONFIDENCE_CHANGE, MIN_CONFIDENCE_READ, NOT_READY, STALE_CLOSED, TEMPLATE_IDS, Pipeline, Plan,
 )
 from gate_helpers import NOW, condition, fresh_core, plan
 
@@ -367,6 +367,26 @@ def test_proposal_closed_on_screen_just_before_commit_is_spoken():
     data = say(core, FixedM2(intent(slots={"proposal_id": p.id}), hook=touch_reject), observed=seen(p))
     assert data.reply.template_id == ALREADY_DONE and data.reply.pending_question is None
     assert status(core, p) == "rejected" and itinerary_version(core, trip) == 0
+
+
+def test_conditions_changed_just_before_commit_retries_once_and_says_why():
+    """"응"을 처리하는 도중 REST로 조건이 바뀌어 게이트가 PROPOSAL_NOT_OPEN을 낸다: 새 문맥으로 1번 다시 하고,
+    조건 변경 때문이라는 문장으로 답한다. 승인은 되지 않는다."""
+    core, trip, [p] = world()
+    ask(core, p.id)
+    changed = []
+
+    def rest_changes_conditions(template_id):
+        if template_id == "ack.approved" and not changed:
+            changed.append(core.patch_conditions(trip.id, s.ConditionPatch(
+                request_id="rest-1", base_version=1, set=[condition("place_type")])))
+
+    data = say(core, FixedM2(intent(slots={"proposal_id": p.id}), hook=rest_changes_conditions), observed=seen(p))
+    assert changed and data.reply.template_id == STALE_CLOSED and data.reply.pending_question is None
+    assert data.reply.text == "조건이 바뀌어 그 안은 닫았어요."
+    assert status(core, p) == "stale" and itinerary_version(core, trip) == 0
+    assert metric(core).payload["retried"] is True and metric(core).payload["outcome"] == "refused"
+    assert metric(core).payload["spoken_error"] == "PROPOSAL_NOT_OPEN"
 
 
 # --- 직전 질문 유지 -----------------------------------------------------------------
