@@ -21,6 +21,7 @@
 <section id="consent" class="card consent" aria-labelledby="consentTitle" hidden>
   <h2 id="consentTitle"></h2>
   <p id="consentNotice"></p>
+  <p id="consentVoice" hidden></p>
   <details>
     <summary id="consentMore"></summary>
     <dl id="consentDetails"></dl>
@@ -53,7 +54,7 @@
     </div>
     <form id="say" class="say">
       <label class="sr-only" for="text">할 말</label>
-      <input id="text" autocomplete="off" maxlength="200" placeholder="글로 말하기 (예: 여행 모드)">
+      <input id="text" autocomplete="off" maxlength="200" placeholder="예: 여섯 시까지 돌아와야 해">
       <button type="submit" id="sendText" class="btn">보내기</button>
     </form>
     <div class="voice">

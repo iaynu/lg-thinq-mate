@@ -14,6 +14,7 @@
    *   sessionId
    *   observed()        지금 화면에 보인 것(TurnCreate.observed)
    *   canSend()         WS가 열려 있는가(닫혀 있으면 응답을 받을 수 없다)
+   *   canSpeak()        (선택) 지금 소리를 내도 되는가. 안 되면 글만 보인다
    *   canSendWords()    쓰거나 말한 글을 서버로 보내도 되는가(동의). 보기 버튼(글 없음)은 묻지 않는다
    *   postTurn(body)    Promise. 실패하면 {code}로 reject
    *   postCancel(id, body) Promise
@@ -33,6 +34,7 @@
     var timeoutMs = options.timeoutMs || REPLY_TIMEOUT_MS;
 
     function changed() { options.onChange(state); }
+    function canSpeak() { return !options.canSpeak || options.canSpeak(); }
 
     function clearTimer() {
       clearTimeout(timer);
@@ -151,7 +153,7 @@
       if (data.state === "speaking" && data.reply) {
         clearTimer();
         options.onReply(data.reply);
-        if (data.reply.speak !== false) read(data.reply.text, turnId);
+        if (data.reply.speak !== false && canSpeak()) read(data.reply.text, turnId);
         else state.currentTurnId = null;
       } else if (data.state !== "processing") {
         clearTimer();
@@ -182,7 +184,7 @@
       /** 사용자 턴 없이 읽어 주는 한 줄. 대화가 진행 중이면 읽지 않는다. */
       announce: function (reply, id) {
         options.onReply(reply);
-        if (reply.speak === false || state.currentTurnId || state.playing) return;
+        if (reply.speak === false || state.currentTurnId || state.playing || !canSpeak()) return;
         announceId = id;
         read(reply.text, id);
         changed();

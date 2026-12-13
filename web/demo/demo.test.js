@@ -212,11 +212,12 @@ test("상황: 이 요청의 이벤트로만 결과를 말한다", () => {
   const result = { request_id: "r1", kind: "delay", replayed: false };
   const event = (type, request_id = "r1") => ({ type, request_id });
   const detected = event("situation.detected");
-  assert.match(L.situationResult(result, [detected, event("proposal.open")], false), /변경안이 왔어요/);
-  assert.match(L.situationResult(result, [detected], false), /바꿀 안이 없어요/);
-  assert.match(L.situationResult(result, [detected, event("proposal.open", "other")], true), /이미 열린 변경안/);
-  assert.match(L.situationResult(result, [], false), /알림을 받지 못했어요/);
-  assert.match(L.situationResult(Object.assign({}, result, { replayed: true }), [], false), /이미 접수한/);
+  assert.match(L.situationResult(result, [detected, event("proposal.open")]), /변경안이 왔어요/);
+  assert.match(L.situationResult(result, [detected]), /더 나은 안을 찾지 못했어요. 지금 코스가 조건을 지키는지는 다시 확인하지 않았어요/);
+  assert.match(L.situationResult(result, [detected, event("proposal.open", "other")]), /더 나은 안을 찾지 못했어요/);
+  assert.match(L.situationResult(result, [event("proposal.resolved"), detected]), /^앞의 변경안은 닫혔어요/);
+  assert.match(L.situationResult(result, []), /알림을 받지 못했어요/);
+  assert.match(L.situationResult(Object.assign({}, result, { replayed: true }), []), /이미 접수한/);
 });
 
 const CONDITIONS = [{ key: "return_by", value: "18:00" }, { key: "parking", value: true }];
@@ -334,4 +335,17 @@ test("추천 이유: 접두어 없는 한글 문구는 명사구로 잇고, 접�
 test("안내 첫 문장은 대화로 보낸 글을 말하고, 목적지 글은 들지 않는다고 적는다", () => {
   assert.match(L.CONSENT_TEXT.notice, /^대화로 보낸 글과 여행 조건은/);
   assert.match(L.CONSENT_TEXT.details[0][1], /목적지 칸에 쓴 글은 들지 않음/);
+});
+
+test("상황을 넣은 뒤 코스가 그대로면 판정은 옛 것이고, 새 코스가 확정되면 안내가 없어진다", () => {
+  const state = L.emptyState();
+  state.trip = { id: "t1", status: "active" };
+  L.applyItinerary(state, { id: "i1", version: 1, status: "confirmed", stops: [], checks: [] });
+  assert.strictEqual(L.checksBeforeSituation(state), false);
+  L.applyEvent(state, { type: "situation.detected", data: { trip_id: "other", itinerary_version: 1 } });
+  assert.strictEqual(L.checksBeforeSituation(state), false);
+  L.applyEvent(state, { type: "situation.detected", data: { trip_id: "t1", itinerary_version: 1 } });
+  assert.strictEqual(L.checksBeforeSituation(state), true);
+  L.applyItinerary(state, { id: "i2", version: 2, status: "confirmed", stops: [], checks: [] });
+  assert.strictEqual(L.checksBeforeSituation(state), false);
 });

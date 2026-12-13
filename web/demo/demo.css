@@ -202,4 +202,38 @@ input, select {
   .field label { grid-column: 1 / -1; }
   .field-value { grid-column: 1 / -1; }
 }
+/* 낮은 가로 화면(폰·에뮬레이터를 눕힌 앱): 두 칸은 그대로 두고 여백과 글자를 줄여 버튼이 한 화면에 들게 한다. */
+@media (max-height: 500px) and (orientation: landscape) {
+  body { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; padding: 0 8px 6px; font-size: 15px; }
+  h1 { font-size: 18px; }
+  h2 { font-size: 17px; }
+  h3 { font-size: 16px; }
+  .top { min-height: 42px; gap: 4px; flex-wrap: nowrap; }
+  .banner { margin-bottom: 4px; padding: 4px 12px; font-size: 14px; }
+  .layout { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 8px; }
+  .card { padding: 8px 10px; border-radius: 16px; gap: 6px; }
+  .work-body { overflow-y: auto; gap: 8px; }
+  .talk { overflow-y: auto; }
+  .talk > * { flex-shrink: 0; }
+  .talk > .log { flex: 1 0 44px; max-height: none; }
+  .field { grid-template-columns: 76px minmax(0, 1fr) auto; gap: 8px; }
+  .field label { grid-column: auto; }
+  .field-value { grid-column: 2 / -1; font-size: 13px; }
+  .note, .why, .confirm, .keep { font-size: 13px; }
+  .field .row { flex-wrap: nowrap; }
+  .field .row > .btn { flex: 1 1 0; padding-left: 4px; padding-right: 4px; }
+  .consent-state .note { font-size: 11px; line-height: 1.3; }
+  .btn, input, select { min-height: 44px; padding-top: 2px; padding-bottom: 2px; border-radius: 12px; }
+  .btn-sm { min-height: 36px; font-size: 13px; }
+  .top .btn-sm { min-height: 34px; }
+  .tabs button { min-height: 36px; }
+  .work-foot { gap: 6px; padding-top: 6px; }
+  .work-foot > .btn { min-height: 46px; font-size: 16px; }
+  .impact { font-size: 16px; }
+  .log li { padding: 5px 10px; }
+  .consent { max-width: 900px; padding: 10px 16px; gap: 6px; }
+  .consent .btn { min-height: 48px; }
+  .consent summary { min-height: 32px; }
+  .consent dl { font-size: 14px; }
+}
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } .btn:active { transform: none; } }
