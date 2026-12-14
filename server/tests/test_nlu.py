@@ -11,6 +11,7 @@ import schemas as s
 from nlu import TEMPLATE_IDS, render, understand
 from nlu.normalize import normalize
 from nlu.understand import understand_rules
+from scripts.golden_context import golden_ctx  # 평가 스크립트와 같이 쓰는 문맥 변환기(tests에서도 이 이름으로 쓴다)
 
 APPROVE_Q = s.PendingQuestion(question_id="q", kind="approve_proposal", proposal_id="pr-1")
 MORE_Q = s.PendingQuestion(question_id="q", kind="more_candidates")
@@ -147,25 +148,6 @@ def golden():
     if not Path(path).is_file():
         pytest.skip("골든셋 없음: " + path)
     return json.loads(Path(path).read_text(encoding="utf-8"))
-
-
-def golden_ctx(item):
-    """골든셋 항목의 context(모드, 걸린 질문, 여행 유무, 열린 변경안 수, 후보 수)로 UnderstandContext를 만든다."""
-    c = item["context"]
-    pending = None
-    if c["pending_question"]:
-        q = c["pending_question"]
-        pending = s.PendingQuestion(
-            question_id="gq-" + item["id"], kind=q["kind"], options=list(q.get("options") or []),
-            choices=[s.QuestionChoice(value=o, label=o) for o in q.get("options") or []],
-            condition_key=q.get("condition_key"),
-            proposal_id="gp-1" if q["kind"] == "approve_proposal" else None)
-    return s.UnderstandContext(
-        session_id="g", trip_id="gt" if c["trip_active"] else None, mode=c["mode"], pending_question=pending,
-        open_proposals=[s.ProposalSummary(id="gp-%d" % (i + 1), trigger="user", reason="r")
-                        for i in range(c["open_proposal_count"])],
-        candidate_ids=["gc%d" % i for i in range(c.get("candidate_count", 0))],
-        tts_active=bool(c.get("tts_active", False)))
 
 
 def rule_result(item):
