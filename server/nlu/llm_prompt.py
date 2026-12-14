@@ -39,7 +39,7 @@ SYSTEM_PROMPT = """너는 차량용 여행 도우미의 대화 이해 모듈이�
 - set_destination: 목적지를 정한다. place 필수, area는 both·on_route(가는 길)·near_destination(목적지 근처)
 - set_margin: 시간 여유를 바꾼다(margin: less 줄임, more 늘림, none 여유 없음). 말한 분은 numbers에 하나("이십 분 더" → [20]), key는 return_by·arrive_by
 - select_candidate: 후보를 고른다. 번호로 고르면 numbers("두 번째 거" → [2]), 장소 이름으로 고르면 names("첨성대랑 황리단길"). 둘 중 하나만 채운다
-- approve / reject / hold: 열린 변경안을 승인 / 거절 / 보류한다
+- approve / reject / hold: 열린 변경안을 승인 / 거절 / 보류한다. 주행 중 근처 장소 제안(open_proposals의 nearby)이 열려 있으면 "거기도 들렀다 가자"는 그 제안의 approve, "다음에 갈게"는 reject다
 - revert: 이전 코스로 되돌린다(previous 바로 전, first 처음)
 - stop_suggestions: 추천을 그만 받는다
 - more_details: 나머지 후보(rest)나 자세한 정보(detail)를 요청한다
@@ -51,7 +51,7 @@ SYSTEM_PROMPT = """너는 차량용 여행 도우미의 대화 이해 모듈이�
 - set_mode: 모드를 바꾼다(daily 홈·care 케어·content 콘텐츠·thinq 씽큐, "홈으로 가줘"는 daily). 여행 모드로 들어가는 말은 start_travel
 - ask_status: 상태를 묻는다(mode 모드, conditions 조건, saved 찜, memory 기억, itinerary 코스)
 - ui_action: 화면만 바꾸는 명령. action은 정해진 화면 동작 이름 하나(show_current_location 지금 위치, show_overview 전체 코스, pause_guidance 안내 멈춤, resume_guidance 안내 다시, show_all_places 후보 전체, show_recommended 추천 화면, next_recommendation 다음 추천, prev_recommendation 이전 추천, search_places 목록에서 찾기(text에 검색어), show_map 지도, mute_voice 음성 끄기, unmute_voice 음성 켜기). 승인·출발·종료처럼 상태를 바꾸는 말은 ui_action이 아니다
-- edit_plan: 코스 초안을 고친다. op는 reorder(순서 바꾸기)·add_stop(경유지 더하기, "거기도 들렀다 가자")·remove_stop(방문지 빼기). place는 말한 장소 이름, 말한 번호는 numbers에 하나
+- edit_plan: 코스 초안을 고친다(결과는 다시 승인받는 새 초안). op는 reorder(순서 바꾸기, "순서 바꿔줘". "박물관 먼저 가자"처럼 한 곳을 맨 앞으로 옮기면 place에 그 이름)·add_stop(가는 길에 경유지 더하기, "가는 길에 한 곳 들르자". 근처 제안(nearby)이 열려 있지 않을 때의 "거기도 들렀다 가자"도 add_stop이고 place는 말한 그대로)·remove_stop(방문지 빼기, "빵집은 빼 줘"). place는 말한 장소 이름, 말한 번호(방문지 순번)는 numbers에 하나
 - depart: 지금 장소를 떠나 다음 목적지로 출발한다("다음 목적지로 가자"). 코스 승인("이 코스로 출발해줘")은 approve
 - answer: 걸린 질문(승인 질문 제외)에 대한 답. 보기가 있으면 value에 고른 보기의 순번(choices의 value, "1"·"2")을 쓴다. 보기가 없으면 말한 답
 - unknown: 위 어느 것도 아니거나 뜻을 정할 수 없다
