@@ -79,6 +79,21 @@ LLM 연결용 이름(`ANTHROPIC_API_KEY`, `LLM_ENABLED`, `LLM_MODEL`, `LLM_DAILY
 - 재시작하면 메모리의 stt_id와 하루 셈이 사라진다. 서버를 여러 개 띄우면 한도·잇기가 서버마다 따로다(지금은 1개 전제).
 - 첫 실제 호출은 주인이 직접 확인한다: `python -m scripts.stt_first_call --wav 녹음.wav`(dry-run, 키 불필요), `--run`을 붙이면 실제로 한 번 부른다(비용 발생).
 
+## 서버 TTS 설정
+
+서버가 응답 문장을 소리(MP3)로 만들어 메모리에 두고, 단말이 `GET /v1/speech/{speech_id}`로 받아 재생하는 기능이다(설계는 `docs/iaynu/tts-server-design.md`). 이름은 `.env.example`에 있고 값은 비워 둔다. 요청마다 읽으므로 다시 켜지 않아도 된다.
+
+| 이름 | 기본값 | 뜻 |
+|---|---|---|
+| `TTS_ENGINE` | 비움(꺼짐) | 비움·`none`=`speech_id` 없음, GET 404(지금과 같은 동작, 셸은 내장 TTS). `fake`=키 없이 무음 MP3(Android 왕복 확인용). `google`·`openai`는 구현 전이라 꺼진 채 둔다(경고 한 번) |
+| `TTS_CACHE_MB` / `TTS_MAX_CHARS` | 16 / 300 | 메모리 캐시 크기 상한(넘으면 오래 안 쓴 소리부터 버림), 한 문장 글자 상한(넘으면 만들지 않음) |
+| `TTS_DAILY_CALLS` / `TTS_DAILY_CHARS` | 2000 / 100000 | 하루(KST) 엔진 호출 수·보낸 글자 수 한도. 닿으면 그날은 만들지 않는다(로그 한 줄). 캐시 적중은 세지 않는다 |
+| `TTS_FAKE_RESULT` / `TTS_FAKE_DELAY_MS` | `ok` / 0 | `fake` 엔진 조절(결과 ok·failed, 지연) |
+
+- 엔진 제한 시간은 0.6초로 고정이다(설정 아님). 넘으면 그 응답에는 `speech_id`를 주지 않는다.
+- 문장 글과 만든 소리는 로그·지표에 남기지 않는다. 소리는 메모리 캐시에만 있고 재시작하면 사라진다(옛 `speech_id`는 404).
+- 실제 엔진 키(`GOOGLE_API_KEY`·`OPENAI_API_KEY`)는 어댑터를 구현할 때 환경 변수로만 읽는다. 지금은 읽지 않는다.
+
 ## 상태 확인
 
 별도 `/health` 엔드포인트는 없다(서버 로직을 늘리지 않았다). 대신 아래가 응답하면 떠 있는 것이다. 모든 응답에 `contract_version` 헤더가 붙는다.
