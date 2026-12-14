@@ -34,7 +34,7 @@ from datetime import datetime
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 import stubs
-from app import clock
+from app import clock, drive
 from app.errors import ApiError
 from app.events import EventBus, ws_event
 from app.metrics import MetricStore
@@ -51,6 +51,7 @@ from schemas import (
     DecisionResult,
     DemoInject,
     DemoInjectResult,
+    DepartRequest,
     Destination,
     DestinationResult,
     DestinationSet,
@@ -76,6 +77,7 @@ from schemas import (
     TripConditionInput,
     TripCreate,
     TripEnd,
+    TripProgress,
     TripSummary,
     Turn,
     TurnCancel,
@@ -1144,6 +1146,30 @@ def _op_end_trip(w: Work, trip_id: str, origin: str, summarize: SummaryFn) -> Tr
     return summary
 
 
+def _op_depart(w: Work, trip_id: str, base_version: Optional[int], origin: str) -> Trip:
+    """다음 목적지로 출발(버튼·음성 공통). 확정 일정의 progress.stop_index 방문지를 visited로 남기고 stop_index를 1 올린다
+    (at_stop은 늘 false, 일정 버전은 올리지 않는다). 마지막 방문지 뒤는 stop_index == len(stops).
+    확정 일정이 없거나 더 갈 곳이 없으면 INVALID_STATE, base_version을 넣었는데 다르면 STALE_VERSION.
+    엔진 문맥(visited_ids·position)은 검사를 모두 마친 뒤 마지막에 갱신한다. 멱등(같은 request_id)은 래퍼가 먼저 본다."""
+    record = _require_trip(w, trip_id, origin)
+    _require_travel(w, record.trip.session_id, origin)
+    version = record.trip.itinerary_version
+    if not _has_course(record):
+        raise ApiError(ErrorCode.INVALID_STATE, "확정한 일정이 없어 출발할 수 없습니다", origin)
+    if base_version is not None and base_version != version:
+        raise _stale(origin, version, "일정")
+    itinerary = record.itineraries[version]
+    index = record.trip.progress.stop_index if record.trip.progress else 0
+    if index >= len(itinerary.stops):
+        raise ApiError(ErrorCode.INVALID_STATE, "더 갈 방문지가 없습니다", origin)
+    place_id = itinerary.stops[index].place_id
+    record.itineraries[version] = itinerary.model_copy(update={"stops": [
+        stop.model_copy(update={"visited": True}) if i == index else stop for i, stop in enumerate(itinerary.stops)]})
+    _set_trip(w, record, progress=TripProgress(stop_index=index + 1, at_stop=False))
+    drive.record_visit(trip_id, place_id)
+    return w.trip(trip_id).trip
+
+
 def _cancel(w: Work, turn_id: str, reason: str, origin: Optional[str]) -> Optional[Turn]:
     record = w.turn(turn_id)
     if record is None:
@@ -1521,6 +1547,10 @@ class TurnOps:
     def end_trip(self, summarize: SummaryFn) -> TripSummary:
         return _op_end_trip(self.w, self.basis.trip_id, self.origin, summarize)
 
+    def depart(self) -> Trip:
+        """다음 목적지로 출발(음성). 버튼 POST /v1/trips/{id}/depart와 같은 연산."""
+        return _op_depart(self.w, self.basis.trip_id, None, self.origin)
+
     def answer(self, seen: Optional[SeenQuestion], value: str,
                summarize: Optional[SummaryFn] = None) -> Optional[TripSummary]:
         """걸린 질문에 답한다(음성 answer와 보기 버튼 choice가 같은 연산). seen은 이 턴의 TurnContext.seen_question."""
@@ -1819,6 +1849,10 @@ class Core:
     def end_trip(self, trip_id: str, body: TripEnd, summarize: SummaryFn) -> TripSummary:
         return self._run(body.request_id, fingerprint("trip.end", body, trip_id=trip_id),
                          lambda w: _op_end_trip(w, trip_id, body.request_id, summarize))
+
+    def depart(self, trip_id: str, body: DepartRequest) -> Trip:
+        return self._run(body.request_id, fingerprint("trip.depart", body, trip_id=trip_id),
+                         lambda w: _op_depart(w, trip_id, body.base_version, body.request_id))
 
     # --- 턴 -------------------------------------------------------------------
 
