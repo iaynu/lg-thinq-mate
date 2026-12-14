@@ -34,6 +34,10 @@ def _answer(norms, pending: Optional[PendingQuestion], open_proposals=()) -> Opt
             type_ = {"yes": IntentType.APPROVE, "no": IntentType.REJECT, "hold": IntentType.HOLD}[kind]
             return _rule(type_, {})
         return _clarify("clarify.no_question")
+    if pending.kind == "mode_switch":
+        if kind == "yes":
+            return _rule(IntentType.ANSWER, {"value": "keep"})
+        return _clarify("clarify.unsupported_answer")  # "아니"는 understand_rules가 먼저 end로 본다
     if pending.kind == "approve_proposal":
         slots = {"proposal_id": pending.proposal_id} if pending.proposal_id else {}
         type_ = {"yes": IntentType.APPROVE, "no": IntentType.REJECT, "hold": IntentType.HOLD}[kind]
@@ -65,6 +69,13 @@ def understand_rules(text: str, ctx: UnderstandContext) -> Optional[Intent]:
         if n in rules.CONTROLS:
             type_, slots = rules.CONTROLS[n]
             return _rule(type_, dict(slots))
+    pending = ctx.pending_question
+    if pending is not None and pending.kind == "mode_switch":
+        for n in norms:
+            if n in rules.MODE_SWITCH_KEEP:
+                return _rule(IntentType.ANSWER, {"value": "keep"})
+            if n in rules.MODE_SWITCH_END:
+                return _rule(IntentType.ANSWER, {"value": "end"})
     return _answer(norms, ctx.pending_question, ctx.open_proposals) or _select(norms, ctx)
 
 

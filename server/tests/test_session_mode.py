@@ -105,7 +105,8 @@ def test_to_travel_keeps_the_trip_that_is_already_running():
 def test_leaving_travel_keeps_the_trip_and_open_proposal():
     core, trip, proposal = world()
     result = change(core, "s", "daily")
-    assert result.trip.id == trip.id and result.question is None
+    # 서버 ②-B: 진행 중 여행이 있으면 여행을 둘지 묻는다(mode_switch). 묻기만 하고 여행·변경안은 그대로다.
+    assert result.trip.id == trip.id and result.question.kind == "mode_switch" and result.question.target_id == trip.id
     assert core.store.get_proposal(proposal.id).status == "open"  # 모드를 나가도 변경안을 닫지 않는다
     assert core.get_session("s").active_trip_id == trip.id
 
@@ -210,9 +211,11 @@ def test_question_is_dropped_when_mode_changed():
     assert core.turn_context(turn(core)).pending_question == question
     change(core, "s", "care")
     ctx = core.turn_context(turn(core))
-    assert ctx.pending_question is None and ctx.dropped_question == "mode_changed" and ctx.mode == "care"
-    change(core, "s", "travel")  # 돌아와도 되살아나지 않는다
-    assert core.turn_context(turn(core)).pending_question is None
+    # 승인 질문은 버려지고, 여행 모드를 나가며 건 mode_switch 질문으로 바뀌었다(서버 ②-B)
+    assert ctx.pending_question.kind == "mode_switch" and ctx.mode == "care"
+    change(core, "s", "travel")  # 돌아와도 되살아나지 않는다(승인 질문도, mode_switch 질문도)
+    ctx = core.turn_context(turn(core))
+    assert ctx.pending_question is None and ctx.dropped_question == "mode_changed"
 
 
 def test_every_question_kind_has_the_mode_rule():
@@ -259,9 +262,14 @@ def test_revived_approval_question_cannot_approve_in_daily_mode():
     assert flipped and reply.pending_question is None and question is not None
     kept = max((r for r in core.store.turns_for_session("s") if r.applied_seq), key=lambda r: r.applied_seq)
     assert kept.question_outcome == "keep_dropped"  # 모드가 바뀌어 되살리지 않았다
-    assert core.store.get_session("s").question is None
+    # 버튼이 건 mode_switch 질문은 그 턴이 본 적 없는 질문이라 남는다(승인 질문은 되살아나지 않았다)
+    assert core.store.get_session("s").question.question.kind == "mode_switch"
 
-    # 말로 "응": 여행 모드 밖이라 승인하지 않고 모드 안내로 답한다.
+    # 말로 "응": mode_switch가 걸려 있으니 승인이 아니라 여행 유지 답이다(승인 충돌 방지 첫째 겹).
+    answer = say(core, "응", observed=s.Observed(proposal_id=proposal.id))
+    assert answer.template_id == "ack.trip_kept" and answer.pending_question is None
+    assert core.store.get_proposal(proposal.id).status == "open"
+    # 질문이 없어진 뒤의 "응": 여행 모드 밖이라 승인하지 않고 모드 안내로 답한다.
     answer = say(core, "응", observed=s.Observed(proposal_id=proposal.id))
     assert answer.template_id == "error.travel_only" and answer.pending_question is None
     assert core.store.get_proposal(proposal.id).status == "open"
@@ -298,7 +306,9 @@ def test_turn_race_gate_blocks_approval_that_route_allowed():
 def test_voice_leaves_travel_but_keeps_the_trip(text, mode):
     core, trip, proposal = world()
     reply = say(core, text)
-    assert reply.template_id == {"daily": "ack.mode_daily", "care": "ack.mode_care"}[mode]
+    # 서버 ②-B: 진행 중 여행이 있으니 모드를 바꾸며 여행을 둘지 묻는다
+    assert reply.template_id == {"daily": "ack.mode_daily.ask", "care": "ack.mode_care.ask"}[mode]
+    assert reply.pending_question.kind == "mode_switch"
     state = core.get_session("s")
     assert state.mode == mode and state.active_trip_id == trip.id  # "여행 모드 꺼줘"는 여행 종료가 아니다
     assert core.store.get_trip(trip.id).trip.status == "active"
@@ -339,6 +349,7 @@ def test_voice_end_trip_ends_it_and_returns_to_daily():
 def test_voice_travel_only_requests_are_refused_outside_travel(text):
     core, trip, proposal = world()
     change(core, "s", "daily")
+    assert say(core, "유지해").template_id == "ack.trip_kept"  # 모드를 나가며 건 mode_switch 질문에 먼저 답한다
     reply = say(core, text)
     if reply.template_id == "error.travel_only":
         assert reply.text == "그건 여행 모드에서 할 수 있어요. '여행 모드'라고 말해 주세요."

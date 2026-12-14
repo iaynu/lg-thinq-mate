@@ -986,6 +986,11 @@ class SessionState(Contract):
     mode_version: int = Field(description="모드가 바뀔 때마다 1씩 오른다. 가진 것보다 낮은 mode.changed는 버린다.")
     active_trip_id: Optional[ID] = None  # 진행 중 여행. 모드가 travel이 아니어도 유지 중인 여행이 있을 수 있다
     updated_at: datetime = Field(description="모드가 마지막으로 바뀐 시각(질문이 바뀌어도 그대로).")
+    pending_question: Optional[PendingQuestion] = Field(
+        default=None,
+        description=("지금 서버가 기다리는 질문(1.4). SessionState가 나가는 어디서나(GET 세션, PUT 모드 응답, "
+                     "mode.changed의 session) 같은 값이다. 이벤트를 놓친 화면이 다시 붙었을 때 보기 버튼을 그리는 데도 "
+                     "쓴다. 없거나 만료됐으면 null."))
 
 
 class ModeChange(Contract):

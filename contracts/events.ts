@@ -263,6 +263,8 @@ export interface SessionState {
   active_trip_id?: string | null;
   /** 모드가 마지막으로 바뀐 시각(질문이 바뀌어도 그대로). */
   updated_at: string;
+  /** 지금 서버가 기다리는 질문(1.4). SessionState가 나가는 어디서나(GET 세션, PUT 모드 응답, mode.changed의 session) 같은 값이다. 이벤트를 놓친 화면이 다시 붙었을 때 보기 버튼을 그리는 데도 쓴다. 없거나 만료됐으면 null. */
+  pending_question?: PendingQuestion | null;
 }
 
 export interface SituationDetectedData {
