@@ -20,7 +20,7 @@
 6. 구현 전 STT 주소는 200, `status: failed`, `error_code: STT_FAILED`, say = 터치 안내다(1.5.2).
 
 응답 규칙:
-- 400 VALIDATION_ERROR: WAV가 아니거나 크기 상한을 넘을 때만.
+- 422 VALIDATION_ERROR: WAV가 아니거나 크기 상한을 넘을 때만.
 - 그 밖은 모두 200 + status로 답한다.
   - 0.3초보다 짧은 녹음은 empty(다시 말하기)다.
   - 엔진 실패·시간 초과·하루 한도·꺼짐·자체 빈도 초과는 failed + STT_FAILED다.
@@ -41,7 +41,7 @@
 |---|---|
 | 켜기 | `STT_ENABLED=false`(기본). 키는 `OPENAI_API_KEY`(STT 전용). 꺼져 있으면 부르지 않고 `failed` |
 | 엔진 고르기 | `STT_ENGINE=openai|fake`. fake는 키 없이 정해진 글을 돌려준다(Android 왕복 확인용, 서버 실행에서도 고를 수 있다) |
-| 녹음 | WAV PCM 16bit, 모노, 16kHz. 크기 512KB 이하(15초 × 32KB + 머리)이고, 넘으면 400. 15초를 넘는 녹음도 크기로 막힌다. 0.3초 미만은 empty |
+| 녹음 | WAV PCM 16bit, 모노, 16kHz. 크기 512KB 이하(15초 × 32KB + 머리)이고, 넘으면 422. 15초를 넘는 녹음도 크기로 막힌다. 0.3초 미만은 empty |
 | 자체 제한 시간 | 연결 0.5초, 호출 전체 3.0초(`STT_TIMEOUT_S`, 0.5~5). 보고서 중앙값 0.8초. 재시도 없음 |
 | 스레드 | 표준 라이브러리 호출을 STT 전용 풀(2개)에서 마감 시각까지만 읽는다(`openai_client.py`와 같은 방식, 그 파일은 고치지 않고 `server/stt/`에 따로 둔다) |
 | 세션당 빈도 | 받는 중에 새 녹음이 오면 새것을 받는다. 세션당 2개까지 받고 앞의 결과는 버린다. 1분에 20개를 넘으면 failed |
@@ -92,3 +92,11 @@
 2. 짧은 수락 재확인은 이번에 더하지 않는다. STT 결과는 승인을 다시 묻게만 쓰고 통과시키는 데 쓰지 않는다.
 3. 서버가 받아쓴 글을 쓰고, 단말 글은 비교만 한다.
 4. 구현 전 STT 주소는 200, status failed, error_code STT_FAILED, 터치 안내다.
+
+## 8. 서버 STT 구현 PR로 미루는 것(PR #58 검토)
+
+- SttResult 짝 검사: ok인데 text 없음, failed인데 error_code 없음, ok인데 error_code 있음은 거절한다.
+- 크기 상한은 본문을 다 읽기 전에 막는다(Content-Length와 읽는 중 누적 크기).
+- 릴리스 빌드의 셸은 빌드에 정한 서버 주소와 출처가 같은 stt_url·speech_url만 받는다(Android PR).
+- test_contract_151의 버전 비교는 글자 비교라 1.5.10에서 틀린다(사소, 그때 고친다).
+- 셸 쪽 실패(네트워크·200 아님·시간 초과 4초·깨진 응답)는 셸이 say 없이 STT_FAILED를 낸다. 수요일까지 단말 STT 자동 전환은 없다(BRIDGE.md).

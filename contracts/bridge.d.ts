@@ -13,21 +13,20 @@ export interface PickedVideo {
 
 /**
  * startListening 선택 인자(계약 1.5.2). 없으면 지금처럼 단말 STT로 듣는다(옛 화면 그대로).
- * stt_url이 있으면 셸은 녹음(WAV, 16kHz 모노)을 그 주소(POST /v1/sessions/{session_id}/stt)로 올리고,
- * SttResult가 ok면 stt_final(text, stt_id)을, 아니면 error(SttResult.error_code)를 보낸다.
+ * stt_url이 있으면 셸은 startListening부터 stopListening까지 녹음(WAV, 16kHz 모노)하고(15초가 되면 셸이 스스로
+ * 끝낸다), 그 stt_url로 그대로 올린다. 누르고 있기와 한 번 눌러 시작·끝은 화면이 정한다.
+ * SttResult가 ok면 stt_final(text, stt_id)을, 아니면 error(error_code, say)를 보낸다.
  */
 export interface ListenOptions {
-  session_id?: string;
-  /** 서버 STT 주소(전체 URL). 없으면 단말 STT. */
+  /** 서버 STT 주소(전체 URL, 화면이 API 주소 + /v1/sessions/{session_id}/stt로 만든다). 없으면 단말 STT. */
   stt_url?: string;
-  /** true면 한 번 눌러 녹음 시작, 다시 눌러(stopListening) 끝내고 올린다. false·없음이면 지금 방식. */
-  push_to_talk?: boolean;
 }
 
-/** speak 선택 인자(계약 1.5.2). speech_id가 있으면 셸은 GET /v1/speech/{speech_id}로 받은 소리를 재생하고,
- * 404거나 받지 못하면 내장 TTS로 text를 읽는다. 없으면 지금처럼 내장 TTS. */
+/** speak 선택 인자(계약 1.5.2). speech_url이 있으면 셸은 그 주소에서 받은 소리를 응답의 Content-Type대로 재생하고,
+ * 404거나 받지 못하면 내장 TTS로 text를 읽는다. 없으면 지금처럼 내장 TTS.
+ * speech_url은 화면이 API 주소 + /v1/speech/{TurnReply.speech_id}로 만든다. */
 export interface SpeakOptions {
-  speech_id?: string;
+  speech_url?: string;
 }
 
 export interface MateBridge {
@@ -87,6 +86,8 @@ export interface BridgeErrorEvent extends Base {
    */
   error_code: SttErrorCode | string;
   turn_id?: string;
+  /** 서버 STT의 안내 문장(SttResult.say 그대로, 1.5.2). 없으면(셸 자체 실패) 화면의 기본 문장을 쓴다. */
+  say?: string;
 }
 
 export type SttErrorCode = "STT_NOISY" | "STT_EMPTY" | "STT_USE_TOUCH" | "STT_FAILED";

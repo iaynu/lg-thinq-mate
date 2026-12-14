@@ -769,7 +769,10 @@ class TtsStoppedEvent(BridgeEventBase):
 
 class BridgeErrorEvent(BridgeEventBase):
     name: Literal["error"]
-    error_code: str  # TBD(0일차): 값 목록
+    error_code: str  # 서버 STT 코드는 SttErrorCode(1.5.2). 셸 자체 코드는 TBD(0일차)
+    say: Optional[str] = Field(
+        default=None, description=("서버 STT가 보낸 안내 문장(SttResult.say 그대로, 1.5.2). 화면은 있으면 이 문장을, "
+                                   "없으면(셸 자체 실패) 화면의 기본 문장 하나를 보이거나 읽는다."))
 
 
 BridgeEvent = Annotated[

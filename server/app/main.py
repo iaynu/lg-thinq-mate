@@ -262,7 +262,7 @@ STT_REQUEST_BODY = {
     "content": {"audio/wav": {"schema": {"type": "string", "format": "binary"}}},
 }
 SPEECH_RESPONSES = {
-    200: {"description": "응답 문장의 소리(1.5.2, 아직 없음). 형식은 구현 때 정한다.",
+    200: {"description": "응답 문장의 소리(1.5.2, 아직 없음). 지금은 audio/mpeg다. 셸은 응답의 Content-Type을 보고 재생한다.",
           "content": {"audio/mpeg": {"schema": {"type": "string", "format": "binary"}}}},
     404: {"description": "아직 구현 전이라 늘 NOT_FOUND다. 화면은 단말 TTS로 text를 읽는다.", "model": ErrorResponse},
 }
@@ -273,7 +273,7 @@ async def session_stt(session_id: str) -> SttResult:
     return SttResult(status="failed", stt_id="stt-" + uuid.uuid4().hex, error_code="STT_FAILED", say=STT_NOT_READY_SAY)
 
 
-@app.get("/v1/speech/{speech_id}", responses=SPEECH_RESPONSES)
+@app.get("/v1/speech/{speech_id}", responses=SPEECH_RESPONSES, response_class=Response)
 async def get_speech(speech_id: str):
     raise ApiError(ErrorCode.NOT_FOUND, "응답 소리 받기는 아직 없습니다(계약 1.5.2: 주소만 선언)")
 

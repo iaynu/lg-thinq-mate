@@ -21,6 +21,8 @@ export interface BridgeErrorEvent {
   turn_id?: string | null;
   name: "error";
   error_code: string;
+  /** 서버 STT가 보낸 안내 문장(SttResult.say 그대로, 1.5.2). 화면은 있으면 이 문장을, 없으면(셸 자체 실패) 화면의 기본 문장 하나를 보이거나 읽는다. */
+  say?: string | null;
 }
 
 /** origin은 왜 추천했나, area는 어디에 있나, place.data_source는 정보가 어디서 왔나.

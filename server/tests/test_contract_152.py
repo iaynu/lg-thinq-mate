@@ -66,6 +66,11 @@ def test_reply_speech_id_and_bridge_stt_id_are_optional():
     new = s.SttFinalEvent.model_validate({"name": "stt_final", "t_device": 1, "text": "응", "t_speech_end": 1,
                                           "stt_id": "stt-1"})
     assert new.stt_id == "stt-1"
+    old_error = s.BridgeErrorEvent.model_validate({"name": "error", "t_device": 1, "error_code": "MIC_DENIED"})
+    assert old_error.say is None
+    stt_error = s.BridgeErrorEvent.model_validate({"name": "error", "t_device": 1, "error_code": "STT_EMPTY",
+                                                   "say": "다시 말씀해 주세요"})
+    assert stt_error.say == "다시 말씀해 주세요"
 
 
 # --- 옛 화면 호환(서버 먼저 배포) -------------------------------------------------
@@ -115,7 +120,7 @@ def test_openapi_declares_both_routes():
     assert list(stt["requestBody"]["content"]) == ["audio/wav"]
     assert stt["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].endswith("/SttResult")
     speech = paths["/v1/speech/{speech_id}"]["get"]
-    assert "audio/mpeg" in speech["responses"]["200"]["content"] and "404" in speech["responses"]
+    assert list(speech["responses"]["200"]["content"]) == ["audio/mpeg"] and "404" in speech["responses"]
 
 
 def test_generated_contracts_have_new_fields():
@@ -125,6 +130,6 @@ def test_generated_contracts_have_new_fields():
     openapi = json.loads((ROOT / "contracts" / "openapi.json").read_text(encoding="utf-8"))
     assert "SttResult" in openapi["components"]["schemas"]
     bridge = (ROOT / "contracts" / "bridge.d.ts").read_text(encoding="utf-8")
-    for word in ("stt_url", "push_to_talk", "speech_id", "stt_id", "STT_NOISY", "STT_EMPTY", "STT_USE_TOUCH",
-                 "STT_FAILED"):
+    for word in ("stt_url", "speech_url", "stt_id", "say?:", "STT_NOISY", "STT_EMPTY", "STT_USE_TOUCH", "STT_FAILED"):
         assert word in bridge, word
+    assert "push_to_talk" not in bridge and "session_id?:" not in bridge.split("ListenOptions")[1].split("}")[0]

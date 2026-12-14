@@ -1021,11 +1021,8 @@
         ],
         "responses": {
           "200": {
-            "description": "응답 문장의 소리(1.5.2, 아직 없음). 형식은 구현 때 정한다.",
+            "description": "응답 문장의 소리(1.5.2, 아직 없음). 지금은 audio/mpeg다. 셸은 응답의 Content-Type을 보고 재생한다.",
             "content": {
-              "application/json": {
-                "schema": {}
-              },
               "audio/mpeg": {
                 "schema": {
                   "type": "string",
@@ -3117,6 +3114,18 @@
           "error_code": {
             "type": "string",
             "title": "Error Code"
+          },
+          "say": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Say",
+            "description": "서버 STT가 보낸 안내 문장(SttResult.say 그대로, 1.5.2). 화면은 있으면 이 문장을, 없으면(셸 자체 실패) 화면의 기본 문장 하나를 보이거나 읽는다."
           }
         },
         "additionalProperties": false,
