@@ -4,7 +4,9 @@ M6 코어 서버(`server/`)를 띄우는 방법이다. 워커는 항상 1개다:
 
 ## 로컬 실행
 
-Python 3.11 이상. `server/`에서(처음 한 번만 환경을 만든다. 자세한 것은 `dev-a-rules.md`의 명령어 절):
+Python 3.11~3.14(권장 3.11·3.12). 3.15는 pydantic-core 설치 파일이 없어 쓰지 않는다. `server/`에서(처음 한 번만 환경을 만든다. 자세한 것은 `dev-a-rules.md`의 명령어 절):
+
+오래된 가상환경(예: Python 3.9로 만든 `.venv`)은 지우고 새로 만든다. 새 환경에서 `python -m pip install --upgrade pip`를 한 뒤 `pip install -e ".[dev]"`를 다시 한다.
 
 ```bash
 python -m scripts.serve                  # http://127.0.0.1:8000
@@ -45,7 +47,10 @@ docker run --rm -p 8000:8000 --env-file .env travel-mate-server
 
 LLM 연결용 이름(`ANTHROPIC_API_KEY`, `LLM_ENABLED`, `LLM_MODEL`, `LLM_DAILY_BUDGET_USD`)은 `.env.example`에 있다. 지금 서버 코드는 아직 읽지 않는다(연결은 다음 PR).
 
-- 키는 서버 환경 변수로만 넘긴다: 셸에서 `export ANTHROPIC_API_KEY=...` 또는 `docker run --env-file .env`. `.env`는 git과 Docker 이미지(`.dockerignore`)에 들어가지 않는다.
+- 키는 서버 환경 변수로만 넘긴다. **`export ANTHROPIC_API_KEY=...`처럼 셸에 직접 적지 않는다**(셸 기록에 키가 남는다). 키는 `.env` 파일에 적고 다음 중 하나로 읽는다.
+  - Docker: `docker run --env-file .env ...`
+  - 로컬 셸: `set -a; . ./.env; set +a` (그 뒤 `python -m scripts.serve`)
+  `.env`는 git과 Docker 이미지(`.dockerignore`)에 들어가지 않는다.
 - 이 프로젝트 전용 키를 새로 만들고, Anthropic Console에서 그 키의 지출 한도를 100달러 이하로 건다.
 - 키가 없어도 서버와 테스트는 돈다(LLM이 꺼진 채 규칙만으로 동작). 팀원과 CI는 키가 필요 없다.
 - 채팅·코드·문서·로그에 키를 넣지 않는다. `.env.example`에는 이름만 있고 값은 비워 둔다.

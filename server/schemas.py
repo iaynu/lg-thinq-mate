@@ -394,6 +394,12 @@ class ConditionSlot(Contract):
     scope: Optional[Literal["trip", "long_term"]] = None  # 없으면 trip
     replaces: Any = None              # 정정에서 버린 값("전시 말고 공원"의 "전시"). 무시한다
     margin_min: Optional[int] = None
+    meridiem: Optional[Literal["am", "pm", "none"]] = Field(
+        default=None,
+        description=("시각 조건 키(return_by, arrive_by, hours)에서만 뜻이 있다. value는 말한 그대로의 시각(\"3:00\", 24시간 표기면 \"15:00\")이고, "
+                     "am/pm = 사용자가 오전·오후를 말함(또는 24시간 표기로 확정), none = 말하지 않음. "
+                     "오전·오후를 말하지 않으면 none; 서버 core가 지금 시각 기준으로 정한다. 비우면 시각 조건이 아니다."),
+    )
 
 
 class NoSlots(Contract):
