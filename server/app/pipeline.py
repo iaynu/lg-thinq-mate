@@ -36,7 +36,7 @@ from app import clock
 from app.approval import DECISION_INTENTS, resolve_decision_target, seen_situation_no
 from app.core import (  # noqa: F401 (effective_change: 테스트가 여기서 가져온다)
     Core, Projection, TurnContext, TurnOps, _call, call_engine, call_llm, effective_change, env_seconds,
-    new_proposal_id, pick_destination,
+    new_proposal_id, new_trip_id, pick_destination,
 )
 from app.core import (
     ACK_TRIP_KEPT, ASK_MODE_SWITCH, ASK_QUESTION, KEEP_QUESTION, NO_QUESTION, RESUME_TRAVEL, QuestionGone,
@@ -168,7 +168,8 @@ TEMPLATE_IDS = (CLARIFY_UNKNOWN, NEED_TRIP, NOT_READY, SORRY_RETRY, CLARIFY_REPE
                 TRAVEL_ONLY, ACK_START_TRAVEL, ACK_END_TRIP, *ACK_MODE.values(),
                 *DESTINATION_TEMPLATE_IDS, *ACK.values(), *CONDITION_TEMPLATE_IDS, ASK_MODE_SWITCH, ACK_TRIP_KEPT,
                 *RESUME_IDS, *LEAVE_ASK.values(), *LEAVE_KEPT.values(), ASK_END_AGAIN, CLARIFY_UNSUPPORTED,
-                QUESTION_GONE, *TIME_TEMPLATE_IDS, *DRIVE_TEMPLATE_IDS)  # 파이프라인이 쓰는 모든 템플릿 ID
+                QUESTION_GONE, *TIME_TEMPLATE_IDS, *DRIVE_TEMPLATE_IDS,
+                *importlib.import_module("app.prep").TEMPLATE_IDS)  # 파이프라인이 쓰는 모든 템플릿 ID
 
 # 규칙이 아닌 출처(LLM·폴백)의 의도가 고를 수 있는 되묻기 문장. 이 밖의 ID(ack.end_trip 등)는 clarify.unknown으로 바꾼다
 # (되묻기 자리에 "여행을 마칠게요" 같은 문장이 나가지 않게).
@@ -339,7 +340,9 @@ def _set_mode(ctx: TurnContext, mode: str) -> Plan:
     if mode == "travel":
         if ctx.trip is not None:
             return Plan(resume_template(len(ctx.open_proposals)), pending_question=None, apply=apply)
-        return Plan(ACK_START_TRAVEL, pending_question=None, apply=apply)
+        trip_id = new_trip_id()  # 목적지 질문(prep:<여행ID>:destination)이 가리킬 여행 ID를 반영 전에 정한다
+        return importlib.import_module("app.prep").start_travel(
+            trip_id, lambda ops, _computed: ops.set_mode(mode, trip_id=trip_id))
     step = leave_travel_step(ctx.mode, mode, ctx.trip is not None, ctx.trip_kept)
     if step == "ask":
         return Plan(LEAVE_ASK[mode], pending_question=mode_switch_question(ctx.trip.id),
@@ -413,7 +416,9 @@ def _answer(intent: Intent, ctx: TurnContext) -> Plan:
         item = {"key": question.condition_key, "value": value, "meridiem": meridiem_of(value)}
         return _conditions(intent.model_copy(update={"type": IntentType.SET_CONDITION,
                                                      "slots": {"conditions": [item]}}), ctx)
-    return Plan(NOT_READY, pending_question=KEEP)  # 다른 종류의 답(목적지 보기 등)은 서버 ③
+    if question.kind == "destination":  # 준비 질문 "어디로 가세요?"의 "정해진 곳 없어요"(app/prep.py)
+        return importlib.import_module("app.prep").no_destination(ctx)
+    return Plan(NOT_READY, pending_question=KEEP)  # 다른 종류의 답은 서버 ③
 
 
 def summarize_trip(trip: Trip) -> TripSummary:
@@ -662,8 +667,9 @@ def _destination_reply(chained: Chained, ctx: TurnContext, place: str, area: str
     if chained.error is not None:
         return Plan(DEST_FAILED, pending_question=KEEP, outcome="engine_failed")
     found = pick_destination(chained.destinations or (), place)
-    if found is None:
-        return Plan(DEST_NOT_FOUND, pending_question=KEEP, outcome="clarified")
+    if found is None:  # 여럿이면 어느 곳인지 되묻는다(app/prep.py)
+        return (importlib.import_module("app.prep").which_destination(chained.destinations or ())
+                or Plan(DEST_NOT_FOUND, pending_question=KEEP, outcome="clarified"))
     destination = found.model_copy(update={"area": area})
     stored = TripConditionInput(key="destination", value=destination.model_dump(mode="json", exclude_none=True),
                                 scope="trip", source="utterance")
@@ -671,9 +677,10 @@ def _destination_reply(chained: Chained, ctx: TurnContext, place: str, area: str
     if not changed and not removed:
         return Plan(ALREADY_SET)
     told = [(k, v) for k, v in said if k in {c.key for c in changed}]  # 바뀐 시각만 되읽는다
-    return _read_back(Plan(_closed(DEST_SET, bool(ctx.open_proposals)), values={"name": destination.name},
+    plan = _read_back(Plan(_closed(DEST_SET, bool(ctx.open_proposals)), values={"name": destination.name},
                            apply=lambda ops, _computed: ops.set_destination(destination, sets, removes)),
                       readback(told), past=any(already_passed(v, ctx.trip_now) for _, v in told))
+    return importlib.import_module("app.prep").after_destination(plan, ctx, sets)  # 이어서 도착 시각 묻기
 
 
 # --- 번호 선택 → 코스 초안 ------------------------------------------------------

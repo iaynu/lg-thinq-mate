@@ -11,6 +11,7 @@
 from typing import Any, Dict, Optional
 
 from nlu import drive, rules
+from nlu.destinations import destination_answer
 from nlu.edits import edit_op
 from nlu.llm import understand_llm
 from nlu.modes import asks_daily_mode
@@ -189,5 +190,8 @@ async def understand(text: str, ctx: UnderstandContext) -> Intent:
         return _rule(IntentType.SET_CONDITION, {"conditions": [rain]})
     if ctx.pending_question is None and asks_recommendation(text):  # 질문이 걸려 있으면 지금 경로 그대로
         return _rule(IntentType.RECOMMEND)
+    answered = destination_answer(text, ctx.pending_question)  # 준비 질문 "어디로 가세요?"의 답(nlu/destinations.py)
+    if answered is not None:
+        return _rule(*answered)
     times = spoken_times(text)
     return understand_time(text, ctx, times) or await understand_llm(text, ctx, times)

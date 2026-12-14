@@ -75,6 +75,11 @@ TEMPLATES = {
     "dest.set": "목적지를 저장했어요.",
     "dest.not_found": "그 곳을 찾지 못해서 아무것도 저장하지 않았어요. 장소 이름을 다시 말씀해 주세요.",
     "dest.failed": "목적지를 저장하지 못했어요. 잠시 뒤 다시 말씀해 주세요.",
+    "ack.start_travel.plain": "여행 모드를 시작할게요.",
+    "dest.set.ask_arrive": "목적지를 저장했어요. 몇 시까지 도착하면 될까요?",
+    "dest.which": "찾은 곳이 여럿이에요. 장소 이름으로 말씀해 주세요.",
+    "prep.no_destination": "알겠어요. 언제까지 집에 돌아오면 될까요?",
+    "prep.no_destination.plain": "알겠어요. 목적지 없이 둘러볼게요.",
 }
 _CLOSED = "조건이 바뀌어 그 안은 닫았어요. "
 TEMPLATES["error.proposal_stale"] = "조건이 바뀌어 그 안은 닫았어요."
