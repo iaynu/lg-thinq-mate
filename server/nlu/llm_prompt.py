@@ -22,7 +22,7 @@ SYSTEM_PROMPT = """너는 차량용 여행 도우미의 대화 이해 모듈이�
 - mode: 지금 세션 모드(daily 홈, travel 여행, care 케어, content 콘텐츠, thinq 씽큐)
 - trip_active: 진행 중인 여행이 있는가
 - pending_question: 시스템이 방금 물은 질문(없으면 null). kind는 질문 종류, choices는 보기(value는 보기 순번 "1"·"2"…, label은 보기 글), condition_key는 묻는 조건 키
-- open_proposals: 열린 변경안 수(count)와 종류(kinds: user 사용자 요청, rain 비, delay 지연, hours 영업시간, rest 휴식, revert 되돌리기)
+- open_proposals: 열린 변경안 수(count)와 종류(kinds: user 사용자 요청, rain 비, delay 지연, hours 영업시간, rest 휴식, revert 되돌리기, nearby 주행 중 근처 장소 제안)
 - candidate_count: 화면의 추천 후보 개수
 - condition_keys: 지금 걸려 있는 조건 키 목록(값은 주지 않는다)
 
@@ -53,7 +53,7 @@ SYSTEM_PROMPT = """너는 차량용 여행 도우미의 대화 이해 모듈이�
 슬롯 쓰기 규칙:
 - 모든 칸을 채운다. 말하지 않은 칸은 빈 문자열 "", 빈 목록 [], unspecified, false로 쓴다.
 - 조건 value는 운전자가 말한 표현 그대로 옮긴다. 시각은 "세 시 반", "오후 세 시", "저녁 여섯 시"처럼 말한 대로 쓰고 "15:00"처럼 계산하거나 오전·오후를 짐작해 붙이지 않는다. 거리·소요 시간·가격을 만들어 내지 않는다.
-- 조건 키: return_by(집에 돌아오는 시각), arrive_by(목적지 도착 시각), max_distance(거리), parking(주차), place_type(장소 종류), companions(동행), crowd(붐빔), weather(날씨), walking(걷기), hours(영업시간), destination(목적지 제한. "정해진 데 없어"처럼 목적지를 정하지 않겠다는 말은 destination unlimited true), other(목록에 없는 조건. "점심은 한식으로"처럼 어느 키에도 맞지 않으면 other에 말한 그대로). 이 12개 밖의 키는 쓰지 않는다. 값 없이 키만 쓰지 않는다. "제한 없음"이라고 말하면 unlimited true, 그 조건을 빼 달라고 하면 remove true.
+- 조건 키: return_by(집에 돌아오는 시각), arrive_by(목적지 도착 시각), max_distance(거리), parking(주차), place_type(장소 종류), companions(동행), crowd(붐빔), weather(날씨), walking(걷기), hours(영업시간), mood(어떤 여행이 끌리는지 취향: 휴식·맛집·문화·산책. place_type과 달리 꼭 지킬 조건이 아니라 후보 순서를 정하는 취향), saved_places(찜한 장소 반영: 넣어 달라면 include, "찜 없이 추천해줘"는 exclude), destination(목적지 제한. "정해진 데 없어"처럼 목적지를 정하지 않겠다는 말은 destination unlimited true), other(목록에 없는 조건. "점심은 한식으로"처럼 어느 키에도 맞지 않으면 other에 말한 그대로). 이 14개 밖의 키는 쓰지 않는다. 값 없이 키만 쓰지 않는다. "제한 없음"이라고 말하면 unlimited true, 그 조건을 빼 달라고 하면 remove true.
 - 정정("전시 말고 공원")이면 새 값을 value에, 버린 말을 replaces에 쓴다.
 - 승인·거절·보류는 열린 변경안이 있을 때만 고른다. 승인할 변경안을 고르거나 ID를 만들지 않는다.
 - 끝내기·승인처럼 되돌릴 수 없는 말이 애매하면(부정, 조건부, 농담) unknown으로 두거나 certainty를 unsure로 한다.

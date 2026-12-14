@@ -280,12 +280,13 @@ PREP_QUESTIONS = {
 
 @app.post("/v1/trips/{trip_id}/ask", response_model=AskResult)
 async def ask_prep_question(trip_id: str, body: AskRequest):
-    kind, condition_key, text, choices = PREP_QUESTIONS[body.key]
+    key = body.key or "destination"  # key가 없으면 처음부터 다시(첫 질문부터, 아는 답도 다시 묻는다)
+    kind, condition_key, text, choices = PREP_QUESTIONS[key]
     question = PendingQuestion(
-        question_id="prep:%s:%s" % (trip_id, body.key), kind=kind, condition_key=condition_key,
+        question_id="prep:%s:%s" % (trip_id, key), kind=kind, condition_key=condition_key,
         choices=[QuestionChoice(value=value, label=label) for value, label in choices])
-    reply = TurnReply(template_id="ask.prep." + body.key, text=text, pending_question=question)
-    return AskResult(question=question, reply=reply)
+    reply = TurnReply(template_id="ask.prep." + key, text=text, pending_question=question)
+    return AskResult(reply=reply)
 
 
 @app.post("/v1/proposals/{proposal_id}/revise", response_model=ProposalResult)

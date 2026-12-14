@@ -776,6 +776,7 @@ class _Run:
     # 마지막으로 만든 응답이 질문을 어떻게 다루는가(core.KEEP_QUESTION·ASK_QUESTION·NO_QUESTION). Plan.pending_question이
     # KEEP이면 유지, 질문이면 묻기(같은 대상 재확인도 묻기), None이면 없음. 반영 때 그대로 넘긴다.
     question_action: Optional[str] = None
+    ui_actions_dropped: int = 0  # observed.ui_actions에서 카탈로그에 없어 버린 이름 수(1.5, 이름은 싣지 않는다)
 
     def add(self, stage: str, start: float) -> None:
         self.stage_ms[stage] = (self.stage_ms[stage] or 0) + clock.elapsed_ms(start)
@@ -924,6 +925,7 @@ class Pipeline:
         if ctx is None:
             raise _Stop  # 시작 전에 취소됐다
         run.seen_question = ctx.seen_question
+        run.ui_actions_dropped = ctx.ui_actions_dropped
         return ctx
 
     def _check_cancel(self, run: _Run) -> None:
@@ -1053,23 +1055,25 @@ class Pipeline:
             run.outcome = "failed"
         result = run.result or ("ok" if run.outcome in ("spoken", "clarified", "refused", "fallback") else "fail")
         turn = record.turn
+        payload = {
+            "turn_id": turn.id,
+            "intent_type": run.intent.type.value if run.intent else None,
+            "understand_source": run.intent.source if run.intent else None,
+            "stage_ms": dict(run.stage_ms),
+            "llm_timeout": run.llm_timeout,  # M2 understand 시간 초과(LLM은 단위 5에서 연결)
+            "llm": run.llm,  # LLM 사용량(nlu.llm_types.LLM_METRIC_KEYS 칸만, 발화 원문 없음). LLM을 안 불렀으면 None
+            "invalid_slots": run.invalid_slots,
+            "retried": run.retried,
+            "outcome": run.outcome,
+            "fallback_reason": run.fallback_reason,
+            "spoken_error": run.spoken_error,
+            "engine_error": run.engine_error,
+        }
+        if run.ui_actions_dropped:  # 버린 화면 동작 이름이 있을 때만 수를 싣는다(1.5)
+            payload["ui_actions_dropped"] = run.ui_actions_dropped
         self.core.metrics.add(MetricEvent(
             session_id=turn.session_id, request_id=turn.request_id, type="turn_completed",
             input_mode=turn.input_mode, simulated=False, result=result,
             t_utterance_end=record.t_utterance_end, t_first_response=run.t_first_response,
-            t_result=clock.now(),
-            payload={
-                "turn_id": turn.id,
-                "intent_type": run.intent.type.value if run.intent else None,
-                "understand_source": run.intent.source if run.intent else None,
-                "stage_ms": dict(run.stage_ms),
-                "llm_timeout": run.llm_timeout,  # M2 understand 시간 초과(LLM은 단위 5에서 연결)
-                "llm": run.llm,  # LLM 사용량(nlu.llm_types.LLM_METRIC_KEYS 칸만, 발화 원문 없음). LLM을 안 불렀으면 None
-                "invalid_slots": run.invalid_slots,
-                "retried": run.retried,
-                "outcome": run.outcome,
-                "fallback_reason": run.fallback_reason,
-                "spoken_error": run.spoken_error,
-                "engine_error": run.engine_error,
-            },
+            t_result=clock.now(), payload=payload,
         ))

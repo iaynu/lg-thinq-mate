@@ -327,8 +327,8 @@ export interface TurnReply {
   text: string;
   speak?: boolean;
   pending_question?: PendingQuestion | null;
-  /** 화면이 실행할 화면 동작(1.5). ui_action 의도가 통과했을 때만 있다. */
-  ui_action?: "show_current_location" | "show_overview" | "pause_guidance" | "resume_guidance" | "show_all_places" | "show_recommended" | "next_recommendation" | "prev_recommendation" | "search_places" | "show_map" | "mute_voice" | "unmute_voice" | null;
+  /** 화면이 실행할 화면 동작(1.5, {action, text}). ui_action 의도가 통과했을 때만 있다. text는 사용자가 한 말이므로 글자로만 쓴다(검색창에 넣기). 마크업이나 명령으로 해석하지 않는다. */
+  ui_action?: UiActionSlots | null;
   /** 지금 할 수 있는 말 예시(1.5). 화면은 버튼으로 보이고, 누르면 그 글을 텍스트 턴으로 보낸다(음성과 같은 길). */
   suggestions?: string[] | null;
 }
@@ -358,6 +358,14 @@ export interface TurnStateEvent {
   data: TurnStateData;
 }
 
+/** ui_action(1.5). 서버는 action이 observed.ui_actions(지금 화면에서 가능한 동작) 안에 있을 때만 통과시키고
+ * 응답 TurnReply.ui_action으로 화면에 넘긴다(action과 text 그대로). action은 카탈로그 이름만 받는다. */
+export interface UiActionSlots {
+  action: "show_current_location" | "show_overview" | "pause_guidance" | "resume_guidance" | "show_all_places" | "show_recommended" | "next_recommendation" | "prev_recommendation" | "search_places" | "show_map" | "mute_voice" | "unmute_voice";
+  /** search_places의 검색어(말한 그대로). */
+  text?: string | null;
+}
+
 export interface VehicleState {
   lat: number;
   lng: number;
@@ -382,7 +390,7 @@ export interface VehicleStateEvent {
 export interface ViaOption {
   place_id: string;
   name?: string | null;
-  /** 이곳을 들르면 늘어나는 운전 시간(분). */
+  /** 이곳을 들르면 늘어나는 운전 시간(분, 0 이상). */
   extra_drive_min: number;
   /** 이곳을 들렀을 때의 귀가 예정 시각. 귀가 시각 조건이 없으면 비울 수 있다. */
   return_eta?: string | null;

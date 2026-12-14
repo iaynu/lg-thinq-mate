@@ -826,7 +826,8 @@ def test_condition_key_is_enum_in_schema():
             keys.add(tuple(node["enum"]))
     assert keys == {LS.CONDITION_KEYS}
     assert set(LS.CONDITION_KEYS) == {"return_by", "arrive_by", "max_distance", "parking", "place_type", "companions",
-                                      "crowd", "weather", "walking", "hours", "destination", "other"}
+                                      "crowd", "weather", "walking", "hours", "mood", "saved_places", "destination",
+                                      "other"}
     for key in LS.CONDITION_KEYS:
         assert key in SYSTEM_PROMPT  # 지시문이 같은 목록을 설명한다
 

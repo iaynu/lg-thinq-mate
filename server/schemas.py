@@ -273,7 +273,8 @@ ProposalTrigger = Literal["user", "rain", "delay", "hours", "rest", "revert", "n
 화면 규칙: 모르는 값은 기본 모양으로 그린다."""
 
 MAX_STOPS = 4
-"""한 일정의 방문지 상한(1.5, 목적지 포함 여부는 개발 C 확인). 경유 추가로 이 수를 넘기지 않는다."""
+"""한 일정의 방문지 상한(1.5). 목적지를 포함한 Itinerary.stops 길이 ≤ 4다(출발지·귀가는 세지 않는다).
+경유 추가로 이 수를 넘기지 않는다."""
 
 
 class ViaOption(Contract):
@@ -281,7 +282,7 @@ class ViaOption(Contract):
 
     place_id: str
     name: Optional[str] = None
-    extra_drive_min: int = Field(description="이곳을 들르면 늘어나는 운전 시간(분).")
+    extra_drive_min: int = Field(ge=0, description="이곳을 들르면 늘어나는 운전 시간(분, 0 이상).")
     return_eta: Optional[datetime] = Field(
         default=None, description="이곳을 들렀을 때의 귀가 예정 시각. 귀가 시각 조건이 없으면 비울 수 있다.")
 
@@ -480,12 +481,15 @@ class SelectCandidateSlots(Contract):
     ranks: Optional[List[Annotated[int, Field(ge=1)]]] = Field(
         default=None, min_length=1, description="고른 후보 번호(1부터). 1개 이상, 각 1 이상.")
     names: Optional[List[Annotated[str, Field(min_length=1)]]] = Field(
-        default=None, min_length=1, description="말한 장소 이름(1.5, 예: [\"첨성대\", \"황리단길\"]). 서버가 본 목록에서 찾는다.")
+        default=None, min_length=1,
+        description="말한 장소 이름(1.5, 예: [\"첨성대\", \"황리단길\"]). 서버가 본 목록에서 찾는다. 공백뿐인 이름은 받지 않는다.")
 
     @model_validator(mode="after")
     def _ranks_or_names(self) -> SelectCandidateSlots:
         if (self.ranks is None) == (self.names is None):
             raise ValueError("ranks와 names 중 하나만 넣는다")
+        if self.names is not None and any(not name.strip() for name in self.names):
+            raise ValueError("names에 공백뿐인 이름은 넣지 않는다")
         return self
 
 
@@ -546,6 +550,12 @@ UiAction = Literal[
 ([승인하고 출발], [여행 끝내기] 등)은 넣지 않는다(그것은 의도와 core 연산으로 한다). 새 화면 버튼은 여기 한 줄과
 화면 처리기만 더한다."""
 
+UI_ACTIONS_MAX = 32
+"""Observed.ui_actions에 넣을 수 있는 이름 수 상한(1.5)."""
+
+UI_ACTION_NAME_MAX = 40
+"""Observed.ui_actions 이름 하나의 글자 수 상한(1.5)."""
+
 UI_ACTIONS: Dict[str, str] = {
     "show_current_location": "지도에서 지금 위치를 보여 준다",
     "show_overview": "전체 코스를 한눈에 보여 준다",
@@ -565,7 +575,7 @@ UI_ACTIONS: Dict[str, str] = {
 
 class UiActionSlots(Contract):
     """ui_action(1.5). 서버는 action이 observed.ui_actions(지금 화면에서 가능한 동작) 안에 있을 때만 통과시키고
-    응답 TurnReply.ui_action으로 화면에 넘긴다."""
+    응답 TurnReply.ui_action으로 화면에 넘긴다(action과 text 그대로). action은 카탈로그 이름만 받는다."""
 
     action: UiAction
     text: Optional[str] = Field(default=None, description="search_places의 검색어(말한 그대로).")
@@ -778,9 +788,13 @@ class Observed(Contract):
     condition_version: Optional[int] = None
     question_id: Optional[str] = Field(
         default=None, description="화면에 보이던 질문의 question_id(1.4). 보기 버튼(TurnCreate.choice)은 반드시 넣는다.")
-    ui_actions: Optional[List[UiAction]] = Field(
-        default=None, description=("지금 화면에서 할 수 있는 화면 동작 이름(1.5, UI_ACTIONS 카탈로그). ui_action 의도는 여기 있는 "
-                                   "동작만 통과한다. 보내지 않으면 화면 동작 발화는 \"지금 화면에서는 할 수 없어요\"."))
+    ui_actions: Optional[List[Annotated[str, Field(max_length=UI_ACTION_NAME_MAX)]]] = Field(
+        default=None, max_length=UI_ACTIONS_MAX,
+        description=("지금 화면에서 할 수 있는 화면 동작 이름(1.5, UI_ACTIONS 카탈로그). 32개 이하, 각 40자 이하. "
+                     "카탈로그에 없는 이름은 거절하지 않고 서버가 버린다(버린 수만 지표에 남긴다). 그래서 화면이 서버보다 "
+                     "먼저 새 이름을 보내도 된다. ui_action 의도는 걸러낸 목록에 있는 동작만 통과한다. 보내지 않으면 화면 "
+                     "동작 발화는 \"지금 화면에서는 할 수 없어요\". 호환: 1.4 서버는 이 칸을 모르는 칸으로 거절하므로 "
+                     "서버를 먼저 배포한다."))
 
 
 class TurnCancel(Contract):
@@ -926,7 +940,8 @@ DEFAULT_PROFILE_ID = "default"  # TBD(0일차): 프로필 전환 방법은 UI-2(
 class TripProgress(Contract):
     """여행 진행 상태(1.5, 최소 정의). 방문 기록은 Stop.visited, 다음 출발은 POST /v1/trips/{id}/depart."""
 
-    stop_index: int = Field(ge=0, description="지금 향하거나 머무는 방문지의 순번(확정 일정 stops의 0부터).")
+    stop_index: int = Field(ge=0, description=("지금 향하거나 머무는 방문지의 순번(확정 일정 stops의 0부터). 마지막 방문지를 "
+                                               "떠난 뒤(귀가 구간)는 stop_index == len(stops)다(검사는 서버 ⑧)."))
     at_stop: bool = Field(description="그 방문지에 도착해 머무는 중인가(false면 가는 중).")
 
 
@@ -955,8 +970,9 @@ class TurnReply(Contract):
     text: str  # render(template_id, values) 결과
     speak: bool = True
     pending_question: Optional[PendingQuestion] = None  # 이 응답이 무언가를 물었다면
-    ui_action: Optional[UiAction] = Field(
-        default=None, description="화면이 실행할 화면 동작(1.5). ui_action 의도가 통과했을 때만 있다.")
+    ui_action: Optional[UiActionSlots] = Field(
+        default=None, description=("화면이 실행할 화면 동작(1.5, {action, text}). ui_action 의도가 통과했을 때만 있다. "
+                                   "text는 사용자가 한 말이므로 글자로만 쓴다(검색창에 넣기). 마크업이나 명령으로 해석하지 않는다."))
     suggestions: Optional[List[str]] = Field(
         default=None, description=("지금 할 수 있는 말 예시(1.5). 화면은 버튼으로 보이고, 누르면 그 글을 텍스트 턴으로 보낸다"
                                    "(음성과 같은 길)."))
@@ -1017,14 +1033,21 @@ class ProposalRevise(Contract):
     변경안은 만든 그대로 승인된다는 불변식을 지키고, 옛 초안의 늦은 "응"은 승인되지 않는다.
     - reorder: 방문 순서를 바꾼다(뜻은 개발 C 확인).
     - add_stop: 경유 후보(via_options)를 더한다. place_id 또는 rank(via_options 순번, 1부터) 중 하나.
-    - remove_stop: 방문지를 뺀다. place_id 또는 rank(초안 stops 순번, 1부터) 중 하나.
-    방문지는 MAX_STOPS를 넘지 않는다."""
+      둘 다 없으면 첫 후보를 더한다.
+    - remove_stop: 방문지를 뺀다. place_id 또는 rank(초안 stops 순번, 1부터) 중 하나. 둘 다 없으면 서버가 409로 거절한다.
+    place_id와 rank를 함께 넣으면 422. 방문지는 MAX_STOPS를 넘지 않는다."""
 
     request_id: ID
     base_version: int = Field(description="고치려는 초안의 확정 기준 버전(ChangeProposal.base_version).")
     op: Literal["reorder", "add_stop", "remove_stop"]
     place_id: Optional[str] = None
     rank: Optional[int] = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def _place_or_rank(self) -> ProposalRevise:
+        if self.place_id is not None and self.rank is not None:
+            raise ValueError("place_id와 rank 중 하나만 넣는다")
+        return self
 
 
 class DepartRequest(Contract):
@@ -1041,17 +1064,17 @@ return_by(목적지 없음) → companions → mood(뒤 둘은 건너뛸 수 있
 
 
 class AskRequest(Contract):
-    """POST /v1/trips/{id}/ask 본문(1.5, 준비 질문 걸기). 화면이 특정 준비 질문을 다시 띄우고 싶을 때 부른다
-    ("조건 다시 고를게"는 목록을 처음부터). 응답은 AskResult."""
+    """POST /v1/trips/{id}/ask 본문(1.5, 준비 질문 걸기). 응답은 AskResult.
+    - key가 있으면 그 질문 하나만 다시 건다.
+    - key가 없으면 "처음부터 다시"(\"조건 다시 고를게\"): 첫 질문부터 다시 묻고, 이미 아는 답도 다시 물어 덮어쓴다."""
 
     request_id: ID
-    key: PrepQuestionKey
+    key: Optional[PrepQuestionKey] = Field(default=None, description="다시 걸 질문. 없으면 처음부터 다시.")
 
 
 class AskResult(Contract):
-    """POST /v1/trips/{id}/ask 응답. 건 질문과 읽어 줄 문장(reply.pending_question도 같은 질문)."""
+    """POST /v1/trips/{id}/ask 응답. 건 질문은 reply.pending_question에 있다."""
 
-    question: PendingQuestion
     reply: TurnReply
     replayed: bool = False
 

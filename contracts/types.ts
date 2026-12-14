@@ -1,16 +1,17 @@
 // 자동 생성: server/ 에서 `python -m scripts.export_contracts`. 손으로 고치지 않는다.
 // contract_version: 1.5.0-draft
 
-/** POST /v1/trips/{id}/ask 본문(1.5, 준비 질문 걸기). 화면이 특정 준비 질문을 다시 띄우고 싶을 때 부른다
- * ("조건 다시 고를게"는 목록을 처음부터). 응답은 AskResult. */
+/** POST /v1/trips/{id}/ask 본문(1.5, 준비 질문 걸기). 응답은 AskResult.
+ * - key가 있으면 그 질문 하나만 다시 건다.
+ * - key가 없으면 "처음부터 다시"("조건 다시 고를게"): 첫 질문부터 다시 묻고, 이미 아는 답도 다시 물어 덮어쓴다. */
 export interface AskRequest {
   request_id: string;
-  key: "destination" | "arrive_by" | "return_by" | "companions" | "mood";
+  /** 다시 걸 질문. 없으면 처음부터 다시. */
+  key?: "destination" | "arrive_by" | "return_by" | "companions" | "mood" | null;
 }
 
-/** POST /v1/trips/{id}/ask 응답. 건 질문과 읽어 줄 문장(reply.pending_question도 같은 질문). */
+/** POST /v1/trips/{id}/ask 응답. 건 질문은 reply.pending_question에 있다. */
 export interface AskResult {
-  question: PendingQuestion;
   reply: TurnReply;
   replayed?: boolean;
 }
@@ -339,8 +340,8 @@ export interface Observed {
   condition_version?: number | null;
   /** 화면에 보이던 질문의 question_id(1.4). 보기 버튼(TurnCreate.choice)은 반드시 넣는다. */
   question_id?: string | null;
-  /** 지금 화면에서 할 수 있는 화면 동작 이름(1.5, UI_ACTIONS 카탈로그). ui_action 의도는 여기 있는 동작만 통과한다. 보내지 않으면 화면 동작 발화는 "지금 화면에서는 할 수 없어요". */
-  ui_actions?: ("show_current_location" | "show_overview" | "pause_guidance" | "resume_guidance" | "show_all_places" | "show_recommended" | "next_recommendation" | "prev_recommendation" | "search_places" | "show_map" | "mute_voice" | "unmute_voice")[] | null;
+  /** 지금 화면에서 할 수 있는 화면 동작 이름(1.5, UI_ACTIONS 카탈로그). 32개 이하, 각 40자 이하. 카탈로그에 없는 이름은 거절하지 않고 서버가 버린다(버린 수만 지표에 남긴다). 그래서 화면이 서버보다 먼저 새 이름을 보내도 된다. ui_action 의도는 걸러낸 목록에 있는 동작만 통과한다. 보내지 않으면 화면 동작 발화는 "지금 화면에서는 할 수 없어요". 호환: 1.4 서버는 이 칸을 모르는 칸으로 거절하므로 서버를 먼저 배포한다. */
+  ui_actions?: string[] | null;
 }
 
 /** 시스템이 방금 물은 것. "응" 같은 짧은 답은 이 질문에 묶는다.
@@ -406,8 +407,9 @@ export interface ProposalResult {
  * 변경안은 만든 그대로 승인된다는 불변식을 지키고, 옛 초안의 늦은 "응"은 승인되지 않는다.
  * - reorder: 방문 순서를 바꾼다(뜻은 개발 C 확인).
  * - add_stop: 경유 후보(via_options)를 더한다. place_id 또는 rank(via_options 순번, 1부터) 중 하나.
- * - remove_stop: 방문지를 뺀다. place_id 또는 rank(초안 stops 순번, 1부터) 중 하나.
- * 방문지는 MAX_STOPS를 넘지 않는다. */
+ * 둘 다 없으면 첫 후보를 더한다.
+ * - remove_stop: 방문지를 뺀다. place_id 또는 rank(초안 stops 순번, 1부터) 중 하나. 둘 다 없으면 서버가 409로 거절한다.
+ * place_id와 rank를 함께 넣으면 422. 방문지는 MAX_STOPS를 넘지 않는다. */
 export interface ProposalRevise {
   request_id: string;
   /** 고치려는 초안의 확정 기준 버전(ChangeProposal.base_version). */
@@ -559,7 +561,7 @@ export interface TripEnd {
 
 /** 여행 진행 상태(1.5, 최소 정의). 방문 기록은 Stop.visited, 다음 출발은 POST /v1/trips/{id}/depart. */
 export interface TripProgress {
-  /** 지금 향하거나 머무는 방문지의 순번(확정 일정 stops의 0부터). */
+  /** 지금 향하거나 머무는 방문지의 순번(확정 일정 stops의 0부터). 마지막 방문지를 떠난 뒤(귀가 구간)는 stop_index == len(stops)다(검사는 서버 ⑧). */
   stop_index: number;
   /** 그 방문지에 도착해 머무는 중인가(false면 가는 중). */
   at_stop: boolean;
@@ -632,8 +634,8 @@ export interface TurnReply {
   text: string;
   speak?: boolean;
   pending_question?: PendingQuestion | null;
-  /** 화면이 실행할 화면 동작(1.5). ui_action 의도가 통과했을 때만 있다. */
-  ui_action?: "show_current_location" | "show_overview" | "pause_guidance" | "resume_guidance" | "show_all_places" | "show_recommended" | "next_recommendation" | "prev_recommendation" | "search_places" | "show_map" | "mute_voice" | "unmute_voice" | null;
+  /** 화면이 실행할 화면 동작(1.5, {action, text}). ui_action 의도가 통과했을 때만 있다. text는 사용자가 한 말이므로 글자로만 쓴다(검색창에 넣기). 마크업이나 명령으로 해석하지 않는다. */
+  ui_action?: UiActionSlots | null;
   /** 지금 할 수 있는 말 예시(1.5). 화면은 버튼으로 보이고, 누르면 그 글을 텍스트 턴으로 보낸다(음성과 같은 길). */
   suggestions?: string[] | null;
 }
@@ -646,11 +648,19 @@ export interface TurnResult {
   reply?: TurnReply | null;
 }
 
+/** ui_action(1.5). 서버는 action이 observed.ui_actions(지금 화면에서 가능한 동작) 안에 있을 때만 통과시키고
+ * 응답 TurnReply.ui_action으로 화면에 넘긴다(action과 text 그대로). action은 카탈로그 이름만 받는다. */
+export interface UiActionSlots {
+  action: "show_current_location" | "show_overview" | "pause_guidance" | "resume_guidance" | "show_all_places" | "show_recommended" | "next_recommendation" | "prev_recommendation" | "search_places" | "show_map" | "mute_voice" | "unmute_voice";
+  /** search_places의 검색어(말한 그대로). */
+  text?: string | null;
+}
+
 /** 코스 초안에 더할 수 있는 경유 후보 하나(1.5). 숫자는 M5가 채운다(통합 규칙 4). */
 export interface ViaOption {
   place_id: string;
   name?: string | null;
-  /** 이곳을 들르면 늘어나는 운전 시간(분). */
+  /** 이곳을 들르면 늘어나는 운전 시간(분, 0 이상). */
   extra_drive_min: number;
   /** 이곳을 들렀을 때의 귀가 예정 시각. 귀가 시각 조건이 없으면 비울 수 있다. */
   return_eta?: string | null;

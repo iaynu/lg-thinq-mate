@@ -70,10 +70,15 @@ class FixedM2:
         return nlu.render(template_id, values)
 
 
-def say(core, intent, text="말"):
+def make_turn(core, text="말", observed=None):
     turn_id = "c15-%d" % next(_ids)
     core.create_turn(s.TurnCreate(id=turn_id, session_id="s", request_id="req-" + turn_id, input_mode="voice",
-                                  text=text, barge_in=False, observed=s.Observed()))
+                                  text=text, barge_in=False, observed=observed or s.Observed()))
+    return turn_id
+
+
+def say(core, intent, text="말", observed=None):
+    turn_id = make_turn(core, text, observed)
     asyncio.run(Pipeline(core, m2=lambda: FixedM2(intent)).run(turn_id))
     return core.turn_record(turn_id)
 
@@ -131,6 +136,8 @@ def test_new_slot_shapes_pass(type_, slots):
     (I.SELECT_CANDIDATE, {"ranks": []}),
     (I.SELECT_CANDIDATE, {"names": []}),
     (I.SELECT_CANDIDATE, {"names": [""]}),
+    (I.SELECT_CANDIDATE, {"names": ["  "]}),            # 공백뿐인 이름
+    (I.SELECT_CANDIDATE, {"names": ["첨성대", "\t"]}),
     (I.SELECT_CANDIDATE, {"ranks": [0]}),
 ])
 def test_bad_new_slot_shapes_fail(type_, slots):
@@ -154,9 +161,14 @@ def test_new_intents_do_not_break_the_current_pipeline(intent):
 
 # --- 3. 화면 동작 카탈로그 ---------------------------------------------------------------------
 
-STATE_WORDS = {"approve", "reject", "hold", "decide", "decision", "confirm", "depart", "start", "end", "finish",
-               "revert", "delete", "remove", "forget", "remember", "select", "set", "add", "edit", "cancel", "trip",
-               "proposal", "condition", "mode", "go", "save", "book", "stop"}
+SCREEN_VERBS = {"show", "pause", "resume", "next", "prev", "search", "mute", "unmute"}  # 화면 동작이 쓸 수 있는 첫 낱말
+STATE_NOUNS = {"trip", "proposal", "course", "plan", "stop", "destination"}  # 상태를 가리키는 낱말(첫 낱말 뒤에 오면 안 된다)
+
+
+def is_screen_action_name(name):
+    """허용 동사 방식: 첫 낱말이 화면 동사이고, 나머지 낱말에 여행 상태를 가리키는 말이 없다."""
+    words = name.split("_")
+    return words[0] in SCREEN_VERBS and not set(words[1:]) & STATE_NOUNS
 
 
 def test_catalog_is_closed_and_described():
@@ -170,20 +182,85 @@ def test_catalog_items_are_all_screen_actions():
     intent_values = {i.value for i in I}
     for name in s.UI_ACTIONS:
         assert name not in intent_values
-        assert not set(name.split("_")) & STATE_WORDS, name  # 낱말 단위(recommended의 end는 낱말이 아니다)
+        assert is_screen_action_name(name), name
 
 
-def test_observed_and_reply_carry_catalog_names_only():
-    assert s.Observed(ui_actions=["show_map", "mute_voice"]).ui_actions == ["show_map", "mute_voice"]
-    assert s.Observed().ui_actions is None
-    with pytest.raises(ValidationError):
-        s.Observed(ui_actions=["approve_and_go"])
-    reply = s.TurnReply(template_id="t", text="x", ui_action="show_overview", suggestions=["전체 코스 보여줘"])
-    assert reply.ui_action == "show_overview" and reply.suggestions == ["전체 코스 보여줘"]
-    with pytest.raises(ValidationError):
-        s.TurnReply(template_id="t", text="x", ui_action="end_trip")
+@pytest.mark.parametrize("name", ["accept_course", "leave_now", "ok_route", "close_course", "next_destination",
+                                  "pick_first", "yes"])
+def test_state_changing_names_fail_the_catalog_rule(name):
+    assert not is_screen_action_name(name)
+
+
+def test_reply_ui_action_is_action_and_text():
+    reply = s.TurnReply(template_id="t", text="x", ui_action={"action": "search_places", "text": "<b>첨성대</b>"},
+                        suggestions=["전체 코스 보여줘"])
+    assert reply.ui_action == s.UiActionSlots(action="search_places", text="<b>첨성대</b>")  # 글자 그대로 넘긴다
+    assert reply.suggestions == ["전체 코스 보여줘"]
+    assert s.TurnReply(template_id="t", text="x", ui_action={"action": "show_overview"}).ui_action.text is None
+    for bad in ("show_overview", {"action": "end_trip"}, {"action": "show_map", "x": 1}):
+        with pytest.raises(ValidationError):
+            s.TurnReply(template_id="t", text="x", ui_action=bad)
     old = s.TurnReply(template_id="t", text="x")
     assert old.ui_action is None and old.suggestions is None
+
+
+def test_observed_ui_actions_take_any_name_within_limits():
+    assert s.Observed(ui_actions=["show_map", "approve_and_go"]).ui_actions == ["show_map", "approve_and_go"]
+    assert s.Observed().ui_actions is None
+    assert len(s.Observed(ui_actions=["n%d" % i for i in range(32)]).ui_actions) == 32
+    assert s.Observed(ui_actions=["a" * 40]).ui_actions == ["a" * 40]
+    with pytest.raises(ValidationError):
+        s.Observed(ui_actions=["n%d" % i for i in range(33)])   # 33개
+    with pytest.raises(ValidationError):
+        s.Observed(ui_actions=["a" * 41])                       # 41자
+
+
+def test_unknown_ui_action_names_are_not_422():
+    body = {"id": "t-ui-1", "session_id": "s-ui", "request_id": "r-ui-1", "input_mode": "voice", "text": "지도 보여줘",
+            "barge_in": False, "observed": {"ui_actions": ["show_map", "future_button"]}}
+    assert client.post("/v1/turns", json=body).status_code == 202  # 받는다(모르는 이름은 서버가 버린다)
+    too_many = {**body, "id": "t-ui-2", "request_id": "r-ui-2",
+                "observed": {"ui_actions": ["n%d" % i for i in range(33)]}}
+    assert client.post("/v1/turns", json=too_many).status_code == 422
+    too_long = {**body, "id": "t-ui-3", "request_id": "r-ui-3", "observed": {"ui_actions": ["a" * 41]}}
+    assert client.post("/v1/turns", json=too_long).status_code == 422
+
+
+def test_context_keeps_only_catalog_names_and_counts_the_rest():
+    core, trip = fresh_core()
+    turn_id = make_turn(core, observed=s.Observed(ui_actions=["show_map", "secret_button", "mute_voice", "<x>"]))
+    ctx = core.turn_context(turn_id)
+    assert ctx.observed.ui_actions == ["show_map", "mute_voice"] and ctx.ui_actions_dropped == 2
+    assert core.turn_record(turn_id).observed.ui_actions[1] == "secret_button"  # 기록은 그대로, 문맥만 거른다
+    clean = core.turn_context(make_turn(core, observed=s.Observed(ui_actions=["show_map"])))
+    assert clean.observed.ui_actions == ["show_map"] and clean.ui_actions_dropped == 0
+    assert core.turn_context(make_turn(core)).observed.ui_actions is None
+
+
+def test_dropped_ui_action_count_goes_to_metrics_without_names():
+    core, trip = fresh_core()
+    intent = s.Intent(type=I.UI_ACTION, slots={"action": "show_map"}, confidence=0.8, source="llm")
+    say(core, intent, observed=s.Observed(ui_actions=["show_map", "secret_button", "other_secret"]))
+    say(core, intent, observed=s.Observed(ui_actions=["show_map"]))
+    metrics = [e for e in core.metrics.all() if e.type == "turn_completed"]
+    assert [m.payload.get("ui_actions_dropped") for m in metrics] == [2, None]
+    dumped = json.dumps([m.model_dump(mode="json") for m in core.metrics.all()], ensure_ascii=False)
+    assert "secret_button" not in dumped and "other_secret" not in dumped
+
+
+def test_llm_sees_only_filtered_names():
+    """문맥(UnderstandContext)에는 화면 동작 이름 칸이 없다. 걸러내기 전 이름은 M2에 가지 않는다."""
+    seen = []
+
+    class Spy(FixedM2):
+        async def understand(self, text, ctx):
+            seen.append(ctx.model_dump_json())
+            return self.intent
+
+    core, trip = fresh_core()
+    turn_id = make_turn(core, observed=s.Observed(ui_actions=["show_map", "secret_button"]))
+    asyncio.run(Pipeline(core, m2=lambda: Spy(s.Intent(type=I.DEPART, slots={}, confidence=0.8))).run(turn_id))
+    assert seen and all("secret_button" not in text for text in seen)
 
 
 def test_turn_create_accepts_ui_actions():
@@ -236,10 +313,33 @@ def test_revise_via_options_replaced_by_and_max_stops():
         s.ProposalRevise(request_id="r", base_version=0, op="remove_stop", rank=0)
     via = s.ViaOption(place_id="kto:9", name="경주 대릉원", extra_drive_min=12, return_eta=NOW)
     assert via.extra_drive_min == 12
+    assert s.ViaOption(place_id="kto:9", extra_drive_min=0).extra_drive_min == 0
+    with pytest.raises(ValidationError):
+        s.ViaOption(place_id="kto:9", extra_drive_min=-1)
     assert s.ChangeProposal.model_fields["via_options"].default is None
     resolved = s.ProposalResolvedData(trip_id="t", proposal_id="p1", status="stale", replaced_by="p2")
     assert resolved.replaced_by == "p2"
     assert s.ProposalResolvedData(trip_id="t", proposal_id="p1", status="stale").replaced_by is None
+
+
+@pytest.mark.parametrize("op", ["add_stop", "remove_stop", "reorder"])
+def test_revise_place_id_and_rank_together_is_422(op):
+    with pytest.raises(ValidationError):
+        s.ProposalRevise(request_id="r", base_version=0, op=op, place_id="kto:9", rank=1)
+    assert s.ProposalRevise(request_id="r", base_version=0, op=op, place_id="kto:9").rank is None
+    assert s.ProposalRevise(request_id="r", base_version=0, op=op, rank=1).place_id is None
+    neither = s.ProposalRevise(request_id="r", base_version=0, op=op)  # 둘 다 없음은 받는다(뜻은 서버 ⑦)
+    assert neither.place_id is None and neither.rank is None
+    response = client.post("/v1/proposals/p-1/revise", json={"request_id": "rv-" + op, "base_version": 0, "op": op,
+                                                             "place_id": "kto:9", "rank": 1})
+    assert response.status_code == 422
+
+
+def test_voice_edit_plan_stays_loose():
+    """음성 EditPlanSlots는 place와 rank를 함께 받는다(말한 것을 다 싣고 서버가 정한다)."""
+    s.validate_slots(s.Intent(type=I.EDIT_PLAN, slots={"op": "add_stop", "place": "황리단길", "rank": 2},
+                              confidence=0.8))
+    s.validate_slots(s.Intent(type=I.EDIT_PLAN, slots={"op": "remove_stop"}, confidence=0.8))
 
 
 def test_nearby_trigger_and_demo_kind():
@@ -276,11 +376,23 @@ def test_trip_progress_is_optional():
 def test_ask_route_fixed_response(key, kind, reserved):
     response = client.post("/v1/trips/trip-x/ask", json={"request_id": "ask-" + key, "key": key})
     assert response.status_code == 200, response.text
+    assert "question" not in response.json()
     result = s.AskResult.model_validate(response.json())
-    assert result.question.kind == kind and result.reply.pending_question == result.question
-    assert result.question.condition_key == (None if key == "destination" else key)
-    assert reserved in [c.value for c in result.question.choices]
+    question = result.reply.pending_question
+    assert question.kind == kind and question.question_id == "prep:trip-x:" + key
+    assert question.condition_key == (None if key == "destination" else key)
+    assert reserved in [c.value for c in question.choices]
     assert result.reply.text
+
+
+def test_ask_without_key_starts_over():
+    response = client.post("/v1/trips/trip-x/ask", json={"request_id": "ask-all"})
+    assert response.status_code == 200, response.text
+    question = s.AskResult.model_validate(response.json()).reply.pending_question
+    assert question.kind == "destination" and question.question_id == "prep:trip-x:destination"
+    assert s.AskRequest(request_id="r").key is None
+    with pytest.raises(ValidationError):
+        s.AskResult(question=question, reply=s.TurnReply(template_id="t", text="x"))  # question 칸은 없다
 
 
 def test_ask_rejects_unknown_key():
@@ -351,3 +463,19 @@ def test_llm_rejects_both_or_neither_for_select_and_bad_rank():
 def test_prompt_describes_new_intents_and_modes():
     for word in ("ui_action", "edit_plan", "depart", "content", "thinq", "names", *s.UI_ACTIONS):
         assert word in SYSTEM_PROMPT, word
+
+
+def test_llm_condition_keys_include_mood_and_saved_places():
+    from nlu.llm_schema import CONDITION_KEYS
+    assert {"mood", "saved_places"} <= set(CONDITION_KEYS) <= set(s.KNOWN_CONDITION_KEYS) | {"other"}
+    for word in ("mood(", "saved_places(", "include", "exclude", "nearby"):
+        assert word in SYSTEM_PROMPT, word
+
+
+@pytest.mark.parametrize("key,value", [("mood", "휴식"), ("saved_places", "exclude"), ("saved_places", "include")])
+def test_llm_round_trip_for_new_condition_keys(key, value):
+    slots = {"conditions": [{"key": key, "value": value}]}
+    data = json.loads(json.dumps(to_llm_output(I.RECOMMEND, slots)))
+    intent, parsed, _ = parse_llm_output(data)
+    assert intent == I.RECOMMEND and parsed["conditions"][0]["key"] == key
+    assert parsed["conditions"][0]["value"] == value
