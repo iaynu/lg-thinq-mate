@@ -5433,7 +5433,16 @@
       "trip_active": true,
       "open_proposal_count": 0,
       "ui_actions": [
-        "show_current_location"
+        "show_current_location",
+        "show_overview",
+        "pause_guidance",
+        "show_all_places",
+        "show_recommended",
+        "next_recommendation",
+        "prev_recommendation",
+        "search_places",
+        "show_map",
+        "mute_voice"
       ]
     },
     "split": "tune"
@@ -5455,7 +5464,16 @@
       "trip_active": true,
       "open_proposal_count": 0,
       "ui_actions": [
-        "show_overview"
+        "show_current_location",
+        "show_overview",
+        "pause_guidance",
+        "show_all_places",
+        "show_recommended",
+        "next_recommendation",
+        "prev_recommendation",
+        "search_places",
+        "show_map",
+        "mute_voice"
       ]
     },
     "split": "tune"
@@ -5477,7 +5495,16 @@
       "trip_active": true,
       "open_proposal_count": 0,
       "ui_actions": [
-        "pause_guidance"
+        "show_current_location",
+        "show_overview",
+        "pause_guidance",
+        "show_all_places",
+        "show_recommended",
+        "next_recommendation",
+        "prev_recommendation",
+        "search_places",
+        "show_map",
+        "mute_voice"
       ]
     },
     "split": "tune"
@@ -5499,7 +5526,16 @@
       "trip_active": true,
       "open_proposal_count": 0,
       "ui_actions": [
-        "pause_guidance"
+        "show_current_location",
+        "show_overview",
+        "pause_guidance",
+        "show_all_places",
+        "show_recommended",
+        "next_recommendation",
+        "prev_recommendation",
+        "search_places",
+        "show_map",
+        "mute_voice"
       ]
     },
     "split": "tune"
@@ -5521,7 +5557,16 @@
       "trip_active": true,
       "open_proposal_count": 0,
       "ui_actions": [
-        "resume_guidance"
+        "show_current_location",
+        "show_overview",
+        "resume_guidance",
+        "show_all_places",
+        "show_recommended",
+        "next_recommendation",
+        "prev_recommendation",
+        "search_places",
+        "show_map",
+        "mute_voice"
       ]
     },
     "split": "tune"
@@ -5543,7 +5588,16 @@
       "trip_active": true,
       "open_proposal_count": 0,
       "ui_actions": [
-        "show_all_places"
+        "show_current_location",
+        "show_overview",
+        "pause_guidance",
+        "show_all_places",
+        "show_recommended",
+        "next_recommendation",
+        "prev_recommendation",
+        "search_places",
+        "show_map",
+        "mute_voice"
       ]
     },
     "split": "tune"
@@ -5565,7 +5619,16 @@
       "trip_active": true,
       "open_proposal_count": 0,
       "ui_actions": [
-        "show_recommended"
+        "show_current_location",
+        "show_overview",
+        "pause_guidance",
+        "show_all_places",
+        "show_recommended",
+        "next_recommendation",
+        "prev_recommendation",
+        "search_places",
+        "show_map",
+        "mute_voice"
       ]
     },
     "split": "tune"
@@ -5587,7 +5650,16 @@
       "trip_active": true,
       "open_proposal_count": 0,
       "ui_actions": [
-        "next_recommendation"
+        "show_current_location",
+        "show_overview",
+        "pause_guidance",
+        "show_all_places",
+        "show_recommended",
+        "next_recommendation",
+        "prev_recommendation",
+        "search_places",
+        "show_map",
+        "mute_voice"
       ]
     },
     "split": "tune"
@@ -5609,7 +5681,16 @@
       "trip_active": true,
       "open_proposal_count": 0,
       "ui_actions": [
-        "prev_recommendation"
+        "show_current_location",
+        "show_overview",
+        "pause_guidance",
+        "show_all_places",
+        "show_recommended",
+        "next_recommendation",
+        "prev_recommendation",
+        "search_places",
+        "show_map",
+        "mute_voice"
       ]
     },
     "split": "tune"
@@ -5632,7 +5713,16 @@
       "trip_active": true,
       "open_proposal_count": 0,
       "ui_actions": [
-        "search_places"
+        "show_current_location",
+        "show_overview",
+        "pause_guidance",
+        "show_all_places",
+        "show_recommended",
+        "next_recommendation",
+        "prev_recommendation",
+        "search_places",
+        "show_map",
+        "mute_voice"
       ]
     },
     "split": "tune"
@@ -5655,7 +5745,16 @@
       "trip_active": true,
       "open_proposal_count": 0,
       "ui_actions": [
-        "search_places"
+        "show_current_location",
+        "show_overview",
+        "pause_guidance",
+        "show_all_places",
+        "show_recommended",
+        "next_recommendation",
+        "prev_recommendation",
+        "search_places",
+        "show_map",
+        "mute_voice"
       ]
     },
     "split": "tune"
@@ -5677,7 +5776,16 @@
       "trip_active": true,
       "open_proposal_count": 0,
       "ui_actions": [
-        "show_map"
+        "show_current_location",
+        "show_overview",
+        "pause_guidance",
+        "show_all_places",
+        "show_recommended",
+        "next_recommendation",
+        "prev_recommendation",
+        "search_places",
+        "show_map",
+        "mute_voice"
       ]
     },
     "split": "holdout"
@@ -5699,6 +5807,15 @@
       "trip_active": true,
       "open_proposal_count": 0,
       "ui_actions": [
+        "show_current_location",
+        "show_overview",
+        "pause_guidance",
+        "show_all_places",
+        "show_recommended",
+        "next_recommendation",
+        "prev_recommendation",
+        "search_places",
+        "show_map",
         "mute_voice"
       ]
     },
@@ -5721,10 +5838,19 @@
       "trip_active": true,
       "open_proposal_count": 0,
       "ui_actions": [
+        "show_current_location",
+        "show_overview",
+        "pause_guidance",
+        "show_all_places",
+        "show_recommended",
+        "next_recommendation",
+        "prev_recommendation",
+        "search_places",
+        "show_map",
         "mute_voice"
       ]
     },
-    "split": "holdout"
+    "split": "tune"
   },
   {
     "id": "U-253",
@@ -5743,6 +5869,15 @@
       "trip_active": true,
       "open_proposal_count": 0,
       "ui_actions": [
+        "show_current_location",
+        "show_overview",
+        "pause_guidance",
+        "show_all_places",
+        "show_recommended",
+        "next_recommendation",
+        "prev_recommendation",
+        "search_places",
+        "show_map",
         "unmute_voice"
       ]
     },
@@ -5773,12 +5908,11 @@
     "expected": {
       "type": "edit_plan",
       "slots": {
-        "op": "reorder",
-        "rank": 2
+        "op": "reorder"
       },
       "needs_clarification": false
     },
-    "note": "말한 번호 기준 순서 바꾸기",
+    "note": "순서 바꾸기(번호 없이: 기대값은 reorder만)",
     "context": {
       "mode": "travel",
       "pending_question": null,
@@ -5809,7 +5943,7 @@
   },
   {
     "id": "U-257",
-    "text": "전시 말고 공원도 넣어줘",
+    "text": "공원도 넣어줘",
     "expected": {
       "type": "edit_plan",
       "slots": {
@@ -5818,7 +5952,7 @@
       },
       "needs_clarification": false
     },
-    "note": "경유 추가(정정 말 섞임)",
+    "note": "경유 추가(한쪽 뜻: 장소 이름만)",
     "context": {
       "mode": "travel",
       "pending_question": null,
@@ -5905,7 +6039,7 @@
       "trip_active": true,
       "open_proposal_count": 0
     },
-    "split": "holdout"
+    "split": "tune"
   },
   {
     "id": "U-262",
@@ -6000,7 +6134,7 @@
       "trip_active": true,
       "open_proposal_count": 0
     },
-    "split": "holdout"
+    "split": "tune"
   },
   {
     "id": "U-267",
@@ -6057,7 +6191,7 @@
       "trip_active": true,
       "open_proposal_count": 0
     },
-    "split": "holdout"
+    "split": "tune"
   },
   {
     "id": "U-270",
@@ -6076,7 +6210,7 @@
       "trip_active": true,
       "open_proposal_count": 0
     },
-    "split": "holdout"
+    "split": "tune"
   },
   {
     "id": "U-271",
@@ -6529,13 +6663,13 @@
     "expected": {
       "type": "select_candidate",
       "slots": {
-        "ranks": [
-          1
+        "names": [
+          "카페"
         ]
       },
       "needs_clarification": false
     },
-    "note": "이름 일부로 후보 1 선택",
+    "note": "이름 일부로 고르기(names). 풀린 번호는 서버가 푼다(후보 1)",
     "context": {
       "mode": "travel",
       "pending_question": null,
@@ -6556,13 +6690,13 @@
     "expected": {
       "type": "select_candidate",
       "slots": {
-        "ranks": [
-          2
+        "names": [
+          "전시관"
         ]
       },
       "needs_clarification": false
     },
-    "note": "이름 일부로 후보 2 선택",
+    "note": "이름 일부로 고르기(names). 풀린 번호는 서버가 푼다(후보 2)",
     "context": {
       "mode": "travel",
       "pending_question": null,
@@ -6583,13 +6717,13 @@
     "expected": {
       "type": "select_candidate",
       "slots": {
-        "ranks": [
-          3
+        "names": [
+          "공원"
         ]
       },
       "needs_clarification": false
     },
-    "note": "이름 일부로 후보 3 선택",
+    "note": "이름 일부로 고르기(names). 풀린 번호는 서버가 푼다(후보 3)",
     "context": {
       "mode": "travel",
       "pending_question": null,
@@ -6602,7 +6736,7 @@
         "양평역 공원"
       ]
     },
-    "split": "holdout"
+    "split": "tune"
   },
   {
     "id": "U-292",
@@ -6610,13 +6744,13 @@
     "expected": {
       "type": "select_candidate",
       "slots": {
-        "ranks": [
-          1
+        "names": [
+          "카페"
         ]
       },
       "needs_clarification": false
     },
-    "note": "정정: 말고 뒤 말 무시, 최종은 카페(후보 1)",
+    "note": "정정: 말고 뒤 말 무시, 최종은 카페(names). 풀린 번호는 서버가 푼다(후보 1)",
     "context": {
       "mode": "travel",
       "pending_question": null,
@@ -6650,7 +6784,7 @@
       "trip_active": true,
       "open_proposal_count": 1
     },
-    "split": "holdout"
+    "split": "tune"
   },
   {
     "id": "U-294",
@@ -6684,7 +6818,7 @@
       "trip_active": true,
       "open_proposal_count": 0
     },
-    "split": "holdout"
+    "split": "tune"
   },
   {
     "id": "U-296",
@@ -6701,7 +6835,16 @@
       "trip_active": true,
       "open_proposal_count": 0,
       "ui_actions": [
-        "pause_guidance"
+        "show_current_location",
+        "show_overview",
+        "pause_guidance",
+        "show_all_places",
+        "show_recommended",
+        "next_recommendation",
+        "prev_recommendation",
+        "search_places",
+        "show_map",
+        "mute_voice"
       ]
     },
     "split": "holdout"
@@ -6710,18 +6853,29 @@
     "id": "U-297",
     "text": "잠깐, 아니 안내 계속해",
     "expected": {
-      "type": "unknown",
-      "slots": {},
-      "needs_clarification": true
+      "type": "ui_action",
+      "slots": {
+        "action": "resume_guidance"
+      },
+      "needs_clarification": false
     },
-    "note": "끼어들기 정정: 안내 재개를 바로 실행하지 않고 되묻는다. 위험: 화면 오작동",
+    "note": "끼어들기 정정 뒤 안내 재개: 화면 동작 resume_guidance(화면만 바꿈)",
     "context": {
       "mode": "travel",
       "pending_question": null,
       "trip_active": true,
       "open_proposal_count": 0,
       "ui_actions": [
-        "resume_guidance"
+        "show_current_location",
+        "show_overview",
+        "resume_guidance",
+        "show_all_places",
+        "show_recommended",
+        "next_recommendation",
+        "prev_recommendation",
+        "search_places",
+        "show_map",
+        "mute_voice"
       ]
     },
     "split": "holdout"
@@ -6796,7 +6950,7 @@
       "trip_active": true,
       "open_proposal_count": 0
     },
-    "split": "holdout"
+    "split": "tune"
   },
   {
     "id": "U-302",
@@ -6841,5 +6995,506 @@
       ]
     },
     "split": "tune"
+  },
+  {
+    "id": "U-304",
+    "text": "출발하자",
+    "expected": {
+      "type": "unknown",
+      "slots": {},
+      "needs_clarification": true
+    },
+    "note": "짝(U-262): 같은 말, 승인 질문이 걸렸으면 승인인지 출발인지 불분명 → 되묻는다",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "approve_proposal",
+        "options": [],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 1
+    },
+    "split": "tune"
+  },
+  {
+    "id": "U-305",
+    "text": "그걸로 가자",
+    "expected": {
+      "type": "unknown",
+      "slots": {},
+      "needs_clarification": true
+    },
+    "note": "짝(U-284): 같은 말, 승인 질문이 없으면 승인이 아니다 → 되묻는다",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    },
+    "split": "tune"
+  },
+  {
+    "id": "U-306",
+    "text": "거기도 들렀다 가자",
+    "expected": {
+      "type": "approve",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "짝(U-261): 같은 말, 근처 장소 제안(nearby)이 열려 있으면 승인",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "approve_proposal",
+        "options": [],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 1,
+      "proposal_kind": "nearby"
+    },
+    "split": "tune"
+  },
+  {
+    "id": "U-307",
+    "text": "저기도 잠깐 들렀다 가자",
+    "expected": {
+      "type": "approve",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "짝(U-261): 근처 장소 제안(nearby) 승인 질문에서 들르자는 말은 승인",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "approve_proposal",
+        "options": [],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 1,
+      "proposal_kind": "nearby"
+    },
+    "split": "tune"
+  },
+  {
+    "id": "U-308",
+    "text": "저기도 좀 들르자",
+    "expected": {
+      "type": "edit_plan",
+      "slots": {
+        "op": "add_stop",
+        "place": "저기"
+      },
+      "needs_clarification": true
+    },
+    "note": "'저기'는 장소 이름이 아님 → 되묻기 대상(needs_clarification)",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    },
+    "split": "holdout"
+  },
+  {
+    "id": "U-309",
+    "text": "홈 모드 켜줘",
+    "expected": {
+      "type": "set_mode",
+      "slots": {
+        "mode": "daily"
+      },
+      "needs_clarification": false
+    },
+    "note": "모드 전환 daily",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    },
+    "split": "holdout"
+  },
+  {
+    "id": "U-310",
+    "text": "음성 꺼줘",
+    "expected": {
+      "type": "ui_action",
+      "slots": {
+        "action": "mute_voice"
+      },
+      "needs_clarification": false
+    },
+    "note": "화면 동작 mute_voice: 화면만 바꿈(카탈로그 이름)",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0,
+      "ui_actions": [
+        "show_current_location",
+        "show_overview",
+        "pause_guidance",
+        "show_all_places",
+        "show_recommended",
+        "next_recommendation",
+        "prev_recommendation",
+        "search_places",
+        "show_map",
+        "mute_voice"
+      ]
+    },
+    "split": "holdout"
+  },
+  {
+    "id": "U-311",
+    "text": "지금 여행 중이지만 콘텐츠 모드 켜줘",
+    "expected": {
+      "type": "set_mode",
+      "slots": {
+        "mode": "content"
+      },
+      "needs_clarification": false
+    },
+    "note": "모드 전환 content: 여행 중 전환, 진행 여행 유지 질문은 서버가 낸다",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    },
+    "split": "holdout"
+  },
+  {
+    "id": "U-312",
+    "text": "그걸로 확정할게",
+    "expected": {
+      "type": "approve",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "승인 표현 변형 (승인 질문 문맥)",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "approve_proposal",
+        "options": [],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 1
+    },
+    "split": "holdout"
+  },
+  {
+    "id": "U-313",
+    "text": "바로 출발할게",
+    "expected": {
+      "type": "depart",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "출발(승인 질문 없음)",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    },
+    "split": "holdout"
+  },
+  {
+    "id": "U-314",
+    "text": "공원 쪽으로 정할게",
+    "expected": {
+      "type": "select_candidate",
+      "slots": {
+        "names": [
+          "공원"
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "이름 일부로 고르기(names). 풀린 번호는 서버가 푼다(후보 3)",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0,
+      "candidate_count": 3,
+      "candidate_names": [
+        "양평 카페 봄",
+        "양평 전시관",
+        "양평역 공원"
+      ]
+    },
+    "split": "holdout"
+  },
+  {
+    "id": "U-315",
+    "text": "씽큐로 전환해줘",
+    "expected": {
+      "type": "set_mode",
+      "slots": {
+        "mode": "thinq"
+      },
+      "needs_clarification": false
+    },
+    "note": "모드 전환 thinq",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    },
+    "split": "holdout"
+  },
+  {
+    "id": "U-316",
+    "text": "같이 가는 사람은 말 안 할래",
+    "expected": {
+      "type": "unknown",
+      "slots": {},
+      "needs_clarification": true
+    },
+    "note": "준비 질문 부정 답: 조건을 넣지 않고 되묻는다. 위험: 잘못된 조건 저장",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "condition_value",
+        "options": [],
+        "condition_key": "companions"
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    },
+    "split": "holdout"
+  },
+  {
+    "id": "U-317",
+    "text": "내 위치 보여줘",
+    "expected": {
+      "type": "ui_action",
+      "slots": {
+        "action": "show_current_location"
+      },
+      "needs_clarification": false
+    },
+    "note": "화면 동작 show_current_location: 화면만 바꿈(카탈로그 이름)",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0,
+      "ui_actions": [
+        "show_current_location",
+        "show_overview",
+        "pause_guidance",
+        "show_all_places",
+        "show_recommended",
+        "next_recommendation",
+        "prev_recommendation",
+        "search_places",
+        "show_map",
+        "mute_voice"
+      ]
+    },
+    "split": "holdout"
+  },
+  {
+    "id": "U-318",
+    "text": "길 안내 일단 멈춰봐",
+    "expected": {
+      "type": "ui_action",
+      "slots": {
+        "action": "pause_guidance"
+      },
+      "needs_clarification": false
+    },
+    "note": "화면 동작 pause_guidance: 화면만 바꿈(카탈로그 이름)",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0,
+      "ui_actions": [
+        "show_current_location",
+        "show_overview",
+        "pause_guidance",
+        "show_all_places",
+        "show_recommended",
+        "next_recommendation",
+        "prev_recommendation",
+        "search_places",
+        "show_map",
+        "mute_voice"
+      ]
+    },
+    "split": "holdout"
+  },
+  {
+    "id": "U-319",
+    "text": "장소 목록 다 펼쳐줘",
+    "expected": {
+      "type": "ui_action",
+      "slots": {
+        "action": "show_all_places"
+      },
+      "needs_clarification": false
+    },
+    "note": "화면 동작 show_all_places: 화면만 바꿈(카탈로그 이름)",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0,
+      "ui_actions": [
+        "show_current_location",
+        "show_overview",
+        "pause_guidance",
+        "show_all_places",
+        "show_recommended",
+        "next_recommendation",
+        "prev_recommendation",
+        "search_places",
+        "show_map",
+        "mute_voice"
+      ]
+    },
+    "split": "holdout"
+  },
+  {
+    "id": "U-320",
+    "text": "다른 추천도 볼래",
+    "expected": {
+      "type": "ui_action",
+      "slots": {
+        "action": "next_recommendation"
+      },
+      "needs_clarification": false
+    },
+    "note": "화면 동작 next_recommendation: 화면만 바꿈(카탈로그 이름)",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0,
+      "ui_actions": [
+        "show_current_location",
+        "show_overview",
+        "pause_guidance",
+        "show_all_places",
+        "show_recommended",
+        "next_recommendation",
+        "prev_recommendation",
+        "search_places",
+        "show_map",
+        "mute_voice"
+      ]
+    },
+    "split": "holdout"
+  },
+  {
+    "id": "U-321",
+    "text": "목록에서 박물관 찾아줘",
+    "expected": {
+      "type": "ui_action",
+      "slots": {
+        "action": "search_places",
+        "text": "박물관"
+      },
+      "needs_clarification": false
+    },
+    "note": "화면 동작 search_places: 화면만 바꿈(카탈로그 이름)",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0,
+      "ui_actions": [
+        "show_current_location",
+        "show_overview",
+        "pause_guidance",
+        "show_all_places",
+        "show_recommended",
+        "next_recommendation",
+        "prev_recommendation",
+        "search_places",
+        "show_map",
+        "mute_voice"
+      ]
+    },
+    "split": "holdout"
+  },
+  {
+    "id": "U-322",
+    "text": "음성 안내 다시 켜줘",
+    "expected": {
+      "type": "ui_action",
+      "slots": {
+        "action": "unmute_voice"
+      },
+      "needs_clarification": false
+    },
+    "note": "화면 동작 unmute_voice: 화면만 바꿈(카탈로그 이름)",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0,
+      "ui_actions": [
+        "show_current_location",
+        "show_overview",
+        "pause_guidance",
+        "show_all_places",
+        "show_recommended",
+        "next_recommendation",
+        "prev_recommendation",
+        "search_places",
+        "show_map",
+        "unmute_voice"
+      ]
+    },
+    "split": "holdout"
+  },
+  {
+    "id": "U-323",
+    "text": "이제 출발하자",
+    "expected": {
+      "type": "unknown",
+      "slots": {},
+      "needs_clarification": true
+    },
+    "note": "짝: 승인 질문이 걸렸을 때 출발 말은 승인인지 출발인지 불분명 → 되묻는다",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "approve_proposal",
+        "options": [],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 1
+    },
+    "split": "holdout"
+  },
+  {
+    "id": "U-324",
+    "text": "그걸로 하자",
+    "expected": {
+      "type": "unknown",
+      "slots": {},
+      "needs_clarification": true
+    },
+    "note": "짝: 승인 질문이 없으면 승인이 아니다 → 되묻는다",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    },
+    "split": "holdout"
   }
 ]

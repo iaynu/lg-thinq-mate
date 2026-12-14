@@ -323,3 +323,21 @@ def test_first_call_check_shows_schema_field_count_from_the_server_schema(capsys
     assert F.main(["--fake", "--cache-wait", "0"]) == 0
     out = capsys.readouterr().out
     assert "스키마 칸 수 / 예산" in out and "35 / 45" in out and "출력 토큰 중앙값" in out
+
+
+def test_select_candidate_names_are_free_text_not_structure():
+    exp = item("select_candidate", {"names": ["카페"]})
+    same = E.grade(exp, got("select_candidate", {"names": ["카페"]}))
+    assert same["slot_ok"] and same["free_ok"] is True
+    other = E.grade(exp, got("select_candidate", {"names": ["카페 봄"]}))  # 이름 글자가 달라도 구조는 맞다
+    assert other["intent_ok"] and other["slot_ok"] and other["free_ok"] is False
+    ranks = E.grade(item("select_candidate", {"ranks": [2]}), got("select_candidate", {"ranks": [3]}))
+    assert ranks["slot_ok"] is False  # 번호는 구조 칸이다
+
+
+def test_golden_context_takes_proposal_kind():
+    base = {"id": "U-901", "text": "x", "context": {"mode": "travel", "pending_question": None, "trip_active": True,
+                                                    "open_proposal_count": 1}}
+    assert golden_ctx(base).open_proposals[0].trigger == "user"
+    base["context"]["proposal_kind"] = "nearby"
+    assert golden_ctx(base).open_proposals[0].trigger == "nearby"

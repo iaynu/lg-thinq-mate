@@ -26,7 +26,7 @@ def _choices(question: Dict[str, Any]) -> List[s.QuestionChoice]:
 
 
 def golden_ctx(item: Dict[str, Any]) -> s.UnderstandContext:
-    """골든셋 항목의 context(모드, 걸린 질문, 여행 유무, 열린 변경안 수, 후보 수)로 UnderstandContext를 만든다."""
+    """골든셋 항목의 context(모드, 걸린 질문, 여행 유무, 열린 변경안 수, 후보 수, 변경안 종류 proposal_kind)로 UnderstandContext를 만든다."""
     c = item["context"]
     pending = None
     if c["pending_question"]:
@@ -37,7 +37,7 @@ def golden_ctx(item: Dict[str, Any]) -> s.UnderstandContext:
             proposal_id="gp-1" if q["kind"] == "approve_proposal" else None)
     return s.UnderstandContext(
         session_id="g", trip_id="gt" if c["trip_active"] else None, mode=c["mode"], pending_question=pending,
-        open_proposals=[s.ProposalSummary(id="gp-%d" % (i + 1), trigger="user", reason="r")
+        open_proposals=[s.ProposalSummary(id="gp-%d" % (i + 1), trigger=c.get("proposal_kind", "user"), reason="r")
                         for i in range(c["open_proposal_count"])],
         candidate_ids=["gc%d" % i for i in range(c.get("candidate_count", 0))],
         tts_active=bool(c.get("tts_active", False)))
