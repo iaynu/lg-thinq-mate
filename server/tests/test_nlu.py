@@ -208,20 +208,10 @@ def test_golden_context_fixed_items_match_by_rule():
 # 규칙이 처리하지 않는 규칙 의도의 말(항목 id: 이유). 이유가 바뀌면 이 표를 같이 고친다.
 UNCOVERED_RULE_TEXT = {
     "U-037": "정정형 발화(남는 말이 있다): 닫힌 목록 대상이 아니라 LLM 몫",
-    "U-105": "'돌봄 모드' 문구가 규칙 표에 없다(규칙 표는 '케어 모드'): 서버 쪽 확인 필요",
-    "U-106": "'일상 모드로 돌아가줘' 문구가 규칙 표에 없다: 서버 쪽 확인 필요",
-    "U-107": "'돌봄 모드 켜줘' 문구가 규칙 표에 없다: 서버 쪽 확인 필요",
-    "U-108": "'일상 모드로 전환해' 문구가 규칙 표에 없다: 서버 쪽 확인 필요",
-    "U-145": "'돌봄 모드 시작해' 문구가 규칙 표에 없다: 서버 쪽 확인 필요",
-    "U-146": "'돌봄 모드로 전환해' 문구가 규칙 표에 없다: 서버 쪽 확인 필요",
     "U-115": "answer의 자유 값('카페요'): other 질문의 값은 LLM이 뽑는다",
     "U-116": "answer의 자유 값('주차는 상관없어요'): LLM 몫",
     "U-117": "answer의 자유 값('그 근처요'): destination_choice의 값은 LLM이 뽑는다",
     "U-118": "answer의 자유 값('둘 다요'): LLM 몫",
-    "U-135": "place_confirm의 yes/no 답: 규칙은 mode_switch 답만 받는다. 닫힌 말이라 규칙으로 받을 후보(서버 쪽 확인)",
-    "U-136": "place_confirm의 yes/no 답('아니야'): 위와 같다",
-    "U-137": "rating 답('4점'): 닫힌 말이라 규칙으로 받을 후보(서버 쪽 확인)",
-    "U-138": "rating의 건너뛰기('그냥 넘어가'): 위와 같다",
 }
 
 
@@ -240,12 +230,102 @@ def test_golden_non_rule_types_are_not_rule_matched():
     handled = [
         (item["id"], item["text"], rule_result(item).type.value) for item in golden()
         if item["expected"]["type"] not in RULE_TYPES and rule_result(item) is not None
-        and rule_result(item).type.value != "unknown"
+        and rule_result(item).type.value != "unknown" and item["id"] not in TIME_RULE_IDS
     ]
     assert handled == KNOWN_NON_RULE_HANDLED
 
 
 KNOWN_NON_RULE_HANDLED = []
+
+# 시각 질문(condition_value, arrive_by·return_by)이 걸렸고 발화 전체가 시각인 골든셋 항목: 규칙이 set_condition으로 처리한다.
+TIME_RULE_IDS = {"U-125", "U-126", "U-127"}
+
+
+def test_golden_time_answers_are_handled_by_rule_with_the_expected_key():
+    done = {}
+    for item in golden():
+        pq = item["context"]["pending_question"]
+        if item["expected"]["type"] != "set_condition" or not pq or pq["kind"] != "condition_value":
+            continue
+        intent = rule_result(item)
+        if intent is not None:
+            [cond] = intent.slots["conditions"]
+            assert intent.type == s.IntentType.SET_CONDITION and cond["key"] == pq["condition_key"], item["id"]
+            done[item["id"]] = cond
+    assert set(done) == TIME_RULE_IDS
+    assert done["U-125"] == {"key": "arrive_by", "value": "3:00", "meridiem": "none"}
+    assert done["U-126"] == {"key": "arrive_by", "value": "3:30", "meridiem": "none"}
+    assert done["U-127"] == {"key": "arrive_by", "value": "9:00", "meridiem": "am"}
+
+
+# --- 시각·닫힌 말 규칙 ------------------------------------------------------------------
+
+def pq(kind, **kw):
+    return s.PendingQuestion(question_id="q", kind=kind, **kw)
+
+
+def rule(text, pending=None):
+    return understand_rules(text, ctx(pending))
+
+
+@pytest.mark.parametrize("text,key,value,meridiem", [
+    ("세 시까지", "arrive_by", "3:00", "none"), ("오후 세 시", "arrive_by", "3:00", "pm"),
+    ("열다섯 시까지요", "return_by", "15:00", "pm"), ("오전 아홉 시 반", "return_by", "9:30", "am"),
+    ("저녁 일곱 시쯤", "return_by", "7:00", "pm"),
+])
+def test_time_answer_to_condition_value_question(text, key, value, meridiem):
+    intent = rule(text, pq("condition_value", condition_key=key))
+    assert intent.type == s.IntentType.SET_CONDITION and intent.source == "rule" and intent.confidence == 1.0
+    assert intent.slots == {"conditions": [{"key": key, "value": value, "meridiem": meridiem}]}
+    s.validate_slots(intent)  # 슬롯 모양이 계약과 맞다
+
+
+def test_time_rule_needs_a_time_question_and_a_whole_sentence_time():
+    assert rule("세 시까지") is None  # 질문이 없다: 어느 시각인지 모른다
+    assert rule("세 시까지", pq("other", condition_key="arrive_by")) is None
+    assert rule("세 시까지", pq("condition_value", condition_key="place_type")) is None  # 시각 키가 아니다
+    for text in ("양평에 세 시까지 도착하고 싶어", "네 시까지 가면 돼", "카페"):
+        assert rule(text, pq("condition_value", condition_key="arrive_by")) is None
+
+
+@pytest.mark.parametrize("text", [
+    "돌봄 모드", "돌봄 모드로 바꿔줘", "돌봄 모드 켜줘", "돌봄 모드 해줘", "돌봄 모드로 전환해", "돌봄 모드 시작해",
+    "케어 모드 해줘", "케어 모드로 전환해",
+])
+def test_care_mode_synonyms(text):
+    intent = rule(text)
+    assert (intent.type, intent.slots, intent.source) == (s.IntentType.SET_MODE, {"mode": "care"}, "rule")
+
+
+@pytest.mark.parametrize("text", ["일상 모드로 돌아가줘", "일상 모드로 전환해"])
+def test_daily_mode_synonyms(text):
+    assert rule(text).slots == {"mode": "daily"}
+
+
+@pytest.mark.parametrize("text,value", [
+    ("맞아", "yes"), ("맞아요", "yes"), ("응", "yes"), ("그래", "yes"), ("그 장소야", "yes"),
+    ("아니야", "no"), ("아니요", "no"), ("아냐", "no"), ("틀려", "no"),
+])
+def test_place_confirm_answers_are_answer_not_approve(text, value):
+    intent = rule(text, pq("place_confirm", options=["yes", "no"]))
+    assert (intent.type, intent.slots) == (s.IntentType.ANSWER, {"value": value})
+
+
+@pytest.mark.parametrize("text,value", [
+    ("1점", "1"), ("한 점", "1"), ("두 점", "2"), ("3점", "3"), ("네 점", "4"), ("다섯 점", "5"), ("5점", "5"),
+    ("건너뛰어", "skip"), ("넘어가", "skip"), ("패스", "skip"), ("스킵", "skip"), ("그냥 넘어가", "skip"),
+])
+def test_rating_answers(text, value):
+    intent = rule(text, pq("rating", options=["1", "2", "3", "4", "5", "skip"]))
+    assert (intent.type, intent.slots) == (s.IntentType.ANSWER, {"value": value})
+
+
+@pytest.mark.parametrize("text", ["맞아", "아니야", "4점", "건너뛰어", "패스"])
+def test_typed_answers_do_nothing_without_their_question(text):
+    assert rule(text) is None or rule(text).type == s.IntentType.UNKNOWN
+    assert rule(text, pq("memory_scope")) is None or rule(text, pq("memory_scope")).type == s.IntentType.UNKNOWN
+    assert rule("4점", pq("place_confirm")) is None
+    assert rule("맞아", pq("rating")) is None or rule("맞아", pq("rating")).type == s.IntentType.UNKNOWN
 
 
 # --- 응답 템플릿 -------------------------------------------------------------------
