@@ -27,13 +27,13 @@ TEMPLATES = {
     "error.ambiguous_target": "어느 변경안인지 알려 주세요.",
     "error.proposal_not_open": "그 변경안은 이미 처리됐어요.",
     "error.invalid_state": "지금은 그 요청을 할 수 없어요.",
-    "ack.start_travel": "여행 모드를 시작할게요.",
+    "ack.start_travel": "여행 모드를 시작할게요. 어디로 가세요?",
     "ack.end_trip": "여행을 마칠게요.",
     "ack.depart": "다음 목적지로 출발할게요.",  # ⑧ 주행
     "ack.mode_daily": "일상 모드로 바꿀게요.",
-    "ack.mode_care": "케어 모드로 바꿀게요.",
-    "ack.mode_content": "콘텐츠 모드로 바꿀게요.",  # 1.5. 문장은 서버 ⑤에서 다듬는다
-    "ack.mode_thinq": "씽큐 모드로 바꿀게요.",
+    "ack.mode_care": "케어 모드로 바꿀게요. 안의 기능은 아직 준비 중이에요.",
+    "ack.mode_content": "콘텐츠 모드로 바꿀게요. 안의 기능은 아직 준비 중이에요.",  # 1.5. 문장은 서버 ⑤에서 다듬는다
+    "ack.mode_thinq": "ThinQ Mate 모드로 바꿀게요. 안의 기능은 아직 준비 중이에요.",
     "ask.mode_switch": "진행 중인 여행은 그대로 둘까요?",
     "ack.trip_kept": "여행은 그대로 둘게요.",
     "ack.resume_travel": "하던 여행을 이어서 할게요.",
@@ -45,8 +45,8 @@ TEMPLATES = {
     "ack.mode_care.kept": "케어 모드로 바꿀게요. 여행은 그대로 둘게요.",
     "ack.mode_content.ask": "콘텐츠 모드로 바꿀게요. 진행 중인 여행은 그대로 둘까요?",
     "ack.mode_content.kept": "콘텐츠 모드로 바꿀게요. 여행은 그대로 둘게요.",
-    "ack.mode_thinq.ask": "씽큐 모드로 바꿀게요. 진행 중인 여행은 그대로 둘까요?",
-    "ack.mode_thinq.kept": "씽큐 모드로 바꿀게요. 여행은 그대로 둘게요.",
+    "ack.mode_thinq.ask": "ThinQ Mate 모드로 바꿀게요. 진행 중인 여행은 그대로 둘까요?",
+    "ack.mode_thinq.kept": "ThinQ Mate 모드로 바꿀게요. 여행은 그대로 둘게요.",
     "ask.end_again": "끝낼지 한 번 더 여쭤볼게요. 진행 중인 여행은 그대로 둘까요?",
     "clarify.question_gone": "그 질문은 이미 지나갔어요.",
     "clarify.unsupported_answer": "그 질문에는 다른 말로 답해 주세요.",

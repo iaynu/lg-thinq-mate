@@ -10,16 +10,16 @@ _TEMPLATES: Dict[str, str] = {
     "need_trip": "먼저 여행 모드를 시작해 주세요.",
     "not_ready": "아직 그 요청은 처리할 수 없어요.",
     "sorry.retry": "죄송해요, 그사이 상황이 바뀌어서 처리하지 못했어요. 다시 말씀해 주세요.",
-    "ack.start_travel": "여행 모드를 시작할게요.",
+    "ack.start_travel": "여행 모드를 시작할게요. 어디로 가세요?",
     "ack.stop_suggestions": "추천을 멈출게요.",
     "ack.reverted": "이전 코스로 돌아갈게요.",
     "ack.more_details": "나머지도 알려 드릴게요.",
     "ack.end_trip": "여행을 마칠게요.",
     "ack.depart": "다음 목적지로 출발할게요.",  # ⑧ 주행
     "ack.mode_daily": "일상 모드로 바꿀게요.",
-    "ack.mode_care": "케어 모드로 바꿀게요.",
-    "ack.mode_content": "콘텐츠 모드로 바꿀게요.",  # 1.5. 문장은 서버 ⑤에서 다듬는다
-    "ack.mode_thinq": "씽큐 모드로 바꿀게요.",
+    "ack.mode_care": "케어 모드로 바꿀게요. 안의 기능은 아직 준비 중이에요.",
+    "ack.mode_content": "콘텐츠 모드로 바꿀게요. 안의 기능은 아직 준비 중이에요.",  # 1.5. 문장은 서버 ⑤에서 다듬는다
+    "ack.mode_thinq": "ThinQ Mate 모드로 바꿀게요. 안의 기능은 아직 준비 중이에요.",
     # 모드 확인 질문·종료 안전장치(서버 ②-B). 안내 문장에 종료 문구를 넣지 않는다. app/core.py ANNOUNCE_TEXT와 같은 문장.
     "ask.mode_switch": "진행 중인 여행은 그대로 둘까요?",
     "ack.trip_kept": "여행은 그대로 둘게요.",
@@ -32,8 +32,8 @@ _TEMPLATES: Dict[str, str] = {
     "ack.mode_care.kept": "케어 모드로 바꿀게요. 여행은 그대로 둘게요.",
     "ack.mode_content.ask": "콘텐츠 모드로 바꿀게요. 진행 중인 여행은 그대로 둘까요?",
     "ack.mode_content.kept": "콘텐츠 모드로 바꿀게요. 여행은 그대로 둘게요.",
-    "ack.mode_thinq.ask": "씽큐 모드로 바꿀게요. 진행 중인 여행은 그대로 둘까요?",
-    "ack.mode_thinq.kept": "씽큐 모드로 바꿀게요. 여행은 그대로 둘게요.",
+    "ack.mode_thinq.ask": "ThinQ Mate 모드로 바꿀게요. 진행 중인 여행은 그대로 둘까요?",
+    "ack.mode_thinq.kept": "ThinQ Mate 모드로 바꿀게요. 여행은 그대로 둘게요.",
     "ask.end_again": "끝낼지 한 번 더 여쭤볼게요. 진행 중인 여행은 그대로 둘까요?",
     "clarify.question_gone": "그 질문은 이미 지나갔어요.",
     "error.travel_only": "그건 여행 모드에서 할 수 있어요. '여행 모드'라고 말해 주세요.",
