@@ -12,7 +12,7 @@ import asyncio
 import itertools
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 import pytest
 
@@ -253,7 +253,9 @@ class Row:
     voice: Callable[[Core], None]
     refused: bool = False  # 둘 다 INVALID_STATE로 거절되고 상태가 그대로여야 한다
     # 걸린 질문까지 같아야 하는가. 끼어들기 종료는 음성만 재확인 질문을 건다(버튼에는 끼어들기가 없다).
-    same_question: bool = True
+    # 문자열이면 음성만 그 종류의 질문을 건다: 말로 여행을 시작하면 준비 질문 "어디로 가세요?"(destination)를 응답에
+    # 싣고, 버튼은 화면이 POST /ask로 같은 질문을 따로 받는다(app/prep.py).
+    same_question: Any = True
     # 후보 목록까지 같아야 하는가. 알려진 차이: 후보 목록이 있는 세계에서 음성 조건 변경은 다시 추천하고(목록 버전·
     # candidates.ready) 버튼 PATCH는 조건만 바꾼다. 원장·질문·변경안·확정 일정은 그래도 같아야 한다.
     same_list: bool = True
@@ -265,11 +267,11 @@ ROWS = [
     Row("모드 전환 travel→daily('여행 모드 꺼줘')", world_trip, button_mode("daily"), speak("여행 모드 꺼줘")),
     Row("모드 전환 care→daily", lambda: world_trip_in("care"), button_mode("daily"), speak("일상 모드로 바꿔줘")),
     Row("모드 전환 daily→care", world_nothing, button_mode("care"), speak("케어 모드")),
-    Row("모드 전환 daily→travel", world_nothing, button_mode("travel"), speak("여행 모드")),
+    Row("모드 전환 daily→travel", world_nothing, button_mode("travel"), speak("여행 모드"), same_question="destination"),
     Row("모드 전환 care→travel(여행 이어서)", lambda: world_trip_in("care"), button_mode("travel"),
         speak("여행 모드 켜줘")),
     Row("같은 모드(변화 없음)", world_nothing, button_mode("daily"), speak("일상 모드로 바꿔줘")),
-    Row("여행 시작", world_nothing, button_start_trip, speak("여행 모드")),
+    Row("여행 시작", world_nothing, button_start_trip, speak("여행 모드"), same_question="destination"),
     Row("여행 종료", world_trip, button_end_trip, speak("여행 끝내줘")),
     Row("여행 모드 밖의 승인 거절", lambda: world_trip_in("daily"), button_approve,
         speak("응", seeing_open_proposal), refused=True),
@@ -329,8 +331,9 @@ def test_button_and_voice_end_in_the_same_state(row):
     after_button, after_voice = snapshot(button_core, row.same_list), snapshot(voice_core, row.same_list)
     if not row.same_list:  # 빼고 보는 차이가 실제로 그 차이뿐인지(목록이 같아지면 same_list를 지운다)
         assert snapshot(voice_core) != snapshot(button_core)
-    if not row.same_question:
-        assert after_voice.pop("question") == "mode_switch" and after_button.pop("question") is None
+    if row.same_question is not True:
+        voice_kind = "mode_switch" if row.same_question is False else row.same_question
+        assert after_voice.pop("question") == voice_kind and after_button.pop("question") is None
     assert after_voice == after_button
 
 

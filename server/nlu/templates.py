@@ -11,6 +11,12 @@ _TEMPLATES: Dict[str, str] = {
     "not_ready": "아직 그 요청은 처리할 수 없어요.",
     "sorry.retry": "죄송해요, 그사이 상황이 바뀌어서 처리하지 못했어요. 다시 말씀해 주세요.",
     "ack.start_travel": "여행 모드를 시작할게요. 어디로 가세요?",
+    "ack.start_travel.plain": "여행 모드를 시작할게요.",
+    # 준비 질문(app/prep.py): 목적지 → 도착 시각, 목적지 없음 → 귀가 시각
+    "dest.set.ask_arrive": "{name}, 목적지로 저장했어요. 몇 시까지 도착하면 될까요?",
+    "dest.which": "{name} 중 어디로 갈까요? 장소 이름으로 말씀해 주세요.",
+    "prep.no_destination": "알겠어요. 언제까지 집에 돌아오면 될까요?",
+    "prep.no_destination.plain": "알겠어요. 목적지 없이 둘러볼게요.",
     "ack.stop_suggestions": "추천을 멈출게요.",
     "ack.reverted": "이전 코스로 돌아갈게요.",
     "ack.more_details": "나머지도 알려 드릴게요.",

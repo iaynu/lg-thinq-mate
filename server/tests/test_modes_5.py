@@ -27,7 +27,10 @@ def test_voice_and_button_give_the_same_session(mode, text, template_id):
     voice, button = new_core(), new_core()
     reply = say(voice, text)
     change(button, "s", mode)
-    assert reply.template_id == template_id and reply.pending_question is None
+    asked = reply.pending_question
+    assert reply.template_id == template_id
+    # 여행을 새로 시작하는 말만 준비 질문 "어디로 가세요?"를 건다(app/prep.py)
+    assert (asked.kind if asked else None) == ("destination" if mode == "travel" else None)
     assert snapshot(voice) == snapshot(button) and snapshot(voice)[0] == mode
 
 
