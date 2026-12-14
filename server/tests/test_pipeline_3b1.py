@@ -190,7 +190,7 @@ def test_failure_after_patch_inside_apply_leaves_neither():
         ops.set_candidates(fixed_recommend(projection.ledger), basis.condition_version)  # 옛 버전 → STALE
 
     with pytest.raises(ApiError) as failed:
-        core.commit_turn(turn_id, basis, REPLY, apply=apply)
+        core.commit_turn(turn_id, basis, REPLY, apply=apply, seen=None)
     assert failed.value.code == s.ErrorCode.STALE_VERSION
     assert state(core, trip)[:2] == (1, 1)
     assert "condition.updated" not in types(core)
@@ -223,7 +223,7 @@ def test_chain_apply_without_candidates_patches_only():
     basis = core.snapshot(trip.id)
     projection = basis.project([condition("x")], (), now=T0)
     turn_id = new_turn(core)
-    core.commit_turn(turn_id, basis, REPLY, apply=lambda ops: chain_apply(projection)(ops, Chained(error="boom")))
+    core.commit_turn(turn_id, basis, REPLY, apply=lambda ops: chain_apply(projection)(ops, Chained(error="boom")), seen=None)
     assert state(core, trip)[:2] == (2, 1)
 
 
@@ -261,7 +261,7 @@ def test_candidates_from_old_ledger_are_stale():
     turn_id = new_turn(core)
     with pytest.raises(ApiError) as failed:
         core.commit_turn(turn_id, core.snapshot(trip.id), REPLY,
-                         apply=lambda ops: ops.set_candidates(candidates, basis.condition_version))
+                         apply=lambda ops: ops.set_candidates(candidates, basis.condition_version), seen=None)
     assert failed.value.code == s.ErrorCode.STALE_VERSION
     assert state(core, trip)[:2] == (2, 1)
 
@@ -271,7 +271,7 @@ def test_candidates_with_current_version_are_saved():
     basis = core.snapshot(trip.id)
     turn_id = new_turn(core)
     response = core.commit_turn(turn_id, basis, REPLY,
-                                apply=lambda ops: ops.set_candidates(fixed_recommend(basis.ledger), 1))
+                                apply=lambda ops: ops.set_candidates(fixed_recommend(basis.ledger), 1), seen=None)
     assert response.condition_version == 1 and response.list_version == 2
 
 
@@ -297,7 +297,7 @@ def test_patch_does_not_rebuild_updated_at():
     basis = core.snapshot(trip.id)
     projection = basis.project([condition("place_type", "전시")], (), now=T0)  # 지금과 다른 시각
     turn_id = new_turn(core)
-    core.commit_turn(turn_id, basis, REPLY, apply=lambda ops: ops.patch_conditions(projection))
+    core.commit_turn(turn_id, basis, REPLY, apply=lambda ops: ops.patch_conditions(projection), seen=None)
     stored = core.get_ledger(trip.id)
     assert [c.updated_at for c in stored.conditions if c.key == "place_type"] == [T0]
     assert stored == projection.ledger
@@ -319,7 +319,7 @@ def test_race_projection_after_other_patch_is_stale():
         ops.set_candidates(candidates, projection.ledger.version)
 
     with pytest.raises(ApiError) as failed:
-        core.commit_turn(turn_id, basis, REPLY, apply=apply)
+        core.commit_turn(turn_id, basis, REPLY, apply=apply, seen=None)
     assert failed.value.code == s.ErrorCode.STALE_VERSION
     ledger = core.get_ledger(trip.id)
     assert ledger.version == 2 and [c.key for c in ledger.conditions] == ["first"]
@@ -332,9 +332,9 @@ def test_race_two_turns_same_basis_second_is_stale():
     basis = core.snapshot(trip.id)
     first, second = basis.project([condition("a")], (), now=T0), basis.project([condition("b")], (), now=T0)
     t1, t2 = new_turn(core), new_turn(core)
-    core.commit_turn(t1, basis, REPLY, apply=lambda ops: chain_apply(first)(ops, None))
+    core.commit_turn(t1, basis, REPLY, apply=lambda ops: chain_apply(first)(ops, None), seen=None)
     with pytest.raises(ApiError) as failed:
-        core.commit_turn(t2, basis, REPLY, apply=lambda ops: chain_apply(second)(ops, None))
+        core.commit_turn(t2, basis, REPLY, apply=lambda ops: chain_apply(second)(ops, None), seen=None)
     assert failed.value.code == s.ErrorCode.STALE_VERSION
     assert [c.key for c in core.get_ledger(trip.id).conditions] == ["a"]
 
@@ -346,7 +346,7 @@ def test_projection_from_older_basis_is_stale_even_with_newer_basis():
     push_condition(core, trip, "first")
     turn_id = new_turn(core)
     with pytest.raises(ApiError) as failed:
-        core.commit_turn(turn_id, core.snapshot(trip.id), REPLY, apply=lambda ops: ops.patch_conditions(old))
+        core.commit_turn(turn_id, core.snapshot(trip.id), REPLY, apply=lambda ops: ops.patch_conditions(old), seen=None)
     assert failed.value.code == s.ErrorCode.STALE_VERSION
     assert core.get_ledger(trip.id).version == 2
 
@@ -362,7 +362,7 @@ def test_second_patch_in_same_apply_is_internal_error():
         ops.patch_conditions(projection)
 
     with pytest.raises(ApiError) as failed:
-        core.commit_turn(turn_id, basis, REPLY, apply=apply)
+        core.commit_turn(turn_id, basis, REPLY, apply=apply, seen=None)
     assert failed.value.code == s.ErrorCode.INTERNAL  # 3-B2: 코드 잘못이라 STALE(재시도)이 아니라 내부 오류
     assert core.get_ledger(trip.id).version == 1
 

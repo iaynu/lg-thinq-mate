@@ -33,6 +33,7 @@ import stubs
 from app import clock
 from app.approval import DECISION_INTENTS, resolve_decision_target
 from app.core import Core, Projection, TurnContext, TurnOps, _call, call_engine, effective_change  # noqa: F401 (effective_change: 테스트가 여기서 가져온다)
+from app.core import ASK_QUESTION, KEEP_QUESTION, NO_QUESTION
 from app.errors import ApiError
 from app.fixtures import load
 from schemas import (
@@ -547,6 +548,9 @@ class _Run:
     # 가장 최근 문맥(turn_context)에서 본 질문. 응답 문장은 늘 이 문맥으로 만들므로 반영 때 그대로 넘긴다
     # (STALE 재시도는 문맥을 다시 읽으므로 새로 본 질문으로 바뀐다).
     seen_question: Any = None
+    # 마지막으로 만든 응답이 질문을 어떻게 다루는가(core.KEEP_QUESTION·ASK_QUESTION·NO_QUESTION). Plan.pending_question이
+    # KEEP이면 유지, 질문이면 묻기(같은 대상 재확인도 묻기), None이면 없음. 반영 때 그대로 넘긴다.
+    question_action: Optional[str] = None
 
     def add(self, stage: str, start: float) -> None:
         self.stage_ms[stage] = (self.stage_ms[stage] or 0) + clock.elapsed_ms(start)
@@ -725,6 +729,8 @@ class Pipeline:
         finally:
             run.add("render", t)
         question = question_for(plan.pending_question, ctx)
+        run.question_action = (NO_QUESTION if question is None
+                               else KEEP_QUESTION if plan.pending_question == KEEP else ASK_QUESTION)
         return TurnReply(template_id=template_id, values=plan.values, text=text, pending_question=question)
 
     async def _render_clarify(self, run: _Run, m2: Any, ctx: TurnContext) -> TurnReply:
@@ -740,7 +746,8 @@ class Pipeline:
         try:
             # 진행 중 여행이 없는 턴의 반영은 세션 연산(여행 시작·모드 변경)뿐이다(route가 그렇게만 만든다).
             self.core.commit_turn(run.turn_id, ctx.basis if ctx else None, reply, apply,
-                                  session_level=ctx is not None and ctx.basis is None, seen=run.seen_question)
+                                  session_level=ctx is not None and ctx.basis is None, seen=run.seen_question,
+                                  question=run.question_action)
         except ApiError as error:
             run.add("commit", t)
             if error.code == ErrorCode.TURN_CANCELLED:

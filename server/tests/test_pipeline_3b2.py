@@ -373,7 +373,7 @@ def test_stored_ledger_is_a_copy_of_the_projection():
     projection = basis.project([condition("a")], (), now=NOW)
     turn_id = new_turn(core)
     core.commit_turn(turn_id, basis, s.TurnReply(template_id="t", text="네"),
-                     apply=lambda ops: ops.patch_conditions(projection))
+                     apply=lambda ops: ops.patch_conditions(projection), seen=None)
     stored = core.store.get_trip(trip.id).ledger
     assert stored == projection.ledger and stored is not projection.ledger
     assert stored.conditions[0] is not projection.ledger.conditions[0]

@@ -65,7 +65,7 @@ def ask(core, proposal_id):
     turn_id = new_turn(core)
     question = s.PendingQuestion(question_id="ask.approve_proposal", kind="approve_proposal", proposal_id=proposal_id)
     core.commit_turn(turn_id, None, s.TurnReply(template_id="ask.approve_proposal", text="이대로 확정할까요?",
-                                                pending_question=question))
+                                                pending_question=question), seen=core.turn_context(turn_id).seen_question)
     return question
 
 

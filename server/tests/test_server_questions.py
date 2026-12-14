@@ -5,6 +5,10 @@
 (나) 상태가 바뀐 뒤 늦게 반영된 "질문 유지"가 버려져야 할 질문을 되살렸다(조건 버전 변경, 모드 일상↔여행 왕복).
 원칙: 유지면 처음 시각과 물은 때의 버전을 그대로 두고, 그사이 질문이 만료·교체·삭제됐으면 되살리지 않는다.
 새로 물을 때만 지금 값으로 찍는다. 턴은 시작할 때 본 질문(TurnContext.seen_question)을 반영 때 넘긴다.
+
+PR #29 Fable 검토 반영: 파이프라인이 유지·묻기·없음을 직접 넘긴다. 버려진 유지와 반영 뒤 죽은 질문은 응답에서
+뺀다. 턴은 자기가 본 질문만 유지하거나 지울 수 있다(못 본 질문은 새 질문으로 교체할 때만 바뀐다). seen은 필수.
+승인 질문은 (종류, 변경안)이 같으면 같은 질문이다.
 """
 
 import asyncio
@@ -15,9 +19,9 @@ import pytest
 import nlu
 import schemas as s
 from app import clock
-from app.core import PENDING_QUESTION_TTL_S
+from app.core import KEEP_QUESTION, NO_QUESTION, PENDING_QUESTION_TTL_S
 from app.errors import ApiError
-from app.pipeline import CONFIRM_COURSE, KEEP, Pipeline, Plan
+from app.pipeline import CONFIRM_COURSE, KEEP, NOT_READY as NOT_READY_TEMPLATE, Pipeline, Plan, route as default_route
 from test_pipeline_approve import ask, seen, status, world
 
 I = s.IntentType
@@ -95,7 +99,8 @@ def destination_choice(core):
     question = s.PendingQuestion(question_id="destination_choice:" + turn_id, kind="destination_choice",
                                  choices=[{"value": "kakao:1", "label": "양평역"},
                                           {"value": "kakao:2", "label": "양평시장"}])
-    core.commit_turn(turn_id, None, s.TurnReply(template_id="ask", text="어디로 갈까요?", pending_question=question))
+    core.commit_turn(turn_id, None, s.TurnReply(template_id="ask", text="어디로 갈까요?", pending_question=question),
+                     seen=core.turn_context(turn_id).seen_question)
     return question
 
 
@@ -108,7 +113,8 @@ def test_hole_a_keep_across_ttl_boundary_does_not_restart_time(at):
     question = ask(core, p.id)
     at(50)
     kept = mumble(core, hook=lambda _t: at(70))  # 문맥은 50초(유효), 반영은 70초(이미 만료)
-    assert kept.reply.pending_question == question  # 들리는 문장은 되묻기(질문 실림)
+    # 들리는 문장은 되묻기지만, 버려진 질문은 응답에서 뺀다(응답의 질문 = 서버가 기다리는 질문)
+    assert kept.question_outcome == "keep_dropped" and kept.reply.pending_question is None and question
     at(110)
     run_turn(core, "응", observed=seen(p))
     assert status(core, p) == "open"
@@ -146,7 +152,7 @@ def test_hole_b_keep_after_mode_round_trips_does_not_revive_approval():
             change_mode(core, mode)
     kept = mumble(core, hook=round_trips)
     assert core.get_session("s").mode == "travel"
-    assert kept.reply.pending_question is not None  # 문장은 유지 문장
+    assert kept.question_outcome == "keep_dropped" and kept.reply.pending_question is None
     run_turn(core, "응", observed=seen(p))
     assert status(core, p) == "open"
     assert core.store.get_trip(trip.id).trip.itinerary_version == 0
@@ -205,7 +211,8 @@ def test_outcomes_new_keep_none(at):
     turn_id = "n-%d" % next(_ids)
     core.create_turn(s.TurnCreate(id=turn_id, session_id="s", request_id="req-" + turn_id, input_mode="voice",
                                   barge_in=False))
-    core.commit_turn(turn_id, None, s.TurnReply(template_id="ack", text="네."))
+    core.commit_turn(turn_id, None, s.TurnReply(template_id="ack", text="네."),
+                     seen=core.turn_context(turn_id).seen_question)
     assert core.turn_record(turn_id).question_outcome is None
     assert core.store.get_session("s").question is None
     ask(core, p.id)
@@ -218,7 +225,7 @@ def test_same_shape_asked_by_a_turn_that_saw_nothing_is_new(at):
     ask(core, p.id)
     at(TTL + 1)
     ctx = pending(core)
-    assert ctx.seen_question is None
+    assert ctx.seen_question.question is None  # 걸려 있지만 무효
     ask(core, p.id)
     assert core.store.get_session("s").question.asked_at == clock.monotonic()
 
@@ -233,14 +240,14 @@ def _two_turns_seeing(core):
         core.create_turn(s.TurnCreate(id=turn_id, session_id="s", request_id="req-" + turn_id, input_mode="voice",
                                       barge_in=False))
         contexts.append(core.turn_context(turn_id))
-    assert contexts[0].seen_question is not None
+    assert contexts[0].seen_question.question is not None
     assert contexts[0].seen_question == contexts[1].seen_question
     return contexts
 
 
-def _commit(core, ctx, question):
+def _commit(core, ctx, question, action=None):
     core.commit_turn(ctx.turn.id, None, s.TurnReply(template_id="t", text="?", pending_question=question),
-                     seen=ctx.seen_question)
+                     seen=ctx.seen_question, question=action)
     return core.turn_record(ctx.turn.id)
 
 
@@ -251,9 +258,9 @@ def test_concurrent_both_keep_keeps_first_time(at):
     at(30)
     a, b = _two_turns_seeing(core)
     at(40)
-    assert _commit(core, b, question).question_outcome == "keep"
+    assert _commit(core, b, question, KEEP_QUESTION).question_outcome == "keep"
     at(50)
-    assert _commit(core, a, question).question_outcome == "keep"
+    assert _commit(core, a, question, KEEP_QUESTION).question_outcome == "keep"
     assert core.store.get_session("s").question.asked_at == first.asked_at
     at(TTL + 1)
     assert pending(core).dropped_question == "expired"
@@ -261,28 +268,33 @@ def test_concurrent_both_keep_keeps_first_time(at):
 
 @pytest.mark.parametrize("other", ["new_question", "no_question"])
 def test_concurrent_keep_after_replace_or_delete_is_dropped(at, other):
-    """먼저 반영된 턴이 질문을 바꾸거나 지웠으면, 늦게 반영된 "유지"는 옛 질문을 되살리지 않는다."""
+    """먼저 반영된 턴이 질문을 바꾸거나 지웠으면, 늦게 반영된 "유지"는 옛 질문을 되살리지 않는다.
+    먼저 걸린 새 질문은 늦은 턴이 본 적 없는 질문이라 지우지도 않는다."""
     core, trip, [p] = world()
     question = ask(core, p.id)
     a, b = _two_turns_seeing(core)
     replaced = s.PendingQuestion(question_id="ask.other", kind="other")
     _commit(core, b, replaced if other == "new_question" else None)
-    assert _commit(core, a, question).question_outcome == "keep_dropped"
-    assert core.store.get_session("s").question is None
+    late = _commit(core, a, question, KEEP_QUESTION)
+    assert late.question_outcome == "keep_dropped" and late.reply.pending_question is None
+    left = core.store.get_session("s").question
+    assert (left.question if left else None) == (replaced if other == "new_question" else None)
     run_turn(core, "응", observed=seen(p))
     assert status(core, p) == "open"
 
 
 def test_keep_after_same_shape_reasked_as_new_instance_is_dropped(at):
-    """그사이 만료 뒤 다른 턴이 같은 모양의 질문을 새로 물었다(새 인스턴스). 옛 인스턴스를 본 턴의 유지는 교체로 본다."""
+    """그사이 만료 뒤 다른 턴이 같은 모양의 질문을 새로 물었다(새 인스턴스). 옛 인스턴스를 본 턴의 유지는
+    버려지고(교체), 새 인스턴스는 그 턴이 본 적 없는 질문이라 그대로 남는다."""
     core, trip, [p] = world()
     question = ask(core, p.id)
     at(50)
     a, = _two_turns_seeing(core)[:1]
     at(TTL + 1)
     ask(core, p.id)  # 새 인스턴스(새 시간)
-    assert _commit(core, a, question).question_outcome == "keep_dropped"
-    assert core.store.get_session("s").question is None
+    fresh = core.store.get_session("s").question
+    assert _commit(core, a, question, KEEP_QUESTION).question_outcome == "keep_dropped"
+    assert core.store.get_session("s").question == fresh
 
 
 # --- 취소·끼어들기와 겹침 ---------------------------------------------------------------------
@@ -308,7 +320,8 @@ def _confirm_course(core, p):
     core.create_turn(s.TurnCreate(id=turn_id, session_id="s", request_id="req-" + turn_id, input_mode="voice",
                                   barge_in=False))
     question = s.PendingQuestion(question_id=CONFIRM_COURSE, kind="approve_proposal", proposal_id=p.id)
-    core.commit_turn(turn_id, None, s.TurnReply(template_id=CONFIRM_COURSE, text="?", pending_question=question))
+    core.commit_turn(turn_id, None, s.TurnReply(template_id=CONFIRM_COURSE, text="?", pending_question=question),
+                     seen=core.turn_context(turn_id).seen_question)
     return turn_id, question
 
 
@@ -320,7 +333,8 @@ def test_barge_in_reconfirm_keeps_first_time(at, second, approved):
     at(30)
     core.cancel_turn(asker, s.TurnCancel(reason="barge_in"))
     barged = run_turn(core, "응", observed=seen(p), barge_in=True)
-    assert barged.reply.pending_question == question and barged.question_outcome == "keep"
+    # 같은 대상 재확인은 "묻기"다. 본 질문이 아직 유효한 같은 질문이라 처음 시각만 이어받는다
+    assert barged.reply.pending_question == question and barged.question_outcome == "reask"
     assert status(core, p) == "open"
     at(second)
     run_turn(core, "응", observed=seen(p))
@@ -346,7 +360,8 @@ def _other_question(core):
     core.create_turn(s.TurnCreate(id=turn_id, session_id="s", request_id="req-" + turn_id, input_mode="voice",
                                   barge_in=False))
     question = s.PendingQuestion(question_id="ask.other", kind="other")  # 여행·모드에만 묶임(조건 변경과 무관)
-    core.commit_turn(turn_id, None, s.TurnReply(template_id="ask", text="?", pending_question=question))
+    core.commit_turn(turn_id, None, s.TurnReply(template_id="ask", text="?", pending_question=question),
+                     seen=core.turn_context(turn_id).seen_question)
     return question
 
 
@@ -387,7 +402,7 @@ def test_stale_retry_across_ttl_boundary_does_not_revive(at):
     _other_question(core)
     at(50)
     record = run_turn(core, "응", route=stale_route(core, trip, at, [55, 70]))
-    assert record.reply.template_id == "sorry.retry"
+    assert record.reply.template_id == "sorry.retry" and record.reply.pending_question is None
     assert record.question_outcome == "keep_dropped"
     at(75)
     assert pending(core).pending_question is None
@@ -430,3 +445,104 @@ def test_session_question_does_not_leak(at):
         assert not INTERNAL & set(_keys(event.model_dump(mode="json")))
     for metric in core.metrics.all():
         assert not INTERNAL & set(_keys(metric.model_dump(mode="json")))
+
+
+# --- PR #29 검토 반영 ---------------------------------------------------------------------------
+
+
+def test_seen_is_required():
+    """seen 기본값은 "반영 순간의 질문을 봤다"로 쳐서 구멍 (가)를 그대로 가졌다: 기본값을 두지 않는다."""
+    core, trip, [p] = world()
+    turn_id = "r-%d" % next(_ids)
+    core.create_turn(s.TurnCreate(id=turn_id, session_id="s", request_id="req-" + turn_id, input_mode="voice",
+                                  barge_in=False))
+    with pytest.raises(TypeError):
+        core.commit_turn(turn_id, None, s.TurnReply(template_id="ack", text="네."))
+
+
+def test_turn_that_saw_nothing_does_not_clear_question_set_meanwhile():
+    """질문이 걸리기 전에 시작한 턴이 질문 없음으로 반영해도, 그사이 걸린(못 본) 질문은 남는다."""
+    core, trip, [p] = world()
+    turn_id = "blind-%d" % next(_ids)
+    core.create_turn(s.TurnCreate(id=turn_id, session_id="s", request_id="req-" + turn_id, input_mode="voice",
+                                  barge_in=False))
+    ctx = core.turn_context(turn_id)
+    assert ctx.seen_question is None
+    question = ask(core, p.id)  # 그사이 다른 턴이 질문을 건다
+    core.commit_turn(turn_id, None, s.TurnReply(template_id="ack", text="네."), seen=ctx.seen_question,
+                     question=NO_QUESTION)
+    assert core.store.get_session("s").question.question == question
+    run_turn(core, "응", observed=seen(p))
+    assert status(core, p) == "approved"
+
+
+def test_turn_that_saw_dead_question_clears_it():
+    """끊긴 질문을 본(그래서 무효로 본) 다음 턴이 질문 없음으로 반영하면 그 질문은 지워진다.
+    그 뒤 끼어드는 턴이 옛 끊긴 질문을 끊긴 질문으로 다시 보지 않는다."""
+    core, trip, [p] = world()
+    turn_id, _ = _confirm_course(core, p)
+    core.cancel_turn(turn_id, s.TurnCancel(reason="barge_in"))
+    other = run_turn(core, "추천 그만")  # 끼어들기가 아닌 다음 턴: 끊긴 질문은 무효
+    assert other.reply.pending_question is None
+    assert core.store.get_session("s").question is None
+    core.cancel_turn(other.turn.id, s.TurnCancel(reason="barge_in"))
+    run_turn(core, "응", observed=seen(p), barge_in=True)
+    assert status(core, p) == "open"
+
+
+def test_reconfirm_after_seen_question_vanished_is_a_new_question(at):
+    """같은 대상 재확인("이 코스로 확정할까요?")은 묻기다. 본 질문이 반영 전에 만료됐으면 새 질문(새 시간)으로 찍힌다."""
+    core, trip, [p] = world()
+    asker, question = _confirm_course(core, p)
+    at(50)
+    core.cancel_turn(asker, s.TurnCancel(reason="barge_in"))
+    barged = run_turn(core, "응", observed=seen(p), barge_in=True, hook=lambda _t: at(70))
+    assert barged.question_outcome == "new" and barged.reply.pending_question == question
+    asked = core.store.get_session("s").question
+    assert asked.asked_by == barged.turn.id and asked.asked_at == clock.monotonic()
+    at(70 + TTL - 1)
+    run_turn(core, "응", observed=seen(p))
+    assert status(core, p) == "approved"
+
+
+def test_kept_question_made_dead_by_own_apply_is_removed_from_reply():
+    """이 턴의 반영이 조건을 바꿔 다음 턴에서 버려질 유지 질문(목적지 보기)은 응답에서 뺀다."""
+    from gate_helpers import NOW, condition
+    core, trip, _ = world()
+    destination_choice(core)
+
+    def route_(intent_, ctx):
+        return Plan(NOT_READY_TEMPLATE, pending_question=KEEP,
+                    apply=lambda ops, _c: ops.patch_conditions(ops.basis.project([condition("v")], (), now=NOW)))
+    record = run_turn(core, "음", route=route_)
+    assert record.question_outcome == "keep_dropped" and record.reply.pending_question is None
+    assert core.store.get_session("s").question is None
+
+
+def test_kept_question_still_valid_after_own_apply_stays():
+    """조건과 무관한 질문(other: 여행·모드에만 묶임)은 이 턴이 조건을 바꿔도 유지된다."""
+    from gate_helpers import NOW, condition
+    core, trip, _ = world()
+    question = _other_question(core)
+
+    def route_(intent_, ctx):
+        return Plan(NOT_READY_TEMPLATE, pending_question=KEEP,
+                    apply=lambda ops, _c: ops.patch_conditions(ops.basis.project([condition("v")], (), now=NOW)))
+    record = run_turn(core, "음", route=route_)
+    assert record.question_outcome == "keep" and record.reply.pending_question == question
+
+
+@pytest.mark.parametrize("second,approved", [(TTL - 1, True), (TTL + 1, False)])
+def test_low_confidence_first_reconfirm_does_not_gain_time(at, second, approved):
+    """"이대로 확정할까요?" 뒤 확신 낮은 "응" → "이 코스로 확정할까요?"(question_id가 다름). 같은 변경안의 승인
+    질문이라 처음 시각을 이어받는다: 60초를 더 얻지 않는다."""
+    core, trip, [p] = world()
+    ask(core, p.id)
+    at(30)
+    low = run_turn(core, "응", observed=seen(p), route=lambda i, c: default_route(
+        i.model_copy(update={"confidence": 0.5}), c))
+    assert low.reply.template_id == CONFIRM_COURSE and low.question_outcome == "reask"
+    assert status(core, p) == "open"
+    at(second)
+    run_turn(core, "응", observed=seen(p))
+    assert status(core, p) == ("approved" if approved else "open")

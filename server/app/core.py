@@ -737,9 +737,13 @@ QUESTION_RULES: Dict[str, Tuple[str, ...]] = {
 
 
 def _same_question(a: Optional[PendingQuestion], b: Optional[PendingQuestion]) -> bool:
-    """같은 질문을 다시 묻는가. question_id만으로는 부족하다(승인 질문은 변경안이 달라도 ID가 같다)."""
+    """같은 질문을 다시 묻는가. question_id만으로는 부족하다(승인 질문은 변경안이 달라도 ID가 같다).
+    승인 질문은 (종류, 변경안)이 같으면 같은 질문이다: "이대로 확정할까요?"(ask.approve_proposal)와
+    "이 코스로 확정할까요?"(ask.confirm_course)는 문장만 다르고 같은 변경안의 승인을 묻는다."""
     if a is None or b is None:
         return False
+    if a.kind == b.kind == "approve_proposal":
+        return a.proposal_id == b.proposal_id
     key = ("question_id", "kind", "proposal_id", "target_id", "condition_key")
     return all(getattr(a, k) == getattr(b, k) for k in key)
 
@@ -781,40 +785,55 @@ def _valid_question(w: "Work", asked: Optional[SessionQuestion], trip: Optional[
 
 @dataclass(frozen=True)
 class SeenQuestion:
-    """턴이 시작할 때(turn_context) 본 유효한 질문. 반영 때 응답의 질문이 이것과 같으면 "유지"다.
-    asked_by로 같은 질문 인스턴스인지 본다(같은 모양의 질문을 그사이 새로 물었으면 다른 인스턴스)."""
+    """턴이 시작할 때(turn_context) 세션에 걸려 있던 질문. 유효하지 않았으면 question은 None이다.
 
-    question: PendingQuestion
+    턴의 반영은 자기가 본 질문 인스턴스(asked_by)만 유지하거나 지울 수 있다. 못 본 질문(그사이 다른 경로가 건
+    질문)은 이 턴이 새 질문을 물어 교체할 때만 바뀐다. 아무것도 걸려 있지 않았으면 SeenQuestion 자체가 None."""
+
     asked_by: str
+    question: Optional[PendingQuestion]  # 이 턴에게 유효했던 질문(끊긴 질문 포함). 무효였으면 None
 
 
-def _seen(w: "Work", session: SessionRecord, trip: Optional[TripRecord], barge_in: bool) -> Optional[SeenQuestion]:
-    question, _, _ = _valid_question(w, session.question, trip, barge_in, session.mode_version)
-    return SeenQuestion(question, session.question.asked_by) if question is not None else None
+# 반영할 응답의 질문을 어떻게 다룰지(파이프라인이 Plan.pending_question으로 정해 넘긴다. 모양 비교로 추측하지 않는다).
+KEEP_QUESTION = "keep"  # 본 질문을 그대로 실었다(되묻기·사과·처리 불가)
+ASK_QUESTION = "ask"    # 질문을 물었다(같은 대상을 다시 묻는 재확인 포함)
+NO_QUESTION = "none"
 
 
-# commit_turn(seen=...)을 주지 않은 호출(문맥 없이 반영: 테스트·직접 호출)은 반영 순간에 유효한 질문을 본 것으로 친다.
-# 파이프라인은 늘 turn_context의 seen_question을 넘긴다.
-AT_COMMIT = object()
+def _question_after(w: "Work", record: TurnRecord, asks: Optional[PendingQuestion], action: str,
+                    seen: Optional[SeenQuestion], current: Optional[SessionQuestion], seen_still_valid: bool,
+                    mode_version: int) -> Tuple[Optional[SessionQuestion], Optional[str], bool]:
+    """(반영 뒤 세션 질문, 갈래 TurnRecord.question_outcome, 응답에서 질문을 뺄지).
 
-
-def _question_after(w: "Work", record: TurnRecord, asks: Optional[PendingQuestion], seen: Optional[SeenQuestion],
-                    still: Optional[SessionQuestion], mode_version: int
-                    ) -> Tuple[Optional[SessionQuestion], Optional[str]]:
-    """반영 뒤의 세션 질문과 그 갈래(TurnRecord.question_outcome). still은 반영 전 상태에서 seen과 같은
-    인스턴스로 아직 유효하게 걸려 있던 세션 질문(없으면 None)."""
-    if asks is None:
-        return None, None
-    if seen is not None and _same_question(asks, seen.question):
-        if still is None:
-            return None, "keep_dropped"  # 그사이 만료·교체·삭제·무효: 되살리지 않는다
-        # 유지: 처음 물은 시각·물은 때의 버전 그대로. 마지막으로 실은 턴만 이 턴으로(끊김 판정용)
-        return SessionQuestion(asks, still.asked_by, still.asked_at, record.turn.id, still.trip_id,
-                               still.list_version, still.condition_version, still.mode_version), "keep"
+    current는 지금(apply 뒤) 세션 질문, seen_still_valid는 apply 전 상태에서 current가 이 턴이 본 그 인스턴스이고
+    아직 유효했는지. 질문을 실을 때는 반영 뒤 상태로 한 번 더 유효한지 본다(이 턴의 apply가 조건·목록을 바꿨으면
+    유지한 질문은 다음 턴에서 버려진다: 그런 질문은 응답에서 뺀다)."""
+    mine = current is not None and seen is not None and current.asked_by == seen.asked_by
+    untouched = None if mine else current  # 못 본 질문은 교체할 때만 바뀐다
+    if asks is None or action == NO_QUESTION:
+        return untouched, None, asks is not None
     trip = _active_trip(w, record.turn.session_id)  # apply가 바꾼 뒤의 여행·후보·조건 버전
-    return SessionQuestion(asks, record.turn.id, record.applied_at, record.turn.id,
-                           trip.trip.id if trip else None, trip.trip.list_version if trip else None,
-                           trip.ledger.version if trip else None, mode_version), "new"
+    if action == KEEP_QUESTION:
+        if not (mine and seen_still_valid):
+            return untouched, "keep_dropped", True  # 그사이 만료·교체·삭제·무효: 되살리지 않는다
+        # 유지: 처음 물은 시각·물은 때의 버전 그대로. 마지막으로 실은 턴만 이 턴으로(끊김 판정용)
+        candidate = SessionQuestion(asks, current.asked_by, current.asked_at, record.turn.id, current.trip_id,
+                                    current.list_version, current.condition_version, current.mode_version)
+        outcome, dropped = "keep", "keep_dropped"
+    else:
+        versions = (trip.trip.id if trip else None, trip.trip.list_version if trip else None,
+                    trip.ledger.version if trip else None, mode_version)
+        if mine and seen_still_valid and _same_question(asks, current.question):
+            # 아직 유효한 같은 질문을 다시 묻는다: 처음 물은 시각만 이어받는다(되묻기가 시간을 늘리지 않는다)
+            candidate = SessionQuestion(asks, current.asked_by, current.asked_at, record.turn.id, *versions)
+            outcome = "reask"
+        else:
+            candidate = SessionQuestion(asks, record.turn.id, record.applied_at, record.turn.id, *versions)
+            outcome = "new"
+        dropped = "ask_dropped"
+    if _valid_question(w, candidate, trip, record.barge_in, mode_version)[0] is None:
+        return untouched, dropped, True  # 반영 뒤 이미 죽은 질문은 싣지 않는다
+    return candidate, outcome, False
 
 
 def _closed_reason(w: "Work", proposal_id: Optional[str]) -> Optional[str]:
@@ -855,8 +874,8 @@ class TurnContext:
     # stale, 화면에서 결정, 여행 종료)은 None. 까닭은 상태가 아니라 버전으로 판정한다.
     dropped_reason: Optional[str] = None
     mode: str = "travel"                    # 지금 세션 모드(turn_context가 잠금 안에서 읽는다)
-    # 이 턴이 시작할 때 본 유효한 질문(끊긴 질문 포함). 파이프라인이 commit_turn(seen=)에 그대로 넘긴다.
-    # 응답이 이 질문을 그대로 실으면 "유지"로 반영된다(처음 시각·물은 때의 버전 그대로).
+    # 이 턴이 시작할 때 세션에 걸려 있던 질문(유효했으면 그 질문, 아니면 question=None). 파이프라인이
+    # commit_turn(seen=)에 그대로 넘긴다. 질문이 걸려 있지 않았으면 None.
     seen_question: Optional[SeenQuestion] = None
 
     def understand_context(self) -> UnderstandContext:
@@ -1187,7 +1206,7 @@ class Core:
                 itinerary_version=trip.trip.itinerary_version if trip else 0,
                 dropped_reason=dropped_reason,
                 mode=mode,
-                seen_question=SeenQuestion(pending, session.question.asked_by) if pending is not None else None,
+                seen_question=SeenQuestion(session.question.asked_by, pending) if session.question else None,
             )
 
     def snapshot(self, trip_id: str) -> Basis:
@@ -1198,8 +1217,8 @@ class Core:
                          record.trip.itinerary_version, record.ledger)
 
     def commit_turn(self, turn_id: str, basis: Optional[Basis], reply: TurnReply,
-                    apply: Optional[Callable[[TurnOps], Any]] = None, session_level: bool = False,
-                    seen: Any = AT_COMMIT) -> Any:
+                    apply: Optional[Callable[[TurnOps], Any]] = None, session_level: bool = False, *,
+                    seen: Optional[SeenQuestion], question: Optional[str] = None) -> Any:
         """턴 결과를 반영한다. 계산은 이 호출 전에 끝낸다(잠금 밖).
 
         - 턴이 취소됐으면 apply를 실행하지 않고 TURN_CANCELLED(늦은 결과 버리기, 지표 기록).
@@ -1208,11 +1227,16 @@ class Core:
           파이프라인이 fail_turn을 부른다.
         - session_level=True면 여행 없이(basis 없이) 세션 연산(여행 시작·모드 변경)만 반영한다.
         - 상태 이벤트를 먼저, 그 턴의 turn.state(speaking)를 마지막에 보낸다.
-        - 응답의 질문을 세 갈래로 반영한다(_question_after). seen은 이 턴이 시작할 때 본 질문(TurnContext.seen_question).
-          유지: 응답의 질문이 seen과 같은 질문. 세션 질문이 아직 그 인스턴스이고 유효하면 처음 시각·물은 때의
-                버전을 그대로 두고, 그사이 만료·교체·삭제·무효가 됐으면 되살리지 않고 질문 없음으로 반영한다.
-          새 질문: 그 밖의 질문. 지금 시각과 apply 뒤의 여행·목록·조건·모드 버전으로 찍는다.
-          질문 없음: 세션 질문을 지운다.
+        - seen(필수)은 이 턴이 시작할 때 세션에 걸려 있던 질문(TurnContext.seen_question). 기본값을 두지 않는다
+          (반영 순간의 질문을 본 것으로 치면 유효 시간 경계를 걸친 턴이 질문을 되살린다).
+        - question은 응답의 질문을 어떻게 다룰지(KEEP_QUESTION·ASK_QUESTION·NO_QUESTION). 주지 않으면 응답에
+          질문이 있으면 묻기, 없으면 질문 없음. 파이프라인은 Plan.pending_question(KEEP·질문·None)으로 정해 넘긴다.
+          유지: 본 질문이 아직 그 인스턴스로 유효하면 처음 시각·물은 때의 버전을 그대로 둔다. 그사이 만료·교체·
+                삭제·무효가 됐으면 되살리지 않는다.
+          묻기: 지금 시각과 apply 뒤의 버전으로 찍는다. 아직 유효한 본 질문과 같은 질문이면 처음 시각만 이어받는다.
+          질문 없음: 본 질문이면 지운다.
+          본 적 없는 질문(그사이 다른 경로가 건 질문)은 묻기로 교체할 때만 바뀐다. 실은 질문이 반영 뒤 유효하지
+          않으면(버려진 유지, 이 턴의 apply가 무효로 만든 질문) 응답에서 질문을 빼고 반영한다(문장은 그대로).
         """
         with self.store.transaction():
             w = self._work()
@@ -1227,13 +1251,11 @@ class Core:
             # 반영 전 상태로 세션 질문을 본다: 이 턴이 본 그 질문이 아직 유효하게 걸려 있는가(유지할 수 있는가).
             session_id = record.turn.session_id
             before = w.session(session_id)
-            trip_before = _active_trip(w, session_id)
-            if seen is AT_COMMIT:
-                seen = _seen(w, before, trip_before, record.barge_in)
-            still = before.question if (
-                seen is not None and before.question is not None and before.question.asked_by == seen.asked_by
-                and _valid_question(w, before.question, trip_before, record.barge_in, before.mode_version)[0]
-                is not None) else None
+            seen_still_valid = (
+                seen is not None and seen.question is not None and before.question is not None
+                and before.question.asked_by == seen.asked_by
+                and _valid_question(w, before.question, _active_trip(w, session_id), record.barge_in,
+                                    before.mode_version)[0] is not None)
             result = None
             if apply is not None:
                 if basis is None and not session_level:
@@ -1247,12 +1269,16 @@ class Core:
             record = w.turn(turn_id)  # end_trip 같은 연산이 바꿨을 수 있다
             record.turn = record.turn.model_copy(update={"state": "speaking"})
             record.applied = True
-            record.reply = reply
             record.applied_seq = next(self._applied_seq)
             record.applied_at = clock.monotonic()
             session = w.session(session_id)  # apply가 모드를 바꿨을 수 있다
-            session.question, record.question_outcome = _question_after(
-                w, record, reply.pending_question, seen, still, session.mode_version)
+            action = question or (ASK_QUESTION if reply.pending_question is not None else NO_QUESTION)
+            session.question, record.question_outcome, strip = _question_after(
+                w, record, reply.pending_question, action, seen, session.question, seen_still_valid,
+                session.mode_version)
+            if strip:  # 응답에 실린 질문은 서버가 기다리는 질문과 같아야 한다
+                reply = reply.model_copy(update={"pending_question": None})
+            record.reply = reply
             w.put_session(session)
             w.put_turn(record)
             _publish_turn(w, record.turn, record.turn.request_id, reply=reply)

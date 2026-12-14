@@ -198,8 +198,9 @@ def turn(core, text="응", observed=None):
 
 def ask(core, proposal_id):
     question = s.PendingQuestion(question_id="ask.approve_proposal", kind="approve_proposal", proposal_id=proposal_id)
-    core.commit_turn(turn(core), None, s.TurnReply(template_id="ask.approve_proposal", text="확정할까요?",
-                                                   pending_question=question))
+    asker = turn(core)
+    core.commit_turn(asker, None, s.TurnReply(template_id="ask.approve_proposal", text="확정할까요?",
+                                              pending_question=question), seen=core.turn_context(asker).seen_question)
     return question
 
 
@@ -254,7 +255,8 @@ def test_revived_approval_question_cannot_approve_in_daily_mode():
             flipped.append(change(core, "s", "daily"))
 
     reply = say(core, "음 그러니까 그게", hook=button_switches_to_daily)
-    assert flipped and reply.pending_question == question  # 들리는 문장은 유지 문장
+    # 들리는 문장은 유지 문장이지만 버려진 질문은 응답에서 뺀다(응답의 질문 = 서버가 기다리는 질문)
+    assert flipped and reply.pending_question is None and question is not None
     kept = max((r for r in core.store.turns_for_session("s") if r.applied_seq), key=lambda r: r.applied_seq)
     assert kept.question_outcome == "keep_dropped"  # 모드가 바뀌어 되살리지 않았다
     assert core.store.get_session("s").question is None

@@ -261,6 +261,7 @@ export interface SessionState {
   /** 모드가 바뀔 때마다 1씩 오른다. 가진 것보다 낮은 mode.changed는 버린다. */
   mode_version: number;
   active_trip_id?: string | null;
+  /** 모드가 마지막으로 바뀐 시각(질문이 바뀌어도 그대로). */
   updated_at: string;
 }
 
