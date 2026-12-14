@@ -15,6 +15,7 @@ _TEMPLATES: Dict[str, str] = {
     "ack.reverted": "이전 코스로 돌아갈게요.",
     "ack.more_details": "나머지도 알려 드릴게요.",
     "ack.end_trip": "여행을 마칠게요.",
+    "ack.depart": "다음 목적지로 출발할게요.",  # ⑧ 주행
     "ack.mode_daily": "일상 모드로 바꿀게요.",
     "ack.mode_care": "케어 모드로 바꿀게요.",
     "ack.mode_content": "콘텐츠 모드로 바꿀게요.",  # 1.5. 문장은 서버 ⑤에서 다듬는다
@@ -52,6 +53,13 @@ _TEMPLATES: Dict[str, str] = {
     "ask.confirm_course.hours": "영업 시간이 맞지 않는 곳이 있어요. 그래도 이 코스로 확정할까요?",
     "ask.confirm_course.return": "귀가 시각을 넘겨요. 그래도 이 코스로 확정할까요?",
     "ask.confirm_course.violation": "조건에 맞지 않는 점이 있어요. 그래도 이 코스로 확정할까요?",
+    # 코스 초안 고치기(서버 ⑦, app/revise.py). 새 초안은 다시 확정을 묻는다. 위반이 있으면 위의 확정 질문을 쓴다.
+    "revise.reordered": "방문 순서를 바꿨어요. 이 코스로 확정할까요?",
+    "revise.added": "{name}에 들르는 코스로 바꿨어요. 이 코스로 확정할까요?",
+    "revise.no_draft": "고칠 코스 초안이 없어요. 먼저 후보 번호로 코스를 만들어 주세요.",
+    "revise.one_stop": "방문지가 한 곳이라 순서를 바꿀 수 없어요.",
+    "revise.no_via": "가는 길에 들를 만한 곳을 찾지 못했어요.",
+    "revise.failed": "코스를 고치지 못했어요. 잠시 뒤 다시 말씀해 주세요.",
     "error.ambiguous_target": "어느 변경안인지 알려 주세요.",
     "error.proposal_not_open": "그 변경안은 이미 처리됐어요.",
     "error.invalid_state": "지금은 그 요청을 할 수 없어요.",

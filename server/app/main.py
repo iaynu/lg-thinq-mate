@@ -36,7 +36,6 @@ from schemas import (
     CONTRACT_VERSION,
     AskRequest,
     AskResult,
-    ChangeProposal,
     DepartRequest,
     ProposalRevise,
     QuestionChoice,
@@ -363,13 +362,13 @@ async def ask_prep_question(trip_id: str, body: AskRequest):
 
 @app.post("/v1/proposals/{proposal_id}/revise", response_model=ProposalResult)
 async def revise_proposal(proposal_id: str, body: ProposalRevise):
-    proposal = load("proposal", ChangeProposal, trigger="user", status="open", base_version=body.base_version)
-    return ProposalResult(proposal=proposal)
+    # 코스 초안 고치기(서버 ⑦). 음성 edit_plan(app/revise.py)과 같은 core 연산이다.
+    return await core.revise(proposal_id, body, fixed_revise, fixed_via)
 
 
 @app.post("/v1/trips/{trip_id}/depart", response_model=Trip)
 async def depart(trip_id: str, body: DepartRequest):
-    return load("trip", Trip, id=trip_id, progress={"stop_index": 1, "at_stop": False})
+    return core.depart(trip_id, body)
 
 
 # --- 계산 콜백 --------------------------------------------------------------
@@ -389,6 +388,14 @@ def fixed_replan(event: Dict[str, Any], itinerary: Itinerary, snapshot: Conditio
     return stubs.load("m5").replan(event, itinerary, snapshot)
 
 
+def fixed_revise(op: str, itinerary: Itinerary, snapshot: ConditionLedger, place_id: Optional[str]) -> Dict[str, Any]:
+    return stubs.load("m5").revise_draft(op, itinerary, snapshot, place_id)
+
+
+def fixed_via(itinerary: Itinerary, snapshot: ConditionLedger) -> List[dict]:
+    return stubs.load("m5").via_options(itinerary, snapshot)
+
+
 def fixed_destination(trip_id: str, query: Optional[str], place_id: Optional[str]) -> List[dict]:
     return stubs.load("m5").resolve_destination(trip_id, query, place_id)
 
@@ -403,7 +410,7 @@ def fixed_summary(trip: Trip) -> TripSummary:
 
 @app.post("/v1/itineraries", response_model=ProposalResult)
 async def create_itinerary(body: ItineraryCreate):
-    return await core.create_itinerary(body, fixed_plan)
+    return await core.create_itinerary(body, fixed_plan, fixed_via)
 
 
 @app.post("/v1/itineraries/{itinerary_id}/approve", response_model=DecisionResult)

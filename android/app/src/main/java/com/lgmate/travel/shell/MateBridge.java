@@ -7,6 +7,7 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.OpenableColumns;
+import android.util.Log;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 
@@ -22,24 +23,28 @@ import org.json.JSONObject;
  *       → 메인 스레드로 넘겨 STT/TTS/선택기 실행
  *   기기 이벤트 → BridgeEvents 로 JSON 생성 → emit() → evaluateJavascript 로 dispatchEvent
  */
-final class MateBridge implements EventSink, SttController.SpeechStartListener {
+final class MateBridge implements EventSink, SttController.SpeechStartListener, ServerSttController.StartListener {
     static final String JS_NAME = "MateNative";
     static final int REQ_PICK_VIDEO = 4101;
+    private static final String TAG = "MateBridge";
 
     private final Activity activity;
     private final WebView webView;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final SttController stt;
+    private final ServerSttController serverStt;
     private final TtsController tts;
 
     private volatile boolean trusted;
     private String pendingPickId;
     private boolean listenAfterPermission;
+    private String sttUrlAfterPermission;  // 권한을 받은 뒤 서버 STT로 녹음할 주소(없으면 단말 STT)
 
     MateBridge(Activity activity, WebView webView) {
         this.activity = activity;
         this.webView = webView;
         this.stt = new SttController(activity, this, this);
+        this.serverStt = new ServerSttController(this, this);
         this.tts = new TtsController(activity, this);
     }
 
@@ -56,7 +61,8 @@ final class MateBridge implements EventSink, SttController.SpeechStartListener {
         main.post(() -> webView.evaluateJavascript(script, null));
     }
 
-    /** K-03: 발화 시작을 감지하면 서버를 기다리지 않고 TTS 를 먼저 멈춘 뒤(tts_stopped) speech_start 를 보낸다. */
+    /** K-03: 발화 시작을 감지하면(서버 STT는 녹음을 시작하면) 서버를 기다리지 않고 TTS 를 먼저 멈춘 뒤(tts_stopped)
+     *  speech_start 를 보낸다. */
     @Override
     public void onSpeechStart(long tSpeechStart) {
         tts.cancel();
@@ -68,15 +74,45 @@ final class MateBridge implements EventSink, SttController.SpeechStartListener {
     @JavascriptInterface
     public void startListening() {
         if (!trusted) return;
+        main.post(() -> listen(null));
+    }
+
+    /** startListening({stt_url})(계약 1.5.2). 주소가 허용되지 않으면 녹음하지 않고 error STT_FAILED. */
+    @JavascriptInterface
+    public void startListeningWith(String sttUrl) {
+        if (!trusted) return;
         main.post(() -> {
-            if (activity.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
-                    == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                stt.start();
+            if (sttUrl == null || sttUrl.isEmpty()) {
+                listen(null);
+            } else if (!allowedServerUrl(sttUrl)) {
+                Log.w(TAG, "stt_url refused (origin)");
+                emit(BridgeEvents.error("STT_FAILED", null));
             } else {
-                listenAfterPermission = true;
-                activity.requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, MainActivity.REQ_MIC);
+                listen(sttUrl);
             }
         });
+    }
+
+    private void listen(String sttUrl) {
+        if (activity.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            begin(sttUrl);
+        } else {
+            listenAfterPermission = true;
+            sttUrlAfterPermission = sttUrl;
+            activity.requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, MainActivity.REQ_MIC);
+        }
+    }
+
+    /** 서버 STT 녹음과 단말 STT는 마이크를 함께 쓰지 않는다. 하나를 켜면 다른 하나는 끈다. */
+    private void begin(String sttUrl) {
+        if (sttUrl == null) {
+            serverStt.cancel();
+            stt.start();
+        } else {
+            stt.stop();
+            serverStt.start(sttUrl);
+        }
     }
 
     @JavascriptInterface
@@ -84,7 +120,9 @@ final class MateBridge implements EventSink, SttController.SpeechStartListener {
         if (!trusted) return;
         main.post(() -> {
             listenAfterPermission = false;
+            sttUrlAfterPermission = null;
             stt.stop();
+            serverStt.stop(); // 녹음 중이면 끝내고 올린다
         });
     }
 
@@ -92,6 +130,36 @@ final class MateBridge implements EventSink, SttController.SpeechStartListener {
     public void speak(String text, String turnId) {
         if (!trusted) return;
         main.post(() -> tts.speak(text, turnId));
+    }
+
+    /** speak(text, turn_id, {speech_url})(계약 1.5.2). 허용되지 않는 주소면 내장 TTS로 읽는다. */
+    @JavascriptInterface
+    public void speakWith(String text, String turnId, String speechUrl) {
+        if (!trusted) return;
+        final String url = speechUrl != null && !speechUrl.isEmpty() && allowedServerUrl(speechUrl) ? speechUrl : null;
+        main.post(() -> tts.speak(text, turnId, url));
+    }
+
+    /**
+     * stt_url·speech_url로 받을 수 있는 주소인가. http(s)만 받는다. 릴리스 빌드는 빌드에 정한 서버 주소
+     * (BuildConfig.API_URL, -PmateApi)와 출처가 같을 때만 받는다(정하지 않았으면 모두 거절).
+     */
+    static boolean allowedServerUrl(String url) {
+        Uri u = Uri.parse(url);
+        String scheme = u.getScheme();
+        if (!("http".equals(scheme) || "https".equals(scheme)) || u.getHost() == null || u.getHost().isEmpty()) {
+            return false;
+        }
+        if (BuildConfig.DEBUG) return true;
+        return !BuildConfig.API_URL.isEmpty() && originOf(url).equals(originOf(BuildConfig.API_URL));
+    }
+
+    static String originOf(String url) {
+        Uri u = Uri.parse(url);
+        String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(java.util.Locale.ROOT);
+        String host = u.getHost() == null ? "" : u.getHost().toLowerCase(java.util.Locale.ROOT);
+        int port = u.getPort() != -1 ? u.getPort() : "https".equals(scheme) ? 443 : "http".equals(scheme) ? 80 : -1;
+        return scheme + "://" + host + ":" + port;
     }
 
     @JavascriptInterface
@@ -126,7 +194,9 @@ final class MateBridge implements EventSink, SttController.SpeechStartListener {
     void onMicPermissionResult(boolean granted) {
         if (!listenAfterPermission) return;
         listenAfterPermission = false;
-        if (granted) stt.start();
+        String sttUrl = sttUrlAfterPermission;
+        sttUrlAfterPermission = null;
+        if (granted) begin(sttUrl);
         else emit(BridgeEvents.error("MIC_DENIED", null));
     }
 
@@ -185,6 +255,7 @@ final class MateBridge implements EventSink, SttController.SpeechStartListener {
     void destroy() {
         main.removeCallbacksAndMessages(null);
         stt.stop();
+        serverStt.shutdown();
         tts.shutdown();
     }
 }

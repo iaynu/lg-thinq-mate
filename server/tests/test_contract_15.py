@@ -147,8 +147,7 @@ def test_bad_new_slot_shapes_fail(type_, slots):
 
 @pytest.mark.parametrize("intent", [
     s.Intent(type=I.UI_ACTION, slots={"action": "show_map"}, confidence=0.8, source="llm"),
-    s.Intent(type=I.EDIT_PLAN, slots={"op": "reorder"}, confidence=0.8, source="llm"),
-    s.Intent(type=I.DEPART, slots={}, confidence=0.8, source="llm"),
+    # edit_plan은 서버 ⑦에서, depart는 서버 ⑧에서 구현했다(tests/test_server_revise.py, tests/test_drive.py).
 ])
 def test_new_intents_do_not_break_the_current_pipeline(intent):
     """서버 연결 전: 새 의도가 와도 턴이 실패하지 않고 "아직 준비 중"으로 답한다(상태는 그대로)."""
@@ -400,15 +399,12 @@ def test_ask_rejects_unknown_key():
 
 
 def test_revise_and_depart_routes_fixed_response():
+    # 초안 고치기는 서버 ⑦에서 실제 연산이 됐다(모르는 변경안은 404, tests/test_server_revise.py).
     response = client.post("/v1/proposals/p-1/revise", json={"request_id": "rv", "base_version": 0, "op": "reorder"})
-    assert response.status_code == 200, response.text
-    assert s.ProposalResult.model_validate(response.json()).proposal.status == "open"
+    assert response.status_code == 404, response.text
     assert client.post("/v1/proposals/p-1/revise", json={"request_id": "rv", "base_version": 0,
                                                           "op": "swap"}).status_code == 422
-    response = client.post("/v1/trips/trip-x/depart", json={"request_id": "dp"})
-    assert response.status_code == 200, response.text
-    trip = s.Trip.model_validate(response.json())
-    assert trip.id == "trip-x" and trip.progress is not None
+    # 출발(depart)은 ⑧에서 코어에 연결됐다. 동작은 tests/test_drive.py가 본다.
 
 
 # --- 12. LLM 스키마 ------------------------------------------------------------------------------

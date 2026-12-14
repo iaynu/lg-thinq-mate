@@ -24,6 +24,7 @@
 """
 
 import asyncio
+import importlib
 import logging
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -41,6 +42,7 @@ from app.core import (
     ACK_TRIP_KEPT, ASK_MODE_SWITCH, ASK_QUESTION, KEEP_QUESTION, NO_QUESTION, RESUME_TRAVEL, QuestionGone,
     END_CONFIRM_PREFIX, LEAVE_PREFIX, leave_travel_step, mode_switch_question, resume_template,
 )
+from app.drive import DRIVE_TEMPLATE_IDS, plan as drive_plan
 from app.errors import ApiError
 from app.times import (AFTER_ASKED, ORDER, TimeIssue, already_passed, ledger_order_violation, meridiem_of, readback,
                        resolve_items, with_yo)
@@ -166,7 +168,7 @@ TEMPLATE_IDS = (CLARIFY_UNKNOWN, NEED_TRIP, NOT_READY, SORRY_RETRY, CLARIFY_REPE
                 TRAVEL_ONLY, ACK_START_TRAVEL, ACK_END_TRIP, *ACK_MODE.values(),
                 *DESTINATION_TEMPLATE_IDS, *ACK.values(), *CONDITION_TEMPLATE_IDS, ASK_MODE_SWITCH, ACK_TRIP_KEPT,
                 *RESUME_IDS, *LEAVE_ASK.values(), *LEAVE_KEPT.values(), ASK_END_AGAIN, CLARIFY_UNSUPPORTED,
-                QUESTION_GONE, *TIME_TEMPLATE_IDS)  # 파이프라인이 쓰는 모든 템플릿 ID
+                QUESTION_GONE, *TIME_TEMPLATE_IDS, *DRIVE_TEMPLATE_IDS)  # 파이프라인이 쓰는 모든 템플릿 ID
 
 # 규칙이 아닌 출처(LLM·폴백)의 의도가 고를 수 있는 되묻기 문장. 이 밖의 ID(ack.end_trip 등)는 clarify.unknown으로 바꾼다
 # (되묻기 자리에 "여행을 마칠게요" 같은 문장이 나가지 않게).
@@ -298,6 +300,8 @@ def route(intent: Intent, ctx: TurnContext) -> Plan:
         return _conditions(intent, ctx)
     if intent.type == IntentType.SELECT_CANDIDATE:
         return _course(intent, ctx)
+    if intent.type == IntentType.EDIT_PLAN:  # 코스 초안 고치기(서버 ⑦). app/revise.py가 pipeline을 가져오므로 부를 때 읽는다
+        return importlib.import_module("app.revise").edit_plan(intent, ctx)
     if intent.type == IntentType.SET_DESTINATION:
         return _destination(intent, ctx)
     if intent.type == IntentType.START_TRAVEL:
@@ -309,6 +313,8 @@ def route(intent: Intent, ctx: TurnContext) -> Plan:
             return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
     if intent.type == IntentType.END_TRIP:
         return _end(intent, ctx, lambda ops, _computed: ops.end_trip(summarize_trip))
+    if intent.type == IntentType.DEPART:
+        return drive_plan(intent, ctx)  # ⑧ 주행
     return Plan(NOT_READY, pending_question=KEEP)  # 의도별 처리는 다음 단위에서 더한다
 
 

@@ -258,7 +258,8 @@ def test_golden_non_rule_types_are_not_rule_matched():
     assert handled == KNOWN_NON_RULE_HANDLED
 
 
-KNOWN_NON_RULE_HANDLED = []
+# ⑧ 주행: "다음 목적지로 …" 말은 규칙(nlu/drive.py)이 출발로 처리한다. 골든 라벨도 depart라 같다. 나머지 depart 말("출발해줘" 등)은 LLM 몫.
+KNOWN_NON_RULE_HANDLED = [("U-263", "다음 목적지로 출발하자", "depart")]
 
 # 시각 질문(condition_value, arrive_by·return_by)이 걸렸고 발화 전체가 시각인 골든셋 항목: 규칙이 set_condition으로 처리한다.
 # U-103("여섯 시까지", return_by)은 걸린 질문이 condition_value로 고쳐져 이제 규칙이 처리한다.

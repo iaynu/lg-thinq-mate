@@ -10,7 +10,8 @@
 
 from typing import Any, Dict, Optional
 
-from nlu import rules
+from nlu import drive, rules
+from nlu.edits import edit_op
 from nlu.llm import understand_llm
 from nlu.modes import asks_daily_mode
 from nlu.normalize import variants
@@ -147,6 +148,9 @@ def understand_rules(text: str, ctx: UnderstandContext) -> Optional[Intent]:
         if n in rules.CONTROLS:
             type_, slots = rules.CONTROLS[n]
             return _rule(type_, dict(slots))
+    driving = drive.match(norms, ctx)  # ⑧ 주행: 다음 목적지로 가자·들렀다 가자·다음에 갈게
+    if driving is not None:
+        return driving
     pending = ctx.pending_question
     if pending is not None and pending.kind == "mode_switch":
         for n in norms:
@@ -170,6 +174,8 @@ def _combined_reply(text: str, ctx: UnderstandContext) -> Optional[str]:
 async def understand(text: str, ctx: UnderstandContext) -> Intent:
     if len(text) > MAX_RULE_TEXT_LEN:  # 긴 발화는 아래 규칙도 모두 건너뛴다(understand_rules와 같다)
         return await understand_llm(text, ctx)
+    if edit_op(text):  # 코스 초안 고치기(서버 ⑦, nlu/edits.py). "순서 바꿔줘"가 승인 질문의 답으로 읽히지 않게 먼저 본다
+        return _rule(IntentType.EDIT_PLAN, {"op": edit_op(text)})
     intent = understand_rules(text, ctx) or _answer(_combined_reply(text, ctx), ctx.pending_question,
                                                     ctx.open_proposals)
     if intent is not None:
