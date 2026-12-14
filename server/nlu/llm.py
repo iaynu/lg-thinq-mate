@@ -25,7 +25,10 @@ understand_llm(text, ctx)는 예외를 던지지 않는다. 켜져 있으면 늘
   structured: 구조화 출력(output_config.format json_schema). plain: 일반 JSON(format을 보내지 않고 지시문 끝에 출력 모양
   안내, max_tokens PLAIN_MAX_TOKENS, 응답 글의 첫 JSON 객체만 읽고 빠진 칸은 "말하지 않음"으로 채운다. 미리 채우기 없음).
   auto: structured로 예열하고, 예열이 문법 크기 400(grammar_too_large)이면 plain으로 바꿔 한 번 더 예열한다(끄지 않는다).
-  그 밖의 400·401·403은 지금 규칙 그대로다. 지금 방식은 시작 로그·status()·턴 지표 llm.mode에 남는다.
+  턴 중에 문법 크기 400이 나도 plain으로 바꾼다: 그 400은 연속 400에 세지 않고, 그 턴은 다시 부르지 않고 되묻는다.
+  바꾸기는 프로세스당 한 번(plain이 된 뒤의 400은 지금 규칙대로 세고 멈춘다). structured로 정해 두면 바꾸지 않는다.
+  그 밖의 400·401·403은 지금 규칙 그대로다. 지금 방식은 시작 로그·예열 끝 로그·status()에, 호출을 시작할 때의 방식은
+  턴 지표 llm.mode에 남는다.
   해석 뒤의 길(검사·확신도 표·확인 질문)은 두 방식이 같다.
 """
 
@@ -191,12 +194,13 @@ def classify_error(error: BaseException) -> str:
     return "llm_server_error"
 
 
-_GRAMMAR_WORDS = (("grammar", "too large"), ("schema", "too complex"))
+_GRAMMAR_WORDS = ("grammar", "schema", "compil")
 
 
 def grammar_too_large(error: BaseException) -> bool:
-    """구조화 출력 문법이 너무 커서 난 400인가(오류 글에 "grammar"·"too large" 또는 "schema"·"too complex").
-    인증·잔액·형식 같은 다른 400은 False. nlu.llm의 auto 전환과 scripts/llm_probe가 함께 쓴다."""
+    """구조화 출력 문법(스키마) 때문에 난 400인가: 400이면서 오류 글에 "grammar"·"schema"·"compil" 중 하나.
+    잔액·키·형식 같은 다른 400과 400이 아닌 오류는 False. nlu.llm의 auto 전환과 scripts/llm_probe가 함께 쓴다.
+    넓게 잡는다: 잘못 바꿔도 plain이 또 400이면 지금 규칙대로 세고 멈춘다."""
     if getattr(error, "status_code", None) != 400:
         return False
     texts = [getattr(error, "api_message", None), getattr(error, "message", None), str(error)]
@@ -205,7 +209,7 @@ def grammar_too_large(error: BaseException) -> bool:
     if isinstance(inner, dict):
         texts.append(inner.get("message"))
     text = " ".join(t for t in texts if isinstance(t, str)).lower()
-    return any(all(word in text for word in words) for words in _GRAMMAR_WORDS)
+    return any(word in text for word in _GRAMMAR_WORDS)
 
 
 @dataclass
@@ -218,7 +222,7 @@ class LlmState:
     budget_usd: float = DEFAULT_BUDGET_USD
     thinking_mode: str = "disabled"
     output_setting: str = "structured"  # LLM_OUTPUT_MODE(start()의 기본은 auto. install()의 기본은 예전과 같은 structured)
-    output_mode: str = "structured"     # 지금 쓰는 방식(structured | plain). auto는 예열 결과로 plain이 될 수 있다
+    output_mode: str = "structured"     # 지금 쓰는 방식(structured | plain). auto는 문법 크기 400으로 plain이 될 수 있다
     make_timeout: Callable[[float, float], Any] = lambda total, connect: total
     monotonic: Callable[[], float] = time.monotonic
     today: Callable[[], date] = lambda: datetime.now(KST).date()
@@ -247,7 +251,8 @@ def install(**values: Any) -> LlmState:
 
 
 def start(env: Optional[Dict[str, str]] = None) -> LlmState:
-    """서버가 켜질 때 한 번. 켜기 조건을 보고 AsyncAnthropic을 하나 만든다. 로그는 "LLM 꺼짐" 또는 "LLM 켜짐, 모델"
+    """서버가 켜질 때 한 번. 켜기 조건을 보고 AsyncAnthropic을 하나 만든다. 로그는 "LLM 꺼짐" 또는
+    "LLM 켜짐, 모델, 출력 설정"(설정은 LLM_OUTPUT_MODE: auto·structured·plain)
     (WARNING: 기본 로그 설정에서도 보이게). 일일 상한이 0이면 켜지 않는다(켜진 듯 보이는데 전부 llm_budget이 되지 않게)."""
     env = os.environ if env is None else env
     model = (env.get("LLM_MODEL") or "").strip() or DEFAULT_MODEL
@@ -308,8 +313,10 @@ def _unknown() -> LlmIntent:
     return LlmIntent(type=IntentType.UNKNOWN, slots={}, certainty="unsure")
 
 
-def _usage(st: LlmState, started: Optional[float], failure: Optional[str] = None, **numbers: Any) -> Dict[str, Any]:
-    usage: Dict[str, Any] = {"model": st.model, "mode": st.output_mode}
+def _usage(st: LlmState, started: Optional[float], failure: Optional[str] = None, mode: Optional[str] = None,
+           **numbers: Any) -> Dict[str, Any]:
+    """mode는 호출을 시작할 때의 출력 방식(없으면 지금 방식)."""
+    usage: Dict[str, Any] = {"model": st.model, "mode": mode or st.output_mode}
     if started is not None:
         usage["latency_ms"] = int((st.monotonic() - started) * 1000)
     if failure is not None:
@@ -318,8 +325,19 @@ def _usage(st: LlmState, started: Optional[float], failure: Optional[str] = None
     return usage
 
 
-def _failed(st: LlmState, started: Optional[float], failure: str, **numbers: Any) -> Understood:
-    return Understood(intent=_unknown(), llm=_usage(st, started, failure, **numbers))
+def _failed(st: LlmState, started: Optional[float], failure: str, mode: Optional[str] = None,
+            **numbers: Any) -> Understood:
+    return Understood(intent=_unknown(), llm=_usage(st, started, failure, mode, **numbers))
+
+
+def _switch_to_plain(st: LlmState, error: BaseException, mode: str) -> bool:
+    """auto이고 이 호출이 structured였고 문법 크기 400이면 plain으로 바꾼다(프로세스당 한 번). 바꿨으면 True."""
+    if st.output_setting != "auto" or mode != "structured" or not grammar_too_large(error):
+        return False
+    if st.output_mode == "structured":
+        st.output_mode = "plain"
+        log.warning("LLM 출력 방식을 plain으로 바꾼다(구조화 출력 문법이 너무 크다)")
+    return True
 
 
 def _spend(st: LlmState, cost: float) -> None:
@@ -404,8 +422,9 @@ async def understand_llm(text: str, ctx: UnderstandContext) -> Union[Intent, Und
     blocked = _blocked(st)
     if blocked is not None:
         return _failed(st, None, blocked)
-    plain = st.output_mode == "plain"
-    system, messages = build_prompt(text, ctx, st.output_mode)
+    mode = st.output_mode  # 호출을 시작할 때의 방식(지표 mode·해석 방식. 호출 중에 바뀌어도 이것을 쓴다)
+    plain = mode == "plain"
+    system, messages = build_prompt(text, ctx, mode)
     m2_limit = M2_LIMIT_S.get()
     timeout = sdk_timeout_s(m2_limit)
     started = st.monotonic()
@@ -421,8 +440,9 @@ async def understand_llm(text: str, ctx: UnderstandContext) -> Union[Intent, Und
         failure = classify_error(error)
         log.warning("LLM 호출 실패: %s (%s)", failure, type(error).__name__)
         _spend(st, guess)
-        _after_call(st, failure)
-        return _failed(st, started, failure, cost_usd=guess)
+        if not _switch_to_plain(st, error, mode):  # 바꾼 400은 연속 400에 세지 않는다(그 턴은 되묻는다)
+            _after_call(st, failure)
+        return _failed(st, started, failure, mode, cost_usd=guess)
     tokens, cost = _read_usage(st, response)
     _spend(st, cost)
     stop = getattr(response, "stop_reason", None)
@@ -442,7 +462,7 @@ async def understand_llm(text: str, ctx: UnderstandContext) -> Union[Intent, Und
             data = extract_json_object(body) if plain else json.loads(body)
             kind, slots, certainty = parse_llm_output(data, ctx.pending_question, dropped, lenient=plain)
             intent = LlmIntent(type=kind, slots=slots, certainty=certainty)
-        except (ValueError, LlmShapeError) as error:
+        except (ValueError, LlmShapeError, RecursionError) as error:  # RecursionError: 깊게 중첩된 출력
             if isinstance(error, LlmSlotError):
                 failure = error.reason
             else:
@@ -450,7 +470,7 @@ async def understand_llm(text: str, ctx: UnderstandContext) -> Union[Intent, Und
     _after_call(st, failure)
     if failure is not None:
         dropped = []  # 거절한 출력에서 세던 것은 버린다
-    return Understood(intent=intent, llm=_usage(st, started, failure, cost_usd=cost,
+    return Understood(intent=intent, llm=_usage(st, started, failure, mode, cost_usd=cost,
                                                 dropped_fields=len(dropped) or None, **tokens),
                       dropped=tuple(dropped))
 
@@ -500,13 +520,11 @@ async def warm_up() -> Optional[str]:
         log.warning("LLM 예열 실패: %s (%s)%s", failure, type(error).__name__, error_detail(error))
         _spend(st, guess)
         _after_call(st, failure, warm_up=True)
-        if st.output_setting == "auto" and not plain and grammar_too_large(error):
-            st.output_mode = "plain"
-            log.warning("LLM 출력 방식을 plain으로 바꾼다(구조화 출력 문법이 너무 크다)")
+        if _switch_to_plain(st, error, "plain" if plain else "structured") and st.output_mode == "plain":
             return await warm_up()
         return failure
     _spend(st, _read_usage(st, response)[1])
-    log.info("LLM 예열 끝")
+    log.info("LLM 예열 끝, 출력 %s", st.output_mode)
     return None
 
 

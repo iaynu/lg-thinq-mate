@@ -8,7 +8,8 @@
   이전 대화, 변경안 이유 글.
 - 고정 system 끝에 프롬프트 캐싱 표시를 둔다(Haiku 최소 512토큰을 넘게 쓴다). 매번 같은 글이어야 캐시가 맞는다.
 - 일반 JSON 방식(mode="plain", 구조화 출력 끔): system 끝에 출력 모양 안내(plain_output_guide)를 더한다. 안내는
-  llm_schema()의 갈래·칸과 to_llm_output의 예 3개로 만든다(스키마가 바뀌면 따라 바뀌고, 매번 같은 글이라 캐시가 맞는다).
+  llm_schema()의 갈래·칸과 예 3개(plain_example: to_llm_output에서 말하지 않은 칸을 뺀 모양)로 만든다(스키마가 바뀌면
+  따라 바뀌고, 매번 같은 글이라 캐시가 맞는다). 말하지 않은 칸은 빼도 된다고 안내한다(출력 토큰을 줄인다. 해석이 채운다).
   미리 채우기(assistant 메시지로 "{" 시작)는 쓰지 않는다(Haiku 5.5는 400).
 """
 
@@ -70,13 +71,33 @@ certainty: 분류가 분명하면 clear, 그럴듯하지만 다른 뜻일 수 �
 CACHE_CONTROL = {"type": "ephemeral"}
 OUTPUT_MODES = ("structured", "plain")
 
-# 출력 모양 안내의 예(발화, 의도, 서버 슬롯). to_llm_output으로 LLM 모양을 만든다(왕복 테스트가 있다).
+# 출력 모양 안내의 예(발화, 의도, 서버 슬롯). plain_example로 LLM 모양을 만든다(관대한 해석 왕복 테스트가 있다).
 PLAIN_EXAMPLES: Tuple[Tuple[str, IntentType, Dict[str, Any]], ...] = (
     ("이 코스로 출발해줘", IntentType.APPROVE, {}),
     ("주차되는 공원으로 추천해줘", IntentType.RECOMMEND,
      {"conditions": [{"key": "place_type", "value": "공원"}, {"key": "parking", "value": "주차 가능"}]}),
     ("첨성대랑 황리단길로 할게", IntentType.SELECT_CANDIDATE, {"names": ["첨성대", "황리단길"]}),
 )
+
+
+_SILENT = ("", [], False, LS.UNSPECIFIED)
+
+
+def _slim(values: Dict[str, Any]) -> Dict[str, Any]:
+    """말하지 않은 칸("", [], false, unspecified)을 뺀다. 조건 목록 안의 조건도."""
+    out: Dict[str, Any] = {}
+    for name, value in values.items():
+        if isinstance(value, list) and value and all(isinstance(v, dict) for v in value):
+            value = [_slim(v) for v in value]
+        if not any(value == silent and type(value) is type(silent) for silent in _SILENT):
+            out[name] = value
+    return out
+
+
+def plain_example(intent: IntentType, slots: Dict[str, Any], certainty: str = "clear") -> Dict[str, Any]:
+    """일반 JSON 방식의 예 모양: to_llm_output에서 말하지 않은 칸을 뺀 것."""
+    body = LS.to_llm_output(intent, slots, certainty)
+    return dict(body, intent=dict(body["intent"], slots=_slim(body["intent"]["slots"])))
 
 
 def _describe(node: Dict[str, Any]) -> str:
@@ -110,7 +131,8 @@ def plain_output_guide() -> str:
     lines = [
         "출력 형식: JSON 객체 하나만 쓴다. 코드 블록(```)이나 앞뒤 설명 글을 붙이지 않는다.",
         '모양: {"certainty": "clear"|"likely"|"unsure", "intent": {"type": 의도, "slots": 슬롯}}',
-        "슬롯은 의도가 속한 묶음의 칸을 모두 쓴다(말하지 않은 칸은 \"\", [], \"unspecified\", false).",
+        "슬롯은 의도가 속한 묶음의 칸 가운데 말한 칸만 쓴다. 이 형식에서는 위의 '모든 칸을 채운다'와 달리 말하지 "
+        "않은 칸은 빼도 된다(\"\", [], \"unspecified\", false로 써도 된다). 묶음에 없는 칸은 쓰지 않는다.",
     ]
     for group in LS.GROUPS:
         intents = LS.group_intents(group)
@@ -122,7 +144,7 @@ def plain_output_guide() -> str:
     lines.append("- 조건: %s" % _shape(condition))
     lines.append("예:")
     for text, intent, slots in PLAIN_EXAMPLES:
-        body = json.dumps(LS.to_llm_output(intent, slots), ensure_ascii=False)
+        body = json.dumps(plain_example(intent, slots), ensure_ascii=False)
         lines.append("발화 %s → %s" % (json.dumps(text, ensure_ascii=False), body))
     return "\n".join(lines)
 

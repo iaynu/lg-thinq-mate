@@ -37,9 +37,10 @@ LLM 모양 규칙(③″, 5갈래)
 슬롯 모델이나 FIELD_KINDS·LLM_NAMES를 바꾸는 PR은 병합 전에 scripts/llm_probe.py를 한 번 돌린다.
 
 일반 JSON 방식(plain, 구조화 출력 끔. nlu.llm의 LLM_OUTPUT_MODE): 모양은 같고, API가 모양을 강제하지 않으므로
-- extract_json_object가 응답 글에서 첫 JSON 객체만 읽는다(코드 울타리 ```json·앞뒤 설명 글은 건너뛴다).
-- parse_llm_output(lenient=True)는 빠진 칸(null 포함)을 "말하지 않음" 값으로 채운다("", [], unspecified, false.
-  certainty가 없으면 unsure). 모르는 칸은 구조화 방식과 같이 거절한다(proposal_id, 슬롯 없는 의도의 슬롯 등).
+- extract_json_object가 응답 글에서 첫 JSON 객체만 읽는다(코드 울타리 ```json·앞뒤 설명 글은 건너뛴다). 그 뒤에
+  "{"가 또 있으면(객체가 둘) 거절한다.
+- parse_llm_output(lenient=True)는 빠진 슬롯 칸(null 포함)을 "말하지 않음" 값으로 채운다("", [], unspecified, false).
+  certainty가 없거나 null이면 거절한다. 모르는 칸은 구조화 방식과 같이 거절한다(proposal_id, 슬롯 없는 의도의 슬롯 등).
   그 뒤의 검사(정해진 값 목록, 필수 칸, validate_slots)는 구조화 방식과 같다.
 """
 
@@ -436,13 +437,16 @@ _DECODER = json.JSONDecoder()
 
 def extract_json_object(text: Any) -> Any:
     """일반 JSON 방식의 응답 글 → 첫 JSON 객체(첫 "{"부터 읽은 값 하나). 앞뒤 글·코드 울타리는 버린다.
-    글이 아니거나 "{"가 없거나 그 자리에서 JSON을 읽을 수 없으면 ValueError(llm_invalid_json으로 센다)."""
+    글이 아니거나 "{"가 없거나 그 자리에서 JSON을 읽을 수 없거나, 객체 뒤에 "{"가 또 있으면(객체가 둘: 어느 것이
+    답인지 모른다) ValueError(llm_invalid_json으로 센다)."""
     if not isinstance(text, str):
         raise ValueError("no text")
     start = text.find("{")
     if start < 0:
         raise ValueError("no JSON object")
-    value, _end = _DECODER.raw_decode(text, start)
+    value, end = _DECODER.raw_decode(text, start)
+    if "{" in text[end:]:
+        raise ValueError("more than one JSON object")
     return value
 
 
@@ -468,13 +472,11 @@ def _fill(values: Any, props: Dict[str, Any]) -> Any:
 
 
 def _lenient_root(data: Any) -> Any:
-    """일반 JSON 방식의 맨 위 모양을 구조화 방식과 같게 맞춘다: certainty가 없으면 unsure, slots가 없으면 {}.
-    모르는 칸이 있으면 그대로 두어 거절되게 한다."""
+    """일반 JSON 방식의 맨 위 모양을 구조화 방식과 같게 맞춘다: slots가 없으면 {}. certainty는 채우지 않는다
+    (없거나 null이면 뒤에서 형식 오류). 모르는 칸이 있으면 그대로 두어 거절되게 한다."""
     if not isinstance(data, dict):
         return data
     out = dict(data)
-    if out.get("certainty") is None:
-        out["certainty"] = "unsure"
     body = out.get("intent")
     if isinstance(body, dict) and body.get("slots") is None:
         out["intent"] = dict(body, slots={})
@@ -495,7 +497,8 @@ def parse_llm_output(data: Any, pending: Optional[PendingQuestion] = None,
       순번이 아니면 llm_invalid_slots). 보기 없는 질문(other 등)의 자유 답과 질문이 없을 때의 답은 그대로 두고
       파이프라인이 판단한다(지나간 질문·처리 불가).
     - type·certainty·정해진 값 칸은 소문자로 바꾼 뒤 비교한다.
-    - lenient(일반 JSON 방식): 빠진 칸·null을 "말하지 않음" 값으로 채운 뒤 같은 검사를 한다(모르는 칸은 거절)."""
+    - lenient(일반 JSON 방식): 빠진 슬롯 칸·null을 "말하지 않음" 값으로 채운 뒤 같은 검사를 한다(모르는 칸,
+      빠지거나 null인 certainty는 거절)."""
     if lenient:
         data = _lenient_root(data)
     if not isinstance(data, dict) or set(data) != {"certainty", "intent"}:

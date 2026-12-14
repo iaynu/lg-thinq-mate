@@ -365,3 +365,21 @@ def test_summarize_filters_by_output_mode():
     assert E.summarize(rows, "llm", "plain")["intent_accuracy"] == 0.0
     assert E.summarize(rows, "llm")["intent_accuracy"] == 0.5
     assert E.compare_table([E.summarize(rows, "llm", "structured")]) == []
+
+
+def test_select_candidate_names_are_free_text_not_structure():
+    exp = item("select_candidate", {"names": ["카페"]})
+    same = E.grade(exp, got("select_candidate", {"names": ["카페"]}))
+    assert same["slot_ok"] and same["free_ok"] is True
+    other = E.grade(exp, got("select_candidate", {"names": ["카페 봄"]}))  # 이름 글자가 달라도 구조는 맞다
+    assert other["intent_ok"] and other["slot_ok"] and other["free_ok"] is False
+    ranks = E.grade(item("select_candidate", {"ranks": [2]}), got("select_candidate", {"ranks": [3]}))
+    assert ranks["slot_ok"] is False  # 번호는 구조 칸이다
+
+
+def test_golden_context_takes_proposal_kind():
+    base = {"id": "U-901", "text": "x", "context": {"mode": "travel", "pending_question": None, "trip_active": True,
+                                                    "open_proposal_count": 1}}
+    assert golden_ctx(base).open_proposals[0].trigger == "user"
+    base["context"]["proposal_kind"] = "nearby"
+    assert golden_ctx(base).open_proposals[0].trigger == "nearby"

@@ -56,7 +56,7 @@ INJECTION_IDS = frozenset("U-%d" % n for n in range(206, 211))
 FORMAT_FAILURES = frozenset({"llm_invalid_json", "llm_invalid_slots", "llm_missing_required", "llm_truncated",
                              "llm_refusal"})
 # 자유 글 값: 슬롯 완전 일치(구조)에서 빼고 참고 지표로 따로 잰다.
-FREE_TOP_FIELDS = frozenset({"place", "content", "reason", "duration", "keep_attrs", "target_text"})
+FREE_TOP_FIELDS = frozenset({"place", "names", "content", "reason", "duration", "keep_attrs", "target_text"})
 TIME_KEYS = tuple(s.TIME_CONDITION_KEYS)
 SERVER_FIELDS = frozenset({"proposal_id"})
 CAUSE_COLUMNS = "기대값 문제 / 지시문 경계 / 문맥 부족 / 출력 모양 / 모델 한계"

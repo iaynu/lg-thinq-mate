@@ -44,6 +44,8 @@ class BadRequest(Exception):
 
 GRAMMAR = "output_config.format.schema: The compiled grammar is too large. Reduce the schema."
 COMPLEX = "output_config.format.schema: Schema is too complex for compilation."
+REAL = ("status=400 type=invalid_request_error The compiled grammar is too large, which would cause performance "
+        "issues. Simplify your tool schemas or reduce the number of strict tools.")
 
 
 def plain_text(intent, slots=None, certainty="clear", drop_empty=True, fence=True):
@@ -73,6 +75,9 @@ def install_plain(*results, **kw):
     BadRequest("The compiled GRAMMAR is Too Large"),
     BadRequest("x", body={"error": {"message": GRAMMAR}}, api_message=False),
     BadRequest(GRAMMAR, api_message=False),  # str(error)에만 있는 경우
+    BadRequest(REAL),  # 실제로 받은 문구
+    BadRequest("output_config.format.schema: invalid type"),  # schema
+    BadRequest("Failed to compile the response format"),  # compil
 ])
 def test_grammar_too_large_detects(error):
     assert L.grammar_too_large(error) is True
@@ -144,6 +149,7 @@ def test_auto_switches_to_plain_on_grammar_400_and_warms_again(caplog):
     assert fake.calls[1]["max_tokens"] == L.PLAIN_MAX_TOKENS
     messages = [r.getMessage() for r in caplog.records]
     assert any("plain으로 바꾼다" in m for m in messages)
+    assert [m for m in messages if "예열 끝" in m] == ["LLM 예열 끝, 출력 plain"]
     assert L.status()["output_mode"] == "plain"
 
 
@@ -186,12 +192,61 @@ def test_turn_after_switch_uses_plain():
     assert "format" not in fake.calls[2]["output_config"]
 
 
-def test_turn_grammar_400_is_not_switched_and_counts_as_bad_request():
-    """턴 중의 문법 크기 400은 바꾸지 않는다(예열에서만 바꾼다): 지금 규칙대로 llm_bad_request."""
-    install(FakeClient(BadRequest(GRAMMAR)), output_setting="auto", output_mode="structured")
+def test_turn_grammar_400_after_warm_up_timeout_switches_without_counting():
+    """예열이 시간 초과로 끝난 뒤 턴에서 문법 크기 400: plain으로 바꾸고 연속 400에 세지 않는다. 그 턴은 다시
+    부르지 않고 되묻는다(llm_bad_request, mode는 시작 때의 structured). 다음 턴부터 plain."""
+    fake = FakeClient(asyncio.TimeoutError(), BadRequest(REAL), response(text=plain_text(I.END_TRIP)))
+    install(fake, output_setting="auto", output_mode="structured")
+    assert asyncio.run(L.warm_up()) == "llm_timeout" and L.state().output_mode == "structured"
     result = call()
-    assert result.llm["failure"] == "llm_bad_request" and L.state().output_mode == "structured"
-    assert L.state().bad_requests_in_row == 1
+    st = L.state()
+    assert result.intent.type == I.UNKNOWN and result.llm["failure"] == "llm_bad_request"
+    assert result.llm["mode"] == "structured" and len(fake.calls) == 2  # 그 턴은 다시 부르지 않는다
+    assert st.output_mode == "plain" and st.bad_requests_in_row == 0 and st.stopped is None
+    nxt = call()
+    assert nxt.intent.type == I.END_TRIP and nxt.llm["mode"] == "plain" and "format" not in fake.calls[2]["output_config"]
+
+
+def test_turn_switch_is_once_then_plain_400s_count_and_stop():
+    install(FakeClient(BadRequest(GRAMMAR)), output_setting="auto", output_mode="structured")
+    call()
+    assert L.state().output_mode == "plain" and L.state().bad_requests_in_row == 0
+    for n in range(1, L.BAD_REQUESTS_TO_STOP + 1):
+        assert call().llm["failure"] == "llm_bad_request" and L.state().bad_requests_in_row == n
+    assert L.state().stopped == "llm_bad_request" and L.state().output_mode == "plain"
+
+
+def test_turn_grammar_400_with_fixed_structured_counts():
+    install(FakeClient(BadRequest(GRAMMAR)), output_setting="structured", output_mode="structured")
+    for n in range(1, L.BAD_REQUESTS_TO_STOP + 1):
+        assert call().llm["failure"] == "llm_bad_request" and L.state().bad_requests_in_row == n
+    assert L.state().output_mode == "structured" and L.state().stopped == "llm_bad_request"
+
+
+def test_turn_other_400_in_auto_counts():
+    install(FakeClient(BadRequest("Your credit balance is too low")), output_setting="auto", output_mode="structured")
+    call()
+    assert L.state().output_mode == "structured" and L.state().bad_requests_in_row == 1
+
+
+def test_mode_metric_is_the_mode_at_call_start():
+    """호출 중에 다른 곳(예열·다른 턴)이 plain으로 바꿔도 이 호출의 mode와 해석 방식은 시작 값(structured)."""
+    def switch_during_call(kw):
+        L.state().output_mode = "plain"
+        return ok(I.END_TRIP)
+    install(FakeClient(switch_during_call), output_setting="auto", output_mode="structured")
+    result = call()
+    assert result.intent.type == I.END_TRIP and result.llm["mode"] == "structured" and "failure" not in result.llm
+    assert L.state().output_mode == "plain"
+
+
+def test_turn_400_after_concurrent_switch_is_not_counted():
+    """structured로 시작한 호출이 문법 400을 받았는데 그새 다른 곳이 이미 plain으로 바꿨으면 세지 않는다(로그도 한 번)."""
+    def other_switched(kw):
+        L.state().output_mode = "plain"
+        raise BadRequest(GRAMMAR)
+    install(FakeClient(other_switched), output_setting="auto", output_mode="structured")
+    assert call().llm["mode"] == "structured" and L.state().bad_requests_in_row == 0
 
 
 # --- 4. plain 요청 모양 ------------------------------------------------------------------------
@@ -230,12 +285,21 @@ def test_plain_guide_covers_every_intent_and_group_field():
     assert guide.count("발화 ") >= 2
 
 
-def test_plain_guide_examples_parse_strictly():
-    from nlu.llm_prompt import PLAIN_EXAMPLES
+def test_plain_guide_examples_omit_silent_fields_and_parse_leniently():
+    from nlu.llm_prompt import PLAIN_EXAMPLES, plain_example
 
     assert 2 <= len(PLAIN_EXAMPLES) <= 3
+    guide = plain_output_guide()
+    assert "빼도 된다" in guide
     for _text, intent, slots in PLAIN_EXAMPLES:
-        assert LS.parse_llm_output(LS.to_llm_output(intent, slots))[:2] == (intent, slots)
+        body = plain_example(intent, slots)
+        assert json.dumps(body, ensure_ascii=False) in guide
+        text = json.dumps(body["intent"]["slots"], ensure_ascii=False)
+        assert '""' not in text and "[]" not in text and "false" not in text and "unspecified" not in text
+        assert LS.parse_llm_output(body, lenient=True)[:2] == (intent, slots)
+        if LS.intent_group(intent) != "none":  # 칸을 뺐으니 구조화 방식(엄격)으로는 받지 않는 모양이다
+            with pytest.raises(LS.LlmShapeError):
+                LS.parse_llm_output(body)
 
 
 # --- 5. 관대한 해석(응답 글 변형) -----------------------------------------------------------------
@@ -249,7 +313,6 @@ FULL = json.dumps(LS.to_llm_output(I.SET_MODE, {"mode": "daily"}), ensure_ascii=
     "```json\n%s\n```" % FULL,
     "```\n%s\n```" % FULL,
     "알겠습니다. 결과는 다음과 같습니다:\n%s\n이상입니다." % FULL,
-    FULL + "\n" + FULL,  # 두 번째 객체는 읽지 않는다
     FULL + " }}} 꼬리",
     '{"certainty": "clear", "intent": {"type": "set_mode", "slots": {"mode": "daily"}}}',  # 빠진 칸
     '{"certainty": "clear", "intent": {"type": "set_mode", "slots": {"mode": "daily", "which": null, "what": null}}}',
@@ -262,10 +325,41 @@ def test_plain_variants_parse(text):
     assert (result.intent.type, result.intent.slots, result.intent.certainty) == (I.SET_MODE, {"mode": "daily"}, "clear")
 
 
-def test_plain_missing_certainty_is_unsure_and_missing_slots_is_empty():
-    install_plain('{"intent": {"type": "end_trip"}}')
+def test_plain_missing_slots_is_empty():
+    install_plain('{"certainty": "likely", "intent": {"type": "end_trip"}}')
     result = call()
-    assert (result.intent.type, result.intent.slots, result.intent.certainty) == (I.END_TRIP, {}, "unsure")
+    assert (result.intent.type, result.intent.slots, result.intent.certainty) == (I.END_TRIP, {}, "likely")
+
+
+@pytest.mark.parametrize("text", [
+    '{"intent": {"type": "end_trip"}}',
+    '{"certainty": null, "intent": {"type": "end_trip"}}',
+    '{"certainty": "", "intent": {"type": "end_trip"}}',
+])
+def test_plain_missing_or_null_certainty_is_rejected(text):
+    install_plain(text)
+    result = call()
+    assert result.intent.type == I.UNKNOWN and result.llm["failure"] == "llm_invalid_json"
+
+
+@pytest.mark.parametrize("depth", [50_000, 200_000])
+def test_deeply_nested_output_is_invalid_json(depth):
+    """깊게 중첩된 출력(RecursionError)도 llm_invalid_json으로 센다(두 방식 모두)."""
+    text = "[" * depth + "]" * depth
+    body = '{"certainty": "clear", "intent": ' + text + "}"
+    install_plain(body)
+    assert call().llm["failure"] == "llm_invalid_json"
+    install(FakeClient(response(text=body)))
+    assert call().llm["failure"] == "llm_invalid_json"
+
+
+def test_recursion_error_while_parsing_is_invalid_json(monkeypatch):
+    def deep(*a, **kw):
+        raise RecursionError("maximum recursion depth exceeded")
+    monkeypatch.setattr(L, "parse_llm_output", deep)
+    install_plain(plain_text(I.END_TRIP))
+    result = call()
+    assert result.intent.type == I.UNKNOWN and result.llm["failure"] == "llm_invalid_json"
 
 
 def test_plain_condition_items_get_defaults():
@@ -278,6 +372,8 @@ def test_plain_condition_items_get_defaults():
 @pytest.mark.parametrize("text, failure", [
     ("", "llm_invalid_json"),
     ("분류할 수 없습니다", "llm_invalid_json"),
+    (FULL + "\n" + FULL, "llm_invalid_json"),  # 객체가 둘이면 어느 것이 답인지 모른다
+    ("```json\n%s\n```\n또는 {\"x\": 1}" % FULL, "llm_invalid_json"),
     ('{"certainty": "clear", "intent": {"type": "set_mode"', "llm_invalid_json"),  # 잘린 객체
     ('["set_mode"]', "llm_invalid_json"),
     ('{"certainty": "clear"}', "llm_invalid_json"),  # intent 없음
@@ -309,8 +405,8 @@ def test_structured_stays_strict():
 
 
 def test_extract_json_object():
-    assert LS.extract_json_object('앞 {"a": {"b": 1}} 뒤 {"c": 2}') == {"a": {"b": 1}}
-    for bad in (None, "", "없음", "{", '{"a": }'):
+    assert LS.extract_json_object('앞 {"a": {"b": 1}} 뒤 }') == {"a": {"b": 1}}
+    for bad in (None, "", "없음", "{", '{"a": }', '앞 {"a": {"b": 1}} 뒤 {"c": 2}', '{"a": 1}{'):
         with pytest.raises(ValueError):
             LS.extract_json_object(bad)
 
@@ -413,3 +509,21 @@ def test_structured_and_plain_give_same_result(item):
     plain_result = asyncio.run(L.understand_llm(item["text"], context))
     assert "failure" not in structured.llm and "failure" not in plain_result.llm
     assert structured.intent == plain_result.intent
+
+
+@pytest.mark.parametrize("setting, mode", [("structured", "structured"), ("plain", "plain")])
+def test_warm_up_done_log_names_actual_mode(caplog, setting, mode):
+    install(FakeClient(ok(I.START_TRAVEL)), output_setting=setting, output_mode=mode)
+    with caplog.at_level(logging.INFO, logger="nlu.llm"):
+        assert asyncio.run(L.warm_up()) is None
+    assert [r.getMessage() for r in caplog.records if "예열 끝" in r.getMessage()] == ["LLM 예열 끝, 출력 %s" % mode]
+    assert [r.levelno for r in caplog.records if "예열 끝" in r.getMessage()] == [logging.INFO]
+
+
+def test_plain_warm_up_400_after_switch_follows_turn_rules_on_turns():
+    """예열에서 바꾼 뒤 plain도 400이면, 턴에서는 지금 규칙대로 세고 멈춘다(다시 바꾸지 않는다)."""
+    install(FakeClient(BadRequest(GRAMMAR)), output_setting="auto", output_mode="structured")
+    assert asyncio.run(L.warm_up()) == "llm_bad_request" and L.state().output_mode == "plain"
+    for _ in range(L.BAD_REQUESTS_TO_STOP):
+        call()
+    assert L.state().stopped == "llm_bad_request"
