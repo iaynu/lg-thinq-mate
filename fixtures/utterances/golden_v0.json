@@ -412,13 +412,13 @@
         "conditions": [
           {
             "key": "hours",
-            "value": "22:00"
+            "value": "밤 10시"
           }
         ]
       },
       "needs_clarification": false
     },
-    "note": "hours 예시. '밤 10시까지'를 HH:MM(22:00)으로 씀",
+    "note": "hours 예시. 말한 표현 그대로 '밤 10시'를 값으로 씀(시각 변환 안 함, meridiem 없음)",
     "context": {
       "mode": "travel",
       "pending_question": null,
@@ -4568,8 +4568,7 @@
           },
           {
             "key": "hours",
-            "value": "22:00",
-            "meridiem": "pm"
+            "value": "밤 10시"
           }
         ]
       },
