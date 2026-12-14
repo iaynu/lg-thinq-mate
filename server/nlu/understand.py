@@ -10,7 +10,7 @@
 
 from typing import Any, Dict, Optional
 
-from nlu import drive, rules
+from nlu import drive, rules, screen_actions
 from nlu.edits import edit_op
 from nlu.llm import understand_llm
 from nlu.modes import asks_daily_mode
@@ -148,6 +148,9 @@ def understand_rules(text: str, ctx: UnderstandContext) -> Optional[Intent]:
         if n in rules.CONTROLS:
             type_, slots = rules.CONTROLS[n]
             return _rule(type_, dict(slots))
+    screen = screen_actions.match(text, norms)  # ⑥ 화면 동작(닫힌 문구)
+    if screen is not None:
+        return _rule(IntentType.UI_ACTION, screen[1])
     driving = drive.match(norms, ctx)  # ⑧ 주행: 다음 목적지로 가자·들렀다 가자·다음에 갈게
     if driving is not None:
         return driving

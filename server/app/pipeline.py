@@ -43,6 +43,7 @@ from app.core import (
     END_CONFIRM_PREFIX, LEAVE_PREFIX, leave_travel_step, mode_switch_question, resume_template,
 )
 from app.drive import DRIVE_TEMPLATE_IDS, plan as drive_plan
+from app.screen import SCREEN_TEMPLATE_IDS, plan as screen_plan
 from app.errors import ApiError
 from app.times import (AFTER_ASKED, ORDER, TimeIssue, already_passed, ledger_order_violation, meridiem_of, readback,
                        resolve_items, with_yo)
@@ -168,7 +169,7 @@ TEMPLATE_IDS = (CLARIFY_UNKNOWN, NEED_TRIP, NOT_READY, SORRY_RETRY, CLARIFY_REPE
                 TRAVEL_ONLY, ACK_START_TRAVEL, ACK_END_TRIP, *ACK_MODE.values(),
                 *DESTINATION_TEMPLATE_IDS, *ACK.values(), *CONDITION_TEMPLATE_IDS, ASK_MODE_SWITCH, ACK_TRIP_KEPT,
                 *RESUME_IDS, *LEAVE_ASK.values(), *LEAVE_KEPT.values(), ASK_END_AGAIN, CLARIFY_UNSUPPORTED,
-                QUESTION_GONE, *TIME_TEMPLATE_IDS, *DRIVE_TEMPLATE_IDS)  # 파이프라인이 쓰는 모든 템플릿 ID
+                QUESTION_GONE, *TIME_TEMPLATE_IDS, *DRIVE_TEMPLATE_IDS, *SCREEN_TEMPLATE_IDS)  # 파이프라인이 쓰는 모든 템플릿 ID
 
 # 규칙이 아닌 출처(LLM·폴백)의 의도가 고를 수 있는 되묻기 문장. 이 밖의 ID(ack.end_trip 등)는 clarify.unknown으로 바꾼다
 # (되묻기 자리에 "여행을 마칠게요" 같은 문장이 나가지 않게).
@@ -226,6 +227,7 @@ class Plan:
     apply: Optional[Callable[[TurnOps, Any], Any]] = None    # ⑥ commit_turn 안에서 (ops, 계산 결과)로 실행
     # ④ 뒤에 계산 결과로 최종 Plan(문장·질문·apply)을 정한다. 문장이 계산 결과에 달린 경로(추천)만 쓴다.
     respond: Optional[Callable[[Any], "Plan"]] = None
+    ui_action: Optional[Any] = None  # ⑥ 화면이 실행할 화면 동작(UiActionSlots). 응답 TurnReply.ui_action으로 간다
 
     def __post_init__(self) -> None:
         asks = self.pending_question
@@ -281,6 +283,8 @@ def route(intent: Intent, ctx: TurnContext) -> Plan:
         return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
     if intent.type == IntentType.ANSWER:
         return _answer(intent, ctx)
+    if intent.type == IntentType.UI_ACTION:  # ⑥ 화면 동작: 서버 상태는 그대로, 화면에만 넘긴다(모드·여행과 무관)
+        return screen_plan(intent, ctx, KEEP, CLARIFY_UNKNOWN, min_confidence(intent.type))
     if ctx.mode != "travel" and not _allowed_outside_travel(intent):
         # 여행 모드 밖: 조건 변경·추천·코스·변경안 결정(승인·거절·보류)·되돌리기는 하지 않는다(core 연산도 같은 규칙).
         return Plan(TRAVEL_ONLY, pending_question=None, outcome="refused", spoken_error=ErrorCode.INVALID_STATE.value)
@@ -1197,7 +1201,8 @@ class Pipeline:
         question = question_for(plan.pending_question, ctx)
         run.question_action = (NO_QUESTION if question is None
                                else KEEP_QUESTION if plan.pending_question == KEEP else ASK_QUESTION)
-        return TurnReply(template_id=template_id, values=plan.values, text=text, pending_question=question)
+        return TurnReply(template_id=template_id, values=plan.values, text=text, pending_question=question,
+                         ui_action=plan.ui_action)
 
     async def _render_clarify(self, run: _Run, m2: Any, ctx: TurnContext) -> TurnReply:
         """폴백 되묻기 문장(직전 질문 유지). 이것마저 실패하면 예외가 올라가 failed로 끝난다."""
