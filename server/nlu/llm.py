@@ -6,14 +6,21 @@ understand_llm(text, ctx)는 예외를 던지지 않는다. 켜져 있으면 늘
 - 켜기: LLM_ENABLED가 참이고 ANTHROPIC_API_KEY가 비어 있지 않을 때만(빈 문자열은 키 없음). 아니면 llm_disabled로
   규칙만 동작한다. 서버가 켜질 때 start()가 AsyncAnthropic을 하나 만들어 재사용한다. 키는 SDK가 환경 변수에서 직접
   읽는다(이 코드는 키 값을 변수에 담거나 로그·응답·지표에 싣지 않는다).
-- 호출: with_options(timeout, max_retries=0), model=LLM_MODEL, max_tokens 300, output_config(effort low, json_schema).
+- 호출: with_options(timeout, max_retries=0), model=LLM_MODEL, max_tokens 600, output_config(effort low, json_schema).
   temperature 같은 값은 넣지 않는다. stop_reason이 refusal·max_tokens면 실패. type=="text" 블록에서 읽는다.
-- 제한 시간: sdk_timeout_s()가 서버 M2 제한보다 조금 짧게 정한다(연결 0.5초). 서버 M2 제한이 마지막 안전망이다.
-- 재시도 0번. 연속 5번 실패하거나 429면 30초 동안 부르지 않고 바로 되묻는다(llm_paused). 401·403이면 이후 호출을
-  멈추고 로그 한 줄(llm_auth).
-- 일일 상한 LLM_DAILY_BUDGET_USD(기본 2달러): 호출마다 사용량으로 비용을 추정해 더한다(실패·끊긴 호출은 입력 토큰
-  추정값으로). 넘으면 그날은 부르지 않는다(llm_budget). 누적 50·80달러에 경고 로그.
-- 발화 원문은 로그에 남기지 않는다(예외는 종류 이름만).
+- thinking: 생략하면 생각하기가 켜지는 모델(Haiku 5.5)에는 thinking={"type": "disabled"}를 보낸다(생각 토큰이
+  max_tokens를 먹어 잘리지 않게). 끄면 400인 모델(Sonnet 5.5)에는 보내지 않는다(THINKING_DISABLE 표).
+  LLM_THINKING=default면 어느 모델에도 보내지 않는다(평가에서 "끔"과 "생략"을 둘 다 잰다).
+- 제한 시간: sdk_timeout_s()가 서버 M2 제한보다 조금 짧게 정한다(연결 0.5초). SDK 제한은 읽기 사이의 멈춤만 재므로
+  본문이 느리게 계속 오면 끊기지 않는다: 호출 전체를 call_timeout_s()로 한 번 더 끊는다(llm_timeout).
+  서버 M2 제한이 마지막 안전망이다.
+- 재시도 0번. 연속 5번 실패하거나 429면 30초 동안 부르지 않고 바로 되묻는다(llm_paused). 401·403이거나
+  llm_bad_request가 연속 3번이면 이후 호출을 멈추고 로그 한 줄(llm_auth·llm_bad_request).
+- 일일 상한 LLM_DAILY_BUDGET_USD(기본 2달러, 0이면 켜지 않는다): 호출마다 사용량으로 비용을 추정해 더한다(실패·끊긴
+  호출은 입력 글자 수로 추정). 넘으면 그날은 부르지 않는다(llm_budget). 누적 50·80달러에 경고 로그.
+- 예열: 서버가 켜지면 뒤에서 한 번 부른다(warm_up. 시작을 막지 않고, 연속 실패에 세지 않고, 비용은 센다).
+- 발화 원문은 로그에 남기지 않는다(예외는 종류 이름만). anthropic·httpx·httpcore 로거는 WARNING 이상으로 묶는다
+  (SDK 디버그 로그에 요청 본문이 실린다. ANTHROPIC_LOG는 쓰지 않는다).
 """
 
 import asyncio
@@ -34,8 +41,17 @@ from schemas import Intent, IntentType, UnderstandContext
 log = logging.getLogger("nlu.llm")
 
 DEFAULT_MODEL = "claude-haiku-5-5"
-MAX_TOKENS = 300
+MAX_TOKENS = 600
 EFFORT = "low"
+# thinking {"type": "disabled"}를 보낼 수 있는 모델(True)과 보내면 400인 모델(False). 접두사로 맞춘다(날짜 붙은 ID).
+# 표에 없는 모델에는 보내지 않는다(400을 피한다).
+THINKING_DISABLE = {"claude-haiku-5-5": True, "claude-sonnet-5-5": False}
+THINKING_MODES = ("disabled", "default")
+CALL_MARGIN_S = 0.2        # 호출 전체 제한 = SDK 제한 + 이만큼(서버 M2 제한보다는 짧게)
+CALL_BEFORE_M2_S = 0.05
+WARMUP_TIMEOUT_S = 60.0
+WARMUP_CONNECT_S = 10.0
+BAD_REQUESTS_TO_STOP = 3
 SDK_TIMEOUT_S = 1.5        # SDK 한 번의 제한 시간(서버 M2 제한 2초보다 짧게)
 SDK_CONNECT_S = 0.5        # 연결 제한
 SDK_MARGIN_S = 0.1         # 서버 M2 제한보다 이만큼 먼저 끝낸다
@@ -50,6 +66,7 @@ _FALLBACK_PRICE = (2.00, 10.00)
 KST = timezone(timedelta(hours=9))
 # 연속 실패로 세는 실패(호출 자체가 안 된 것). 형식·슬롯 문제는 세지 않는다(모델이 답은 했다).
 _CALL_FAILURES = {"llm_timeout", "llm_rate_limited", "llm_overloaded", "llm_server_error", "llm_connection"}
+_SDK_LOGGERS = ("anthropic", "httpx", "httpcore")
 
 
 def _truthy(value: Optional[str]) -> bool:
@@ -64,16 +81,44 @@ def sdk_timeout_s(m2_limit_s: Optional[float]) -> float:
     return max(SDK_MIN_S, min(SDK_TIMEOUT_S, m2_limit_s - SDK_MARGIN_S))
 
 
+def call_timeout_s(m2_limit_s: Optional[float]) -> float:
+    """호출 전체(본문을 다 받을 때까지)의 제한 시간: SDK 제한 + CALL_MARGIN_S, 서버 M2 제한 − CALL_BEFORE_M2_S 이하.
+    서버 M2 제한보다 먼저 끊어야 llm_timeout으로 세고 사용량이 지표에 남는다."""
+    sdk = sdk_timeout_s(m2_limit_s)
+    total = sdk + CALL_MARGIN_S
+    if m2_limit_s is not None:
+        total = min(total, m2_limit_s - CALL_BEFORE_M2_S)
+    return max(sdk, total)
+
+
+def _by_prefix(table: Dict[str, Any], model: str) -> Any:
+    """모델 ID로 표를 찾는다. 같은 키가 없으면 가장 긴 접두사(claude-haiku-5-5-20261001 → claude-haiku-5-5)."""
+    if model in table:
+        return table[model]
+    keys = [k for k in table if model.startswith(k + "-")]
+    return table[max(keys, key=len)] if keys else None
+
+
+def thinking_param(model: str, mode: str = "disabled") -> Optional[Dict[str, str]]:
+    """보낼 thinking 값(None이면 보내지 않는다)."""
+    if mode == "disabled" and _by_prefix(THINKING_DISABLE, model) is True:
+        return {"type": "disabled"}
+    return None
+
+
 def estimate_cost(model: str, input_tokens: float = 0, output_tokens: float = 0,
                   cache_read: float = 0, cache_write: float = 0) -> float:
-    price_in, price_out = PRICES.get(model, _FALLBACK_PRICE)
+    price_in, price_out = _by_prefix(PRICES, model) or _FALLBACK_PRICE
     return (input_tokens * price_in + cache_read * price_in * 0.1 + cache_write * price_in * 1.25
             + output_tokens * price_out) / 1_000_000
 
 
-def estimate_tokens(system: Any, messages: Any) -> int:
-    """실패·끊긴 호출의 입력 토큰 추정값. 한국어는 글자 하나를 토큰 하나로 넉넉히 센다."""
-    return len(json.dumps(system, ensure_ascii=False)) + len(json.dumps(messages, ensure_ascii=False))
+def estimate_tokens(system: Any, messages: Any, schema: Any = None) -> int:
+    """실패·끊긴 호출의 입력 토큰 추정값(지시문·메시지·출력 스키마). 한국어는 글자 하나를 토큰 하나로 넉넉히 센다."""
+    total = len(json.dumps(system, ensure_ascii=False)) + len(json.dumps(messages, ensure_ascii=False))
+    if schema is not None:
+        total += len(json.dumps(schema, ensure_ascii=False))
+    return total
 
 
 def classify_error(error: BaseException) -> str:
@@ -107,12 +152,14 @@ class LlmState:
     client: Any = None
     model: str = DEFAULT_MODEL
     budget_usd: float = DEFAULT_BUDGET_USD
+    thinking_mode: str = "disabled"
     make_timeout: Callable[[float, float], Any] = lambda total, connect: total
     monotonic: Callable[[], float] = time.monotonic
     today: Callable[[], date] = lambda: datetime.now(KST).date()
     failures_in_row: int = 0
+    bad_requests_in_row: int = 0
     paused_until: float = 0.0
-    auth_stopped: bool = False
+    stopped: Optional[str] = None  # llm_auth·llm_bad_request: 서버를 다시 켤 때까지 부르지 않는다
     day: Optional[date] = None
     spent_today: float = 0.0
     spent_total: float = 0.0
@@ -134,7 +181,8 @@ def install(**values: Any) -> LlmState:
 
 
 def start(env: Optional[Dict[str, str]] = None) -> LlmState:
-    """서버가 켜질 때 한 번. 켜기 조건을 보고 AsyncAnthropic을 하나 만든다. 로그는 "LLM 꺼짐" 또는 "LLM 켜짐, 모델"."""
+    """서버가 켜질 때 한 번. 켜기 조건을 보고 AsyncAnthropic을 하나 만든다. 로그는 "LLM 꺼짐" 또는 "LLM 켜짐, 모델"
+    (WARNING: 기본 로그 설정에서도 보이게). 일일 상한이 0이면 켜지 않는다(켜진 듯 보이는데 전부 llm_budget이 되지 않게)."""
     env = os.environ if env is None else env
     model = (env.get("LLM_MODEL") or "").strip() or DEFAULT_MODEL
     try:
@@ -143,22 +191,46 @@ def start(env: Optional[Dict[str, str]] = None) -> LlmState:
         budget = DEFAULT_BUDGET_USD
     if not math.isfinite(budget) or budget < 0:
         budget = DEFAULT_BUDGET_USD
-    on = _truthy(env.get("LLM_ENABLED")) and bool((env.get("ANTHROPIC_API_KEY") or "").strip())
-    if not on:
-        install(budget_usd=budget, model=model)
-        log.info("LLM 꺼짐")
-        return _state
-    try:
-        import anthropic  # 3.9 venv에는 없다: 켤 때만 가져온다
-    except ImportError:
-        install(budget_usd=budget, model=model)
-        log.info("LLM 꺼짐")
+    thinking = (env.get("LLM_THINKING") or "").strip().lower() or "disabled"
+    if thinking not in THINKING_MODES:
+        thinking = "disabled"
+    on = (_truthy(env.get("LLM_ENABLED")) and bool((env.get("ANTHROPIC_API_KEY") or "").strip())
+          and budget > 0)
+    anthropic = None
+    if on:
+        try:
+            import anthropic  # 3.9 venv에는 없다: 켤 때만 가져온다
+        except ImportError:
+            anthropic = None
+    _quiet_sdk_loggers()  # SDK가 import 때 ANTHROPIC_LOG로 정한 수준도 덮는다
+    if anthropic is None:
+        install(budget_usd=budget, model=model, thinking_mode=thinking)
+        log.warning("LLM 꺼짐")
         return _state
     client = anthropic.AsyncAnthropic()  # 키는 SDK가 ANTHROPIC_API_KEY에서 읽는다
-    install(enabled=True, client=client, model=model, budget_usd=budget,
+    install(enabled=True, client=client, model=model, budget_usd=budget, thinking_mode=thinking,
             make_timeout=lambda total, connect: anthropic.Timeout(total, connect=connect))
-    log.info("LLM 켜짐, %s", model)
+    log.warning("LLM 켜짐, %s", model)
     return _state
+
+
+def _quiet_sdk_loggers() -> None:
+    for name in _SDK_LOGGERS:
+        logging.getLogger(name).setLevel(logging.WARNING)
+
+
+def status() -> Dict[str, Any]:
+    """/v1/metrics/summary의 metrics.llm에 더할 상태(키·발화 없음)."""
+    st = _state
+    spent = st.spent_today if st.day == st.today() else 0.0
+    return {
+        "enabled": bool(st.enabled and st.client is not None),
+        "model": st.model,
+        "stopped": st.stopped,
+        "paused": st.monotonic() < st.paused_until,
+        "spent_today_usd": round(spent, 6),
+        "budget_usd": st.budget_usd,
+    }
 
 
 def _unknown() -> LlmIntent:
@@ -191,8 +263,8 @@ def _spend(st: LlmState, cost: float) -> None:
 def _blocked(st: LlmState) -> Optional[str]:
     if not st.enabled or st.client is None:
         return "llm_disabled"
-    if st.auth_stopped:
-        return "llm_auth"
+    if st.stopped is not None:
+        return st.stopped
     today = st.today()
     if st.day != today:
         st.day, st.spent_today = today, 0.0
@@ -203,11 +275,23 @@ def _blocked(st: LlmState) -> Optional[str]:
     return None
 
 
-def _after_call(st: LlmState, failure: Optional[str]) -> None:
+def _stop(st: LlmState, reason: str, line: str) -> None:
+    if st.stopped is None:
+        log.error(line)
+    st.stopped = st.stopped or reason
+
+
+def _after_call(st: LlmState, failure: Optional[str], warm_up: bool = False) -> None:
     if failure == "llm_auth":
-        if not st.auth_stopped:
-            log.error("LLM 인증 실패(401·403): 이후 LLM 호출을 멈춘다")
-        st.auth_stopped = True
+        _stop(st, "llm_auth", "LLM 인증 실패(401·403): 이후 LLM 호출을 멈춘다")
+    if warm_up:  # 예열은 연속 실패·연속 400에 세지 않는다
+        return
+    if failure == "llm_bad_request":
+        st.bad_requests_in_row += 1
+        if st.bad_requests_in_row >= BAD_REQUESTS_TO_STOP:
+            _stop(st, "llm_bad_request", "LLM 요청 거절(400)이 연속 %d번: 이후 LLM 호출을 멈춘다" % BAD_REQUESTS_TO_STOP)
+    else:
+        st.bad_requests_in_row = 0
     if failure == "llm_rate_limited":
         st.paused_until = st.monotonic() + PAUSE_S
     if failure in _CALL_FAILURES:
@@ -250,15 +334,14 @@ async def understand_llm(text: str, ctx: UnderstandContext) -> Union[Intent, Und
     if blocked is not None:
         return _failed(st, None, blocked)
     system, messages = build_prompt(text, ctx)
-    timeout = sdk_timeout_s(M2_LIMIT_S.get())
+    m2_limit = M2_LIMIT_S.get()
+    timeout = sdk_timeout_s(m2_limit)
     started = st.monotonic()
-    guess = estimate_cost(st.model, input_tokens=estimate_tokens(system, messages))
+    schema = llm_schema()
+    guess = estimate_cost(st.model, input_tokens=estimate_tokens(system, messages, schema))
     try:
-        client = st.client.with_options(timeout=st.make_timeout(timeout, min(SDK_CONNECT_S, timeout)), max_retries=0)
-        response = await client.messages.create(
-            model=st.model, max_tokens=MAX_TOKENS, system=system, messages=messages,
-            output_config={"effort": EFFORT, "format": {"type": "json_schema", "schema": llm_schema()}},
-        )
+        response = await asyncio.wait_for(
+            _create(st, system, messages, schema, timeout, min(SDK_CONNECT_S, timeout)), call_timeout_s(m2_limit))
     except asyncio.CancelledError:  # 서버 M2 제한·턴 취소: 결과는 버리지만 비용은 추정해 센다
         _spend(st, guess)
         raise
@@ -292,6 +375,56 @@ async def understand_llm(text: str, ctx: UnderstandContext) -> Union[Intent, Und
                 failure = "llm_invalid_json"
     _after_call(st, failure)
     return Understood(intent=intent, llm=_usage(st, started, failure, cost_usd=cost, **tokens))
+
+
+async def _create(st: LlmState, system: Any, messages: Any, schema: Any, timeout: float, connect: float) -> Any:
+    client = st.client.with_options(timeout=st.make_timeout(timeout, connect), max_retries=0)
+    params: Dict[str, Any] = {
+        "model": st.model, "max_tokens": MAX_TOKENS, "system": system, "messages": messages,
+        "output_config": {"effort": EFFORT, "format": {"type": "json_schema", "schema": schema}},
+    }
+    thinking = thinking_param(st.model, st.thinking_mode)
+    if thinking is not None:
+        params["thinking"] = thinking
+    return await client.messages.create(**params)
+
+
+WARMUP_TEXT = "여행 모드 켜 줘"
+
+
+async def warm_up() -> Optional[str]:
+    """서버 시작 때 뒤에서 한 번 부른다(프롬프트 캐시·연결 예열). 제한 WARMUP_TIMEOUT_S, 시작을 막지 않는다.
+    연속 실패·연속 400에 세지 않고 비용은 센다. 401·403이면 이후 호출을 멈춘다. 돌려주는 값은 실패 이유(성공이면 None,
+    꺼져 있거나 막혀 있으면 그 이유). 예외를 던지지 않는다(취소만 다시 던진다)."""
+    st = _state
+    blocked = _blocked(st)
+    if blocked is not None:
+        return blocked
+    system, messages = build_prompt(WARMUP_TEXT, UnderstandContext(session_id="warm-up", mode="daily"))
+    schema = llm_schema()
+    guess = estimate_cost(st.model, input_tokens=estimate_tokens(system, messages, schema))
+    try:
+        response = await asyncio.wait_for(
+            _create(st, system, messages, schema, WARMUP_TIMEOUT_S, WARMUP_CONNECT_S), WARMUP_TIMEOUT_S)
+    except asyncio.CancelledError:
+        _spend(st, guess)
+        raise
+    except Exception as error:  # noqa: BLE001
+        failure = classify_error(error)
+        log.warning("LLM 예열 실패: %s (%s)", failure, type(error).__name__)
+        _spend(st, guess)
+        _after_call(st, failure, warm_up=True)
+        return failure
+    _spend(st, _read_usage(st, response)[1])
+    log.info("LLM 예열 끝")
+    return None
+
+
+def start_warm_up() -> Optional["asyncio.Task[Optional[str]]"]:
+    """켜져 있으면 예열을 뒤에서 시작하고 그 작업을 돌려준다(서버 종료 때 취소한다). 꺼져 있으면 None."""
+    if not _state.enabled or _state.client is None:
+        return None
+    return asyncio.get_running_loop().create_task(warm_up())
 
 
 def fallback_intent() -> Intent:

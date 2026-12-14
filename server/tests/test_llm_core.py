@@ -211,8 +211,10 @@ def test_golden_round_trip_through_llm_shape():
         expected = item["expected"]
         intent = I(expected["type"])
         slots = expected.get("slots") or {}
-        data = json.loads(json.dumps(LS.to_llm_output(intent, slots)))  # JSON으로 한 번 오간다
         pending = golden_ctx(item).pending_question
+        data = json.loads(json.dumps(LS.to_llm_output(intent, slots, pending=pending)))  # JSON으로 한 번 오간다
+        if intent == I.ANSWER and pending is not None and pending.choices:
+            assert data["intent"]["slots"]["value"].isdigit()  # 보기 있는 질문의 답은 순번으로 오간다
         kind, back, certainty = LS.parse_llm_output(data, pending)
         want = _strip_non_time_meridiem(slots) if item["id"] in GOLDEN_KNOWN_LOSS else slots
         if intent in (I.APPROVE, I.REJECT, I.HOLD):
@@ -295,12 +297,26 @@ def choice_question():
                                       s.QuestionChoice(value="museum", label="박물관")])
 
 
-def test_answer_outside_choices_is_rejected():
-    with pytest.raises(LS.LlmSlotError) as error:
-        LS.parse_llm_output(llm_out(I.ANSWER, {"value": "beach"}), choice_question())
-    assert error.value.reason == "llm_invalid_slots"
-    _, slots, _ = LS.parse_llm_output(llm_out(I.ANSWER, {"value": "park"}), choice_question())
+def test_answer_ordinal_becomes_choice_value():
+    _, slots, _ = LS.parse_llm_output(llm_out(I.ANSWER, {"value": "2"}), choice_question())
+    assert slots == {"value": "museum"}
+    _, slots, _ = LS.parse_llm_output(llm_out(I.ANSWER, {"value": " 1 "}), choice_question())
     assert slots == {"value": "park"}
+
+
+@pytest.mark.parametrize("value", ["0", "3", "park", "beach", "1번", "-1", "１"])
+def test_answer_outside_choices_is_rejected(value):
+    with pytest.raises(LS.LlmSlotError) as error:
+        LS.parse_llm_output(llm_out(I.ANSWER, {"value": value}), choice_question())
+    assert error.value.reason == "llm_invalid_slots" and error.value.field == "value"
+
+
+def test_answer_without_choices_is_kept():
+    free = s.PendingQuestion(question_id="q2", kind="other")
+    _, slots, _ = LS.parse_llm_output(llm_out(I.ANSWER, {"value": "바다 쪽"}), free)
+    assert slots == {"value": "바다 쪽"}
+    _, slots, _ = LS.parse_llm_output(llm_out(I.ANSWER, {"value": "3"}), None)
+    assert slots == {"value": "3"}
 
 
 def test_digits_amount_becomes_int_and_bad_digits_rejected():
@@ -333,8 +349,9 @@ def test_prompt_has_no_ids_or_coordinates():
     assert not re.search(r"\d+\.\d{4,}", text)  # 좌표 같은 소수 없음
     user = json.loads(messages[0]["content"])
     assert user["utterance"] == SECRET and user["candidate_count"] == 1
-    assert user["pending_question"]["choices"] == [{"value": "park", "label": "공원"},
-                                                   {"value": "museum", "label": "박물관"}]
+    assert user["pending_question"]["choices"] == [{"value": "1", "label": "공원"},
+                                                   {"value": "2", "label": "박물관"}]
+    assert '"park"' not in text and "museum" not in text  # 보기의 원래 value는 보내지 않는다
 
 
 def test_injection_stays_in_user_message():
@@ -360,7 +377,7 @@ def test_prompt_is_stable_for_cache():
 def test_each_intent_branch(intent):
     samples = {
         I.REMEMBER: {"content": "창가 자리"},
-        I.ANSWER: {"value": "park"},
+        I.ANSWER: {"value": "1"},
         I.SELECT_CANDIDATE: {"ranks": [1]},
         I.SET_DESTINATION: {"place": "강릉"},
         I.SET_MARGIN: {"margin": "more"},
@@ -374,6 +391,8 @@ def test_each_intent_branch(intent):
     assert isinstance(result, Understood)
     assert result.intent.type == intent and result.intent.certainty == "clear"
     assert "failure" not in result.llm
+    if intent == I.ANSWER:
+        assert result.intent.slots == {"value": "park"}
 
 
 def test_call_shape():
@@ -386,8 +405,9 @@ def test_call_shape():
         M2_LIMIT_S.reset(token)
     assert fake.options == [{"timeout": ("timeout", 1.5, 0.5), "max_retries": 0}]
     kw = fake.calls[0]
-    assert set(kw) == {"model", "max_tokens", "system", "messages", "output_config"}  # temperature 없음
-    assert kw["model"] == "claude-haiku-5-5" and kw["max_tokens"] == 300
+    assert set(kw) == {"model", "max_tokens", "system", "messages", "output_config", "thinking"}  # temperature 없음
+    assert kw["model"] == "claude-haiku-5-5" and kw["max_tokens"] == 600
+    assert kw["thinking"] == {"type": "disabled"}
     assert kw["output_config"] == {"effort": "low", "format": {"type": "json_schema", "schema": L.llm_schema()}}
     assert kw["system"][-1]["cache_control"] == {"type": "ephemeral"}
 
@@ -462,7 +482,7 @@ def test_no_text_block_is_invalid_json():
 def test_slot_failures_keep_their_reason():
     install(FakeClient(response(llm_out(I.SET_CONDITION, {"conditions": [cond("return_by", "15:00")]}))))
     assert call().llm["failure"] == "llm_invalid_slots"
-    install(FakeClient(response(llm_out(I.ANSWER, {"value": "beach"}))))
+    install(FakeClient(response(llm_out(I.ANSWER, {"value": "3"}))))
     assert call(context=ctx(choice_question())).llm["failure"] == "llm_invalid_slots"
     install(FakeClient(response(llm_out(I.SET_DESTINATION, {"place": ""}))))
     assert call().llm["failure"] == "llm_missing_required"
@@ -762,3 +782,415 @@ def test_pipeline_disabled_keeps_old_behaviour():
     run_turn(core)
     payload = last_metric(core).payload
     assert payload["llm"] is None
+
+
+# === LLM PR 4b (Fable 검토 반영) ===============================================================
+
+
+# --- 1. thinking·max_tokens --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("model, mode, sent", [
+    ("claude-haiku-5-5", "disabled", {"type": "disabled"}),
+    ("claude-haiku-5-5-20261001", "disabled", {"type": "disabled"}),  # 날짜 붙은 ID는 접두사로
+    ("claude-sonnet-5-5", "disabled", None),  # 끄면 400인 모델에는 보내지 않는다
+    ("claude-sonnet-5-5-20261001", "disabled", None),
+    ("claude-mystery-9", "disabled", None),  # 표에 없는 모델에도 보내지 않는다
+    ("claude-haiku-5-5", "default", None),  # LLM_THINKING=default: 생략
+])
+def test_thinking_per_model(model, mode, sent):
+    fake = FakeClient(ok(I.END_TRIP))
+    install(fake, model=model, thinking_mode=mode)
+    call()
+    kw = fake.calls[0]
+    assert kw.get("thinking") == sent and ("thinking" in kw) is (sent is not None)
+    assert kw["max_tokens"] == 600
+
+
+@pytest.mark.parametrize("value, mode", [(None, "disabled"), ("default", "default"), ("DISABLED", "disabled"),
+                                         ("weird", "disabled")])
+def test_start_reads_llm_thinking(value, mode):
+    env = {} if value is None else {"LLM_THINKING": value}
+    assert L.start(env).thinking_mode == mode
+
+
+# --- 2. 조건 키 enum --------------------------------------------------------------------------
+
+
+def test_condition_key_is_enum_in_schema():
+    keys = set()
+    for path, node in walk(L.llm_schema()):
+        if path[-2:] == ("properties", "key") and "conditions" in path:
+            keys.add(tuple(node["enum"]))
+    assert keys == {LS.CONDITION_KEYS}
+    assert set(LS.CONDITION_KEYS) == {"return_by", "arrive_by", "max_distance", "parking", "place_type", "companions",
+                                      "crowd", "weather", "walking", "hours", "destination", "other"}
+    for key in LS.CONDITION_KEYS:
+        assert key in SYSTEM_PROMPT  # 지시문이 같은 목록을 설명한다
+
+
+@pytest.mark.parametrize("key", ["budget", "ARRIVE_BY", "Parking", "origin", "주차", ""])
+def test_condition_key_outside_list_is_rejected(key):
+    with pytest.raises(LS.LlmSlotError) as error:
+        LS.parse_llm_output(llm_out(I.SET_CONDITION, {"conditions": [cond(key, "있어")]}))
+    assert error.value.reason in ("llm_invalid_slots", "llm_missing_required") and error.value.field == "key"
+
+
+def test_destination_and_other_keys_are_accepted():
+    _, slots, _ = LS.parse_llm_output(llm_out(I.SET_CONDITION, {"conditions": [cond("destination", "", unlimited=True)]}))
+    assert slots == {"conditions": [{"key": "destination", "unlimited": True}]}
+    _, slots, _ = LS.parse_llm_output(llm_out(I.SET_CONDITION, {"conditions": [cond("other", "한식")]}))
+    assert slots == {"conditions": [{"key": "other", "value": "한식"}]}
+
+
+def test_golden_condition_keys_all_in_list():
+    for item in golden():
+        for c in (item["expected"].get("slots") or {}).get("conditions") or []:
+            assert c["key"] in LS.CONDITION_KEYS, item["id"]
+
+
+# --- 3. 값이 빈 조건 ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("key", ["parking", "place_type", "other", "destination"])
+def test_condition_without_value_is_rejected(key):
+    with pytest.raises(LS.LlmSlotError) as error:
+        LS.parse_llm_output(llm_out(I.SET_CONDITION, {"conditions": [cond(key, "")]}))
+    assert error.value.reason == "llm_missing_required" and error.value.field == "value"
+
+
+def test_condition_without_value_but_unlimited_or_remove_is_kept():
+    _, slots, _ = LS.parse_llm_output(llm_out(I.SET_CONDITION, {"conditions": [cond("parking", "", remove=True)]}))
+    assert slots == {"conditions": [{"key": "parking", "remove": True}]}
+    _, slots, _ = LS.parse_llm_output(llm_out(I.SET_CONDITION, {"conditions": [cond("parking", "", unlimited=True)]}))
+    assert slots == {"conditions": [{"key": "parking", "unlimited": True}]}
+
+
+def test_golden_has_no_condition_without_value():
+    for item in golden():
+        for c in (item["expected"].get("slots") or {}).get("conditions") or []:
+            assert c.get("value") not in (None, "") or c.get("unlimited") or c.get("remove"), item["id"]
+
+
+def test_empty_parking_condition_does_not_touch_ledger():
+    from gate_helpers import condition as ledger_condition
+    core, trip = fresh_core()
+    core.patch_conditions(trip.id, s.ConditionPatch(request_id="park", base_version=core.get_ledger(trip.id).version,
+                                                    set=[ledger_condition("parking", "무료 주차")]))
+    before = core.get_ledger(trip.id)
+    install(FakeClient(response(llm_out(I.SET_CONDITION, {"conditions": [cond("parking", "")]}))))
+    run_turn(core)
+    after = core.get_ledger(trip.id)
+    assert after.version == before.version and after == before
+    assert last_metric(core).payload["fallback_reason"] == "llm_missing_required"
+
+
+# --- 4. 대소문자 ------------------------------------------------------------------------------
+
+
+def test_type_certainty_and_enums_are_case_folded():
+    data = {"certainty": "Clear", "intent": {"type": "End_Trip", "slots": {}}}
+    assert LS.parse_llm_output(data) == (I.END_TRIP, {}, "clear")
+    data = llm_out(I.SET_MODE, {"mode": "Care"}, certainty="LIKELY")
+    data["intent"]["type"] = "SET_MODE"
+    assert LS.parse_llm_output(data) == (I.SET_MODE, {"mode": "care"}, "likely")
+    data = llm_out(I.SET_DESTINATION, {"place": "강릉", "area": "On_Route"})
+    assert LS.parse_llm_output(data)[1] == {"place": "강릉", "area": "on_route"}
+
+
+def test_case_folded_through_call():
+    install(FakeClient(response({"certainty": "Unsure", "intent": {"type": "End_Trip", "slots": {}}})))
+    out = call()
+    assert out.intent.type == I.END_TRIP and out.intent.certainty == "unsure" and "failure" not in out.llm
+
+
+# --- 6. 보기는 순번으로 ------------------------------------------------------------------------
+
+
+def time_question(trip_id):
+    return s.PendingQuestion(question_id="condition_value:%s:arrive_by" % trip_id, kind="condition_value",
+                             condition_key="arrive_by", choices=[s.QuestionChoice(value="03:00", label="오전 3시"),
+                                                                 s.QuestionChoice(value="15:00", label="오후 3시")])
+
+
+def mode_question(trip_id):
+    return s.PendingQuestion(question_id="mode_switch:%s" % trip_id, kind="mode_switch", target_id=trip_id,
+                             choices=[s.QuestionChoice(value="keep", label="그대로 두기"),
+                                      s.QuestionChoice(value="end", label="여행 끝내기")])
+
+
+def test_prompt_never_shows_raw_choice_values():
+    for question in (time_question("trip-secret-id"), mode_question("trip-secret-id"),
+                     s.PendingQuestion(question_id="dq", kind="destination_choice",
+                                       choices=[s.QuestionChoice(value="place-123", label="경포대"),
+                                                s.QuestionChoice(value="place-456", label="안목해변")])):
+        _, messages = build_prompt(SECRET, ctx(question))
+        user = messages[0]["content"]
+        for choice in question.choices:
+            assert '"%s"' % choice.value not in user
+        assert "trip-secret-id" not in user and "place-123" not in user and "15:00" not in user
+        assert [c["value"] for c in json.loads(user)["pending_question"]["choices"]] == \
+            [str(n) for n in range(1, len(question.choices) + 1)]
+
+
+def asked(core, question):
+    turn_id = "q-%d" % next(_turns)
+    core.create_turn(s.TurnCreate(id=turn_id, session_id="s", request_id="req-" + turn_id, input_mode="voice",
+                                  barge_in=False))
+    core.commit_turn(turn_id, None, s.TurnReply(template_id="ask.x", text="질문", pending_question=question),
+                     seen=core.turn_context(turn_id).seen_question)
+
+
+class FixedM2(NluM2):
+    def __init__(self, result):
+        self.result = result
+
+    async def understand(self, text, ctx_):
+        return self.result
+
+
+def run_with(core, m2, text=SECRET):
+    turn_id = "w-%d" % next(_turns)
+    core.create_turn(s.TurnCreate(id=turn_id, session_id="s", request_id="req-" + turn_id, input_mode="voice",
+                                  text=text, barge_in=False, observed=s.Observed()))
+    asyncio.run(Pipeline(core, m2=lambda: m2).run(turn_id))
+    return core.turn_record(turn_id)
+
+
+def outcome(core, trip, record):
+    ledger = core.get_ledger(trip.id)
+    return (record.reply.template_id, ledger.version, sorted((c.key, str(c.value)) for c in ledger.conditions),
+            core.store.get_trip(trip.id).trip.status)
+
+
+@pytest.mark.parametrize("make_question, ordinal, value", [
+    (time_question, "2", "15:00"),
+    (time_question, "1", "03:00"),
+    (mode_question, "1", "keep"),
+    (mode_question, "2", "end"),
+])
+def test_ordinal_answer_matches_direct_answer(make_question, ordinal, value):
+    """LLM이 순번으로 답한 결과가, 같은 보기 value를 바로 받은 LLM 답(기존 보기 검사 경로)과 같다."""
+    results = []
+    for mode in ("ordinal", "direct"):
+        core, trip = fresh_core()
+        asked(core, make_question(trip.id))
+        if mode == "ordinal":
+            install(FakeClient(response(llm_out(I.ANSWER, {"value": ordinal}))))
+            record = run_turn(core)
+            assert last_metric(core).payload["understand_source"] == "llm"
+        else:
+            L.install()
+            record = run_with(core, FixedM2(LlmIntent(type=I.ANSWER, slots={"value": value}, certainty="clear")))
+        results.append(outcome(core, trip, record))
+    assert results[0] == results[1]
+
+
+def test_ordinal_out_of_range_through_pipeline():
+    core, trip = fresh_core()
+    asked(core, time_question(trip.id))
+    before = core.get_ledger(trip.id).version
+    install(FakeClient(response(llm_out(I.ANSWER, {"value": "3"}))))
+    run_turn(core)
+    assert core.get_ledger(trip.id).version == before
+    assert last_metric(core).payload["fallback_reason"] == "llm_invalid_slots"
+
+
+# --- 7. 예열 ---------------------------------------------------------------------------------
+
+
+def test_warm_up_counts_cost_with_long_timeout():
+    fake = FakeClient(ok(I.START_TRAVEL))
+    st = install(fake, make_timeout=lambda total, connect: (total, connect))
+    assert asyncio.run(L.warm_up()) is None
+    assert fake.options == [{"timeout": (60.0, 10.0), "max_retries": 0}]
+    assert st.spent_today > 0 and len(fake.calls) == 1
+    assert SECRET not in json.dumps(fake.calls[0]["messages"], ensure_ascii=False)
+
+
+def test_warm_up_failure_is_not_counted_in_streak():
+    clock = Clock()
+    fake = FakeClient(ApiError(500), ApiError(500), ApiError(500), ApiError(500), ApiError(500), ApiError(400),
+                      ApiError(400), ApiError(400))
+    st = install(fake, monotonic=clock)
+    for _ in range(8):
+        assert asyncio.run(L.warm_up()) in ("llm_server_error", "llm_bad_request")
+    assert st.failures_in_row == 0 and st.bad_requests_in_row == 0 and st.paused_until == 0 and st.stopped is None
+    assert st.spent_today > 0
+
+
+def test_warm_up_auth_failure_stops_calls():
+    fake = FakeClient(ApiError(401), ok(I.END_TRIP))
+    install(fake)
+    assert asyncio.run(L.warm_up()) == "llm_auth"
+    assert call().llm["failure"] == "llm_auth" and len(fake.calls) == 1
+
+
+def test_warm_up_never_raises():
+    install(FakeClient(RuntimeError("boom")))
+    assert asyncio.run(L.warm_up()) in LLM_FAILURES
+
+
+def test_warm_up_skipped_when_disabled():
+    L.install()
+
+    async def main():
+        return L.start_warm_up()
+    assert asyncio.run(main()) is None
+    assert asyncio.run(L.warm_up()) == "llm_disabled"
+
+
+def test_server_start_is_not_blocked_by_warm_up(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import main
+    fake = FakeClient(ok(I.START_TRAVEL), delay=30)
+    monkeypatch.setattr(L, "start", lambda env=None: install(fake))
+    started = time.monotonic()
+    with TestClient(main.app) as client:
+        assert client.get("/v1/metrics/summary").status_code == 200
+        assert len(fake.calls) == 1  # 예열이 뒤에서 돌고 있다
+    assert time.monotonic() - started < 5  # 30초짜리 예열을 기다리지 않고 켜지고 꺼진다
+
+
+# --- 8. 연속 400이면 멈춘다 -------------------------------------------------------------------
+
+
+def test_three_bad_requests_stop_calls_with_one_log(caplog):
+    fake = FakeClient(ApiError(400), ApiError(400), ApiError(400), ok(I.END_TRIP))
+    install(fake)
+    with caplog.at_level(logging.INFO, logger="nlu.llm"):
+        for _ in range(3):
+            assert call().llm["failure"] == "llm_bad_request"
+        assert call().llm["failure"] == "llm_bad_request"
+        assert call().llm["failure"] == "llm_bad_request"
+    assert len(fake.calls) == 3
+    stops = [r.getMessage() for r in caplog.records if "멈춘다" in r.getMessage()]
+    assert len(stops) == 1 and SECRET not in stops[0]
+    assert L.status()["stopped"] == "llm_bad_request"
+
+
+def test_bad_request_streak_resets_on_other_outcome():
+    fake = FakeClient(ApiError(400), ApiError(400), ok(I.END_TRIP), ApiError(400), ApiError(400), ApiError(500),
+                      ApiError(400), ok(I.END_TRIP))
+    install(fake)
+    for _ in range(7):
+        call()
+    assert call().intent.type == I.END_TRIP and len(fake.calls) == 8
+
+
+# --- 9. 호출 전체 제한 -------------------------------------------------------------------------
+
+
+def test_call_timeout_values():
+    assert L.call_timeout_s(None) == pytest.approx(1.7)
+    assert L.call_timeout_s(2.0) == pytest.approx(1.7)
+    assert L.call_timeout_s(0.5) == pytest.approx(0.45)
+    assert L.call_timeout_s(0.05) == pytest.approx(0.1)
+    for limit in (0.3, 0.5, 1.0, 2.0, 5.0):
+        assert L.sdk_timeout_s(limit) <= L.call_timeout_s(limit) < limit
+
+
+def test_slow_body_is_cut_as_llm_timeout():
+    """SDK 제한(읽기 사이 멈춤)에 걸리지 않고 본문이 4.8초에 걸쳐 오는 경우도 llm_timeout으로 센다."""
+    st = install(FakeClient(ok(I.END_TRIP), delay=4.8))
+    token = M2_LIMIT_S.set(0.5)
+    started = time.monotonic()
+    try:
+        out = call()
+    finally:
+        M2_LIMIT_S.reset(token)
+    assert time.monotonic() - started < 1.0
+    assert out.llm["failure"] == "llm_timeout" and out.llm["cost_usd"] > 0 and st.spent_today > 0
+
+
+def test_slow_body_through_pipeline_records_llm_metrics():
+    core, trip = fresh_core()
+    install(FakeClient(ok(I.END_TRIP), delay=4.8))
+    turn_id = "slow-%d" % next(_turns)
+    core.create_turn(s.TurnCreate(id=turn_id, session_id="s", request_id="req-" + turn_id, input_mode="voice",
+                                  text=SECRET, barge_in=False, observed=s.Observed()))
+    asyncio.run(Pipeline(core, m2=lambda: NluM2(), m2_timeout_s=0.5).run(turn_id))
+    payload = last_metric(core).payload
+    assert payload["fallback_reason"] == "llm_timeout" and payload["llm_timeout"] is True
+    assert payload["llm"]["failure"] == "llm_timeout" and payload["llm"]["model"] == "claude-haiku-5-5"
+
+
+# --- 10. 켜졌는지 보이게 ----------------------------------------------------------------------
+
+
+def test_status_in_metrics_summary(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import main
+    monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
+    clock = Clock()
+    install(FakeClient(ApiError(429)), monotonic=clock)
+    call()
+    llm = TestClient(main.app).get("/v1/metrics/summary").json()["metrics"]["llm"]
+    assert {"abandoned_total", "abandoned_running", "pool_size"} <= set(llm)
+    assert llm["enabled"] is True and llm["paused"] is True and llm["stopped"] is None
+    assert llm["model"] == "claude-haiku-5-5" and llm["spent_today_usd"] > 0 and llm["budget_usd"] == 2.0
+    assert FAKE_KEY not in json.dumps(llm)
+    L.install()
+    llm = TestClient(main.app).get("/v1/metrics/summary").json()["metrics"]["llm"]
+    assert llm["enabled"] is False and llm["spent_today_usd"] == 0
+
+
+def test_start_line_is_warning(caplog, monkeypatch):
+    import sys
+    monkeypatch.setitem(sys.modules, "anthropic", SimpleNamespace(AsyncAnthropic=lambda: object(),
+                                                                   Timeout=lambda total, connect: total))
+    with caplog.at_level(logging.WARNING, logger="nlu.llm"):
+        L.start({"LLM_ENABLED": "true", "ANTHROPIC_API_KEY": FAKE_KEY})
+        L.start({})
+    assert [(r.levelno, r.getMessage()) for r in caplog.records] == [
+        (logging.WARNING, "LLM 켜짐, claude-haiku-5-5"), (logging.WARNING, "LLM 꺼짐")]
+
+
+# --- 11. SDK 디버그 로그 차단 -----------------------------------------------------------------
+
+
+def test_sdk_loggers_are_held_at_warning(caplog):
+    for name in ("anthropic", "httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.DEBUG)  # ANTHROPIC_LOG=debug가 SDK import 때 하는 것
+    L.start({})
+    with caplog.at_level(logging.DEBUG):  # 루트 DEBUG
+        for name in ("anthropic", "anthropic._base_client", "httpx", "httpcore.http11"):
+            logging.getLogger(name).debug("Request options: %s", SECRET)
+            logging.getLogger(name).info("HTTP Request: %s", SECRET)
+        install(FakeClient(ok(I.END_TRIP)))
+        call()
+    for name in ("anthropic", "httpx", "httpcore"):
+        assert logging.getLogger(name).level == logging.WARNING
+    assert SECRET not in "\n".join(r.getMessage() for r in caplog.records)
+
+
+def test_deploy_doc_says_no_anthropic_log():
+    text = (Path(__file__).resolve().parents[2] / "docs" / "iaynu" / "deploy.md").read_text(encoding="utf-8")
+    assert "ANTHROPIC_LOG" in text and "아직 읽지 않는다" not in text
+
+
+# --- 작은 것 ---------------------------------------------------------------------------------
+
+
+def test_failed_call_estimate_includes_schema():
+    system, messages = build_prompt(SECRET, ctx())
+    schema = L.llm_schema()
+    assert L.estimate_tokens(system, messages, schema) == \
+        L.estimate_tokens(system, messages) + len(json.dumps(schema, ensure_ascii=False))
+    install(FakeClient(ApiError(500)))
+    out = call()
+    assert out.llm["cost_usd"] == pytest.approx(
+        L.estimate_cost("claude-haiku-5-5", input_tokens=L.estimate_tokens(system, messages, schema)))
+
+
+def test_dated_model_id_uses_price_by_prefix():
+    assert L.estimate_cost("claude-haiku-5-5-20261001", input_tokens=1_000_000) == pytest.approx(0.10)
+    assert L.estimate_cost("claude-sonnet-5-5-20261001", output_tokens=1_000_000) == pytest.approx(10.0)
+    assert L.estimate_cost("claude-haiku-5-55", input_tokens=1_000_000) == pytest.approx(2.0)  # 접두사는 "-"까지
+
+
+def test_zero_budget_means_off(caplog):
+    import sys
+    with caplog.at_level(logging.INFO, logger="nlu.llm"):
+        st = L.start({"LLM_ENABLED": "true", "ANTHROPIC_API_KEY": FAKE_KEY, "LLM_DAILY_BUDGET_USD": "0"})
+    assert not st.enabled and [r.getMessage() for r in caplog.records] == ["LLM 꺼짐"]

@@ -18,6 +18,7 @@ from starlette.exceptions import HTTPException
 
 from app import clock, ws
 from app.core import Core, engine_stats, fingerprint, llm_stats, shutdown_engine_pool
+from nlu.llm import status as nlu_llm_status
 from app.pipeline import Pipeline
 from app.errors import ApiError, error_response
 from app.events import bus
@@ -83,10 +84,14 @@ def cors_origins() -> List[str]:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    # LLM(nlu.llm): LLM_ENABLED이고 ANTHROPIC_API_KEY가 있을 때만 클라이언트를 하나 만든다. 로그는 "LLM 꺼짐"/"LLM 켜짐, 모델"
+    # LLM(nlu.llm): LLM_ENABLED이고 ANTHROPIC_API_KEY가 있을 때만 클라이언트를 하나 만든다. 로그는 "LLM 꺼짐"/"LLM 켜짐, 모델".
+    # 켜졌으면 뒤에서 예열 호출을 한 번 한다(시작을 막지 않는다. 실패해도 서버는 그대로 뜬다).
     from nlu import llm as nlu_llm
     nlu_llm.start()
+    warm_up = nlu_llm.start_warm_up()
     yield
+    if warm_up is not None and not warm_up.done():
+        warm_up.cancel()
     # 서버 종료 때 엔진 전용 스레드 풀을 정리한다(줄 선 계산은 취소, 도는 스레드는 기다리지 않는다).
     shutdown_engine_pool()
 
@@ -403,7 +408,9 @@ async def metric_events():
 async def metric_summary():
     # 집계는 C(M4)의 순수 함수가 맡는다. 연결 전까지 고정 데이터에 서버 엔진 상태(engine)만 더한다.
     summary = load("metrics_summary", MetricsSummary)
-    return summary.model_copy(update={"metrics": {**summary.metrics, "engine": engine_stats(), "llm": llm_stats()}})
+    # metrics.llm: 버린 M2 호출 수(llm_stats)와 LLM 상태(켜짐·멈춤·쉬는 중·오늘 추정 지출. 키는 싣지 않는다)
+    llm = {**llm_stats(), **nlu_llm_status()}
+    return summary.model_copy(update={"metrics": {**summary.metrics, "engine": engine_stats(), "llm": llm}})
 
 
 @app.post("/v1/metrics/device-logs", response_model=DeviceLogAck)
