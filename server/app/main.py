@@ -328,7 +328,7 @@ async def revise_proposal(proposal_id: str, body: ProposalRevise):
 
 @app.post("/v1/trips/{trip_id}/depart", response_model=Trip)
 async def depart(trip_id: str, body: DepartRequest):
-    return load("trip", Trip, id=trip_id, progress={"stop_index": 1, "at_stop": False})
+    return core.depart(trip_id, body)
 
 
 # --- 계산 콜백 --------------------------------------------------------------

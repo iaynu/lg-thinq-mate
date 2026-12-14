@@ -15,6 +15,7 @@ _TEMPLATES: Dict[str, str] = {
     "ack.reverted": "이전 코스로 돌아갈게요.",
     "ack.more_details": "나머지도 알려 드릴게요.",
     "ack.end_trip": "여행을 마칠게요.",
+    "ack.depart": "다음 목적지로 출발할게요.",  # ⑧ 주행
     "ack.mode_daily": "일상 모드로 바꿀게요.",
     "ack.mode_care": "케어 모드로 바꿀게요.",
     "ack.mode_content": "콘텐츠 모드로 바꿀게요.",  # 1.5. 문장은 서버 ⑤에서 다듬는다

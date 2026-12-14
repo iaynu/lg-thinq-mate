@@ -10,7 +10,7 @@
 
 from typing import Any, Dict, Optional
 
-from nlu import rules
+from nlu import drive, rules
 from nlu.llm import understand_llm
 from nlu.modes import asks_daily_mode
 from nlu.normalize import variants
@@ -147,6 +147,9 @@ def understand_rules(text: str, ctx: UnderstandContext) -> Optional[Intent]:
         if n in rules.CONTROLS:
             type_, slots = rules.CONTROLS[n]
             return _rule(type_, dict(slots))
+    driving = drive.match(norms, ctx)  # ⑧ 주행: 다음 목적지로 가자·들렀다 가자·다음에 갈게
+    if driving is not None:
+        return driving
     pending = ctx.pending_question
     if pending is not None and pending.kind == "mode_switch":
         for n in norms:

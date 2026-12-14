@@ -148,7 +148,6 @@ def test_bad_new_slot_shapes_fail(type_, slots):
 @pytest.mark.parametrize("intent", [
     s.Intent(type=I.UI_ACTION, slots={"action": "show_map"}, confidence=0.8, source="llm"),
     s.Intent(type=I.EDIT_PLAN, slots={"op": "reorder"}, confidence=0.8, source="llm"),
-    s.Intent(type=I.DEPART, slots={}, confidence=0.8, source="llm"),
 ])
 def test_new_intents_do_not_break_the_current_pipeline(intent):
     """서버 연결 전: 새 의도가 와도 턴이 실패하지 않고 "아직 준비 중"으로 답한다(상태는 그대로)."""
@@ -405,10 +404,7 @@ def test_revise_and_depart_routes_fixed_response():
     assert s.ProposalResult.model_validate(response.json()).proposal.status == "open"
     assert client.post("/v1/proposals/p-1/revise", json={"request_id": "rv", "base_version": 0,
                                                           "op": "swap"}).status_code == 422
-    response = client.post("/v1/trips/trip-x/depart", json={"request_id": "dp"})
-    assert response.status_code == 200, response.text
-    trip = s.Trip.model_validate(response.json())
-    assert trip.id == "trip-x" and trip.progress is not None
+    # 출발(depart)은 ⑧에서 코어에 연결됐다. 동작은 tests/test_drive.py가 본다.
 
 
 # --- 12. LLM 스키마 ------------------------------------------------------------------------------
