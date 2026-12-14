@@ -14,6 +14,7 @@ from schemas import Intent, IntentType, UnderstandContext
 
 DEPART = {normalize(p) for p in (
     "다음 목적지로 가자", "다음 목적지로 가줘", "다음 목적지로 출발해", "다음 목적지로 출발하자",
+    "출발해", "출발해줘", "이제 출발해",  # "출발하자"는 골든 라벨이 문맥마다 달라 LLM 몫
 )}
 VISIT = {normalize(p) for p in ("들렀다 가자", "들렀다 갈게", "들렀다 가요")}
 LATER = {normalize(p) for p in ("다음에 갈게", "다음에 갈게요", "다음에 가자")}
