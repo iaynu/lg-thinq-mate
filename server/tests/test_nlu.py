@@ -226,7 +226,9 @@ def test_golden_short_utterances_covered():
 
 def test_golden_non_rule_types_are_not_rule_matched():
     """규칙 의도가 아닌 것(LLM 몫)은 규칙이 처리하지 않는다. 규칙이 "그 질문엔 그 답을 받지 않아요"(unknown 되묻기)로
-    끝내는 것은 처리가 아니다(기대 의도가 unknown인 항목과 어긋나지 않는다). 다른 의도를 내면 안 된다."""
+    끝내는 것은 처리가 아니다(기대 의도가 unknown인 항목과 어긋나지 않는다). 다른 의도를 내면 안 된다.
+    예외: TIME_RULE_IDS(시각 질문이 걸렸고 발화 전체가 시각인 set_condition 항목)는 시각 규칙이 처리하는 것이 맞다.
+    그 값은 아래 test_golden_time_answers_are_handled_by_rule_with_the_expected_key가 골든 기대값과 비교한다."""
     handled = [
         (item["id"], item["text"], rule_result(item).type.value) for item in golden()
         if item["expected"]["type"] not in RULE_TYPES and rule_result(item) is not None
@@ -238,7 +240,8 @@ def test_golden_non_rule_types_are_not_rule_matched():
 KNOWN_NON_RULE_HANDLED = []
 
 # 시각 질문(condition_value, arrive_by·return_by)이 걸렸고 발화 전체가 시각인 골든셋 항목: 규칙이 set_condition으로 처리한다.
-TIME_RULE_IDS = {"U-125", "U-126", "U-127"}
+# U-103("여섯 시까지", return_by)은 걸린 질문이 condition_value로 고쳐져 이제 규칙이 처리한다.
+TIME_RULE_IDS = {"U-103", "U-125", "U-126", "U-127"}
 
 
 def test_golden_time_answers_are_handled_by_rule_with_the_expected_key():
@@ -251,8 +254,11 @@ def test_golden_time_answers_are_handled_by_rule_with_the_expected_key():
         if intent is not None:
             [cond] = intent.slots["conditions"]
             assert intent.type == s.IntentType.SET_CONDITION and cond["key"] == pq["condition_key"], item["id"]
+            # 규칙이 낸 값(말한 그대로 "H:MM" + meridiem)이 골든 기대값과 같다
+            assert [cond] == item["expected"]["slots"]["conditions"], item["id"]
             done[item["id"]] = cond
     assert set(done) == TIME_RULE_IDS
+    assert done["U-103"] == {"key": "return_by", "value": "6:00", "meridiem": "none"}
     assert done["U-125"] == {"key": "arrive_by", "value": "3:00", "meridiem": "none"}
     assert done["U-126"] == {"key": "arrive_by", "value": "3:30", "meridiem": "none"}
     assert done["U-127"] == {"key": "arrive_by", "value": "9:00", "meridiem": "am"}
