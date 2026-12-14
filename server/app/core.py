@@ -18,6 +18,8 @@
 
 import asyncio
 import contextvars
+import math
+import os
 import copy
 import inspect
 import itertools
@@ -28,14 +30,14 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from app import clock
 from app.errors import ApiError
 from app.events import EventBus, ws_event
 from app.metrics import MetricStore
 from app.store import Idempotent, SessionQuestion, SessionRecord, Store, TripRecord, TurnRecord
-from app.times import is_hhmm, time_order_violation
+from app.times import due_at, is_hhmm, ledger_order_violation
 from schemas import TIME_CONDITION_KEYS, UI_ACTIONS
 from schemas import (
     DEFAULT_MODE,
@@ -104,7 +106,26 @@ async def _call(fn: Callable[..., Maybe], *args: Any) -> Any:
 # 풀이 차면 새 호출은 줄을 서고, 부르는 쪽의 제한 시간이 지나면 시간 초과로 끝난다(따로 빨리 실패하지 않는다).
 ENGINE_POOL_SIZE = 8
 ENGINE_THREAD_PREFIX = "engine"
-REST_ENGINE_TIMEOUT_S = 1.0  # REST 추천·코스 초안·되돌리기 계산 한 번의 제한 시간(Core.engine_timeout_s 기본값). 음성은 pipeline.ENGINE_TIMEOUT_S
+def env_seconds(name: str, default: float, low: float, high: float,
+                env: Optional[Mapping[str, str]] = None) -> float:
+    """환경 변수의 초 값. 없으면 default. 수가 아니거나 low~high 밖이면 default를 쓰고 경고 로그를 한 줄 남긴다
+    (서버가 켜질 때 한 번 읽는다)."""
+    raw = (os.environ if env is None else env).get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        value = math.nan
+    if not (math.isfinite(value) and low <= value <= high):
+        log.warning("%s 값이 %s~%s초 밖이라 기본값 %s초를 쓴다", name, low, high, default)
+        return default
+    return value
+
+
+# REST 추천·코스 초안·되돌리기 계산 한 번의 제한 시간(Core.engine_timeout_s 기본값). 음성은 pipeline.ENGINE_TIMEOUT_S.
+# 1.5.1: 실제 장소 API(카카오)를 붙이기 전에 3초로 올렸다(개발 C C-3). 환경 변수 REST_ENGINE_TIMEOUT_S로 바꾼다.
+REST_ENGINE_TIMEOUT_S = env_seconds("REST_ENGINE_TIMEOUT_S", 3.0, 0.5, 10.0)  # 범위 0.5~10초
 
 _engine_pool: Optional[ThreadPoolExecutor] = None
 _engine_lock = threading.Lock()
@@ -645,12 +666,24 @@ def apply_patch(ledger: ConditionLedger, sets: Sequence[TripConditionInput], rem
     """조건 변경을 적용한 다음 원장(순수 함수). 입력을 바꾸지 않고, 같은 입력이면 같은 결과를 낸다.
 
     set·remove한 키는 지우고 set한 조건을 version = ledger.version + 1, updated_at = now로 뒤에 붙인다.
+    시각 키(return_by·arrive_by)의 "HH:MM" 값은 now 이후 처음 오는 그 시각을 due_at에 담는다(1.5.1. 순서 검사는 이 값).
+    날짜는 시각 값이 바뀔 때만 다시 정한다: 바꾸지 않은 조건, 그리고 같은 "HH:MM"으로 다시 쓴 조건(여유 margin_min·
+    scope만 바꿈)은 이전 due_at을 그대로 옮긴다(정한 때의 날짜를 지킨다. 지난 도착 시각이 내일로 밀리지 않는다).
     버전 검사·저장·이벤트는 하지 않는다(_op_patch_conditions·TurnOps.patch_conditions 몫).
     """
     version = ledger.version + 1
     changed = set(changed_keys(sets, removes))
     kept = [c.model_copy(deep=True) for c in ledger.conditions if c.key not in changed]
-    added = [TripCondition(**c.model_dump(), updated_at=now, version=version) for c in sets]
+    previous = {c.key: c for c in ledger.conditions}
+
+    def due(c: TripConditionInput) -> Optional[datetime]:
+        if c.key not in TIME_CONDITION_KEYS:
+            return None
+        old = previous.get(c.key)
+        if old is not None and old.due_at is not None and old.value == c.value:
+            return old.due_at  # 시각 값이 그대로면 날짜도 그대로
+        return due_at(c.value, now)
+    added = [TripCondition(**c.model_dump(), updated_at=now, version=version, due_at=due(c)) for c in sets]
     return ConditionLedger(trip_id=ledger.trip_id, version=version, conditions=kept + added)
 
 
@@ -672,7 +705,8 @@ def _check_times(ledger: ConditionLedger, sets: Sequence[TripConditionInput], or
     - 원장에는 두 자리 24시간 "HH:MM"만 들어간다("3:00"·"오후 3시"는 VALIDATION_ERROR). 음성은 파이프라인이
       app.times.resolve로 먼저 바꾼다. "제한 없음"(value 없음 + stated_unlimited)은 받는다.
     - 이번 변경에 시각 키가 있고 다음 원장에 둘 다 있으면 귀가 시각이 도착 시각 이후에 와야 한다(VALIDATION_ERROR).
-      날짜 없는 시각은 지금 이후 처음 오는 그 시각이다(app.times): 도착 22:00, 귀가 01:00은 자정을 넘긴 정상 순서.
+      날짜 없는 시각은 정한 때 이후 처음 오는 그 시각이고, 그 날짜(due_at)로 비교한다(app.times.ledger_order_violation):
+      도착 22:00, 귀가 01:00은 자정을 넘긴 정상 순서. 도착 시각이 지난 뒤에도 귀가 시각을 바꿀 수 있다.
       시각 키를 바꾸지 않는 변경은 순서를 보지 않는다(시간이 흘러 기존 두 값의 순서가 뒤집혀도 다른 조건 변경은 막지 않는다)."""
     for condition in sets:
         unlimited = condition.value is None and condition.stated_unlimited
@@ -680,7 +714,7 @@ def _check_times(ledger: ConditionLedger, sets: Sequence[TripConditionInput], or
             raise ApiError(ErrorCode.VALIDATION_ERROR,
                            condition.key + ' 값은 두 자리 24시간 "HH:MM"이어야 합니다(예: "15:00")', origin)
     touched = any(condition.key in TIME_CONDITION_KEYS for condition in sets)
-    if touched and time_order_violation({c.key: c.value for c in ledger.conditions}, clock.now()):
+    if touched and ledger_order_violation(ledger.conditions, clock.now()):
         raise ApiError(ErrorCode.VALIDATION_ERROR, "귀가 시각(return_by)은 도착 시각(arrive_by)보다 늦어야 합니다",
                        origin)
 
@@ -1378,13 +1412,14 @@ class Core:
             record = _require_trip(w, trip_id, body.request_id)
             _require_travel(w, record.trip.session_id, body.request_id)
             target = _revert_target(record, body.base_version, body.target_version, body.request_id)
-            return target, record.ledger
+            return target, record.ledger, record.itineraries.get(record.trip.itinerary_version)
 
         replayed, value = self._read(body.request_id, fp, read)
         if replayed is not None:
             return replayed
-        target, snapshot = value
-        event = {"kind": "revert", "target_version": target.version}
+        target, snapshot, current = value
+        # current: 지금 확정본(1.5.1, 개발 C C-7). M5가 지금 일정과 옛 확정본을 함께 보고 다시 계산한다.
+        event = {"kind": "revert", "target_version": target.version, "current": current}
         draft = await _rest_engine(replan, event, target, snapshot, timeout_s=self.engine_timeout_s,
                                    request_id=body.request_id)  # 잠금 밖(동기 함수는 엔진 스레드)
         return self._run(body.request_id, fp, lambda w: ProposalResult(proposal=_op_open_revert(

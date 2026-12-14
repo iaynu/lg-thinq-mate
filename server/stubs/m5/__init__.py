@@ -21,7 +21,8 @@ def plan(stops: List[str], snapshot: ConditionLedger) -> Itinerary:
     return load("itinerary", Itinerary, condition_version=snapshot.version)
 
 
-def route(itinerary: Itinerary) -> Geometry:
+def route(itinerary: Itinerary, snapshot: ConditionLedger) -> Geometry:
+    """snapshot은 지금 조건 원장(1.5.1, 개발 C C-7)."""
     return {
         "route_ref": "stub-route-1",
         "points": [{"lat": 37.5665, "lng": 126.9780}, {"lat": 37.4917, "lng": 127.4876}],
@@ -34,8 +35,8 @@ def replan(
     """event의 모양에 따라 itinerary의 뜻이 다르다(TBD: 개발 C).
 
     - 상황 주입: event는 DemoInject의 kind·params, itinerary는 지금 일정.
-    - 되돌리기(core.py revert): event는 {"kind": "revert", "target_version": n},
-      itinerary는 지금 일정이 아니라 되돌릴 옛 확정본.
+    - 되돌리기(core.py revert): event는 {"kind": "revert", "target_version": n, "current": 지금 확정본(Itinerary)},
+      itinerary는 지금 일정이 아니라 되돌릴 옛 확정본(1.5.1에서 current를 더했다).
 
     M6가 강제하는 규칙
     - proposed.condition_version은 받은 snapshot.version이어야 한다. 다르면 STALE_VERSION으로 거절한다.
