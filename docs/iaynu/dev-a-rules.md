@@ -115,6 +115,15 @@ S1·S2 실험이 미달하면 C-4 대체 모드(음성 감지 즉시 중단 + �
 - 여행 종료(말로 하는 `end_trip`, mode_switch의 end)는 확신도 0.9 이상, 끼어들기 아님, 본 질문 일치일 때만 실행한다. 말 턴의 끼어들기이거나 확신도가 모자라면 종료 재확인 질문을 건다(종류 `mode_switch`, `question_id` `end_confirm:<여행ID>`, "응"은 유지). 승인의 낮은 확신 처리와 같은 모양이다. 보기 버튼 터치 턴에는 끼어들기 재확인을 적용하지 않는다(route와 답 연산 두 곳). 안내 문장에 종료 문구("여행 끝내줘")를 넣지 않는다.
 - 터치 보기 버튼과 지나간 질문에 대한 답: mode_switch였고 진행 중 여행이 있으면 "여행은 그대로 둘게요", 그 밖(여행이 끝난 뒤의 옛 [유지] 등)은 "그 질문은 이미 지나갔어요". 말로 한 짧은 답("응"·"아니")을 지나간 mode_switch의 답으로 읽는 지름길은 질문이 만료로 버려졌을 때만 쓴다(모드 변경으로 버려졌으면 쓰지 않는다: 여행으로 돌아온 뒤 "변경안이 하나 있어요" 다음의 "응"은 확정 흐름).
 
+## LLM 안전장치 (LLM PR 2)
+
+원칙: 무슨 뜻인지는 LLM이 정하고, 해도 되는지는 서버가 정한다(`docs/iaynu/llm-integration-design.md`).
+- M2 결과는 `pipeline._understand` 한 곳에서 받는다. 규칙 경로·LLM 경로 모두 `schemas.validate_slots`로 검사하고, 실패하면 의도를 쓰지 않고 되묻는다(지표 `fallback_reason` = `llm_invalid_slots`·`rule_invalid_slots`, `invalid_slots` = 의도와 칸 이름. 슬롯 모델에 없는 칸 이름은 `extra` 한 단어로. 값과 발화 원문은 싣지 않는다).
+- LLM은 확신도 숫자를 내지 않고 `certainty`(clear·likely·unsure)만 말한다(`nlu/llm_types.LlmIntent`, 서버 내부 모양이고 계약이 아니다). LLM은 되묻기 문장도 고르지 않는다(모르면 `unknown`). 서버가 표로 매긴다: clear 0.8, likely 0.6, unsure 0.3. 규칙이 아닌 출처(`llm`·`fallback`)의 의도가 0.8보다 높게 들어와도 0.8로 낮추고 지표 `llm.confidence_capped`에 남긴다. 규칙이 아닌 출처의 되묻기 ID는 파이프라인의 `clarify.*` 템플릿(`ALLOWED_CLARIFY_IDS`)만 받고 나머지는 `clarify.unknown`으로 바꾼다. 그래서 LLM 경로의 승인·종료(0.9)는 항상 확인 질문을 거치고, 실행시키는 마지막 한마디는 규칙의 닫힌 말("응"·"끝내줘")이나 버튼이다.
+- 말로 하는 `end_trip`은 확신도 0.5 이상 0.9 미만이면 종료 재확인 질문(`ask.end_again`, `end_confirm:<여행ID>`), 0.5 미만이면 되묻기. 질문에 대한 답(`answer`)도 0.5 미만이면 아무것도 바꾸지 않고 되묻는다.
+- M2 understand는 `Intent`·`LlmIntent`·`Understood(의도, LLM 사용량)`를 돌려줄 수 있다. 사용량은 턴 지표 `payload["llm"]`에 정해진 칸(`LLM_METRIC_KEYS`)만 싣는다: 모델은 이름 모양(영문·숫자·하이픈·점, 64자 이하)만, 실패 이유는 `LLM_FAILURES` 목록(밖이면 `other`), 숫자는 0 이상의 유한한 값만.
+- M2 이해 호출은 `core.call_llm`으로 한다: async는 그대로 await, 동기는 엔진 풀과 별개의 LLM 전용 풀(4개, 스레드 이름 `llm`). 문장 만들기(render, 템플릿 순수 함수)는 풀을 거치지 않고 바로 부른다(풀이 차도 말할 수 있게). 제한 시간은 `M2_TIMEOUT_S`(2초)와 (턴에 남은 시간 − 0.2초) 중 작은 값. 끊고 버린 호출은 `llm_stats()`로 세고 `/v1/metrics/summary`의 `metrics.llm`에 싣는다.
+
 ## 응답 지연 예산 (D-2)
 
 발화 끝부터 응답 음성 시작까지 **중앙값 3초**: STT 확정 0.8 / 대화 이해 0.7 / 엔진 계산 0.5 / TTS 첫 음 0.5 / 네트워크·여유 0.5.
@@ -133,7 +142,7 @@ S1·S2 실험이 미달하면 C-4 대체 모드(음성 감지 즉시 중단 + �
 
 ## 명령어
 
-Python 3.11 이상. 저장소 루트에서 시작한다.
+Python 3.11~3.14(권장 3.11·3.12, 3.15는 pydantic-core 설치 파일이 없어 쓰지 않는다). 저장소 루트에서 시작한다.
 
 ```bash
 cd server

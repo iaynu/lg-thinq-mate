@@ -1,7 +1,7 @@
 """understand(text, ctx) -> Intent. 규칙 → (없으면) LLM 자리.
 
 규칙은 정규화한 발화 전체가 목록의 문구와 같을 때만 맞는다. 남는 말이 있으면 규칙이 아니다.
-규칙이 맞으면 confidence=1.0, source="rule". 숫자·시각은 만들지 않는다.
+규칙이 맞으면 confidence=1.0, source="rule". 숫자는 만들지 않는다. 시각은 시각 질문이 걸려 있을 때 발화 전체가 시각이면 말한 그대로(H:MM + meridiem) 읽는다.
 """
 
 from typing import Any, Dict, Optional
@@ -9,6 +9,7 @@ from typing import Any, Dict, Optional
 from nlu import rules
 from nlu.llm import understand_llm
 from nlu.normalize import variants
+from nlu.timeparse import parse_time
 from schemas import Intent, IntentType, PendingQuestion, UnderstandContext
 
 
@@ -60,6 +61,30 @@ def _select(norms, ctx: UnderstandContext) -> Optional[Intent]:
     return None
 
 
+def _typed_answer(norms, text: str, pending: Optional[PendingQuestion]) -> Optional[Intent]:
+    """질문 종류에 묶는 닫힌 답: 시각 질문(condition_value), 장소 확인(place_confirm), 평가(rating)."""
+    if pending is None:
+        return None
+    if pending.kind == "condition_value" and pending.condition_key in ("arrive_by", "return_by"):
+        found = parse_time(text)
+        if found is None:
+            return None
+        return _rule(IntentType.SET_CONDITION, {"conditions": [
+            {"key": pending.condition_key, "value": found.value, "meridiem": found.meridiem}]})
+    if pending.kind == "place_confirm":
+        if any(n in rules.PLACE_YES for n in norms):
+            return _rule(IntentType.ANSWER, {"value": "yes"})
+        if any(n in rules.PLACE_NO for n in norms):
+            return _rule(IntentType.ANSWER, {"value": "no"})
+    if pending.kind == "rating":
+        for n in norms:
+            if n in rules.RATING_SCORE:
+                return _rule(IntentType.ANSWER, {"value": rules.RATING_SCORE[n]})
+            if n in rules.RATING_SKIP:
+                return _rule(IntentType.ANSWER, {"value": "skip"})
+    return None
+
+
 def understand_rules(text: str, ctx: UnderstandContext) -> Optional[Intent]:
     """규칙으로 처리하면 Intent, 규칙이 아니면 None."""
     norms = variants(text)
@@ -76,7 +101,8 @@ def understand_rules(text: str, ctx: UnderstandContext) -> Optional[Intent]:
                 return _rule(IntentType.ANSWER, {"value": "keep"})
             if n in rules.MODE_SWITCH_END:
                 return _rule(IntentType.ANSWER, {"value": "end"})
-    return _answer(norms, ctx.pending_question, ctx.open_proposals) or _select(norms, ctx)
+    return (_typed_answer(norms, text, pending) or _answer(norms, pending, ctx.open_proposals)
+            or _select(norms, ctx))
 
 
 async def understand(text: str, ctx: UnderstandContext) -> Intent:

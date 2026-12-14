@@ -39,6 +39,18 @@ MODE_SWITCH_END = {normalize(p) for p in (
     "아니", "아니요", "끝내", "끝내줘", "끝낼게", "종료", "종료해", "종료해줘",
 )}
 
+# place_confirm("이 장소가 맞나요?")의 답: 승인이 아니라 answer{yes|no}다. 그 질문이 걸려 있을 때만 쓴다.
+PLACE_YES = {normalize(p) for p in ("맞아", "맞아요", "응", "네", "예", "그래", "그래요", "그 장소야", "그 장소예요")}
+PLACE_NO = {normalize(p) for p in ("아니야", "아니요", "아니", "아냐", "아니에요", "틀려", "틀려요")}
+
+# rating("몇 점인가요?")의 답: 점수는 말한 숫자 그대로, 건너뛰기는 skip.
+_RATING_WORDS = {"1": ("1", "한", "일"), "2": ("2", "두", "이"), "3": ("3", "세", "삼"), "4": ("4", "네", "사"),
+                 "5": ("5", "다섯", "오")}
+RATING_SCORE = {normalize(w + "점"): value for value, words in _RATING_WORDS.items() for w in words}
+RATING_SKIP = {normalize(p) for p in (
+    "건너뛰어", "건너뛰어줘", "넘어가", "넘어가줘", "그냥 넘어가", "그냥 건너뛰어", "패스", "스킵", "스킵해",
+)}
+
 # --- 제어: 직전 질문과 무관한 고정 문구 ----------------------------------------------
 
 CONTROLS = _table({
@@ -66,6 +78,23 @@ CONTROLS = _table({
     "케어 모드 켜줘": (IntentType.SET_MODE, {"mode": "care"}),
     "케어 모드로 바꿔줘": (IntentType.SET_MODE, {"mode": "care"}),
     "케어 모드로 바꿔": (IntentType.SET_MODE, {"mode": "care"}),
+    "케어 모드 해줘": (IntentType.SET_MODE, {"mode": "care"}),
+    "케어 모드로 전환해": (IntentType.SET_MODE, {"mode": "care"}),
+    "케어 모드 시작해": (IntentType.SET_MODE, {"mode": "care"}),
+    "케어 모드 전환해": (IntentType.SET_MODE, {"mode": "care"}),
+    "돌봄 모드": (IntentType.SET_MODE, {"mode": "care"}),
+    "돌봄 모드로": (IntentType.SET_MODE, {"mode": "care"}),
+    "돌봄 모드 켜줘": (IntentType.SET_MODE, {"mode": "care"}),
+    "돌봄 모드로 바꿔줘": (IntentType.SET_MODE, {"mode": "care"}),
+    "돌봄 모드로 바꿔": (IntentType.SET_MODE, {"mode": "care"}),
+    "돌봄 모드 해줘": (IntentType.SET_MODE, {"mode": "care"}),
+    "돌봄 모드로 전환해": (IntentType.SET_MODE, {"mode": "care"}),
+    "돌봄 모드 시작해": (IntentType.SET_MODE, {"mode": "care"}),
+    "돌봄 모드 전환해": (IntentType.SET_MODE, {"mode": "care"}),
+    "일상 모드로 돌아가줘": (IntentType.SET_MODE, {"mode": "daily"}),
+    "일상 모드로 돌아가": (IntentType.SET_MODE, {"mode": "daily"}),
+    "일상 모드로 전환해": (IntentType.SET_MODE, {"mode": "daily"}),
+    "일상 모드 해줘": (IntentType.SET_MODE, {"mode": "daily"}),
     # stop_suggestions
     "추천 그만": (IntentType.STOP_SUGGESTIONS, {}),
     "추천 그만해": (IntentType.STOP_SUGGESTIONS, {}),
