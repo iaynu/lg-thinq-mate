@@ -11,7 +11,7 @@ import math
 import re
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Any, Dict, Literal, Optional, Union
+from typing import Any, Dict, Literal, Optional, Tuple, Union
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -57,7 +57,7 @@ def cap_llm_confidence(intent: Intent) -> Intent:
 
 # 턴 지표 payload["llm"]에 싣는 칸. 이 밖의 칸(발화 원문·지시문·응답 글 등)은 버린다.
 LLM_NUMBER_KEYS = ("latency_ms", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens",
-                   "cost_usd")
+                   "cost_usd", "dropped_fields")  # dropped_fields: 합친 갈래에서 버린 남의 칸 수(있을 때만)
 LLM_METRIC_KEYS = ("model", "failure", "confidence_capped") + LLM_NUMBER_KEYS
 # 실패 이유(설계서 3절). 이 밖의 값은 "other"로 싣는다(글자를 그대로 싣지 않는다).
 LLM_FAILURES = frozenset({
@@ -98,3 +98,6 @@ class Understood:
 
     intent: Union[Intent, LlmIntent, Dict[str, Any]]
     llm: Optional[Dict[str, Any]] = None
+    # 합친 갈래에서 그 의도에 없는 칸에 값이 와서 버린 LLM 칸 이름(예: ("place", "area")). 평가 기록용이다:
+    # 파이프라인·지표·로그는 읽거나 싣지 않는다(지표는 llm["dropped_fields"]의 수만).
+    dropped: Tuple[str, ...] = ()

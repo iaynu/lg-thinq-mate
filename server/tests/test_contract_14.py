@@ -24,7 +24,7 @@ def turn(**extra):
 
 
 def test_three_new_intents():
-    assert len(I) == 21
+    assert len(I) == 24  # 1.5에서 ui_action·edit_plan·depart가 늘었다(test_contract_15)
     assert {I.SET_MODE.value, I.ASK_STATUS.value, I.ANSWER.value} == {"set_mode", "ask_status", "answer"}
 
 

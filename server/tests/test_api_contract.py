@@ -43,6 +43,10 @@ CASES = [
     ("GET", "/v1/sessions/{session_id}", {}, 200, s.SessionState),
     ("PUT", "/v1/sessions/{session_id}/mode", {"json": {**REQ, "mode": "daily"}}, 200, s.ModeChangeResult),
     ("POST", "/v1/trips/{trip_id}/destination", {"json": {**W_CONDITION, "query": "양평"}}, 200, s.DestinationResult),
+    # 계약 1.5(고정 응답)
+    ("POST", "/v1/trips/{trip_id}/ask", {"json": {**REQ, "key": "companions"}}, 200, s.AskResult),
+    ("POST", "/v1/proposals/{proposal_id}/revise", {"json": {**W_ITINERARY, "op": "reorder"}}, 200, s.ProposalResult),
+    ("POST", "/v1/trips/{trip_id}/depart", {"json": REQ}, 200, s.Trip),
     ("POST", "/v1/itineraries",
      {"json": {**REQ, "trip_id": "{trip_id}", "candidate_ids": ["candidate-stub-1"], "list_version": 1}},
      200, s.ProposalResult),

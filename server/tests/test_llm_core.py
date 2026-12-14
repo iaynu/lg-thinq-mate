@@ -131,11 +131,12 @@ def walk(node, path=()):
             yield from walk(v, path + (i,))
 
 
-def test_schema_has_one_branch_per_intent_and_all_fields_required():
+def test_schema_has_five_groups_covering_every_intent_and_all_fields_required():
     schema = L.llm_schema()
     branches = schema["properties"]["intent"]["anyOf"]
-    assert [b["properties"]["type"]["const"] for b in branches] == [i.value for i in s.SLOT_MODELS]
-    assert len(branches) == len(s.SLOT_MODELS) == 21
+    names = [n for b in branches for n in b["properties"]["type"].get("enum") or [b["properties"]["type"]["const"]]]
+    assert sorted(names) == sorted(i.value for i in s.SLOT_MODELS) and len(names) == 24
+    assert len(branches) == 5
     for _, node in walk(schema):
         if isinstance(node, dict) and node.get("type") == "object":
             assert node["additionalProperties"] is False
@@ -320,10 +321,13 @@ def test_answer_without_choices_is_kept():
 
 
 def test_digits_amount_becomes_int_and_bad_digits_rejected():
-    _, slots, _ = LS.parse_llm_output(llm_out(I.SET_MARGIN, {"margin": "more", "amount": "20"}))
+    _, slots, _ = LS.parse_llm_output(llm_out(I.SET_MARGIN, {"margin": "more", "numbers": [20]}))  # amount는 numbers
     assert slots["amount"] == 20
-    with pytest.raises(LS.LlmSlotError):
-        LS.parse_llm_output(llm_out(I.SET_MARGIN, {"margin": "more", "amount": "이십"}))
+    for bad in ([20, 30], [-5]):  # 값 하나인 칸에 둘, 음수
+        with pytest.raises(LS.LlmSlotError):
+            LS.parse_llm_output(llm_out(I.SET_MARGIN, {"margin": "more", "numbers": bad}))
+    with pytest.raises(LS.LlmShapeError):
+        LS.parse_llm_output(llm_out(I.SET_MARGIN, {"margin": "more", "numbers": ["이십"]}))  # 정수 목록이 아니다
 
 
 # --- 3. 프롬프트 --------------------------------------------------------------------------
@@ -383,6 +387,8 @@ def test_each_intent_branch(intent):
         I.SET_MARGIN: {"margin": "more"},
         I.SET_MODE: {"mode": "care"},
         I.ASK_STATUS: {"what": "mode"},
+        I.UI_ACTION: {"action": "show_overview"},
+        I.EDIT_PLAN: {"op": "add_stop", "rank": 2},
     }
     slots = samples.get(intent, {})
     fake = FakeClient(ok(intent, slots))
@@ -824,7 +830,8 @@ def test_condition_key_is_enum_in_schema():
             keys.add(tuple(node["enum"]))
     assert keys == {LS.CONDITION_KEYS}
     assert set(LS.CONDITION_KEYS) == {"return_by", "arrive_by", "max_distance", "parking", "place_type", "companions",
-                                      "crowd", "weather", "walking", "hours", "destination", "other"}
+                                      "crowd", "weather", "walking", "hours", "mood", "saved_places", "destination",
+                                      "other"}
     for key in LS.CONDITION_KEYS:
         assert key in SYSTEM_PROMPT  # 지시문이 같은 목록을 설명한다
 
@@ -1194,3 +1201,56 @@ def test_zero_budget_means_off(caplog):
     with caplog.at_level(logging.INFO, logger="nlu.llm"):
         st = L.start({"LLM_ENABLED": "true", "ANTHROPIC_API_KEY": FAKE_KEY, "LLM_DAILY_BUDGET_USD": "0"})
     assert not st.enabled and [r.getMessage() for r in caplog.records] == ["LLM 꺼짐"]
+
+
+
+# --- ③″: 합친 갈래에서 버린 칸의 지표 ------------------------------------------------------------
+
+
+def test_dropped_fields_are_counted_in_llm_metrics():
+    data = llm_out(I.RECOMMEND, {"conditions": [cond("parking", "있어")], "place": "양평", "area": "on_route"})
+    install(FakeClient(response(data)))
+    out = call()
+    assert out.intent.type == I.RECOMMEND and out.intent.slots == {"conditions": [{"key": "parking", "value": "있어"}]}
+    assert out.llm["dropped_fields"] == 2 and "failure" not in out.llm
+    from nlu.llm_types import llm_metrics
+    kept = llm_metrics(out.llm)
+    assert kept["dropped_fields"] == 2 and "양평" not in json.dumps(kept, ensure_ascii=False)
+    install(FakeClient(response(llm_out(I.RECOMMEND, {"conditions": [cond("parking", "있어")]}))))
+    clean = call()
+    assert "dropped_fields" not in clean.llm and clean.dropped == ()  # 버린 칸이 없으면 싣지 않는다
+
+
+@pytest.mark.parametrize("intent,base,stray,names", [
+    (I.RECOMMEND, {"conditions": [cond("parking", "있어")]}, {"place": "양평", "area": "on_route"}, ("place", "area")),
+    (I.SET_MODE, {"mode": "care"}, {"which": "first"}, ("which",)),
+    (I.REMEMBER, {"text": "창가 자리"}, {"numbers": [3], "action": "show_map"}, ("numbers", "action")),
+])
+def test_understood_dropped_has_llm_field_names_per_intent(intent, base, stray, names):
+    install(FakeClient(response(llm_out(intent, {**base, **stray}))))
+    out = call()
+    assert out.intent.type == intent and "failure" not in out.llm
+    assert sorted(out.dropped) == sorted(names) and out.llm["dropped_fields"] == len(names)
+
+
+def test_dropped_names_never_reach_metrics_or_logs(caplog):
+    from app.metrics import MetricStore  # noqa: F401 - 지표 모양은 llm_metrics가 정한다
+    from nlu.llm_types import llm_metrics
+    data = llm_out(I.RECOMMEND, {"conditions": [cond("parking", "있어")], "place": "비밀장소XYZ", "area": "both"})
+    install(FakeClient(response(data)))
+    with caplog.at_level(logging.DEBUG):
+        out = call()
+    assert out.dropped == ("place", "area")
+    kept = json.dumps(llm_metrics(out.llm), ensure_ascii=False)
+    assert '"dropped_fields": 2' in kept
+    for word in ("place", "area", "비밀장소XYZ"):
+        assert word not in kept, word
+    logs = " / ".join(r.getMessage() for r in caplog.records)
+    assert "비밀장소XYZ" not in logs and "area" not in logs
+
+
+def test_failed_parse_has_no_dropped():
+    data = llm_out(I.SET_MARGIN, {"margin": "more", "numbers": [10, 20], "place": "집"})
+    install(FakeClient(response(data)))
+    out = call()
+    assert out.llm["failure"] == "llm_invalid_slots" and out.dropped == () and "dropped_fields" not in out.llm
