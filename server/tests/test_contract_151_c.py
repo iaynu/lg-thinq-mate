@@ -1,4 +1,4 @@
-"""개발 C 어댑터의 계약 1.5.1 맞춤: 자정을 넘는 시각(due_at), similar·route 인자.
+"""개발 C 어댑터의 계약 1.5.1 맞춤: 자정을 넘는 시각(due_at), Stop.place, similar·route 인자.
 
 STUB_MODE=m3,m7(실제 엔진, 양평 fixture), TRAVEL_SIM_START 2026-12-19 10:00. 외부 연결은 없다."""
 
@@ -7,6 +7,7 @@ import itertools
 from datetime import datetime
 
 import pytest
+from fastapi.testclient import TestClient
 
 import schemas as s
 import stubs
@@ -19,6 +20,7 @@ from stubs import m5 as stub_m5
 from travel.context import KST, contexts
 
 _ids = itertools.count(1)
+DESTINATION = {"place_id": "kakao:test-destination", "name": "양평", "area": "both"}
 CAFE_DESTINATION = {"place_id": "fx-cafe", "name": "가상 강변 카페", "area": "both"}
 COURSE = ["fx-gallery", "fx-riverwalk"]
 
@@ -158,6 +160,85 @@ def test_injected_rain_out_of_order_is_still_refused(start, end):
     with pytest.raises(ApiError) as failed:
         injected_rain(start, end)
     assert failed.value.code == s.ErrorCode.VALIDATION_ERROR
+
+
+# --- 2. Stop.place · 앱 API ---------------------------------------------------------
+
+
+@pytest.fixture
+def http():
+    with TestClient(main.app) as client:
+        yield client
+
+
+def post(http, url, **body):
+    response = http.post(url, json={"request_id": "c151-req-%d" % next(_ids), **body})
+    assert response.status_code < 300, response.text
+    return response.json()
+
+
+def confirmed_course(http, **conditions):
+    """조건 저장 → 추천 → 코스 초안 → 확정. (여행 ID, 추천 응답, 초안, 확정본)."""
+    trip_id = post(http, "/v1/trips", session_id="c151-session-%d" % next(_ids))["id"]
+    sets = [{"key": k, "value": v, "scope": "trip", "source": "touch"} for k, v in conditions.items()]
+    patched = http.patch("/v1/trips/%s/conditions" % trip_id,
+                         json={"request_id": "c151-req-%d" % next(_ids), "base_version": 1, "set": sets})
+    assert patched.status_code == 200, patched.text
+    listed = post(http, "/v1/trips/%s/recommend" % trip_id, base_version=2)
+    draft, itinerary = draft_and_approve(http, trip_id, listed, COURSE, 0)
+    return trip_id, listed, draft, itinerary
+
+
+def draft_and_approve(http, trip_id, listed, place_ids, base_version):
+    ids = {c["place_id"]: c["id"] for c in listed["candidates"]}
+    proposal = post(http, "/v1/itineraries", trip_id=trip_id, candidate_ids=[ids[p] for p in place_ids],
+                    list_version=listed["list_version"])["proposal"]
+    decided = post(http, "/v1/itineraries/%s/approve" % proposal["itinerary_id"], base_version=base_version,
+                   proposal_id=proposal["id"], input_mode="touch")
+    return proposal, decided["itinerary"]
+
+
+def names(itinerary):
+    return [x["place"] and x["place"]["name"] for x in itinerary["stops"]]
+
+
+def test_app_flow_with_midnight_return_and_place_names(http):
+    trip_id, listed, draft, confirmed = confirmed_course(http, return_by="00:00", destination=DESTINATION)
+    ledger = http.get("/v1/trips/%s/conditions" % trip_id).json()
+    [condition] = [c for c in ledger["conditions"] if c["key"] == "return_by"]
+    assert condition["due_at"] == "2026-12-20T00:00:00+09:00"
+    for candidate in listed["candidates"]:
+        assert all(c["state"] != "violated" for c in candidate["checks"] if c["key"] == "return_by")
+    for itinerary in (draft["proposed"], confirmed):
+        [check] = [c for c in itinerary["checks"] if c["key"] == "return_by"]
+        assert (check["state"], check["reason_code"]) == ("met", "return_ok")
+        assert sorted(names(itinerary)) == ["가상 강변 산책로", "가상 전시관"]
+    assert {x["place"]["data_source"] for x in confirmed["stops"]} == {"team"}
+
+
+def test_replan_and_revert_proposals_carry_place_names(http):
+    trip_id, listed, _, first = confirmed_course(http, return_by="00:00", weather={"avoid": "rain"},
+                                                 destination=DESTINATION)
+    post(http, "/v1/demo/inject", kind="rain", params={"start": "10:00", "end": "16:00", "prob": 90}, simulated=True)
+    [changed] = [p for p in main.core.proposals(trip_id) if p.status == "open"]
+    assert changed.trigger == "rain" and changed.proposed.stops
+    assert all(x.place is not None and x.place.name for x in changed.proposed.stops)
+
+    post(http, "/v1/proposals/%s/decision" % changed.id, decision="reject", base_version=1, input_mode="touch")
+    draft_and_approve(http, trip_id, listed, ["fx-riverwalk"], 1)
+    reverted = post(http, "/v1/trips/%s/revert" % trip_id, base_version=2)["proposal"]
+    assert reverted["trigger"] == "revert"
+    assert sorted(names(reverted["proposed"])) == sorted(names(first))
+    assert all(names(reverted["proposed"]))
+
+
+def test_stop_without_a_known_name_has_no_place():
+    ledger = said(at(19, 10))
+    places = contexts.get(ledger.trip_id).places
+    contexts.add_places(ledger.trip_id, [places["fx-gallery"].model_copy(update={"name": None})])
+    course = planner().plan(COURSE, ledger)
+    assert {x.place_id: x.place and x.place.name for x in course.stops} == {
+        "fx-gallery": None, "fx-riverwalk": "가상 강변 산책로"}
 
 
 # --- 3. 인자 모양 -------------------------------------------------------------------

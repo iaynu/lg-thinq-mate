@@ -225,10 +225,16 @@ def to_candidate(c: e.Candidate, place: e.PlaceInfo, detour_known: bool, mood: A
         place=_summary(place), travel_min=minutes(c.drive_s), detour_min=minutes(c.detour_s) if detour_known else None)
 
 
+def _stop_place(place: Optional[e.PlaceInfo]) -> Optional[s.PlaceSummary]:
+    """장소 정보나 이름을 모르면 지어내지 않고 비운다."""
+    return _summary(place) if place is not None and place.name else None
+
+
 def to_itinerary(itinerary: e.Itinerary, ledger: s.ConditionLedger, places: Dict[str, e.PlaceInfo]) -> s.Itinerary:
     return s.Itinerary(
         id=itinerary.id, version=itinerary.version, status="draft", condition_version=ledger.version,
         stops=[s.Stop(place_id=x.place_id, arrive=x.arrive, depart=x.depart, visited=x.visited,
-                      dwell=s.Dwell(**x.dwell.model_dump())) for x in itinerary.stops],
+                      dwell=s.Dwell(**x.dwell.model_dump()), place=_stop_place(places.get(x.place_id)))
+               for x in itinerary.stops],
         return_eta=itinerary.return_eta, checks=[to_check(c, places) for c in itinerary.checks],
         route_ref=itinerary.route_ref)
