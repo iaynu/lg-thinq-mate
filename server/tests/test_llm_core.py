@@ -131,11 +131,12 @@ def walk(node, path=()):
             yield from walk(v, path + (i,))
 
 
-def test_schema_has_one_branch_per_intent_and_all_fields_required():
+def test_schema_has_five_groups_covering_every_intent_and_all_fields_required():
     schema = L.llm_schema()
     branches = schema["properties"]["intent"]["anyOf"]
-    assert [b["properties"]["type"]["const"] for b in branches] == [i.value for i in s.SLOT_MODELS]
-    assert len(branches) == len(s.SLOT_MODELS) == 24
+    names = [n for b in branches for n in b["properties"]["type"].get("enum") or [b["properties"]["type"]["const"]]]
+    assert sorted(names) == sorted(i.value for i in s.SLOT_MODELS) and len(names) == 24
+    assert len(branches) == 5
     for _, node in walk(schema):
         if isinstance(node, dict) and node.get("type") == "object":
             assert node["additionalProperties"] is False
@@ -320,10 +321,13 @@ def test_answer_without_choices_is_kept():
 
 
 def test_digits_amount_becomes_int_and_bad_digits_rejected():
-    _, slots, _ = LS.parse_llm_output(llm_out(I.SET_MARGIN, {"margin": "more", "amount": "20"}))
+    _, slots, _ = LS.parse_llm_output(llm_out(I.SET_MARGIN, {"margin": "more", "numbers": [20]}))  # amount는 numbers
     assert slots["amount"] == 20
-    with pytest.raises(LS.LlmSlotError):
-        LS.parse_llm_output(llm_out(I.SET_MARGIN, {"margin": "more", "amount": "이십"}))
+    for bad in ([20, 30], [-5]):  # 값 하나인 칸에 둘, 음수
+        with pytest.raises(LS.LlmSlotError):
+            LS.parse_llm_output(llm_out(I.SET_MARGIN, {"margin": "more", "numbers": bad}))
+    with pytest.raises(LS.LlmShapeError):
+        LS.parse_llm_output(llm_out(I.SET_MARGIN, {"margin": "more", "numbers": ["이십"]}))  # 정수 목록이 아니다
 
 
 # --- 3. 프롬프트 --------------------------------------------------------------------------
@@ -1197,3 +1201,20 @@ def test_zero_budget_means_off(caplog):
     with caplog.at_level(logging.INFO, logger="nlu.llm"):
         st = L.start({"LLM_ENABLED": "true", "ANTHROPIC_API_KEY": FAKE_KEY, "LLM_DAILY_BUDGET_USD": "0"})
     assert not st.enabled and [r.getMessage() for r in caplog.records] == ["LLM 꺼짐"]
+
+
+
+# --- ③″: 합친 갈래에서 버린 칸의 지표 ------------------------------------------------------------
+
+
+def test_dropped_fields_are_counted_in_llm_metrics():
+    data = llm_out(I.RECOMMEND, {"conditions": [cond("parking", "있어")], "place": "양평", "area": "on_route"})
+    install(FakeClient(response(data)))
+    out = call()
+    assert out.intent.type == I.RECOMMEND and out.intent.slots == {"conditions": [{"key": "parking", "value": "있어"}]}
+    assert out.llm["dropped_fields"] == 2 and "failure" not in out.llm
+    from nlu.llm_types import llm_metrics
+    kept = llm_metrics(out.llm)
+    assert kept["dropped_fields"] == 2 and "양평" not in json.dumps(kept, ensure_ascii=False)
+    install(FakeClient(response(llm_out(I.RECOMMEND, {"conditions": [cond("parking", "있어")]}))))
+    assert "dropped_fields" not in call().llm  # 버린 칸이 없으면 싣지 않는다

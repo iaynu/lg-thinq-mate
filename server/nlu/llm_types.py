@@ -57,7 +57,7 @@ def cap_llm_confidence(intent: Intent) -> Intent:
 
 # 턴 지표 payload["llm"]에 싣는 칸. 이 밖의 칸(발화 원문·지시문·응답 글 등)은 버린다.
 LLM_NUMBER_KEYS = ("latency_ms", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens",
-                   "cost_usd")
+                   "cost_usd", "dropped_fields")  # dropped_fields: 합친 갈래에서 버린 남의 칸 수(있을 때만)
 LLM_METRIC_KEYS = ("model", "failure", "confidence_capped") + LLM_NUMBER_KEYS
 # 실패 이유(설계서 3절). 이 밖의 값은 "other"로 싣는다(글자를 그대로 싣지 않는다).
 LLM_FAILURES = frozenset({

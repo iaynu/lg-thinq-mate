@@ -32,7 +32,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Callable, Dict, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from nlu.llm_prompt import build_prompt
 from nlu.llm_schema import LlmShapeError, LlmSlotError, llm_schema, parse_llm_output
@@ -395,6 +395,7 @@ async def understand_llm(text: str, ctx: UnderstandContext) -> Union[Intent, Und
     stop = getattr(response, "stop_reason", None)
     failure: Optional[str] = None
     intent: LlmIntent = _unknown()
+    dropped: List[str] = []  # 합친 갈래에서 그 의도에 없는 칸에 온 값(버린 칸 이름. 지표에는 수만)
     if stop == "refusal":
         failure = "llm_refusal"
     elif stop == "max_tokens":
@@ -405,7 +406,7 @@ async def understand_llm(text: str, ctx: UnderstandContext) -> Union[Intent, Und
             data = json.loads(body) if isinstance(body, str) else None
             if data is None:
                 raise LlmShapeError("no text")
-            kind, slots, certainty = parse_llm_output(data, ctx.pending_question)
+            kind, slots, certainty = parse_llm_output(data, ctx.pending_question, dropped)
             intent = LlmIntent(type=kind, slots=slots, certainty=certainty)
         except (ValueError, LlmShapeError) as error:
             if isinstance(error, LlmSlotError):
@@ -413,7 +414,8 @@ async def understand_llm(text: str, ctx: UnderstandContext) -> Union[Intent, Und
             else:
                 failure = "llm_invalid_json"
     _after_call(st, failure)
-    return Understood(intent=intent, llm=_usage(st, started, failure, cost_usd=cost, **tokens))
+    return Understood(intent=intent, llm=_usage(st, started, failure, cost_usd=cost,
+                                                dropped_fields=len(dropped) or None, **tokens))
 
 
 async def _create(st: LlmState, system: Any, messages: Any, schema: Any, timeout: float, connect: float) -> Any:

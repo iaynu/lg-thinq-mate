@@ -414,20 +414,27 @@ def test_revise_and_depart_routes_fixed_response():
 # --- 12. LLM 스키마 ------------------------------------------------------------------------------
 
 
-def test_llm_schema_has_24_branches_and_catalog_enum():
+def test_llm_schema_has_24_intents_and_catalog_enum():
+    """③″(5갈래): 의도 24개가 갈래 type에 한 번씩. 합친 갈래의 정해진 값 칸은 그 갈래의 모든 의도가 쓰지 않으므로
+    "unspecified"가 붙는다(그 의도의 필수 칸에 unspecified가 오면 llm_missing_required)."""
     schema = llm_schema()
-    branches = {b["properties"]["type"]["const"]: b for b in schema["properties"]["intent"]["anyOf"]}
-    assert len(branches) == 24
+    branches = {}
+    for b in schema["properties"]["intent"]["anyOf"]:
+        node = b["properties"]["type"]
+        for name in node.get("enum") or [node["const"]]:
+            branches[name] = b
+    assert len(branches) == 24 and len(schema["properties"]["intent"]["anyOf"]) == 5
     action = branches["ui_action"]["properties"]["slots"]["properties"]["action"]
-    assert action["enum"] == list(typing.get_args(s.UiAction))  # 필수 칸이라 unspecified 없음
+    assert action["enum"] == list(typing.get_args(s.UiAction)) + ["unspecified"]
     op = branches["edit_plan"]["properties"]["slots"]["properties"]["op"]
-    assert op["enum"] == ["reorder", "add_stop", "remove_stop"]
-    assert branches["edit_plan"]["properties"]["slots"]["properties"]["rank"]["type"] == "string"  # 숫자 글자
+    assert op["enum"] == ["reorder", "add_stop", "remove_stop", "unspecified"]
+    numbers = branches["edit_plan"]["properties"]["slots"]["properties"]["numbers"]
+    assert numbers["items"] == {"type": "integer"}  # 번호는 공용 칸 numbers(정수 목록)
     assert branches["depart"]["properties"]["slots"]["properties"] == {}
     names = branches["select_candidate"]["properties"]["slots"]["properties"]["names"]
     assert names == {"type": "array", "items": {"type": "string"}, "description": names["description"]}
     modes = branches["set_mode"]["properties"]["slots"]["properties"]["mode"]["enum"]
-    assert modes == ["travel", "care", "daily", "content", "thinq"]
+    assert modes == ["travel", "care", "daily", "content", "thinq", "unspecified"]
 
 
 @pytest.mark.parametrize("intent,slots", [
@@ -451,11 +458,11 @@ def test_llm_rejects_both_or_neither_for_select_and_bad_rank():
     base["intent"]["slots"]["names"] = ["첨성대"]
     with pytest.raises(LlmSlotError):
         parse_llm_output(base)
-    base["intent"]["slots"].update(ranks=[], names=[])
+    base["intent"]["slots"].update(numbers=[], names=[])  # ranks는 공용 칸 numbers
     with pytest.raises(LlmSlotError):
         parse_llm_output(base)
     bad = to_llm_output(I.EDIT_PLAN, {"op": "remove_stop"})
-    bad["intent"]["slots"]["rank"] = "두"
+    bad["intent"]["slots"]["numbers"] = [2, 3]  # rank는 값 하나
     with pytest.raises(LlmSlotError):
         parse_llm_output(bad)
 

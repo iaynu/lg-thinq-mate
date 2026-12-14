@@ -3,9 +3,21 @@
 SLOT_MODELS를 그대로 보내면 구조화 출력 한도(선택 칸 24·여러 형 칸 16, 숫자 범위 미지원)를 넘으므로, 이 파일이
 SLOT_MODELS에서 LLM용 모양을 자동으로 만든다.
 
-LLM 모양 규칙
-- 맨 위: {"certainty": "clear"|"likely"|"unsure", "intent": <의도 갈래 하나>}. intent는 21개 갈래의 anyOf이고,
-  갈래마다 type 값 하나(const)와 그 의도의 슬롯(slots)만 있다. 남는 칸은 문법상 불가능하다(additionalProperties false).
+LLM 모양 규칙(③″, 5갈래)
+- 맨 위: {"certainty": "clear"|"likely"|"unsure", "intent": <갈래 하나>}. intent는 5갈래의 anyOf다. 구조화 출력의
+  문법 한도는 스키마의 "칸 수"로 걸린다(실제 API 측정: 통과 최대 58칸, 실패 최소 62칸). 의도마다 갈래를 두면 칸이
+  의도 수만큼 늘어 넘치므로, 슬롯 모양이 비슷한 의도를 한 갈래로 묶는다. 갈래의 type은 그 갈래 의도 이름의 enum이다.
+    none       슬롯 없음(approve·reject·hold·stop_suggestions·end_trip·depart·unknown)
+    conditions 조건 계열(start_travel·recommend·set_condition·set_destination): place, conditions, area
+    choose     정해진 값만 고르는 의도(revert·more_details·set_mode·ask_status): which, what, mode
+    answer     answer: value
+    write      글이 있는 나머지: 공용 칸 place·text·names·numbers + 의도마다 정해진 값 칸
+  갈래는 칸 모양으로 자동으로 정한다(intent_group). 새 의도는 맞는 갈래에 type 값과 많아야 enum 칸 하나를 더한다.
+- 공용 칸(LLM_NAMES): content·reason·duration·text → text, names·keep_attrs → names, ranks·amount·rank → numbers
+  (정수 목록. amount·rank처럼 값 하나인 칸은 0개 또는 1개). 서버가 의도에 따라 원래 칸으로 되돌린다.
+  write 갈래에는 공용 칸 밖의 자유 글 칸을 두지 않는다(자유 문자열 칸이 늘지 않게).
+- 갈래에 있지만 그 의도의 칸이 아닌 곳에 값이 오면 거절하지 않고 버린다(버린 칸 이름 목록을 parse_llm_output의
+  dropped에 넣고, nlu.llm은 수만 지표 dropped_fields로 센다). 그 의도에 없는 정해진 값 칸은 "unspecified"로 쓴다.
 - 선택 칸·null이 없다: 모든 칸이 필수이고 "말하지 않음"은 빈 문자열(""), 빈 목록([]), "unspecified", false로 쓴다.
 - 조건 value·replaces는 말한 표현 그대로의 문자열이다(시각도 "세 시 반" 그대로. 서버가 nlu.timeparse로 읽는다).
 - 서버가 채우는 칸은 뺀다: proposal_id(승인 대상은 LLM이 만들지 않는다), margin_min, meridiem.
@@ -20,6 +32,9 @@ LLM 모양 규칙
 
 칸마다 변환 방식을 FIELD_KINDS 표에 적는다. SLOT_MODELS에 표에 없는 칸이 생기면 llm_schema()가 실패한다
 (LLM 모양을 정하지 않은 칸이 조용히 빠지거나 들어가지 않게).
+
+예산: llm_schema()의 칸 수(properties 안의 칸 수)는 SCHEMA_FIELD_BUDGET(45, 경계 58~62의 약 75%) 이하다(테스트).
+슬롯 모델이나 FIELD_KINDS·LLM_NAMES를 바꾸는 PR은 병합 전에 scripts/llm_probe.py를 한 번 돌린다.
 """
 
 import typing
@@ -89,6 +104,23 @@ FIELD_KINDS: Dict[Tuple[str, str], str] = {
     ("EditPlanSlots", "rank"): "digits",
 }
 
+# (모델 이름, 칸 이름) → LLM 칸 이름(③″의 공용 칸). 표에 없으면 모델 칸 이름 그대로.
+LLM_NAMES: Dict[Tuple[str, str], str] = {
+    ("RememberSlots", "content"): "text",
+    ("ForgetSlots", "content"): "text",
+    ("FindSimilarSlots", "reason"): "text",
+    ("RequestRestSlots", "duration"): "text",
+    ("FindSimilarSlots", "keep_attrs"): "names",
+    ("SelectCandidateSlots", "ranks"): "numbers",
+    ("SetMarginSlots", "amount"): "numbers",
+    ("EditPlanSlots", "rank"): "numbers",
+}
+# 공용 칸 → LLM 쪽 변환 방식. 모델 칸의 변환 방식은 SHARED_FROM의 것만 받는다(digits는 numbers의 값 하나).
+SHARED_KINDS = {"place": "text", "text": "text", "names": "texts", "numbers": "ints"}
+SHARED_FROM = {"place": ("text",), "text": ("text",), "names": ("texts",), "numbers": ("ints", "digits")}
+GROUPS = ("none", "conditions", "choose", "answer", "write")
+SCHEMA_FIELD_BUDGET = 45  # llm_schema()의 칸 수 상한(실측 경계 58~62의 약 75%)
+
 # 칸 설명(LLM이 읽는다). 짧게, 값을 계산하지 말고 말한 대로 옮기라는 것만.
 _DESCRIPTIONS = {
     "key": "조건 키. 목록 밖의 조건은 other",
@@ -100,6 +132,15 @@ _DESCRIPTIONS = {
     "rank": "사용자가 말한 번호를 아라비아 숫자로(\"2\"). 말하지 않았으면 \"\"",
     "text": "search_places의 검색어(말한 그대로). 없으면 \"\"",
     "value@answer": "보기가 있는 질문이면 고른 보기의 순번(choices의 value, \"1\"·\"2\") 하나. 보기가 없으면 말한 답",
+}
+# 공용 칸 설명(갈래 write·conditions에서 의도마다 무엇을 쓰는지)
+_SHARED_DESCRIPTIONS = {
+    "place": "말한 장소 이름. 없으면 \"\"",
+    "text": ("remember·forget: 기억하거나 잊을 내용, find_similar: 비슷한 곳을 찾는 이유, request_rest: 쉬는 시간, "
+             "ui_action: search_places의 검색어. 없으면 \"\""),
+    "names": "select_candidate: 말한 장소 이름들, find_similar: 그대로 두고 싶은 특징들. 없으면 []",
+    "numbers": ("select_candidate: 말한 후보 번호들(1부터), set_margin: 말한 여유 분 하나, edit_plan: 말한 번호 하나. "
+                "아라비아 숫자. 없으면 []"),
 }
 
 
@@ -184,16 +225,7 @@ def _object_schema(model: type, intent: IntentType) -> Dict[str, Any]:
             "additionalProperties": False}
 
 
-def llm_schema() -> Dict[str, Any]:
-    """LLM 구조화 출력용 JSON 스키마(output_config.format의 schema). SLOT_MODELS가 바뀌면 따라 바뀐다."""
-    branches = []
-    for intent, model in SLOT_MODELS.items():
-        branches.append({
-            "type": "object",
-            "properties": {"type": {"type": "string", "const": intent.value}, "slots": _object_schema(model, intent)},
-            "required": ["type", "slots"],
-            "additionalProperties": False,
-        })
+def _root(branches: List[Dict[str, Any]]) -> Dict[str, Any]:
     return {
         "type": "object",
         "properties": {
@@ -204,6 +236,115 @@ def llm_schema() -> Dict[str, Any]:
         "required": ["certainty", "intent"],
         "additionalProperties": False,
     }
+
+
+def llm_name(model: type, name: str) -> str:
+    return LLM_NAMES.get((model.__name__, name), name)
+
+
+def _llm_fields(model: type) -> List[Tuple[str, str, str]]:
+    """(모델 칸 이름, 변환 방식, LLM 칸 이름). 서버가 채우는 칸은 뺀다."""
+    out = []
+    for name in model.model_fields:
+        kind = _kind(model, name)
+        if kind != "server":
+            out.append((name, kind, llm_name(model, name)))
+    return out
+
+
+def intent_group(intent: IntentType) -> str:
+    """의도가 들어갈 갈래(GROUPS). 칸 모양으로 정한다."""
+    fields = _llm_fields(SLOT_MODELS[intent])
+    if not fields:
+        return "none"
+    if any(kind == "conditions" for _, kind, _ in fields):
+        return "conditions"
+    if intent == IntentType.ANSWER:
+        return "answer"
+    if all(kind == "enum" for _, kind, _ in fields):
+        return "choose"
+    return "write"
+
+
+def group_intents(group: str) -> List[IntentType]:
+    return [intent for intent in SLOT_MODELS if intent_group(intent) == group]
+
+
+def _group_fields(group: str) -> Dict[str, Dict[str, Any]]:
+    """갈래의 LLM 칸 → 스키마. 같은 이름의 정해진 값 칸은 값을 합치고, 갈래의 모든 의도가 쓰는 칸이 아니거나
+    선택 칸이면 "unspecified"를 더한다. write 갈래는 공용 칸이 앞에 온다."""
+    intents = group_intents(group)
+    fields: Dict[str, Dict[str, Any]] = {}
+    owners: Dict[str, List[Tuple[IntentType, type, str, str]]] = {}
+    if group == "write":
+        for shared in SHARED_KINDS:
+            fields[shared] = {}
+    for intent in intents:
+        model = SLOT_MODELS[intent]
+        for name, kind, llm in _llm_fields(model):
+            if llm in SHARED_KINDS:
+                if kind not in SHARED_FROM[llm]:
+                    raise SchemaError("공용 칸 %s에 맞지 않는 칸: %s.%s" % (llm, model.__name__, name))
+            elif group == "write" and kind != "enum":
+                raise SchemaError("글이 있는 갈래의 자유 칸은 공용 칸(LLM_NAMES)으로 옮긴다: %s.%s"
+                                  % (model.__name__, name))
+            owners.setdefault(llm, []).append((intent, model, name, kind))
+            fields.setdefault(llm, {})
+    out: Dict[str, Dict[str, Any]] = {}
+    for llm in fields:
+        if llm not in owners:
+            continue
+        intent, model, name, kind = owners[llm][0]
+        if llm in SHARED_KINDS:
+            schema: Dict[str, Any] = {"type": "string"} if SHARED_KINDS[llm] == "text" else \
+                {"type": "array", "items": {"type": "string" if llm == "names" else "integer"}}
+            if group == "write" or llm != "place":
+                schema["description"] = _SHARED_DESCRIPTIONS[llm]
+        elif kind == "enum":
+            values: List[str] = []
+            optional = len(owners[llm]) < len(intents)
+            for _, owner_model, owner_name, _ in owners[llm]:
+                values += [v for v in _literal_values(owner_model.model_fields[owner_name].annotation) if v not in values]
+                optional = optional or not owner_model.model_fields[owner_name].is_required()
+            schema = {"type": "string", "enum": values + ([UNSPECIFIED] if optional else [])}
+        else:
+            schema = _field_schema(model, name, kind, intent)
+        out[llm] = schema
+    return out
+
+
+def llm_schema() -> Dict[str, Any]:
+    """LLM 구조화 출력용 JSON 스키마(output_config.format의 schema, ③″ 5갈래). SLOT_MODELS가 바뀌면 따라 바뀐다."""
+    branches = []
+    for group in GROUPS:
+        intents = group_intents(group)
+        if not intents:
+            continue
+        names = [intent.value for intent in intents]
+        type_node: Dict[str, Any] = {"type": "string", "const": names[0]} if len(names) == 1 else \
+            {"type": "string", "enum": names}
+        props = _group_fields(group)
+        branches.append({
+            "type": "object",
+            "properties": {"type": type_node, "slots": {"type": "object", "properties": props,
+                                                         "required": list(props), "additionalProperties": False}},
+            "required": ["type", "slots"],
+            "additionalProperties": False,
+        })
+    return _root(branches)
+
+
+def per_intent_schema() -> Dict[str, Any]:
+    """의도마다 갈래 하나(24갈래, 공용 칸 없음)인 옛 모양. 서버는 쓰지 않는다: scripts/llm_probe의 비교 측정용."""
+    branches = []
+    for intent, model in SLOT_MODELS.items():
+        branches.append({
+            "type": "object",
+            "properties": {"type": {"type": "string", "const": intent.value}, "slots": _object_schema(model, intent)},
+            "required": ["type", "slots"],
+            "additionalProperties": False,
+        })
+    return _root(branches)
 
 
 # --- LLM 출력 → 서버 슬롯 ---------------------------------------------------------------------
@@ -278,8 +419,12 @@ def _object_from_llm(model: type, slots: Any) -> Dict[str, Any]:
     return out
 
 
-def parse_llm_output(data: Any, pending: Optional[PendingQuestion] = None) -> Tuple[IntentType, Dict[str, Any], str]:
+def parse_llm_output(data: Any, pending: Optional[PendingQuestion] = None,
+                     dropped: Optional[List[str]] = None) -> Tuple[IntentType, Dict[str, Any], str]:
     """LLM 출력(JSON을 읽은 값) → (의도, 서버 슬롯, certainty).
+
+    - slots는 그 의도 갈래의 LLM 칸을 모두 가져야 한다. 공용 칸은 의도에 따라 원래 칸으로 되돌린다.
+    - 갈래에 있지만 그 의도의 칸이 아닌 곳에 값이 있으면 버리고 그 LLM 칸 이름을 dropped에 더한다(거절하지 않음).
 
     - 모양이 다르면 LlmShapeError(형식 오류: llm_invalid_json으로 센다).
     - 슬롯을 바꿀 수 없으면 LlmSlotError(llm_invalid_slots·llm_missing_required).
@@ -297,7 +442,7 @@ def parse_llm_output(data: Any, pending: Optional[PendingQuestion] = None) -> Tu
         intent = IntentType(_lower(body["type"]))
     except (ValueError, TypeError):
         raise LlmShapeError("type")
-    slots = _object_from_llm(SLOT_MODELS[intent], body["slots"])
+    slots = _intent_from_llm(intent, body["slots"], dropped)
     if intent == IntentType.ANSWER and pending is not None and pending.choices:
         slots["value"] = _choice_value(slots.get("value"), pending)
     try:
@@ -307,6 +452,44 @@ def parse_llm_output(data: Any, pending: Optional[PendingQuestion] = None) -> Tu
         field = names[0] if names and names[0] in SLOT_MODELS[intent].model_fields else "extra"
         raise LlmSlotError("llm_invalid_slots", field)
     return intent, slots, certainty
+
+
+def _intent_from_llm(intent: IntentType, slots: Any, dropped: Optional[List[str]]) -> Dict[str, Any]:
+    """갈래 모양의 slots → 그 의도의 서버 슬롯. 공용 칸을 원래 칸으로 되돌리고, 남의 칸 값은 버린다."""
+    if not isinstance(slots, dict):
+        raise LlmShapeError("slots")
+    group = _group_fields(intent_group(intent))
+    if set(slots) != set(group):
+        raise LlmShapeError("slots")
+    model = SLOT_MODELS[intent]
+    own = {llm: (name, kind) for name, kind, llm in _llm_fields(model)}
+    for llm, node in group.items():
+        if llm in own:
+            continue
+        value = slots[llm]
+        if not _check_type(_schema_kind(node), value):
+            raise LlmShapeError("slots")
+        if isinstance(value, str):
+            value = value.strip().lower()
+        if not _empty("", value) and dropped is not None:
+            dropped.append(llm)
+    renamed = {}
+    for llm, (name, kind) in own.items():
+        value = slots[llm]
+        if kind == "digits" and llm == "numbers":  # 값 하나인 칸: 정수 목록 0개 또는 1개
+            if not _check_type("ints", value):
+                raise LlmShapeError("slots")
+            if len(value) > 1:
+                raise LlmSlotError("llm_invalid_slots", name)
+            value = str(value[0]) if value else ""
+        renamed[name] = value
+    return _object_from_llm(model, renamed)
+
+
+def _schema_kind(node: Dict[str, Any]) -> str:
+    if node.get("type") == "array":
+        return {"integer": "ints", "string": "texts"}.get(node["items"].get("type"), "conditions")
+    return "flag" if node.get("type") == "boolean" else "text"
 
 
 def _lower(value: Any) -> Any:
@@ -383,7 +566,17 @@ def to_llm_output(intent: IntentType, slots: Dict[str, Any], certainty: str = "c
                   pending: Optional[PendingQuestion] = None) -> Dict[str, Any]:
     """서버 슬롯 → LLM 출력 모양(서버가 채우는 칸은 빠진다). 골든셋 왕복 확인과 가짜 클라이언트가 쓴다.
     answer는 걸린 질문에 보기가 있으면 value를 보기 순번으로 바꾼다."""
-    out = _object_to_llm(SLOT_MODELS[intent], slots)
+    model = SLOT_MODELS[intent]
+    own = _object_to_llm(model, slots)
+    out: Dict[str, Any] = {}
+    for llm, node in _group_fields(intent_group(intent)).items():
+        out[llm] = UNSPECIFIED if "enum" in node else [] if node.get("type") == "array" else \
+            False if node.get("type") == "boolean" else ""
+    for name, kind, llm in _llm_fields(model):
+        value = own[name]
+        if kind == "digits" and llm == "numbers":
+            value = [int(value)] if value != "" else []
+        out[llm] = value
     if intent == IntentType.ANSWER and pending is not None and pending.choices and out.get("value"):
         out["value"] = choice_ordinal(out["value"], pending)
     return {"certainty": certainty, "intent": {"type": intent.value, "slots": out}}
