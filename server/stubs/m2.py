@@ -82,6 +82,13 @@ TEMPLATES = {
     "dest.which": "찾은 곳이 여럿이에요. 장소 이름으로 말씀해 주세요.",
     "prep.no_destination": "알겠어요. 언제까지 집에 돌아오면 될까요?",
     "prep.no_destination.plain": "알겠어요. 목적지 없이 둘러볼게요.",
+    "cond.applied.ask_mood": "조건을 반영했어요. 어떤 여행이 끌리세요?",
+    "cond.applied.time.ask_mood": "{readback}로 할게요. 어떤 여행이 끌리세요?",
+    "cond.applied.time.past.ask_mood": "{readback}로 할게요. 이미 지난 시각이라 다음에 오는 그 시각으로 볼게요. 어떤 여행이 끌리세요?",
+    "prep.mood.set.ask_companions": "좋아요. 누구와 함께 가세요?",
+    "prep.mood.skip.ask_companions": "알겠어요. 누구와 함께 가세요?",
+    "prep.set": "좋아요, 반영했어요.",
+    "prep.skip": "알겠어요, 건너뛸게요.",
 }
 _CLOSED = "조건이 바뀌어 그 안은 닫았어요. "
 TEMPLATES["error.proposal_stale"] = "조건이 바뀌어 그 안은 닫았어요."

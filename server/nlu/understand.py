@@ -10,7 +10,7 @@
 
 from typing import Any, Dict, Optional
 
-from nlu import drive, rules, screen_actions
+from nlu import drive, prep_answers, rules, screen_actions
 from nlu.destinations import destination_answer
 from nlu.edits import edit_op
 from nlu.llm import understand_llm
@@ -124,6 +124,10 @@ def _typed_answer(norms, text: str, pending: Optional[PendingQuestion]) -> Optio
             return None
         return _rule(IntentType.SET_CONDITION, {"conditions": [
             {"key": pending.condition_key, "value": found.value, "meridiem": found.meridiem}]})
+    if pending.kind == "condition_value" and pending.condition_key in prep_answers.KEYS:  # 준비 질문 분위기·동행
+        picked = prep_answers.match(norms, pending.condition_key)
+        if picked is not None:
+            return _rule(IntentType.ANSWER, {"value": picked})
     if pending.kind == "place_confirm":
         if any(n in rules.PLACE_YES for n in norms):
             return _rule(IntentType.ANSWER, {"value": "yes"})

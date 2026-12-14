@@ -41,7 +41,11 @@ def started(http):
     assert (reply.template_id, reply.pending_question.kind) == ("ack.start_travel", "destination")
     reply = voice.say("양평")
     assert (reply.template_id, reply.pending_question.condition_key) == ("dest.set.ask_arrive", "arrive_by")
-    assert voice.say("열한 시까지").template_id == "cond.applied.time"
+    reply = voice.say("열한 시까지")  # 도착 시각 뒤에 분위기 → 동행 질문이 이어진다
+    assert (reply.template_id, reply.pending_question.condition_key) == ("cond.applied.time.ask_mood", "mood")
+    reply = voice.say("여유롭게")
+    assert (reply.template_id, reply.pending_question.condition_key) == ("prep.mood.set.ask_companions", "companions")
+    assert voice.say("혼자").template_id == "prep.set"
     assert voice.say("여섯 시까지 돌아와야 해").template_id == "cond.applied.time"
     assert voice.say("비 오면 실내로").template_id == "cond.applied"
     keys = {c["key"] for c in voice.ledger()["conditions"]}
@@ -199,13 +203,6 @@ def test_blocked_gyeongju_destination(http):
     voice = Voice(http)
     voice.start()
     assert voice.say("경주").template_id == "dest.set.ask_arrive"
-
-
-@pytest.mark.xfail(strict=True, reason="막힘: 준비 질문(분위기·동행)의 음성 답 규칙이 없다. '건너뛰기'·'혼자 가요'가 clarify로 끝난다")
-def test_blocked_prep_questions_by_voice(http):
-    voice = started(http)
-    voice.post("/v1/trips/%s/ask" % voice.trip_id, key="mood")
-    assert voice.say("건너뛰기").template_id != "clarify.unknown"
 
 
 @pytest.mark.xfail(strict=True, reason="막힘: 여러 곳을 한 번에 고르는 말('1번 2번')의 규칙이 없다(번호 하나만 규칙). LLM 몫이라 이 테스트에선 못 간다")
