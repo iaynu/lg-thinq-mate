@@ -183,15 +183,27 @@ def test_golden_rule_matches_agree_with_expected_type():
 
 
 # 규칙이 틀린 의도를 낸 골든셋 항목(항목 id, 규칙이 낸 의도). 숨기지 않고 보고 대상으로 남긴다. 서버를 고치면 줄어든다.
-# 1) 골든셋 문맥에 질문·후보가 없는데 승인·거절·보류·번호 선택을 기대한 항목: 규칙은 "묻은 게 없어요"
-#    (clarify.no_question) / "후보가 없어요"(clarify.no_candidates)로 되묻는다. 골든셋 문맥이 빠졌거나 기대값이 잘못일 수 있다.
-# 2) 걸린 질문이 other인데 "응"·"아니요"를 answer로 기대한 항목: 규칙은 clarify.unsupported_answer로 되묻는다
-#    (answer는 mode_switch만 규칙으로 받는다). 서버가 LLM 몫으로 넘겨야 하는 자리일 수 있다.
-KNOWN_RULE_MISMATCHES = (
-    [("U-038", "unknown")]
-    + [("U-%03d" % n, "unknown") for n in range(41, 54) if n != 48]
-    + [("U-119", "unknown"), ("U-139", "unknown")]
-)
+# 걸린 질문이 other인데 "응"·"아니요"를 answer로 기대한 항목: 규칙은 clarify.unsupported_answer로 되묻는다
+# (answer는 mode_switch만 규칙으로 받는다). 서버가 LLM 몫으로 넘겨야 하는 자리일 수 있다.
+# (전에 있던 U-038·U-041~047·U-049~053은 골든셋 문맥(승인 질문·열린 변경안 1개, 후보 5개)을 채운 뒤 규칙이
+#  기대 의도(select_candidate·approve·reject·hold)를 그대로 낸다. 아래 테스트가 확인한다.)
+KNOWN_RULE_MISMATCHES = [("U-119", "unknown"), ("U-139", "unknown")]
+
+# 골든셋 문맥을 채워 규칙이 기대 의도와 같게 처리하게 된 항목. 예외 목록으로 되돌아가지 않게 따로 본다.
+CONTEXT_FIXED = {"U-038": "select_candidate", **{"U-%03d" % n: "approve" for n in (41, 42, 43)},
+                 **{"U-%03d" % n: "reject" for n in (44, 45, 46, 47)},
+                 **{"U-%03d" % n: "hold" for n in (49, 50, 51, 52, 53)}}
+
+
+def test_golden_context_fixed_items_match_by_rule():
+    """문맥을 채운 13개는 규칙이 처리하고(None이 아님) 기대 의도와 같다."""
+    items = {item["id"]: item for item in golden()}
+    got = {}
+    for item_id, expected in CONTEXT_FIXED.items():
+        assert items[item_id]["expected"]["type"] == expected, item_id
+        intent = rule_result(items[item_id])
+        got[item_id] = intent.type.value if intent is not None else None
+    assert got == CONTEXT_FIXED
 
 # 규칙이 처리하지 않는 규칙 의도의 말(항목 id: 이유). 이유가 바뀌면 이 표를 같이 고친다.
 UNCOVERED_RULE_TEXT = {
