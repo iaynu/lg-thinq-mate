@@ -417,7 +417,8 @@ def _answer(intent: Intent, ctx: TurnContext) -> Plan:
     if question.kind == "condition_value" and question.condition_key in TIME_CONDITION_KEYS:
         # 시각 보기(값은 이미 24시간 "HH:MM"): 말로 한 시각과 같은 조건 변경 길을 탄다(같은 변환·검사·되읽기).
         # 질문은 이 턴의 응답이 질문 없음으로 반영되며 지워진다.
-        item = {"key": question.condition_key, "value": value, "meridiem": meridiem_of(value)}
+        item = ({"key": question.condition_key, "unlimited": True} if value == "unlimited"  # [상관없어요]: 말 답과 같은 모양
+                else {"key": question.condition_key, "value": value, "meridiem": meridiem_of(value)})
         return _conditions(intent.model_copy(update={"type": IntentType.SET_CONDITION,
                                                      "slots": {"conditions": [item]}}), ctx)
     if question.kind == "destination":  # 준비 질문 "어디로 가세요?"의 "정해진 곳 없어요"(app/prep.py)

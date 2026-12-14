@@ -83,6 +83,7 @@ from schemas import (
     TurnCancel,
     TurnCreate,
     TurnReply,
+    AskResult,
     UnderstandContext,
     ViaOption,
 )
@@ -1649,6 +1650,18 @@ class Core:
         return self._run(body.request_id, fingerprint("conditions.patch", body, trip_id=trip_id),
                          lambda w: _op_patch_conditions(w, trip_id, body.base_version, body.set, body.remove,
                                                         body.request_id))
+
+    def ask_prep(self, trip_id: str, body: Any, reply: TurnReply) -> Any:
+        """준비 질문 걸기(POST /v1/trips/{id}/ask, app/prep.py). reply.pending_question을 턴 없이 세션 질문으로 건다
+        (asked_by=요청 ID, spoken_by 없음. 버튼 모드 변경의 mode_switch와 같은 _ask_question). 여행 모드의 진행 중
+        여행에만 건다. 같은 request_id는 같은 결과(replayed=true)이고 질문을 다시 걸지 않는다."""
+        def op(w: Work) -> Any:
+            record = _require_trip(w, trip_id, body.request_id)
+            _require_travel(w, record.trip.session_id, body.request_id)
+            _ask_question(w, record.trip.session_id, reply.pending_question, asked_by=body.request_id, spoken_by=None)
+            return AskResult(reply=reply)
+
+        return self._run(body.request_id, fingerprint("trip.ask", body, trip_id=trip_id), op)
 
     def set_destination(self, trip_id: str, body: DestinationSet, resolve: ResolveFn) -> DestinationResult:
         """목적지 확정. 못 정하면 not_found이고 함께 보낸 조건도 반영하지 않는다. resolve는 메모리 조회라
