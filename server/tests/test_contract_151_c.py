@@ -18,6 +18,7 @@ from app.times import due_at
 from stubs import m4 as stub_m4
 from stubs import m5 as stub_m5
 from travel.context import KST, contexts
+from travel.engine.schemas import OpenInterval
 
 _ids = itertools.count(1)
 DESTINATION = {"place_id": "kakao:test-destination", "name": "양평", "area": "both"}
@@ -131,6 +132,23 @@ def test_injected_close_in_the_daytime_is_still_today(monkeypatch, sim, close):
     draft = injected_hours(close, ledger, course)
     assert "fx-gallery" not in [x.place_id for x in draft["proposed"].stops]
     assert contexts.get(ledger.trip_id).injected_close["fx-gallery"].astimezone(KST).day == 19
+
+
+@pytest.mark.parametrize("close, day_hour", [("01:00", (19, 1)), ("00:00", (19, 0))])
+def test_injected_close_belongs_to_the_session_open_since_last_evening(monkeypatch, close, day_hour):
+    """00:30에 시작한 여행. 전시관은 전날 18:00부터 03:00까지 영업 중이고 오늘 밤에도 연다.
+    새벽 마감은 지금 영업 중인 구간의 것이다: 하루 뒤(20일)로 밀면 닫는 것이 숨는다."""
+    start_at(monkeypatch, "00:30")
+    ledger = said(at(19, 0, 30), return_by="06:00")
+    gallery = contexts.get(ledger.trip_id).places["fx-gallery"]
+    hours = gallery.hours.model_copy(update={"value": [
+        OpenInterval(open=at(18, 18), close=at(19, 3)), OpenInterval(open=at(19, 18), close=at(20, 3))]})
+    contexts.add_places(ledger.trip_id, [gallery.model_copy(update={"hours": hours})])
+    course = planner().plan(["fx-gallery", "fx-riverwalk"], ledger)
+    assert all(c.state != "violated" for c in course.checks if c.key == "hours")
+    draft = injected_hours(close, ledger, course)
+    assert "fx-gallery" not in [x.place_id for x in draft["proposed"].stops]
+    assert contexts.get(ledger.trip_id).injected_close["fx-gallery"] == at(*day_hour)
 
 
 def injected_rain(start, end):

@@ -138,7 +138,7 @@ def _inject(kind: str, raw: Any, itinerary: Itinerary, snapshot: ConditionLedger
         contexts.update(snapshot.trip_id, head_delay_s=params.minutes * 60)
     elif kind == "hours":
         call.find([params.place_id])
-        close = _closing_at(params.close, call.ctx.places[params.place_id], call.ctx)  # 주입 전의 영업시간으로
+        close = _closing_at(params.close, call.ctx.places[params.place_id], call.ctx, call.snapshot.now)  # 원래 영업시간
         contexts.edit(snapshot.trip_id, lambda ctx: {
             "injected_close": {**ctx.injected_close, params.place_id: close}})
     elif kind == "rain":
@@ -152,12 +152,21 @@ def _inject(kind: str, raw: Any, itinerary: Itinerary, snapshot: ConditionLedger
             "injected_weather": tuple(w for w in ctx.injected_weather if (w.start, w.end) not in replaced) + slots})
 
 
-def _closing_at(value: str, place: PlaceInfo, ctx: TripContext) -> datetime:
-    """주입한 마감 "HH:MM"의 날짜. 새벽 시각인데 그날 여는 시각보다 늦지 않으면 밤을 넘긴 마감(다음 날)이다.
-    낮의 지난 시각(09:00·11:00)은 그대로 오늘이다: 이미 닫은 곳이 열린 것으로 바뀌지 않는다."""
+def _closing_at(value: str, place: PlaceInfo, ctx: TripContext, now: datetime) -> datetime:
+    """주입한 마감 "HH:MM"의 날짜. 낮의 지난 시각(09:00·11:00)은 그대로 오늘이다: 이미 닫은 곳이 열린 것으로 바뀌지 않는다.
+    새벽 시각은 지금 영업 중인 구간(전날 밤에 연 것 포함)이 있으면 그 구간이 연 뒤 처음 오는 그 시각이다.
+    없으면 그날 여는 시각보다 늦지 않을 때만 밤을 넘긴 마감(다음 날)이다."""
     close = at_trip_day(value, ctx)
-    opens = [i.open for i in place.hours.value or [] if i.open.astimezone(KST).date() == ctx.trip_date]
-    if close.hour < NIGHT_END_HOUR and opens and close <= min(opens):
+    if close.hour >= NIGHT_END_HOUR:
+        return close
+    intervals = place.hours.value or []
+    running = next((i for i in intervals if i.open <= now < i.close), None)
+    if running is not None:
+        opened = running.open.astimezone(KST)
+        close = datetime.combine(opened.date(), close.timetz())
+        return close if close > opened else close + timedelta(days=1)
+    opens = [i.open for i in intervals if i.open.astimezone(KST).date() == ctx.trip_date]
+    if opens and close <= min(opens):
         close += timedelta(days=1)
     return close
 
