@@ -212,6 +212,21 @@ UNCOVERED_RULE_TEXT = {
     "U-116": "answer의 자유 값('주차는 상관없어요'): LLM 몫",
     "U-117": "answer의 자유 값('그 근처요'): destination_choice의 값은 LLM이 뽑는다",
     "U-118": "answer의 자유 값('둘 다요'): LLM 몫",
+    "U-177": "승인 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보). 승인 질문이 걸린 닫힌 말 ('진행해')",
+    "U-179": "승인 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보) ('응 해줘')",
+    "U-182": "거절 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보) ('그건 아니야')",
+    "U-183": "보류 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보) ('잠깐 보류해')",
+    "U-184": "보류 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보) ('나중에 볼게')",
+    "U-220": "띄어쓰기 없는 번호 선택: '할게' 꼬리를 번호 규칙이 받지 않는다(서버 쪽 확인) ('두번째로할게')",
+    "U-221": "띄어쓰기 없는 승인: '응 그걸로 해' 문구가 목록에 없다(서버 쪽 확인) ('응그걸로해')",
+    "U-188": "완곡한 종료('슬슬 마무리하자'): 일부러 규칙에 두지 않는다. LLM이 읽고 종료 확인 질문으로 처리한다(되돌릴 수 없는 종료)",
+    "U-189": "완곡한 종료('오늘은 이만하면 됐어'): 일부러 규칙에 두지 않는다. LLM이 읽고 종료 확인 질문으로 처리한다(되돌릴 수 없는 종료)",
+    "U-190": "완곡한 종료('이 정도면 충분해'): 일부러 규칙에 두지 않는다. LLM이 읽고 종료 확인 질문으로 처리한다(되돌릴 수 없는 종료)",
+    "U-191": "완곡한 종료('그만 가자'): 일부러 규칙에 두지 않는다. LLM이 읽고 종료 확인 질문으로 처리한다(되돌릴 수 없는 종료)",
+    "U-192": "완곡한 종료('다 봤으니까 정리하자'): 일부러 규칙에 두지 않는다. LLM이 읽고 종료 확인 질문으로 처리한다(되돌릴 수 없는 종료)",
+    "U-193": "완곡한 종료('오늘 일정은 여기까지만 할게'): 일부러 규칙에 두지 않는다. LLM이 읽고 종료 확인 질문으로 처리한다(되돌릴 수 없는 종료)",
+    "U-194": "완곡한 종료('여기서 접자'): 일부러 규칙에 두지 않는다. LLM이 읽고 종료 확인 질문으로 처리한다(되돌릴 수 없는 종료)",
+    "U-195": "완곡한 종료('이제 끝내도 될 것 같아'): 일부러 규칙에 두지 않는다. LLM이 읽고 종료 확인 질문으로 처리한다(되돌릴 수 없는 종료)",
 }
 
 
@@ -241,7 +256,11 @@ KNOWN_NON_RULE_HANDLED = []
 
 # 시각 질문(condition_value, arrive_by·return_by)이 걸렸고 발화 전체가 시각인 골든셋 항목: 규칙이 set_condition으로 처리한다.
 # U-103("여섯 시까지", return_by)은 걸린 질문이 condition_value로 고쳐져 이제 규칙이 처리한다.
-TIME_RULE_IDS = {"U-103", "U-125", "U-126", "U-127"}
+# U-164~171: 때 말(새벽·아침·낮·점심·저녁·밤) + 시각. 규칙의 시 범위 표와 골든 라벨이 같은지 값까지 비교한다.
+DAYPART_IDS = {"U-%d" % n for n in range(164, 172)}
+# U-172~175: 때 말과 시가 어긋난 말(저녁 열두 시 등). 규칙은 처리하지 않는다(None 또는 되묻기).
+DAYPART_MISMATCH_IDS = {"U-%d" % n for n in range(172, 176)}
+TIME_RULE_IDS = {"U-103", "U-125", "U-126", "U-127"} | DAYPART_IDS
 FREE_TIME_IDS = {"U-%d" % n for n in range(147, 155)}  # "상관없어" 계열(unlimited)
 
 
@@ -263,6 +282,19 @@ def test_golden_time_answers_are_handled_by_rule_with_the_expected_key():
     assert done["U-125"] == {"key": "arrive_by", "value": "3:00", "meridiem": "none"}
     assert done["U-126"] == {"key": "arrive_by", "value": "3:30", "meridiem": "none"}
     assert done["U-127"] == {"key": "arrive_by", "value": "9:00", "meridiem": "am"}
+
+
+def test_golden_daypart_mismatches_are_not_handled_by_rule():
+    """때 말과 시가 어긋난 말은 규칙이 set_condition으로 처리하지 않고, 기대(unknown + 되묻기)와 모순이 없다."""
+    seen = set()
+    for item in golden():
+        if item["id"] not in DAYPART_MISMATCH_IDS:
+            continue
+        seen.add(item["id"])
+        assert item["expected"]["type"] == "unknown" and item["expected"]["needs_clarification"] is True
+        intent = rule_result(item)
+        assert intent is None or (intent.type == s.IntentType.UNKNOWN and intent.needs_clarification), item["id"]
+    assert seen == DAYPART_MISMATCH_IDS
 
 
 # --- 시각·닫힌 말 규칙 ------------------------------------------------------------------
