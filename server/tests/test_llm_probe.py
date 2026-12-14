@@ -10,7 +10,8 @@ import pytest
 
 import schemas as s
 from nlu import llm as L
-from nlu.llm_schema import llm_schema
+from nlu import llm_schema as LS
+from nlu.llm_schema import llm_schema, per_intent_schema
 from scripts import llm_probe as P
 
 KEY = "sk-ant-api03-AbCdEf0123456789_-xyz"
@@ -127,20 +128,24 @@ def test_probe_fake_table_bisect_and_summary(capsys):
     out = capsys.readouterr().out
     rows = table(out)
     steps = [row[0] for row in rows]
-    n = len(llm_schema()["properties"]["intent"]["anyOf"])
-    assert n == 24
-    assert steps[:9] == list("ABCDEFGHI") and steps[9] == "F/%d" % (n // 2)
-    assert steps[10:16] == ["S1", "S2", "S3", "S4", "S5", "S6"]
-    assert "요약: 여기서 처음 실패 → F" in out
-    assert "갈래 줄이기: %d갈래까지는 통과" % (n // 2) in out
-    assert "sk-ant-api03-FAKEFAKE" not in out and "sk-***" in out
+    assert steps[:9] == list("ABCDEFGHI") and steps[9:15] == ["S1", "S2", "S3", "S4", "S5", "S6"]
+    assert "요약: 모든 단계 통과" in out and "갈래 줄이기" not in out  # 서버 스키마(③″)는 가짜 한도 안
+    assert "sk-ant-api03-FAKEFAKE" not in out and "sk-***" in out  # 후보 S2~S5는 가짜 한도로 400
     for row in rows:
         assert len(row) == 12 and len(row[11]) <= P.DETAIL_MAX
     f_row = next(r for r in rows if r[0] == "F")
-    assert f_row[2] == "24" and int(f_row[3]) == P.schema_chars(llm_schema())  # 갈래·글자 칸
+    assert f_row[2] == "5" and int(f_row[3]) == P.schema_chars(llm_schema())  # 갈래·글자 칸
+    assert f_row[4] == "35"  # 칸
     assert next(r for r in rows if r[0] == "A")[2:7] == ["-"] * 5
     assert [r[0] for r in rows][-7:] == ["T1", "T2", "T3", "P1", "P2", "P3a", "P3b"]
     assert "채택 규칙: 가짜 6갈래를 더해도 통과하는 가장 가벼운 단계" in out
+
+
+def test_probe_bisects_server_schema_when_f_fails(capsys):
+    rows = P.run_probe(P.fake_create(max_branches=2), "claude-haiku-5-5", shapes=False, extra=False)
+    out = capsys.readouterr().out
+    assert [r["step"] for r in rows][9:] == ["F/2"] and "갈래 줄이기: 2갈래까지는 통과" in out
+    assert "요약: 여기서 처음 실패 → F" in out
 
 
 def test_probe_counts_calls_and_never_prints_bodies(capsys):
@@ -189,7 +194,7 @@ def table(out):
             if line.startswith("| ") and not line.startswith("| 단계")]
 
 
-ALL = [b["properties"]["type"]["const"] for b in llm_schema()["properties"]["intent"]["anyOf"]]
+ALL = [b["properties"]["type"]["const"] for b in per_intent_schema()["properties"]["intent"]["anyOf"]]
 NO_SLOTS = {"approve", "reject", "hold", "stop_suggestions", "end_trip", "depart", "unknown"}
 
 
@@ -209,13 +214,13 @@ def walk_objects(node):
 
 
 def shapes():
-    return {step: (label, schema) for step, label, schema in P.candidate_shapes(llm_schema())}
+    return {step: (label, schema) for step, label, schema in P.candidate_shapes(per_intent_schema())}
 
 
 def test_candidate_shapes_are_built_as_planned():
-    before = json.dumps(llm_schema(), sort_keys=True)
+    before = json.dumps([llm_schema(), per_intent_schema()], sort_keys=True)
     built = shapes()
-    assert json.dumps(llm_schema(), sort_keys=True) == before  # 서버 스키마는 그대로
+    assert json.dumps([llm_schema(), per_intent_schema()], sort_keys=True) == before  # 서버 쪽은 그대로
     assert [n[0] for n in names(built["S1"][1])] == ALL[-11:]
     s2 = json.dumps(built["S2"][1], ensure_ascii=False)
     assert P.branch_count(built["S2"][1]) == 24 and '"replaces"' not in s2 and '"conditions": {"type": "string"' in s2
@@ -239,7 +244,7 @@ def test_candidate_shapes_are_built_as_planned():
     rest = s6[2]["properties"]["slots"]["properties"]
     assert len(rest) == 20 and set(rest["what"]["enum"]) >= {"rest", "detail", "mode", "itinerary"}  # enum은 합친다
     sizes = [P.schema_chars(built[s][1]) for s in ("S3", "S5", "S6")]
-    assert sizes == sorted(sizes, reverse=True) and sizes[0] < P.schema_chars(llm_schema())
+    assert sizes == sorted(sizes, reverse=True) and sizes[0] < P.schema_chars(per_intent_schema())
 
 
 def test_candidate_shapes_keep_structured_output_rules():
@@ -252,7 +257,7 @@ def test_candidate_shapes_keep_structured_output_rules():
 def test_fake_branches_have_six_distinct_shapes():
     fakes = P.fake_branches()
     slot_shapes = {json.dumps(b["properties"]["slots"], sort_keys=True) for b in fakes}
-    real = {json.dumps(P.strip_descriptions(b["properties"]["slots"]), sort_keys=True) for b in P.branches_of(llm_schema())}
+    real = {json.dumps(P.strip_descriptions(b["properties"]["slots"]), sort_keys=True) for b in P.branches_of(per_intent_schema())}
     assert len(fakes) == 6 and len(slot_shapes) == 6 and not slot_shapes & real
     base = shapes()["S6"][1]
     assert P.branch_count(P.with_fakes(base)) == 9 and P.branch_count(base) == 3
@@ -336,7 +341,7 @@ def test_metrics_match_measured_shapes():
 
 
 def extras():
-    return {step: schema for step, _, schema in P.extra_shapes(llm_schema())}
+    return {step: schema for step, _, schema in P.extra_shapes(per_intent_schema())}
 
 
 @pytest.mark.parametrize("step,chars,fields,free,leaves", [
@@ -359,16 +364,18 @@ def test_3pp_shape_is_built_as_planned():
     before = json.dumps(llm_schema(), sort_keys=True)
     built = extras()
     assert json.dumps(llm_schema(), sort_keys=True) == before
+    assert built["P1"] == llm_schema()  # P1은 서버 스키마 그대로
     p1 = P.branches_of(built["P1"])
     groups = [P.intent_names(b) for b in p1]
     assert len(p1) == 5 and sorted(n for g in groups for n in g) == sorted(ALL)
     assert set(groups[0]) == NO_SLOTS and set(groups[1]) == set(P.CONDITION_INTENTS)
-    assert set(groups[2]) == set(P.CHOOSE_INTENTS) and groups[3] == ["answer"]
-    assert set(groups[4]) == set(P.TEXT_INTENTS)
+    assert set(groups[2]) == {"revert", "more_details", "set_mode", "ask_status"} and groups[3] == ["answer"]
+    assert set(groups[4]) == {"set_margin", "select_candidate", "remember", "forget", "find_similar", "request_rest",
+                              "ui_action", "edit_plan"}
     slots = [b["properties"]["slots"]["properties"] for b in p1]
     assert set(slots[1]) == {"place", "area", "conditions"} and set(slots[2]) == {"which", "what", "mode"}
     assert list(slots[4]) == ["place", "text", "names", "numbers", "margin", "key", "scope", "target", "action", "op"]
-    assert slots[4]["numbers"] == {"type": "array", "items": {"type": "integer"}}
+    assert P.strip_descriptions(slots[4]["numbers"]) == {"type": "array", "items": {"type": "integer"}}
     assert all("enum" in slots[4][k] for k in ("margin", "key", "scope", "target", "action", "op"))
     p2 = P.branches_of(built["P2"])
     added = [n for b in p2 for n in P.intent_names(b) if n.startswith("new_")]

@@ -8,13 +8,14 @@
   C B + thinking {"type": "disabled"}(끌 수 있는 모델일 때만)
   D C + output_config.effort low
   E D + output_config.format json_schema(아주 단순한 스키마)
-  F E와 같되 스키마만 우리 실제 LLM 스키마(nlu.llm_schema.llm_schema)
+  F E와 같되 스키마만 우리 실제 LLM 스키마(nlu.llm_schema.llm_schema, ③″ 5갈래)
   G F에서 thinking 뺌
   H F에서 effort 뺌
   I 우리 실제 요청 그대로(예열과 같은 system + cache_control + user JSON, max_tokens·thinking·effort도 같게)
 F가 400이면 스키마 갈래 수를 절반씩 줄여(예: 24 → 12 → 6 → 3 → 1) "N갈래까지는 통과"를 찾는다.
 
-스키마 모양 후보(계약 1.5의 24갈래 기준. 서버의 llm_schema는 바꾸지 않고 이 스크립트 안에서 사본으로 만든다):
+스키마 모양 후보(계약 1.5의 의도별 24갈래 nlu.llm_schema.per_intent_schema를 기준으로 이 스크립트 안에서 사본으로 만든다.
+서버 스키마는 측정 결과에 따라 ③″로 바뀌었고, S·T 단계는 그 결정을 다시 확인하는 비교 측정이다):
   S1 뒤 11갈래만(통과하면 한도는 개수보다 전체 크기)
   S2 24갈래에서 조건 객체(conditions)를 문자열 하나로 바꾼 것(조건 객체가 원인인지)
   S3 ① 슬롯 모양이 같은 갈래 합치기(24 → 17, 출력 그대로)
@@ -32,7 +33,7 @@ F가 400이면 스키마 갈래 수를 절반씩 줄여(예: 24 → 12 → 6 →
   T1 ③ + 자유 문자열 칸 4개(자유 문자열 17). 실패하면 한도는 자유 문자열 수
   T2 ③ + 참거짓 칸 30개(칸 67, 끝 칸 62). 실패하면 한도는 칸 수
   T3 ③ + 긴 값 90개짜리 enum 칸 하나(글자 약 5,600). 실패하면 한도는 글자 수
-  P1 ③″ 5갈래(슬롯 없음 / 조건 계열 / 고르기만 / answer / 글이 있는 나머지: 공용 칸 place·text·names·numbers)
+  P1 ③″ 5갈래 = 서버의 llm_schema() 그대로(슬롯 없음 / 조건 계열 / 고르기만 / answer / 글이 있는 나머지)
   P2 ③″ + 의도 12개(슬롯 없는 4개는 type 값만, 고르기 4개와 글이 있는 4개는 새 enum 칸 하나씩)
   P3 ③″로 실제 발화 1개를 두 번(P3a는 문법 컴파일이 섞여 버리고, P3b의 지연·출력 토큰·캐시 읽기 토큰을 본다)
 표에는 설명을 뺀 JSON의 수치(글자, 칸, 자유 문자열, 끝 칸 합계)를 함께 적는다.
@@ -60,7 +61,7 @@ if str(SERVER_DIR) not in sys.path:
 
 from nlu.llm import DEFAULT_MODEL, EFFORT, MAX_TOKENS, WARMUP_TEXT, error_detail, mask_secrets, thinking_param  # noqa: E402
 from nlu.llm_prompt import build_prompt  # noqa: E402
-from nlu.llm_schema import llm_schema  # noqa: E402
+from nlu.llm_schema import llm_schema, per_intent_schema  # noqa: E402
 from schemas import UnderstandContext  # noqa: E402
 
 SHORT_TOKENS = 64
@@ -74,11 +75,6 @@ CONDITION_INTENTS = ("start_travel", "recommend", "set_condition", "set_destinat
 ADOPT_ORDER = ("S3", "S4", "S5", "S6")  # 가벼운 순서: ①, ①+$defs, ②, ③
 SHAPE_NAMES = {"S3": "①", "S4": "①+$defs", "S5": "②", "S6": "③"}
 LEAF_TYPES = ("string", "integer", "number", "boolean")
-CHOOSE_INTENTS = ("revert", "more_details", "set_mode", "ask_status")
-TEXT_INTENTS = ("set_margin", "select_candidate", "remember", "forget", "find_similar", "request_rest", "ui_action",
-                "edit_plan")
-SHARED_FIELDS = {"content": "text", "reason": "text", "duration": "text", "text": "text",
-                 "names": "names", "keep_attrs": "names", "ranks": "numbers", "amount": "numbers", "rank": "numbers"}
 LIMIT_BY_TEST = {"T1": "자유 문자열 수", "T2": "칸 수", "T3": "글자 수"}
 
 
@@ -301,46 +297,10 @@ def shape_t3(schema: Dict[str, Any]) -> Dict[str, Any]:
     return _add_slots(shape_3(schema), 2, {"long_choice": {"type": "string", "enum": values}})
 
 
-def _by_name(schema: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
-    return {intent_names(b)[0]: b for b in branches_of(schema)}
-
-
-def _shared_branch(branches: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """글이 있는 나머지 갈래: 공용 칸(place, text, names, numbers) + 각 의도의 enum 칸."""
-    shared = {"place": {"type": "string"}, "text": {"type": "string"},
-              "names": {"type": "array", "items": {"type": "string"}},
-              "numbers": {"type": "array", "items": {"type": "integer"}}}
-    props: Dict[str, Any] = dict(shared)
-    names: List[str] = []
-    for branch in branches:
-        names.extend(intent_names(branch))
-        for key, node in branch["properties"]["slots"]["properties"].items():
-            if key in shared or key in SHARED_FIELDS:
-                continue
-            if "enum" not in node:
-                raise ValueError("공용 칸으로 옮기지 않은 자유 칸: %s" % key)
-            props[key] = strip_descriptions(node)
-    slots = {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
-    return {"type": "object", "properties": {"type": {"type": "string", "enum": names}, "slots": slots},
-            "required": ["type", "slots"], "additionalProperties": False}
-
-
-def shape_3pp(schema: Dict[str, Any]) -> Dict[str, Any]:
-    """③″ 5갈래: 슬롯 없음 / 조건 계열 / 고르기만 / answer / 글이 있는 나머지(공용 칸)."""
-    by = _by_name(schema)
-    empty = [b for b in branches_of(schema) if not b["properties"]["slots"]["properties"]]
-    return with_branches(schema, [
-        merge_branches(empty),
-        merge_branches([by[n] for n in CONDITION_INTENTS]),
-        merge_branches([by[n] for n in CHOOSE_INTENTS]),
-        copy.deepcopy(by["answer"]),
-        _shared_branch([by[n] for n in TEXT_INTENTS]),
-    ])
-
-
 def shape_3pp_more(schema: Dict[str, Any]) -> Dict[str, Any]:
-    """③″ + 의도 12개(실제로 늘어날 방식): 슬롯 없는 4개는 type 값만, 고르기 4개와 글이 있는 4개는 새 enum 칸 하나씩."""
-    out = shape_3pp(schema)
+    """③″(서버 llm_schema()) + 의도 12개(실제로 늘어날 방식): 슬롯 없는 4개는 type 값만, 고르기 4개와 글이 있는
+    4개는 새 enum 칸 하나씩. 갈래 순서는 nlu.llm_schema.GROUPS(none, conditions, choose, answer, write)."""
+    out = copy.deepcopy(schema)
     branches = branches_of(out)
     for index, kind in ((0, "plain"), (2, "choose"), (4, "write")):
         branch = branches[index]
@@ -356,13 +316,14 @@ def shape_3pp_more(schema: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def extra_shapes(schema: Dict[str, Any]) -> List[Tuple[str, str, Dict[str, Any]]]:
-    """(단계, 설명, 스키마) T1~T3, P1, P2."""
+    """(단계, 설명, 스키마) T1~T3(의도별 24갈래 기준), P1·P2(서버 ③″ 기준)."""
+    server = llm_schema()
     return [
         ("T1", "③ + 자유 문자열 4칸", shape_t1(schema)),
         ("T2", "③ + 참거짓 30칸", shape_t2(schema)),
         ("T3", "③ + 긴 enum 90값", shape_t3(schema)),
-        ("P1", "③″ 5갈래", shape_3pp(schema)),
-        ("P2", "③″ + 의도 12개", shape_3pp_more(schema)),
+        ("P1", "③″ 5갈래(서버 스키마)", server),
+        ("P2", "③″ + 의도 12개", shape_3pp_more(server)),
     ]
 
 
@@ -482,9 +443,11 @@ def run_probe(create: Callable[..., Any], model: str, out: Callable[[str], None]
     basics는 A~I와 갈래 줄이기, shapes는 후보 모양 S1~S8, extra는 추가 측정 T1~T3·P1~P3."""
     rows: List[Dict[str, str]] = []
     first_fail: Optional[str] = None
-    schema = llm_schema()
-    out("모델: %s / 우리 스키마: %d갈래, %d자(설명 제외 %d자)" % (
-        model, branch_count(schema), len(json.dumps(schema, ensure_ascii=False)), schema_chars(schema)))
+    schema = per_intent_schema()  # 후보 모양의 기준(의도별 24갈래)
+    server = llm_schema()
+    out("모델: %s / 우리 스키마(③″): %d갈래, %d자(설명 제외 %d자), 칸 %d / 의도별 기준: %d갈래" % (
+        model, branch_count(server), len(json.dumps(server, ensure_ascii=False)), schema_chars(server),
+        shape_metrics(server)["fields"], branch_count(schema)))
     if basics:
         for step, label, params in build_steps(model):
             row = skipped(step, label, "이 모델은 thinking 끔을 보내지 않는다") if params is None \
@@ -494,7 +457,7 @@ def run_probe(create: Callable[..., Any], model: str, out: Callable[[str], None]
                 first_fail = step
         f_row = next(r for r in rows if r["step"] == "F")
         if f_row["status"] == "400":
-            rows.extend(bisect(create, model, schema))
+            rows.extend(bisect(create, model, server))
     adopted: Optional[str] = None
     if shapes:
         shape_rows, adopted = probe_shapes(create, model, schema)
