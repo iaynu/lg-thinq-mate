@@ -133,13 +133,13 @@ S1·S2 실험이 미달하면 C-4 대체 모드(음성 감지 즉시 중단 + �
 
 ## 명령어
 
-Python 3.9 이상. 저장소 루트에서 시작한다.
+Python 3.11 이상. 저장소 루트에서 시작한다.
 
 ```bash
 cd server
 python -m venv .venv
 source .venv/Scripts/activate                  # Windows Git Bash (PowerShell: .venv\Scripts\Activate.ps1, macOS·Linux: .venv/bin/activate)
-python -m pip install --upgrade pip            # Python 3.9 기본 pip은 editable 설치에 실패한다
+python -m pip install --upgrade pip            # 오래된 pip은 editable 설치에 실패할 수 있다
 python -m pip install -e ".[dev]"              # 의존성
 python -m uvicorn app.main:app --reload        # 서버 실행 (http://127.0.0.1:8000, API 문서 /docs). 워커는 1개만(--workers 금지)
 python -m pytest                               # 테스트
