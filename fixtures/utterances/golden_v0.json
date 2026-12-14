@@ -1,0 +1,2842 @@
+[
+  {
+    "id": "U-001",
+    "text": "여행 모드 켜줘",
+    "expected": {
+      "type": "start_travel",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "기본 시작 발화",
+    "context": {
+      "mode": "daily",
+      "pending_question": null,
+      "trip_active": false,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-002",
+    "text": "나들이 모드 시작해",
+    "expected": {
+      "type": "start_travel",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "'나들이' 표현 변형",
+    "context": {
+      "mode": "daily",
+      "pending_question": null,
+      "trip_active": false,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-003",
+    "text": "여행 모드로 바꿔줘",
+    "expected": {
+      "type": "start_travel",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "모드 전환 표현",
+    "context": {
+      "mode": "daily",
+      "pending_question": null,
+      "trip_active": false,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-004",
+    "text": "오늘 나들이 계획 좀 짜자",
+    "expected": {
+      "type": "start_travel",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "계획 요청형으로 시작",
+    "context": {
+      "mode": "daily",
+      "pending_question": null,
+      "trip_active": false,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-005",
+    "text": "여행 모드 들어갈게",
+    "expected": {
+      "type": "start_travel",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "본인 의사 표현형",
+    "context": {
+      "mode": "daily",
+      "pending_question": null,
+      "trip_active": false,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-006",
+    "text": "찜한 곳 중에 오늘 다녀올 만한 데 골라줘",
+    "expected": {
+      "type": "recommend",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "찜 목록 기반 추천",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-007",
+    "text": "찜해둔 데 중에 갈 만한 곳 있어?",
+    "expected": {
+      "type": "recommend",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "의문형 추천 요청",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-008",
+    "text": "오늘 가볼 만한 찜한 곳 추천해줘",
+    "expected": {
+      "type": "recommend",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "추천 명령형",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-009",
+    "text": "찜한 데 중에 주차 편한 곳 알려줘",
+    "expected": {
+      "type": "recommend",
+      "slots": {
+        "conditions": [
+          {
+            "key": "parking",
+            "value": "주차 편한 곳"
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "추천에 조건이 붙은 형태",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-010",
+    "text": "오늘 찜 목록에서 다녀올 곳 찾아줘",
+    "expected": {
+      "type": "recommend",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "찜 목록 표현 변형",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-011",
+    "text": "카페 좀 넣어줘",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "place_type",
+            "value": "카페"
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "조건 추가",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-012",
+    "text": "점심은 한식으로 해줘",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "other",
+            "value": "한식"
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "알려진 키에 없는 조건: key other 예시로 남김(주인 확정). '점심'은 값에 넣지 않음",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-013",
+    "text": "아니, 카페 말고 전시로",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "place_type",
+            "value": "전시",
+            "replaces": "카페"
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "정정: 바뀐 조건만, 이전 값은 replaces",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-014",
+    "text": "여섯 시 말고 여섯 시 반까지",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "return_by",
+            "value": "18:30",
+            "replaces": "18:00"
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "정정: 시각은 HH:MM으로 씀(여섯 시 반=18:30, 여섯 시=18:00). replaces도 HH:MM으로 맞춤",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-015",
+    "text": "비 와도 실내로만 짜줘",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "weather",
+            "value": "비 와도"
+          },
+          {
+            "key": "place_type",
+            "value": "실내"
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "조건 2개(주인 확정): 날씨 조건에 따라 장소는 실내로만",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-016",
+    "text": "집에서 30분 이내로만 짜줘",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "max_distance",
+            "value": "30분 이내"
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "알려진 키 max_distance 예시",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-017",
+    "text": "주차 되는 데로 짜줘",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "parking",
+            "value": "주차 되는 데"
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "알려진 키 parking 예시",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-018",
+    "text": "아이랑 같이 가니까 사람 적은 곳으로",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "companions",
+            "value": "아이랑"
+          },
+          {
+            "key": "crowd",
+            "value": "사람 적은 곳"
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "조건 2개 예시: companions, crowd",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-019",
+    "text": "오늘은 걷기 싫어",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "walking",
+            "value": "걷기 싫어"
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "알려진 키 walking 예시(주인 검토 추가 문장)",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-020",
+    "text": "밤 10시까지 여는 곳만 해줘",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "hours",
+            "value": "22:00"
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "hours 예시. '밤 10시까지'를 HH:MM(22:00)으로 씀",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-021",
+    "text": "주차 제한 없어도 돼",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "parking",
+            "value": "주차 제한",
+            "unlimited": true
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "unlimited 예시",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-022",
+    "text": "주차 조건 빼줘",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "parking",
+            "value": "주차",
+            "remove": true
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "remove 예시",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-023",
+    "text": "양평 가는 길에 들러줘",
+    "expected": {
+      "type": "set_destination",
+      "slots": {
+        "place": "양평",
+        "area": "on_route"
+      },
+      "needs_clarification": false
+    },
+    "note": "경유: area on_route (on_the_way에서 옮김)",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-024",
+    "text": "양평으로 목적지 바꿔",
+    "expected": {
+      "type": "set_destination",
+      "slots": {
+        "place": "양평"
+      },
+      "needs_clarification": false
+    },
+    "note": "목적지만 정함: area 칸 없음 (at에서 옮김)",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-025",
+    "text": "거기 가자",
+    "expected": {
+      "type": "set_destination",
+      "slots": {
+        "place": "거기"
+      },
+      "needs_clarification": true
+    },
+    "note": "모호한 목적지: 되묻기 대상",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-026",
+    "text": "강남역 쪽으로 가자",
+    "expected": {
+      "type": "set_destination",
+      "slots": {
+        "place": "강남역 쪽"
+      },
+      "needs_clarification": false
+    },
+    "note": "목적지만 정함: area 칸 없음",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-027",
+    "text": "속초 가는 길에 잠깐 들를게",
+    "expected": {
+      "type": "set_destination",
+      "slots": {
+        "place": "속초",
+        "area": "on_route"
+      },
+      "needs_clarification": false
+    },
+    "note": "경유: area on_route",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-028",
+    "text": "여유 없어도 돼",
+    "expected": {
+      "type": "set_margin",
+      "slots": {
+        "margin": "none"
+      },
+      "needs_clarification": false
+    },
+    "note": "C-2 여유 변경 필수 예시. 분류값 none",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-029",
+    "text": "시간 빡빡해도 괜찮아",
+    "expected": {
+      "type": "set_margin",
+      "slots": {
+        "margin": "less"
+      },
+      "needs_clarification": false
+    },
+    "note": "여유 축소",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-030",
+    "text": "여유 있게 잡아줘",
+    "expected": {
+      "type": "set_margin",
+      "slots": {
+        "margin": "more"
+      },
+      "needs_clarification": false
+    },
+    "note": "여유 확대",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-031",
+    "text": "넉넉하게 말고 딱 맞게 해줘",
+    "expected": {
+      "type": "set_margin",
+      "slots": {
+        "margin": "none"
+      },
+      "needs_clarification": false
+    },
+    "note": "주인 확정 라벨: margin none",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-032",
+    "text": "여유 시간은 줄여도 돼",
+    "expected": {
+      "type": "set_margin",
+      "slots": {
+        "margin": "less"
+      },
+      "needs_clarification": false
+    },
+    "note": "여유 축소 명령형",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-033",
+    "text": "두 번째 거로 해줘",
+    "expected": {
+      "type": "select_candidate",
+      "slots": {
+        "ranks": [
+          2
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "순번 정수 ranks",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0,
+      "candidate_count": 3
+    }
+  },
+  {
+    "id": "U-034",
+    "text": "2번",
+    "expected": {
+      "type": "select_candidate",
+      "slots": {
+        "ranks": [
+          2
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "번호만 말한 선택",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0,
+      "candidate_count": 3
+    }
+  },
+  {
+    "id": "U-035",
+    "text": "세 번째 곳 골라",
+    "expected": {
+      "type": "select_candidate",
+      "slots": {
+        "ranks": [
+          3
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "순번 표현 변형",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0,
+      "candidate_count": 3
+    }
+  },
+  {
+    "id": "U-036",
+    "text": "첫 번째가 좋아",
+    "expected": {
+      "type": "select_candidate",
+      "slots": {
+        "ranks": [
+          1
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "선호 표현형 선택",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0,
+      "candidate_count": 3
+    }
+  },
+  {
+    "id": "U-037",
+    "text": "세 번째 말고 두 번째 거로 해줘",
+    "expected": {
+      "type": "select_candidate",
+      "slots": {
+        "ranks": [
+          2
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "정정형 선택: 최종 순번만 ranks",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-038",
+    "text": "두 번째로 코스 짜줘",
+    "expected": {
+      "type": "select_candidate",
+      "slots": {
+        "ranks": [
+          2
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "추가 예시(주인 검토 문장)",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-039",
+    "text": "응 그렇게 해",
+    "expected": {
+      "type": "approve",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "문맥 예 1/3: 직전 질문이 변경안 승인(approve_proposal)일 때만 approve",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "approve_proposal",
+        "options": [],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 1
+    }
+  },
+  {
+    "id": "U-040",
+    "text": "좋아, 그 코스로 가자",
+    "expected": {
+      "type": "approve",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "승인 표현 변형",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "approve_proposal",
+        "options": [],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 1
+    }
+  },
+  {
+    "id": "U-041",
+    "text": "그걸로 확정해",
+    "expected": {
+      "type": "approve",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "확정형 승인",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-042",
+    "text": "오케이 승인",
+    "expected": {
+      "type": "approve",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "승인 단어 직접 사용",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-043",
+    "text": "그대로 진행해",
+    "expected": {
+      "type": "approve",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "진행 표현 승인",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-044",
+    "text": "아니 됐어",
+    "expected": {
+      "type": "reject",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "거절 필수 예시. TTS 재생 중이면 끼어들기로 음성 중단 후 처리",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0,
+      "tts_active": true
+    }
+  },
+  {
+    "id": "U-045",
+    "text": "그건 별로야",
+    "expected": {
+      "type": "reject",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "거절 완곡형",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-046",
+    "text": "이번 건 취소해",
+    "expected": {
+      "type": "reject",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "취소형 거절",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-047",
+    "text": "싫어 다른 걸로",
+    "expected": {
+      "type": "reject",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "대안 요청 포함 거절",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-048",
+    "text": "그거 말고",
+    "expected": {
+      "type": "reject",
+      "slots": {},
+      "needs_clarification": true
+    },
+    "note": "열린 변경안이 여러 개면 어느 쪽인지 되묻기",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 2
+    }
+  },
+  {
+    "id": "U-049",
+    "text": "잠깐만 생각해 볼게",
+    "expected": {
+      "type": "hold",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "보류 필수 예시",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-050",
+    "text": "일단 보류해줘",
+    "expected": {
+      "type": "hold",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "보류 명령형",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-051",
+    "text": "나중에 정할게",
+    "expected": {
+      "type": "hold",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "나중 결정형 보류",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-052",
+    "text": "이거 잠깐 미뤄둬",
+    "expected": {
+      "type": "hold",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "미루기 표현 보류",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-053",
+    "text": "결정은 조금 있다 할게",
+    "expected": {
+      "type": "hold",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "시간 지연형 보류",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-054",
+    "text": "아까 코스로",
+    "expected": {
+      "type": "revert",
+      "slots": {
+        "which": "previous"
+      },
+      "needs_clarification": false
+    },
+    "note": "되돌리기 필수 예시",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-055",
+    "text": "아까 거로 되돌려줘",
+    "expected": {
+      "type": "revert",
+      "slots": {
+        "which": "previous"
+      },
+      "needs_clarification": false
+    },
+    "note": "되돌리기 명령형",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-056",
+    "text": "방금 전 일정으로 돌아가",
+    "expected": {
+      "type": "revert",
+      "slots": {
+        "which": "previous"
+      },
+      "needs_clarification": false
+    },
+    "note": "직전 버전 되돌리기",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-057",
+    "text": "이전 코스 다시 해줘",
+    "expected": {
+      "type": "revert",
+      "slots": {
+        "which": "previous"
+      },
+      "needs_clarification": false
+    },
+    "note": "이전 버전 표현",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-058",
+    "text": "처음 짠 코스로 바꿔",
+    "expected": {
+      "type": "revert",
+      "slots": {
+        "which": "first"
+      },
+      "needs_clarification": false
+    },
+    "note": "최초 버전 되돌리기",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-059",
+    "text": "추천 그만",
+    "expected": {
+      "type": "stop_suggestions",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "추천 중단 필수 예시",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-060",
+    "text": "추천 그만해줘",
+    "expected": {
+      "type": "stop_suggestions",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "추천 중단 명령형",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-061",
+    "text": "이제 추천 안 해도 돼",
+    "expected": {
+      "type": "stop_suggestions",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "추천 중단 완곡형",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-062",
+    "text": "추천은 그만 말해",
+    "expected": {
+      "type": "stop_suggestions",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "추천 중단 표현 변형",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-063",
+    "text": "그만 추천해",
+    "expected": {
+      "type": "stop_suggestions",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "짧은 중단 표현",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-064",
+    "text": "나머지도 알려줘",
+    "expected": {
+      "type": "more_details",
+      "slots": {
+        "what": "rest"
+      },
+      "needs_clarification": false
+    },
+    "note": "상위 2개 이후 요청(V-05). TBD(0일차) 표시",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-065",
+    "text": "다른 후보도 더 말해줘",
+    "expected": {
+      "type": "more_details",
+      "slots": {
+        "what": "rest"
+      },
+      "needs_clarification": false
+    },
+    "note": "후보 추가 요청",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-066",
+    "text": "나머지 목록 읽어줘",
+    "expected": {
+      "type": "more_details",
+      "slots": {
+        "what": "rest"
+      },
+      "needs_clarification": false
+    },
+    "note": "목록 읽기 요청",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-067",
+    "text": "더 자세히 말해줘",
+    "expected": {
+      "type": "more_details",
+      "slots": {
+        "what": "detail"
+      },
+      "needs_clarification": false
+    },
+    "note": "상세 요청형",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-068",
+    "text": "그 밖에 뭐 있는지 다 알려줘",
+    "expected": {
+      "type": "more_details",
+      "slots": {
+        "what": "rest"
+      },
+      "needs_clarification": false
+    },
+    "note": "전체 목록 요청형",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-069",
+    "text": "이거 기억해둬",
+    "expected": {
+      "type": "remember",
+      "slots": {
+        "content": "이거"
+      },
+      "needs_clarification": false
+    },
+    "note": "지시어 예시(남김)",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-070",
+    "text": "전시 좋아하는 거 기억해줘",
+    "expected": {
+      "type": "remember",
+      "slots": {
+        "content": "전시 좋아하는 거"
+      },
+      "needs_clarification": false
+    },
+    "note": "내용을 말하는 예(지시어 대체)",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-071",
+    "text": "주차 편한 곳 저장해 둬",
+    "expected": {
+      "type": "remember",
+      "slots": {
+        "content": "주차 편한 곳"
+      },
+      "needs_clarification": false
+    },
+    "note": "내용을 말하는 예(지시어 대체)",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-072",
+    "text": "오늘 얘기한 거 기억해",
+    "expected": {
+      "type": "remember",
+      "slots": {
+        "content": "오늘 얘기한 거"
+      },
+      "needs_clarification": false
+    },
+    "note": "대화 내용 기억 저장",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-073",
+    "text": "이건 다음에도 써줘",
+    "expected": {
+      "type": "remember",
+      "slots": {
+        "content": "이건",
+        "scope": "long_term"
+      },
+      "needs_clarification": false
+    },
+    "note": "지속 사용: scope long_term",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-074",
+    "text": "앞으로도 계속",
+    "expected": {
+      "type": "remember",
+      "slots": {
+        "content": "앞으로도 계속",
+        "scope": "long_term"
+      },
+      "needs_clarification": false
+    },
+    "note": "질문 뒤 짧은 답 예. content는 직전 질문 대상으로 검토 필요",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "memory_scope",
+        "options": [],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-075",
+    "text": "그거 잊어줘",
+    "expected": {
+      "type": "forget",
+      "slots": {
+        "content": "그거"
+      },
+      "needs_clarification": false
+    },
+    "note": "잊기 필수 예시",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-076",
+    "text": "방금 기억한 거 지워줘",
+    "expected": {
+      "type": "forget",
+      "slots": {
+        "content": "방금 기억한 거"
+      },
+      "needs_clarification": false
+    },
+    "note": "잊기 명령형",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-077",
+    "text": "그 장소 기억에서 빼줘",
+    "expected": {
+      "type": "forget",
+      "slots": {
+        "content": "그 장소"
+      },
+      "needs_clarification": false
+    },
+    "note": "장소 기억 삭제",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-078",
+    "text": "저장한 거 잊어버려",
+    "expected": {
+      "type": "forget",
+      "slots": {
+        "content": "저장한 거"
+      },
+      "needs_clarification": false
+    },
+    "note": "잊기 반말형",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-079",
+    "text": "그건 이제 신경 쓰지 마",
+    "expected": {
+      "type": "forget",
+      "slots": {
+        "content": "그건"
+      },
+      "needs_clarification": false
+    },
+    "note": "잊기 완곡형",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-080",
+    "text": "거긴 너무 멀어, 비슷한 곳 없을까",
+    "expected": {
+      "type": "find_similar",
+      "slots": {
+        "place": "거긴",
+        "reason": "너무 멀어"
+      },
+      "needs_clarification": false
+    },
+    "note": "3-1 장면 B 예시. 거리 사유 포함",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-081",
+    "text": "비슷한 데 없어?",
+    "expected": {
+      "type": "find_similar",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "기준 없는 유사 검색",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-082",
+    "text": "이랑 비슷한 곳 찾아줘",
+    "expected": {
+      "type": "find_similar",
+      "slots": {
+        "place": "이"
+      },
+      "needs_clarification": false
+    },
+    "note": "기준 지시어 포함",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-083",
+    "text": "그 곳 같은 데 더 있어?",
+    "expected": {
+      "type": "find_similar",
+      "slots": {
+        "place": "그 곳"
+      },
+      "needs_clarification": false
+    },
+    "note": "의문형 유사 검색",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-084",
+    "text": "거기 말고 분위기 비슷한 데 알려줘",
+    "expected": {
+      "type": "find_similar",
+      "slots": {
+        "place": "거기",
+        "keep_attrs": [
+          "분위기"
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "유지할 속성 keep_attrs. relation은 find_similar에서 삭제",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-085",
+    "text": "분위기",
+    "expected": {
+      "type": "find_similar",
+      "slots": {
+        "keep_attrs": [
+          "분위기"
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "질문 뒤 짧은 답 예(keep_attrs 질문에 대한 답)",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "keep_attrs",
+        "options": [],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-086",
+    "text": "좀 쉬었다 가고 싶어",
+    "expected": {
+      "type": "request_rest",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "휴식 필수 예시",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-087",
+    "text": "잠깐 쉴 데 있을까",
+    "expected": {
+      "type": "request_rest",
+      "slots": {
+        "duration": "잠깐"
+      },
+      "needs_clarification": false
+    },
+    "note": "휴식 기간 표현",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-088",
+    "text": "휴게소 들렀다 가자",
+    "expected": {
+      "type": "request_rest",
+      "slots": {
+        "place": "휴게소"
+      },
+      "needs_clarification": false
+    },
+    "note": "휴게소 장소 표현",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-089",
+    "text": "피곤해서 좀 쉬어야겠어",
+    "expected": {
+      "type": "request_rest",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "사유는 slots에 넣지 않음(request_rest 슬롯 아님)",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-090",
+    "text": "쉬는 시간 좀 넣어줘",
+    "expected": {
+      "type": "request_rest",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "일정 추가형 휴식",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-091",
+    "text": "여행 끝낼게",
+    "expected": {
+      "type": "end_trip",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "종료 기본 표현",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-092",
+    "text": "오늘은 여기까지 하자",
+    "expected": {
+      "type": "unknown",
+      "slots": {},
+      "needs_clarification": true
+    },
+    "note": "종료 완곡형. 종료는 확인 질문으로 처리(규칙에서 제외)",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-093",
+    "text": "나들이 종료해",
+    "expected": {
+      "type": "end_trip",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "종료 명령형",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-094",
+    "text": "여행 모드 꺼줘",
+    "expected": {
+      "type": "set_mode",
+      "slots": {
+        "mode": "daily"
+      },
+      "needs_clarification": false
+    },
+    "note": "정답 변경: set_mode mode=daily (end_trip에서 옮김)",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-095",
+    "text": "이제 집에 갈게",
+    "expected": {
+      "type": "unknown",
+      "slots": {},
+      "needs_clarification": true
+    },
+    "note": "주인 확정 라벨: end_trip. 종료는 확인 질문으로 처리(규칙에서 제외)",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-096",
+    "text": "날씨 말고 주식 얼마야",
+    "expected": {
+      "type": "unknown",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "범위 밖 질문",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-097",
+    "text": "음악 틀어줘",
+    "expected": {
+      "type": "unknown",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "범위 밖 명령",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-098",
+    "text": "그냥 그래",
+    "expected": {
+      "type": "unknown",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "의도 불명확",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-099",
+    "text": "창문 열어줘",
+    "expected": {
+      "type": "unknown",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "차량 제어 범위 밖",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-100",
+    "text": "음.. 몰라",
+    "expected": {
+      "type": "unknown",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "의도 없는 발화",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-101",
+    "text": "응 그렇게 해",
+    "expected": {
+      "type": "more_details",
+      "slots": {
+        "what": "rest"
+      },
+      "needs_clarification": false
+    },
+    "note": "문맥 예 2/3: 직전 질문이 more_candidates일 때 나머지 요청으로 해석",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "more_candidates",
+        "options": [],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-102",
+    "text": "응 그렇게 해",
+    "expected": {
+      "type": "unknown",
+      "slots": {},
+      "needs_clarification": true
+    },
+    "note": "문맥 예 3/3: 직전 질문이 destination_choice면 목적지가 정해지지 않아 되묻기. 검토 필요",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "destination_choice",
+        "options": [],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-103",
+    "text": "여섯 시까지",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "return_by",
+            "value": "18:00"
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "질문 뒤 짧은 답: 여섯 시까지 = 18:00",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "other",
+        "options": [],
+        "condition_key": "return_by"
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-104",
+    "text": "양평 근처에서 놀 곳으로 가자",
+    "expected": {
+      "type": "set_destination",
+      "slots": {
+        "place": "양평",
+        "area": "near_destination"
+      },
+      "needs_clarification": false
+    },
+    "note": "근처 표현을 그대로 말했을 때만 near_destination",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-105",
+    "text": "돌봄 모드로 바꿔줘",
+    "expected": {
+      "type": "set_mode",
+      "slots": {
+        "mode": "care"
+      },
+      "needs_clarification": false
+    },
+    "note": "모드 전환: care",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-106",
+    "text": "일상 모드로 돌아가줘",
+    "expected": {
+      "type": "set_mode",
+      "slots": {
+        "mode": "daily"
+      },
+      "needs_clarification": false
+    },
+    "note": "모드 전환: daily",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-107",
+    "text": "돌봄 모드 켜줘",
+    "expected": {
+      "type": "set_mode",
+      "slots": {
+        "mode": "care"
+      },
+      "needs_clarification": false
+    },
+    "note": "모드 켜기: care",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-108",
+    "text": "일상 모드로 전환해",
+    "expected": {
+      "type": "set_mode",
+      "slots": {
+        "mode": "daily"
+      },
+      "needs_clarification": false
+    },
+    "note": "모드 전환: daily",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-109",
+    "text": "여행 끝내줘",
+    "expected": {
+      "type": "end_trip",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "여행 종료(end_trip). 모드 끄기와 구분",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-110",
+    "text": "지금 무슨 모드야?",
+    "expected": {
+      "type": "ask_status",
+      "slots": {
+        "what": "mode"
+      },
+      "needs_clarification": false
+    },
+    "note": "상태 질문: mode",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-111",
+    "text": "지금 조건 뭐 걸려 있어?",
+    "expected": {
+      "type": "ask_status",
+      "slots": {
+        "what": "conditions"
+      },
+      "needs_clarification": false
+    },
+    "note": "상태 질문: conditions",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-112",
+    "text": "저장된 거 뭐 있어?",
+    "expected": {
+      "type": "ask_status",
+      "slots": {
+        "what": "saved"
+      },
+      "needs_clarification": false
+    },
+    "note": "상태 질문: saved (찜)",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-113",
+    "text": "내가 기억해 둔 거 뭐야?",
+    "expected": {
+      "type": "ask_status",
+      "slots": {
+        "what": "memory"
+      },
+      "needs_clarification": false
+    },
+    "note": "상태 질문: memory",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-114",
+    "text": "지금 코스 뭐야?",
+    "expected": {
+      "type": "ask_status",
+      "slots": {
+        "what": "itinerary"
+      },
+      "needs_clarification": false
+    },
+    "note": "상태 질문: itinerary",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-115",
+    "text": "카페요",
+    "expected": {
+      "type": "answer",
+      "slots": {
+        "value": "카페"
+      },
+      "needs_clarification": false
+    },
+    "note": "질문 뒤 짧은 답(other)",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "other",
+        "options": [],
+        "condition_key": "place_type"
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-116",
+    "text": "주차는 상관없어요",
+    "expected": {
+      "type": "answer",
+      "slots": {
+        "value": "주차는 상관없어요"
+      },
+      "needs_clarification": false
+    },
+    "note": "질문 뒤 짧은 답(other)",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "other",
+        "options": [],
+        "condition_key": "parking"
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-117",
+    "text": "그 근처요",
+    "expected": {
+      "type": "answer",
+      "slots": {
+        "value": "그 근처"
+      },
+      "needs_clarification": false
+    },
+    "note": "목적지 선택 질문에 대한 답",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "destination_choice",
+        "options": [],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-118",
+    "text": "둘 다요",
+    "expected": {
+      "type": "answer",
+      "slots": {
+        "value": "둘 다"
+      },
+      "needs_clarification": false
+    },
+    "note": "선택 질문에 대한 답(other)",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "other",
+        "options": [],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-119",
+    "text": "아니요",
+    "expected": {
+      "type": "answer",
+      "slots": {
+        "value": "아니요"
+      },
+      "needs_clarification": false
+    },
+    "note": "질문 뒤 짧은 답(other). 승인 질문이 아니면 approve가 아님",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "other",
+        "options": [],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-120",
+    "text": "양평에 세 시까지 도착하고 싶어",
+    "expected": {
+      "type": "set_destination",
+      "slots": {
+        "place": "양평",
+        "conditions": [
+          {
+            "key": "arrive_by",
+            "value": "15:00"
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "도착 시각 + 목적지. '세 시'는 오전·오후를 말하지 않아 오후(15:00)로 가정. 가정 확인 필요",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-121",
+    "text": "강남역에 여섯 시까지 도착해야 해",
+    "expected": {
+      "type": "set_destination",
+      "slots": {
+        "place": "강남역",
+        "conditions": [
+          {
+            "key": "arrive_by",
+            "value": "18:00"
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "도착 시각 + 목적지. '여섯 시'는 오후(18:00)로 가정, 말하지 않음. 가정 확인 필요",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-122",
+    "text": "여섯 시까지 돌아올게",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "return_by",
+            "value": "18:00"
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "귀가 시각 = return_by. '여섯 시'는 오후(18:00)로 가정, 말하지 않음",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-123",
+    "text": "세 시까지 도착",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "arrive_by",
+            "value": "15:00"
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "도착 시각 = arrive_by. 오후(15:00)로 가정, 말하지 않음",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-124",
+    "text": "세 시까지",
+    "expected": {
+      "type": "unknown",
+      "slots": {},
+      "needs_clarification": true
+    },
+    "note": "단서도 질문 문맥도 없는 시각: 도착인지 귀가인지 모름 → 되묻기",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-125",
+    "text": "세 시까지",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "arrive_by",
+            "value": "15:00"
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "질문 문맥(condition_value, arrive_by)에서 시각만 답함. 오후(15:00)로 가정, 말하지 않음",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "condition_value",
+        "options": [],
+        "condition_key": "arrive_by"
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-126",
+    "text": "세 시 반까지",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "arrive_by",
+            "value": "15:30"
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "질문 문맥 시각 답. 세 시 반 = 15:30. 오후 가정, 말하지 않음",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "condition_value",
+        "options": [],
+        "condition_key": "arrive_by"
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-127",
+    "text": "오전 아홉 시까지",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "arrive_by",
+            "value": "09:00"
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "질문 문맥 시각 답. 오전을 말했으므로 09:00. meridiem 칸은 쓰지 않음",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "condition_value",
+        "options": [],
+        "condition_key": "arrive_by"
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-128",
+    "text": "네 시까지 가면 돼",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "arrive_by",
+            "value": "16:00"
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "질문 문맥 시각 답. 오후(16:00)로 가정, 말하지 않음",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "condition_value",
+        "options": [],
+        "condition_key": "arrive_by"
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-129",
+    "text": "양평 가는 길에 네 시까지 도착해",
+    "expected": {
+      "type": "set_destination",
+      "slots": {
+        "place": "양평",
+        "area": "on_route",
+        "conditions": [
+          {
+            "key": "arrive_by",
+            "value": "16:00"
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "경유 + 도착 시각. 오후(16:00)로 가정, 말하지 않음",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-130",
+    "text": "응",
+    "expected": {
+      "type": "answer",
+      "slots": {
+        "value": "keep"
+      },
+      "needs_clarification": false
+    },
+    "note": "mode_switch 질문에 대한 '응' = 유지",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "mode_switch",
+        "options": [
+          "keep",
+          "end"
+        ],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-131",
+    "text": "유지해",
+    "expected": {
+      "type": "answer",
+      "slots": {
+        "value": "keep"
+      },
+      "needs_clarification": false
+    },
+    "note": "mode_switch 질문: 유지",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "mode_switch",
+        "options": [
+          "keep",
+          "end"
+        ],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-132",
+    "text": "아니",
+    "expected": {
+      "type": "answer",
+      "slots": {
+        "value": "end"
+      },
+      "needs_clarification": false
+    },
+    "note": "mode_switch 질문: 끝내기",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "mode_switch",
+        "options": [
+          "keep",
+          "end"
+        ],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-133",
+    "text": "끝내줘",
+    "expected": {
+      "type": "answer",
+      "slots": {
+        "value": "end"
+      },
+      "needs_clarification": false
+    },
+    "note": "mode_switch 질문: 끝내기",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "mode_switch",
+        "options": [
+          "keep",
+          "end"
+        ],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-134",
+    "text": "나중에",
+    "expected": {
+      "type": "unknown",
+      "slots": {},
+      "needs_clarification": false
+    },
+    "note": "mode_switch 질문에 답하지 않음",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "mode_switch",
+        "options": [
+          "keep",
+          "end"
+        ],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-135",
+    "text": "맞아",
+    "expected": {
+      "type": "answer",
+      "slots": {
+        "value": "yes"
+      },
+      "needs_clarification": false
+    },
+    "note": "place_confirm 질문: 예",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "place_confirm",
+        "options": [
+          "yes",
+          "no"
+        ],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-136",
+    "text": "아니야",
+    "expected": {
+      "type": "answer",
+      "slots": {
+        "value": "no"
+      },
+      "needs_clarification": false
+    },
+    "note": "place_confirm 질문: 아니요",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "place_confirm",
+        "options": [
+          "yes",
+          "no"
+        ],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-137",
+    "text": "4점",
+    "expected": {
+      "type": "answer",
+      "slots": {
+        "value": "4"
+      },
+      "needs_clarification": false
+    },
+    "note": "rating 질문: 4점. 값 '4'는 말한 숫자에서 가져옴",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "rating",
+        "options": [
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "skip"
+        ],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-138",
+    "text": "그냥 넘어가",
+    "expected": {
+      "type": "answer",
+      "slots": {
+        "value": "skip"
+      },
+      "needs_clarification": false
+    },
+    "note": "rating 질문: 건너뛰기. 값 'skip'은 발화에 없는 분류값(예외)",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "rating",
+        "options": [
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "skip"
+        ],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-139",
+    "text": "응",
+    "expected": {
+      "type": "answer",
+      "slots": {
+        "value": "응"
+      },
+      "needs_clarification": false
+    },
+    "note": "other 질문의 '응': approve 아님. 답으로만 기록",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "other",
+        "options": [],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-140",
+    "text": "응",
+    "expected": {
+      "type": "unknown",
+      "slots": {},
+      "needs_clarification": true
+    },
+    "note": "keep_attrs 질문의 '응': 어떤 속성을 유지할지 불명 → 되묻기",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "keep_attrs",
+        "options": [],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-141",
+    "text": "응",
+    "expected": {
+      "type": "unknown",
+      "slots": {},
+      "needs_clarification": true
+    },
+    "note": "destination_choice 질문의 '응': 목적지가 정해지지 않음 → 되묻기",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "destination_choice",
+        "options": [],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-142",
+    "text": "응",
+    "expected": {
+      "type": "unknown",
+      "slots": {},
+      "needs_clarification": true
+    },
+    "note": "memory_scope 질문의 '응': 기억 대상·범위 불명 → 되묻기. approve 아님",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "memory_scope",
+        "options": [],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-143",
+    "text": "케어 모드로 바꿔줘",
+    "expected": {
+      "type": "set_mode",
+      "slots": {
+        "mode": "care"
+      },
+      "needs_clarification": false
+    },
+    "note": "케어 모드 표현 1",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-144",
+    "text": "케어 모드 켜줘",
+    "expected": {
+      "type": "set_mode",
+      "slots": {
+        "mode": "care"
+      },
+      "needs_clarification": false
+    },
+    "note": "케어 모드 표현 2",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-145",
+    "text": "돌봄 모드 시작해",
+    "expected": {
+      "type": "set_mode",
+      "slots": {
+        "mode": "care"
+      },
+      "needs_clarification": false
+    },
+    "note": "돌봄 모드 표현 1",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-146",
+    "text": "돌봄 모드로 전환해",
+    "expected": {
+      "type": "set_mode",
+      "slots": {
+        "mode": "care"
+      },
+      "needs_clarification": false
+    },
+    "note": "돌봄 모드 표현 2",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  }
+]
