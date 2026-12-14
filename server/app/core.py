@@ -456,6 +456,10 @@ def _session_state(w: Work, session_id: str) -> SessionState:
                         pending_question=pending)
 
 
+# 서버 TTS(tts.service.TtsService.cached). main이 바꾼다. 기본은 늘 None(TTS 꺼짐과 같음).
+speech_cached: Callable[[str], Optional[str]] = lambda text: None
+
+
 def _set_mode(w: Work, session_id: str, mode: str, origin: Optional[str],
               announce: Optional[Callable[[str], Optional[TurnReply]]] = None) -> bool:
     """모드를 바꾼다. 같은 모드면 아무것도 하지 않는다(버전·이벤트 없음). 바꿨으면 True.
@@ -468,6 +472,8 @@ def _set_mode(w: Work, session_id: str, mode: str, origin: Optional[str],
     record.mode, record.mode_version, record.updated_at = mode, record.mode_version + 1, clock.now()
     w.put_session(record)
     said = announce(previous) if announce else None
+    if said is not None:  # 서버 TTS: 고정 문장의 소리가 캐시에 있으면 그 speech_id(없으면 None, 단말 TTS)
+        said.speech_id = speech_cached(said.text)
     w.publish(session_id, "mode.changed",
               {"session": _session_state(w, session_id), "previous_mode": previous, "announce": said}, origin)
     return True
@@ -1580,6 +1586,8 @@ class Core:
         # 서버 STT 잇기(stt.service.SttService.link). (세션 ID, stt_id) → (잇기 결과, 받아쓴 글, 엔진 호출 ms).
         # 잇기 결과는 linked·missing·expired·foreign·used. 없거나 None을 돌려주면(STT 꺼짐) 지표 없이 단말 글로 돈다.
         self.stt_link: Optional[Callable[[str, str], Optional[Tuple[str, Optional[str], Optional[int]]]]] = None
+        # 서버 TTS(tts.service.TtsService.speech_for). (문장, 턴에 남은 초) → speech_id 또는 None. None이면 소리를 만들지 않는다.
+        self.speech_for: Optional[Callable[[str, Optional[float]], Awaitable[Optional[str]]]] = None
 
     def _work(self) -> Work:
         return Work(self.store)

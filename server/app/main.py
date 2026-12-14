@@ -33,6 +33,9 @@ from app.store import MemoryStore
 from app.middleware import ContractMiddleware
 from stt import config as stt_config, engine as stt_engine, wav as stt_wav
 from stt.service import SttService
+from app import core as core_module
+from tts import config as tts_config
+from tts.service import TtsService
 from schemas import (
     CONTRACT_VERSION,
     AskRequest,
@@ -142,6 +145,11 @@ def _stt_link(session_id: str, stt_id: str):
 
 
 core.stt_link = _stt_link
+
+# 서버 TTS(docs/iaynu/tts-server-design.md). TTS_ENGINE이 비었으면(기본) speech_id는 늘 None이고 GET /v1/speech는 404다.
+tts_service = TtsService()
+core.speech_for = tts_service.speech_for
+core_module.speech_cached = tts_service.cached
 
 
 # --- 오류 ------------------------------------------------------------------
@@ -314,11 +322,17 @@ async def session_stt(session_id: str, request: Request) -> SttResult:
 
 @app.get("/v1/speech/{speech_id}", responses=SPEECH_RESPONSES, response_class=Response)
 async def get_speech(speech_id: str):
-    raise ApiError(ErrorCode.NOT_FOUND, "응답 소리 받기는 아직 없습니다(계약 1.5.2: 주소만 선언)")
+    # 캐시에 있는 소리를 audio/mpeg로 내준다. TTS가 꺼졌거나(기본) 캐시에 없으면(만료·재시작·모르는 ID) 404이고
+    # 셸은 내장 TTS로 text를 읽는다. 소리는 메모리 캐시에만 있다(server/tts/). 독스트링은 openapi에 실리므로 주석으로 둔다.
+    audio = tts_service.audio(speech_id)
+    if audio is None:
+        raise ApiError(ErrorCode.NOT_FOUND, "그 응답 소리가 없습니다")
+    return Response(content=audio, media_type=tts_config.MEDIA_TYPE)
 
 
 @app.put("/v1/sessions/{session_id}/mode", response_model=ModeChangeResult)
 async def change_mode(session_id: str, body: ModeChange):
+    await tts_service.warm(core_module.ANNOUNCE_TEXT.values())  # 안내 고정 문장의 소리(첫 요청 때 한 번, 꺼졌으면 아무것도 안 함)
     return core.change_mode(session_id, body)
 
 
@@ -338,7 +352,9 @@ async def set_destination(trip_id: str, body: DestinationSet):
 async def ask_prep_question(trip_id: str, body: AskRequest):
     key = body.key or "destination"  # key가 없으면 처음부터 다시(첫 질문부터, 아는 답도 다시 묻는다)
     question = prep.question(trip_id, key)
-    reply = TurnReply(template_id="ask.prep." + key, text=prep.text(key), pending_question=question)
+    text = prep.text(key)
+    reply = TurnReply(template_id="ask.prep." + key, text=text, pending_question=question,
+                      speech_id=await tts_service.speech_for(text))
     return AskResult(reply=reply)
 
 
