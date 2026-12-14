@@ -64,11 +64,41 @@ def _select(norms, ctx: UnderstandContext) -> Optional[Intent]:
     return None
 
 
+def _meridiem_answer(norms, pending: PendingQuestion) -> Optional[Intent]:
+    """보기 있는 시각 질문의 "오전"·"오후" 한마디 답: 걸린 질문의 choices에 있는 값만 고른다(없거나 모호하면 None)."""
+    hours = {}
+    for choice in pending.choices:
+        head, _, tail = choice.value.partition(":")
+        if not (head.isdigit() and tail.isdigit() and len(tail) == 2 and 0 <= int(head) <= 23):
+            return None  # 24시간 HH:MM 보기가 아니다
+        hours[choice.value] = int(head)
+    if len(hours) < 2:
+        return None
+    pick = None
+    if sorted(hours.values()) == [0, 12]:  # [정오, 자정]
+        noon = [v for v, h in hours.items() if h == 12]
+        midnight = [v for v, h in hours.items() if h == 0]
+        if any(n in rules.ANSWER_NOON for n in norms):
+            pick = noon
+        elif any(n in rules.ANSWER_MIDNIGHT for n in norms):
+            pick = midnight
+    elif any(n in rules.ANSWER_AM for n in norms):
+        pick = [v for v, h in hours.items() if h < 12]
+    elif any(n in rules.ANSWER_PM for n in norms):
+        pick = [v for v, h in hours.items() if h >= 12]
+    if pick is not None and len(pick) == 1:
+        return _rule(IntentType.ANSWER, {"value": pick[0]})
+    return None
+
+
 def _typed_answer(norms, text: str, pending: Optional[PendingQuestion]) -> Optional[Intent]:
     """질문 종류에 묶는 닫힌 답: 시각 질문(condition_value), 장소 확인(place_confirm), 평가(rating)."""
     if pending is None:
         return None
     if pending.kind == "condition_value" and pending.condition_key in ("arrive_by", "return_by"):
+        picked = _meridiem_answer(norms, pending)  # 보기 있는 질문의 "오후"·"정오" 한마디(시각 규칙보다 먼저)
+        if picked is not None:
+            return picked
         found = parse_time(text)
         if found is None:
             if any(n in rules.TIME_FREE for n in norms):
