@@ -220,9 +220,11 @@ def test_original_plan_is_not_a_rejection_of_a_revert():
 
 
 def test_other_questions_are_never_approved():
-    for kind in ("destination", "condition_value", "mode_switch", "place_confirm", "other", "memory_scope"):
+    for kind in ("destination", "condition_value", "place_confirm", "other", "memory_scope"):
         intent = run("좋아 그렇게 하자", s.PendingQuestion(question_id="q", kind=kind), ("pr-1",))
         assert intent.type == I.UNKNOWN and intent.clarify_question_id == "clarify.unsupported_answer"
+    keep = run("좋아 그렇게 하자", s.PendingQuestion(question_id="q", kind="mode_switch"), ("pr-1",))
+    assert (keep.type, keep.slots) == (I.ANSWER, {"value": "keep"})  # "그대로 둘까요?"에 대한 긍정은 유지다
     more = run("네 부탁해요", s.PendingQuestion(question_id="q", kind="more_candidates"))
     assert (more.type, more.slots) == (I.MORE_DETAILS, {"what": "rest"})
 

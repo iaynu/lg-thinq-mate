@@ -46,7 +46,7 @@ def test_going_out_starts_a_trip(monkeypatch, text, place):
     ("놀러 가고 싶지 않은데", None), ("여행 끝내자", None), ("여행 모드 꺼", None),
 ])
 def test_leaving_never_starts_a_trip(monkeypatch, text, place):
-    fake(monkeypatch, out("start_travel", place=place, confidence=1.0))
+    fake(monkeypatch, out("start_travel", place=place))
     assert run(text).type != I.START_TRAVEL
 
 
@@ -131,13 +131,13 @@ def test_back_to_daily_mode(text, pending):
 
 
 @pytest.mark.parametrize("text", [
-    "일상 모드로 돌아가지 말자", "일상 모드로 안 돌아갈래", "일상 모드로 돌아가?", "일상 모드로 돌아갈까?", "일상 모드로 돌아갈까", "일상 모드가 뭐야",
+    "일상 모드로 돌아가지 말자", "일상 모드로 안 돌아갈래", "일상 모드로 돌아갈까?", "일상 모드로 돌아갈까", "일상 모드가 뭐야",
     "일상 모드 말고", "일상 모드 싫어", "여행 끝내고 일상 모드로 가자", "일상 모드로 바꾸고 추천해 줘", "일상으로 가자", "일상으로",
     "여행 모드로 돌아가자", "케어 모드로 돌아가자", "집으로 돌아가자", "여행 종료해 줘", "나중에 일상 모드로 바꿔 줘", "",
 ])
 def test_other_words_do_not_change_the_mode(monkeypatch, text):
     assert asks_daily_mode(text) is False
-    fake(monkeypatch, out("set_mode", confidence=1.0))
+    fake(monkeypatch, out("set_mode"))
     assert run(text).type != I.SET_MODE
 
 
@@ -193,9 +193,9 @@ def test_margin_for_both_still_asks_again(monkeypatch, text):
 ])
 def test_time_key_follows_its_own_clause(monkeypatch, text, type_, place, key):
     other = {"return_by": "arrive_by", "arrive_by": "return_by"}[key]
-    fake(monkeypatch, out(type_, place=place, conditions=by(**{key: "16:00"})))
-    assert run(text).slots["conditions"] == plain(**{key: "16:00"})
-    fake(monkeypatch, out(type_, place=place, conditions=by(**{other: "16:00"})))
+    fake(monkeypatch, out(type_, place=place, conditions=by(**{key: "4:00"})))
+    assert run(text).slots["conditions"] == [{"key": key, "value": "4:00", "meridiem": "none"}]
+    fake(monkeypatch, out(type_, place=place, conditions=by(**{other: "4:00"})))
     assert is_fallback(run(text))
 
 

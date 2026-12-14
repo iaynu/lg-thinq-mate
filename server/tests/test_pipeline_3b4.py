@@ -39,13 +39,14 @@ def asked(core, kind, turn_id=None, question_id=None, **fields):
     """질문을 실은 턴을 반영한다. turn_id를 주면 그 (처리 중) 턴으로 반영한다."""
     turn_id = turn_id or new_turn(core)
     question = s.PendingQuestion(question_id=question_id or "ask." + kind, kind=kind, **fields)
-    core.commit_turn(turn_id, None, s.TurnReply(template_id="ask", text="?", pending_question=question))
+    core.commit_turn(turn_id, None, s.TurnReply(template_id="ask", text="?", pending_question=question),
+                     seen=core.turn_context(turn_id).seen_question)
     return turn_id, question
 
 
 def no_question(core, turn_id=None):
     turn_id = turn_id or new_turn(core)
-    core.commit_turn(turn_id, None, s.TurnReply(template_id="ack", text="네."))
+    core.commit_turn(turn_id, None, s.TurnReply(template_id="ack", text="네."), seen=core.turn_context(turn_id).seen_question)
     return turn_id
 
 
@@ -134,7 +135,6 @@ def test_reasking_many_times_still_expires(at):
 @pytest.mark.parametrize("change", [
     {"kind": "approve_proposal", "proposal": "other"},        # 같은 question_id, 다른 변경안
     {"kind": "more_candidates"},                               # 다른 종류
-    {"kind": "approve_proposal", "question_id": "ask.other"},  # 다른 question_id
 ])
 def test_different_question_starts_new_ttl(at, change):
     core, trip, [p, q] = world(n_open=2)
@@ -144,6 +144,19 @@ def test_different_question_starts_new_ttl(at, change):
     _, second = asked(core, change["kind"], question_id=change.get("question_id"), proposal_id=proposal_id)
     at(TTL + 30)  # 처음 질문 기준으로는 지났지만 새 질문 기준으로는 40초
     assert context(core).pending_question == second
+
+
+def test_approval_question_with_other_question_id_same_proposal_is_the_same_question(at):
+    """승인 질문은 (종류, 변경안)이 같으면 같은 질문이다. "이대로 확정할까요?" 뒤의 "이 코스로 확정할까요?"는
+    시간을 새로 얻지 않는다(Fable 검토: 낮은 확신 "응"의 첫 재확인이 60초를 더 얻던 문제)."""
+    core, trip, [p] = world()
+    asked(core, "approve_proposal", proposal_id=p.id)
+    at(TTL - 10)
+    _, second = asked(core, "approve_proposal", question_id=CONFIRM_COURSE, proposal_id=p.id)
+    at(TTL - 1)
+    assert context(core).pending_question == second
+    at(TTL + 1)
+    assert context(core).dropped_question == "expired"
 
 
 def test_same_target_with_different_target_id_is_a_new_question(at):

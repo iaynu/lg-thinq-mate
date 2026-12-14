@@ -112,9 +112,18 @@ def changed(key, value):
     (without("points", "middle", "lat"), "lat"),
     (without("weather"), "빠진 칸: weather"),
 ])
-def test_a_broken_file_stops_the_server_at_start(region, data, told):
+def test_a_broken_file_stops_the_server_at_start(region, monkeypatch, data, told):
+    monkeypatch.setenv("STUB_MODE", "m3,m7")
     region(data)
     with pytest.raises(FixtureError) as failed:
         with TestClient(main.app):
             pass
     assert told in str(failed.value)
+
+
+@pytest.mark.parametrize("stub_mode", ["1", "", "m3,m4,m5,m7"])
+def test_the_file_is_not_read_when_the_engine_is_a_stub(region, monkeypatch, stub_mode):
+    monkeypatch.setenv("STUB_MODE", stub_mode)
+    region(None)  # 없는 파일
+    with TestClient(main.app):  # 시작에 실패하지 않는다
+        pass

@@ -25,7 +25,7 @@ python -m pytest tests/test_engine_connect.py tests/test_travel_engine.py tests/
 
 ## 정한 동작
 
-- **시각 조건:** "HH:MM"에 여행 날짜(문맥을 만든 날)와 +09:00을 붙인다. 이미 지난 시각도 다음 날로 넘기지 않고 `violated`로 낸다. 자정을 넘는 귀가("01:00까지")는 표현할 수 없다.
+- **시각 조건:** "HH:MM"에 여행 날짜(문맥을 만든 날)와 +09:00을 붙인다. 이미 지난 시각도 다음 날로 넘기지 않고 `violated`로 낸다. 자정을 넘는 귀가("01:00까지")는 표현할 수 없다. main `f134da2`의 계약은 날짜 없는 시각을 "지금 이후 처음 오는 그 시각"으로 정해 이 동작과 다르다 [확인 필요].
 - **도착 조건:** 목적지 도착 예상이 있을 때만 판정한다. 코스에 목적지가 방문지로 없으면 `unknown`이다.
 - **서버 시계:** `planner.clock.now()`는 늘 실제 시각이다. 가상 시계를 여기에 쓰면 30배속에서 2초 응답이 1분으로 기록되고 단말 시각과 순서가 뒤집힌다. 시연 시각은 여행 문맥에만 두고 판정에 `basis_clock="sim"`으로 적는다. 말 이해는 `planner.clock.trip_now(trip_id)`로 같은 시각을 읽는다(문맥을 만들지 않는다).
 - **실패:** 장소마다 경로를 못 구하면 `travel_min`은 null이다. 코스를 못 만들면 `PROVIDER_UNAVAILABLE`, 한도 초과면 `PROVIDER_RATE_LIMITED`다.

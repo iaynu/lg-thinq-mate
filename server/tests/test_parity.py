@@ -2,7 +2,7 @@
 한 번씩 실행해 상태와 나간 이벤트를 비교한다.
 
 같아야 하는 것: 세션 모드·모드 버전, 여행 상태, 조건 원장 버전, 후보 목록 버전, 변경안 상태, 확정 일정 버전,
-나간 상태 이벤트의 종류(turn.state 제외). 달라도 되는 것: ID, 시각, source, input_mode, 음성 답 문장.
+여행 유지 표시(mode_switch "유지"), 걸린 질문의 종류, 나간 상태 이벤트의 종류(turn.state 제외). 달라도 되는 것: ID, 시각, source, input_mode, 음성 답 문장.
 거절(여행 모드 밖 등)은 오류 코드도 같아야 한다.
 
 새 동작을 더할 때는 ROWS에 한 줄을 더한다: (이름, 세계 만들기, 버튼 동작, 음성 발화).
@@ -11,12 +11,14 @@
 import asyncio
 import itertools
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 
 import pytest
 
 import nlu
 import schemas as s
+from app import clock
 from app.core import Core
 from app.errors import ApiError
 from app.events import EventBus
@@ -27,6 +29,12 @@ from app.store import MemoryStore
 
 SESSION = "s"
 _ids = itertools.count(1)
+
+
+@pytest.fixture(autouse=True)
+def fixed_clock(monkeypatch):
+    """시각 조건 줄의 순서 판정은 지금 이후 처음 오는 시각으로 본다: 시계를 고정한다(오전 10시)."""
+    monkeypatch.setattr(clock, "now", lambda: datetime(2026, 12, 15, 10, 0, tzinfo=timezone(timedelta(hours=9))))
 
 
 def new_core() -> Core:
@@ -55,9 +63,34 @@ def world_trip() -> Core:
     return core
 
 
-def world_trip_in(mode: str) -> Core:
+def world_trip_listed() -> Core:
+    """여행 모드 + 후보 목록(확정 일정·변경안 없음): 음성 조건 변경은 다시 추천한다."""
+    core = new_core()
+    trip = core.create_trip(s.TripCreate(request_id=rid("trip"), session_id=SESSION))
+    asyncio.run(core.recommend(trip.id, s.RecommendRequest(request_id=rid("rec"), base_version=1), fixed_recommend))
+    return core
+
+
+def world_trip_fresh() -> Core:
+    """여행 모드, 후보 목록 없음(조건만 반영되는 세계: 음성도 다시 추천하지 않는다)."""
+    core = new_core()
+    core.create_trip(s.TripCreate(request_id=rid("trip"), session_id=SESSION))
+    return core
+
+
+def world_left_travel() -> Core:
+    """여행 모드에서 버튼으로 일상 모드로 나갔다: mode_switch 질문("진행 중인 여행은 그대로 둘까요?")이 걸려 있다."""
     core = world_trip()
-    core.change_mode(SESSION, s.ModeChange(request_id=rid("mode"), mode=mode))
+    core.change_mode(SESSION, s.ModeChange(request_id=rid("mode"), mode="daily"))
+    return core
+
+
+def world_trip_in(mode: str) -> Core:
+    """여행을 둔 채 다른 모드. 모드를 나가며 건 mode_switch 질문에는 [유지] 버튼으로 답해 둔다(질문 없는 세계)."""
+    core = world_trip()
+    result = core.change_mode(SESSION, s.ModeChange(request_id=rid("mode"), mode=mode))
+    if result.question is not None:
+        choose(result.question, "keep")(core)
     return core
 
 
@@ -87,6 +120,35 @@ def button_end_trip(core: Core) -> None:
     core.end_trip(active_trip(core).trip.id, s.TripEnd(request_id=rid("btn")), fixed_summary)
 
 
+def button_patch_conditions(core: Core) -> None:
+    record = active_trip(core)
+    core.patch_conditions(record.trip.id, s.ConditionPatch(
+        request_id=rid("btn"), base_version=record.ledger.version,
+        set=[s.TripConditionInput(key="parking", value=True, scope="trip", source="utterance")]))
+
+
+def button_time(*conditions) -> Callable[[Core], None]:
+    """화면은 시각을 두 자리 24시간 "HH:MM"으로 보낸다."""
+    def run(core: Core) -> None:
+        record = active_trip(core)
+        core.patch_conditions(record.trip.id, s.ConditionPatch(
+            request_id=rid("btn"), base_version=record.ledger.version,
+            set=[s.TripConditionInput(key=k, value=v, scope="trip", source="touch") for k, v in conditions]))
+    return run
+
+
+def speak_time(*items) -> Callable[[Core], None]:
+    """말한 그대로의 시각 슬롯(value "H:MM" + meridiem). 오전·오후를 말한 시각이라 시계와 상관없다."""
+    return speak_intent(s.Intent(type=s.IntentType.SET_CONDITION, confidence=1.0, source="rule", slots={
+        "conditions": [{"key": k, "value": v, "meridiem": m} for k, v, m in items]}))
+
+
+def button_recommend(core: Core) -> None:
+    record = active_trip(core)
+    asyncio.run(core.recommend(record.trip.id, s.RecommendRequest(
+        request_id=rid("btn"), base_version=record.ledger.version), fixed_recommend))
+
+
 def button_approve(core: Core) -> None:
     proposal = open_proposal(core)
     core.decide(proposal.id, rid("btn"), 0, "approve", "touch", rid("fp"))
@@ -95,13 +157,36 @@ def button_approve(core: Core) -> None:
 # --- 음성 --------------------------------------------------------------------------------------
 
 
-def speak(text: str, observed: Optional[Callable[[Core], s.Observed]] = None) -> Callable[[Core], None]:
+def speak(text: str, observed: Optional[Callable[[Core], s.Observed]] = None,
+          barge_in: bool = False) -> Callable[[Core], None]:
     def run(core: Core) -> None:
         turn_id = rid("turn")
         core.create_turn(s.TurnCreate(
             id=turn_id, session_id=SESSION, request_id="req-" + turn_id, input_mode="voice", text=text,
-            barge_in=False, observed=observed(core) if observed else s.Observed()))
+            barge_in=barge_in, observed=observed(core) if observed else s.Observed()))
         asyncio.run(Pipeline(core, m2=lambda: nlu).run(turn_id))
+    return run
+
+
+class FixedM2:
+    """정해진 의도만 돌려주는 M2(규칙에 없는 의도를 음성 쪽에서 내 볼 때 쓴다)."""
+
+    def __init__(self, intent: s.Intent):
+        self.intent = intent
+
+    async def understand(self, text, ctx):
+        return self.intent
+
+    async def render(self, template_id, values):
+        return nlu.render(template_id, values)
+
+
+def speak_intent(intent: s.Intent) -> Callable[[Core], None]:
+    def run(core: Core) -> None:
+        turn_id = rid("turn")
+        core.create_turn(s.TurnCreate(id=turn_id, session_id=SESSION, request_id="req-" + turn_id,
+                                      input_mode="voice", text="말", barge_in=False, observed=s.Observed()))
+        asyncio.run(Pipeline(core, m2=lambda: FixedM2(intent)).run(turn_id))
     return run
 
 
@@ -109,20 +194,48 @@ def seeing_open_proposal(core: Core) -> s.Observed:
     return s.Observed(proposal_id=open_proposal(core).id)
 
 
+def choose(question: s.PendingQuestion, value: str) -> Callable[[Core], None]:
+    """보기 버튼: 터치 턴(choice + observed.question_id)."""
+    def run(core: Core) -> None:
+        turn_id = rid("turn")
+        core.create_turn(s.TurnCreate(
+            id=turn_id, session_id=SESSION, request_id="req-" + turn_id, input_mode="touch", barge_in=False,
+            choice=value, observed=s.Observed(question_id=question.question_id)))
+        asyncio.run(Pipeline(core, m2=lambda: nlu).run(turn_id))
+    return run
+
+
+def press(value: str, question_id: Optional[str] = None) -> Callable[[Core], None]:
+    """보기 버튼. question_id를 주지 않으면 지금 걸린 질문의 것을 쓴다."""
+    def run(core: Core) -> None:
+        asked = core.store.get_session(SESSION).question
+        qid = question_id or asked.question.question_id
+        choose(s.PendingQuestion(question_id=qid, kind="mode_switch"), value)(core)
+    return run
+
+
+def nothing(core: Core) -> None:
+    """버튼에는 끼어들기가 없다: 재확인 질문만 하고 아무것도 바꾸지 않은 상태와 같아야 한다."""
+
+
 # --- 비교할 값 --------------------------------------------------------------------------------------
 
 
-def snapshot(core: Core) -> dict:
+def snapshot(core: Core, same_list: bool = True) -> dict:
+    """same_list=False면 후보 목록 버전과 candidates.ready 이벤트를 빼고 본다(Row.same_list)."""
     state = core.get_session(SESSION)
     trips = core.store.trips_for_session(SESSION)
     return {
         "mode": state.mode,
         "mode_version": state.mode_version,
         "has_active_trip": state.active_trip_id is not None,
-        "trips": sorted((r.trip.status, r.ledger.version, r.trip.list_version, r.trip.itinerary_version)
-                        for r in trips),
+        "trips": sorted((r.trip.status, r.ledger.version, r.trip.list_version if same_list else None,
+                         r.trip.itinerary_version, r.kept_on_leave, r.asked_on_leave) for r in trips),
+        "question": (lambda q: q.question.kind if q else None)(core.store.get_session(SESSION).question),
         "proposals": sorted(p.status for r in trips for p in core.proposals(r.trip.id)),
-        "events": [e.type for e in core.bus.history(SESSION) if e.type != "turn.state"],
+        "conditions": sorted((c.key, str(c.value)) for r in trips for c in r.ledger.conditions),
+        "events": [e.type for e in core.bus.history(SESSION)
+                   if e.type != "turn.state" and (same_list or e.type != "candidates.ready")],
     }
 
 
@@ -139,12 +252,18 @@ class Row:
     button: Callable[[Core], None]
     voice: Callable[[Core], None]
     refused: bool = False  # 둘 다 INVALID_STATE로 거절되고 상태가 그대로여야 한다
+    # 걸린 질문까지 같아야 하는가. 끼어들기 종료는 음성만 재확인 질문을 건다(버튼에는 끼어들기가 없다).
+    same_question: bool = True
+    # 후보 목록까지 같아야 하는가. 알려진 차이: 후보 목록이 있는 세계에서 음성 조건 변경은 다시 추천하고(목록 버전·
+    # candidates.ready) 버튼 PATCH는 조건만 바꾼다. 원장·질문·변경안·확정 일정은 그래도 같아야 한다.
+    same_list: bool = True
 
 
 ROWS = [
     Row("모드 전환 travel→daily", world_trip, button_mode("daily"), speak("일상 모드로 바꿔줘")),
     Row("모드 전환 travel→care", world_trip, button_mode("care"), speak("케어 모드로 바꿔줘")),
     Row("모드 전환 travel→daily('여행 모드 꺼줘')", world_trip, button_mode("daily"), speak("여행 모드 꺼줘")),
+    Row("모드 전환 care→daily", lambda: world_trip_in("care"), button_mode("daily"), speak("일상 모드로 바꿔줘")),
     Row("모드 전환 daily→care", world_nothing, button_mode("care"), speak("케어 모드")),
     Row("모드 전환 daily→travel", world_nothing, button_mode("travel"), speak("여행 모드")),
     Row("모드 전환 care→travel(여행 이어서)", lambda: world_trip_in("care"), button_mode("travel"),
@@ -154,6 +273,38 @@ ROWS = [
     Row("여행 종료", world_trip, button_end_trip, speak("여행 끝내줘")),
     Row("여행 모드 밖의 승인 거절", lambda: world_trip_in("daily"), button_approve,
         speak("응", seeing_open_proposal), refused=True),
+    Row("여행 모드 밖의 조건 변경 거절", lambda: world_trip_in("daily"), button_patch_conditions,
+        speak_intent(s.Intent(type=s.IntentType.SET_CONDITION, confidence=1.0, source="llm",
+                              slots={"conditions": [{"key": "parking", "value": "주차"}]})), refused=True),
+    Row("여행 모드 밖의 추천 거절", lambda: world_trip_in("care"), button_recommend,
+        speak_intent(s.Intent(type=s.IntentType.RECOMMEND, confidence=1.0, source="llm")), refused=True),
+    # 서버 ②-B: 모드 확인 질문(mode_switch)의 답. 보기 버튼(choice)과 말이 같은 답 연산을 부른다.
+    Row("mode_switch 유지([유지]·'응')", world_left_travel, press("keep"), speak("응")),
+    Row("mode_switch 유지([유지]·'유지해')", world_left_travel, press("keep"), speak("유지해")),
+    Row("mode_switch 종료([종료]·'아니')", world_left_travel, press("end"), speak("아니")),
+    Row("mode_switch 종료([종료]·'끝내줘')", world_left_travel, press("end"), speak("끝내줘")),
+    Row("낡은 question_id 거절(여행 유지)", world_left_travel, press("end", "mode_switch:trip-old"),
+        speak_intent(s.Intent(type=s.IntentType.ANSWER, confidence=1.0, source="llm", slots={"value": "maybe"}))),
+    Row("끼어들기 종료는 재확인(여행 유지)", world_trip, nothing, speak("여행 끝내줘", barge_in=True),
+        same_question=False),
+    # LLM PR 3b: 시각 조건. 말한 시각(H:MM + meridiem)과 화면의 24시간 값이 같은 원장이 된다.
+    Row("시각 조건 arrive_by(15:00·'오후 3시')", world_trip_fresh, button_time(("arrive_by", "15:00")),
+        speak_time(("arrive_by", "3:00", "pm"))),
+    Row("시각 조건 return_by 자정(00:00·'오전 12시')", world_trip_fresh, button_time(("return_by", "00:00")),
+        speak_time(("return_by", "12:00", "am"))),
+    Row("시각 조건 도착·귀가 함께(15:00·19:00)", world_trip_fresh, button_time(("arrive_by", "15:00"), ("return_by", "19:00")),
+        speak_time(("arrive_by", "3:00", "pm"), ("return_by", "7:00", "pm"))),
+    # 후보 목록이 있는 세계(PR #41 검토 8): 목록 버전·candidates.ready만 알려진 차이로 빼고 본다.
+    Row("시각 조건 arrive_by, 후보 목록 있음", world_trip_listed, button_time(("arrive_by", "15:00")),
+        speak_time(("arrive_by", "3:00", "pm")), same_list=False),
+    Row("시각 조건 도착·귀가 함께, 후보 목록 있음", world_trip_listed,
+        button_time(("arrive_by", "15:00"), ("return_by", "19:00")),
+        speak_time(("arrive_by", "3:00", "pm"), ("return_by", "7:00", "pm")), same_list=False),
+    Row("시각 조건 자정을 넘긴 귀가, 후보 목록 있음", world_trip_listed,
+        button_time(("arrive_by", "22:00"), ("return_by", "01:00")),
+        speak_time(("arrive_by", "10:00", "pm"), ("return_by", "1:00", "am")), same_list=False),
+    Row("시각 조건 arrive_by, 후보 목록·열린 코스 초안 있음", world_trip, button_time(("arrive_by", "15:00")),
+        speak_time(("arrive_by", "3:00", "pm")), same_list=False),
 ]
 
 
@@ -162,6 +313,7 @@ def test_button_and_voice_end_in_the_same_state(row):
     button_core, voice_core = row.world(), row.world()
     before = snapshot(button_core)
     assert snapshot(voice_core) == before  # 같은 세계에서 시작한다
+    assert row.same_list or not row.refused
 
     if row.refused:
         with pytest.raises(ApiError) as failed:
@@ -174,11 +326,16 @@ def test_button_and_voice_end_in_the_same_state(row):
 
     row.button(button_core)
     row.voice(voice_core)
-    assert snapshot(voice_core) == snapshot(button_core)
+    after_button, after_voice = snapshot(button_core, row.same_list), snapshot(voice_core, row.same_list)
+    if not row.same_list:  # 빼고 보는 차이가 실제로 그 차이뿐인지(목록이 같아지면 same_list를 지운다)
+        assert snapshot(voice_core) != snapshot(button_core)
+    if not row.same_question:
+        assert after_voice.pop("question") == "mode_switch" and after_button.pop("question") is None
+    assert after_voice == after_button
 
 
 def test_rows_cover_every_session_mode_change():
     """모드 전환 줄이 (travel, care, daily)의 서로 다른 짝을 빠짐없이 다룬다(같은 모드 포함)."""
     names = " ".join(row.name for row in ROWS)
-    for pair in ("travel→daily", "travel→care", "daily→care", "daily→travel", "care→travel", "같은 모드"):
+    for pair in ("travel→daily", "travel→care", "care→daily", "daily→care", "daily→travel", "care→travel", "같은 모드"):
         assert pair in names

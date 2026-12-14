@@ -69,6 +69,8 @@ place_type, walking, destination(C-12). 그 밖의 문자열도 허용한다.
 
 - return_by: 귀가 시각(집에 돌아오는 시각). 값은 "HH:MM"(24시간).
 - arrive_by: 목적지 도착 시각. 값은 "HH:MM"(24시간). return_by와 합치지 않는 별개 키다(1.4).
+- return_by·arrive_by의 날짜 없는 "HH:MM"은 지금 이후 처음 오는 그 시각이다(이미 지났으면 내일). 귀가는 도착 이후에
+  처음 와야 한다(도착 22:00·귀가 01:00은 자정을 넘긴 정상 순서). 날짜를 말하거나 고르는 경우는 아직 다루지 않는다.
 - destination: 확정된 목적지만 들어간다. 값은 Destination 모양이고, 확정은 POST /v1/trips/{id}/destination으로 한다."""
 
 KNOWN_CONDITION_KEYS = (
@@ -394,6 +396,15 @@ class ConditionSlot(Contract):
     scope: Optional[Literal["trip", "long_term"]] = None  # 없으면 trip
     replaces: Any = None              # 정정에서 버린 값("전시 말고 공원"의 "전시"). 무시한다
     margin_min: Optional[int] = None
+    meridiem: Optional[Literal["am", "pm", "none"]] = Field(
+        default=None,
+        description=("시각 조건 키 return_by·arrive_by에서만 뜻이 있다(영업시간 hours는 이번 범위 밖). value는 말한 그대로의 시각(한 자리 시 \"3:00\", 24시간 표기면 \"15:00\")이고, "
+                     "am/pm = 사용자가 오전·오후를 말함(또는 24시간 표기로 확정), none = 말하지 않음. "
+                     "오전·오후를 말하지 않으면 none; 서버 core가 지금 시각 기준으로 정한다. 비우면 시각 조건이 아니다. "
+                     "return_by·arrive_by는 core(app/times.py)가 두 자리 24시간 \"HH:MM\"(예: \"15:00\")으로 바꿔 원장에 저장하며, 슬롯 값(\"3:00\")과 다르다. "
+                     "meridiem은 저장하지 않는다. 시각 키인데 비어 있으면 받지 않는다. hours는 아직 바꾸지 않는다. "
+                     "날짜 없는 시각은 지금 이후 처음 오는 그 시각이고, 귀가 시각은 도착 시각 이후 처음 오는 시각으로 정한다."),
+    )
 
 
 class NoSlots(Contract):
@@ -985,7 +996,12 @@ class SessionState(Contract):
     mode: Mode  # 서버가 채운다. 처음 세션은 DEFAULT_MODE(daily)
     mode_version: int = Field(description="모드가 바뀔 때마다 1씩 오른다. 가진 것보다 낮은 mode.changed는 버린다.")
     active_trip_id: Optional[ID] = None  # 진행 중 여행. 모드가 travel이 아니어도 유지 중인 여행이 있을 수 있다
-    updated_at: datetime
+    updated_at: datetime = Field(description="모드가 마지막으로 바뀐 시각(질문이 바뀌어도 그대로).")
+    pending_question: Optional[PendingQuestion] = Field(
+        default=None,
+        description=("지금 서버가 기다리는 질문(1.4). SessionState가 나가는 어디서나(GET 세션, PUT 모드 응답, "
+                     "mode.changed의 session) 같은 값이다. 이벤트를 놓친 화면이 다시 붙었을 때 보기 버튼을 그리는 데도 "
+                     "쓴다. 없거나 만료됐으면 null."))
 
 
 class ModeChange(Contract):

@@ -4,7 +4,7 @@ core를 부르지 않는다(규칙 13). 저장하지 않으며 여행별 문맥�
 """
 
 import logging
-from typing import Any, Dict, List, Union
+from typing import Any, Dict, List, Optional, Sequence, Union
 
 from pydantic import ValidationError
 
@@ -17,10 +17,12 @@ from schemas import (
     ExtractedPlace,
     Itinerary,
     MemoryItem,
+    TripConditionInput,
 )
 from travel import engine as e
 from travel.bridge import Call, saved_places, to_candidate, to_check, to_engine_itinerary
 from travel.context import contexts
+from travel.taste import MOODS
 
 log = logging.getLogger(__name__)
 
@@ -65,6 +67,16 @@ def check(
         [item] = call.engine.inputs(call.snapshot, call.ctx.position, call.ctx.home,
                                     [(call.find([target.place_id])[0], "saved_exact")], dest=call.destination)
     return [to_check(c) for c in e.check(item.target, call.snapshot)]
+
+
+def check_conditions(sets: Sequence[TripConditionInput], origin: Optional[str]) -> None:
+    """저장하기 전 조건 값 검사(core가 부르는 선택 함수). 틀리면 VALIDATION_ERROR이고 원장은 바뀌지 않는다.
+    mood는 닫힌 목록(travel/taste.MOODS)만 받는다. 값 없이 "상관없음"(stated_unlimited)은 된다."""
+    for c in sets:
+        if c.key != "mood" or (c.value is None and c.stated_unlimited):
+            continue
+        if not isinstance(c.value, str) or c.value not in MOODS:
+            raise ApiError(ErrorCode.VALIDATION_ERROR, "mood는 {} 중 하나여야 합니다".format(", ".join(MOODS)), origin)
 
 
 def similar(place: ExtractedPlace, keep_attrs: List[str]) -> List[Candidate]:

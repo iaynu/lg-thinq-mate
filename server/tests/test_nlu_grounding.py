@@ -110,8 +110,8 @@ def test_engine_accepts_both_shapes():
 
 # --- 목적지, 범위, 시각 ------------------------------------------------------------------
 
-BY_FOUR = [cond("arrive_by", "16:00")]
-FOUR = [{"key": "arrive_by", "value": "16:00"}]
+BY_FOUR = [cond("arrive_by", "4:00")]
+FOUR = [{"key": "arrive_by", "value": "4:00", "meridiem": "none"}]
 
 
 @pytest.mark.parametrize("text,slots,expected", [
@@ -150,8 +150,8 @@ def test_area_must_match_the_spoken_one(monkeypatch):
 
 @pytest.mark.parametrize("slots", [
     dict(place="강릉", area="on_route"),                                              # 시각을 뺐다
-    dict(place="강릉", area="on_route", conditions=[cond("arrive_by", "17:00")]),     # 말하지 않은 시각
-    dict(place="강릉", area="on_route", conditions=[cond("return_by", "16:00")]),     # 다른 시각 조건
+    dict(place="강릉", area="on_route", conditions=[cond("arrive_by", "5:00")]),     # 말하지 않은 시각
+    dict(place="강릉", area="on_route", conditions=[cond("return_by", "4:00")]),     # 다른 시각 조건
     dict(place="강릉", area="on_route", conditions=BY_FOUR, unsupported=["조용한"]),
     dict(place="강릉", conditions=BY_FOUR, reason="가는 길"),
 ])

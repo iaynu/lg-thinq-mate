@@ -37,7 +37,7 @@ def ask(core, proposal_id):
     core.create_turn(s.TurnCreate(id=turn_id, session_id="s", request_id="req-" + turn_id, input_mode="voice",
                                   barge_in=False))
     core.commit_turn(turn_id, None, s.TurnReply(template_id="ask.approve_proposal", text="이대로 확정할까요?",
-                                                pending_question=question))
+                                                pending_question=question), seen=core.turn_context(turn_id).seen_question)
     return question
 
 
@@ -280,9 +280,10 @@ def test_thresholds_are_constants():
 
 @pytest.mark.parametrize("confidence,approved", [(0.89, False), (0.9, True)])
 def test_approval_confidence_boundary(confidence, approved):
+    # 게이트의 경계(0.9)를 본다. LLM 경로(source="llm")는 서버가 0.8 이하로 묶으므로(LLM PR 2) 규칙 의도로 넣는다.
     core, trip, [p] = world()
     ask(core, p.id)
-    reply = say(core, FixedM2(intent(confidence=confidence, source="llm", slots={"proposal_id": p.id})),
+    reply = say(core, FixedM2(intent(confidence=confidence, source="rule", slots={"proposal_id": p.id})),
                 observed=seen(p)).reply
     if approved:
         assert reply.template_id == "ack.approved" and status(core, p) == "approved"
@@ -307,7 +308,9 @@ def test_state_change_confidence_boundary_for_reject(confidence, rejected):
 @pytest.mark.parametrize("confidence,expected", [(0.69, "clarify.which_condition"), (0.7, "ack.already_set")])
 def test_state_change_confidence_uses_m2_clarify_question(confidence, expected):
     core, trip, _ = world(n_open=0)
-    m2 = FixedM2(intent(I.SET_CONDITION, confidence, "llm", clarify_question_id="clarify.which_condition"))
+    # 규칙이 고른 되묻기 문장을 그대로 쓰는지 본다. LLM·폴백 출처는 정해진 clarify.* 목록만 받으므로(LLM PR 2)
+    # 목록에 없는 이 ID는 규칙 의도로 넣는다.
+    m2 = FixedM2(intent(I.SET_CONDITION, confidence, "rule", clarify_question_id="clarify.which_condition"))
     assert say(core, m2).reply.template_id == expected  # 기준 이상이면 조건 경로(빈 변경: 이미 그렇게 되어 있음)
     assert core.get_ledger(trip.id).version == 1
 
@@ -429,8 +432,10 @@ def test_apology_after_two_stale_commits_keeps_question():
         return Plan("ack.approved", compute=compute, apply=lambda ops, _: ops.patch_conditions(ops.basis.project([condition("v")], (), now=NOW)))
 
     # 조건 변경은 변경안을 stale로 만들어 질문도 무효가 되므로, 질문이 변경안에 묶이지 않은 경우로 본다.
-    core.commit_turn(say_turn(core), None, s.TurnReply(template_id="ask", text="?",
-                                                       pending_question=question.model_copy(update={"kind": "other", "proposal_id": None})))
+    asker = say_turn(core)
+    core.commit_turn(asker, None, s.TurnReply(template_id="ask", text="?",
+                                              pending_question=question.model_copy(update={"kind": "other", "proposal_id": None})),
+                     seen=core.turn_context(asker).seen_question)
     reply = say(core, FixedM2(intent()), route=route_).reply
     assert reply.template_id == "sorry.retry" and reply.pending_question.kind == "other"
 
@@ -442,7 +447,8 @@ def test_apology_after_two_stale_commits_keeps_question():
 def test_every_pipeline_template_renders_in_both_m2(module):
     m2 = stubs.load("m2") if module == "stub" else nlu
     for template_id in TEMPLATE_IDS:
-        rendered = m2.render(template_id, {"first": "A", "second": "B", "name": "C"})
+        rendered = m2.render(template_id, {"first": "A", "second": "B", "name": "C",
+                                           "readback": "도착은 오후 3시까지"})
         text = rendered.text if isinstance(rendered, s.TurnReply) else rendered
         assert text, template_id
     if module == "stub":

@@ -109,14 +109,20 @@ def test_a_violating_place_does_not_go_up(http):
 
 
 @pytest.mark.parametrize("value", ["분위기 좋은", "Relaxed", "", None, ["food"], {"food": 1}, 1])
-@pytest.mark.parametrize("stub_mode", ["m3,m7", ""])
-def test_a_value_outside_the_list_changes_nothing(http, monkeypatch, value, stub_mode):
-    monkeypatch.setenv("STUB_MODE", stub_mode)
+def test_a_value_outside_the_list_changes_nothing(http, value):
     demo = start(http)
     before = demo.ledger()
     response = patch(demo, mood=value, parking=True)
     assert (response.status_code, response.json()["code"]) == (422, "VALIDATION_ERROR")
     assert demo.ledger() == before
+
+
+def test_stub_m4_has_no_value_check(http, monkeypatch):
+    """값 검사는 진짜 M4의 선택 함수(check_conditions)다. stub은 분위기를 쓰지 않으므로 검사하지 않는다."""
+    monkeypatch.setenv("STUB_MODE", "")
+    demo = start(http)
+    patch(demo, mood="분위기 좋은").raise_for_status()
+    assert "mood" in [c["key"] for c in demo.ledger()["conditions"]]
 
 
 def test_destination_with_a_bad_mood_stores_nothing(http):

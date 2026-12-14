@@ -4,6 +4,8 @@ LLM 출력은 믿지 않는 입력이다. 아래 중 하나라도 어기면 통�
 - 의도는 LLM_INTENTS 9개뿐이다. 승인·거절·보류·여행 종료·기억 삭제 등은 LLM이 돌려줘도 버린다(규칙으로만 나온다).
 - 슬롯은 schemas.SLOT_MODELS 모양이어야 한다.
 - 글자 값은 발화에 나온 표현 그대로여야 하고, 시각·분·번호는 발화에서 규칙으로 읽은 값과 같아야 한다.
+  시각은 말한 그대로("6:00")이고 오전·오후 표시(meridiem)는 규칙이 읽은 것을 코드가 붙인다. 정하는 일은 core가 한다.
+- 확신도 숫자는 LLM이 내지 않는다. 3단계(certainty)를 nlu/llm_types.py의 서버 표로 바꾼다.
 - 장소 종류와 추천 범위, 여유의 대상은 nlu/grounding.py로 발화와 맞춰 본다. 말하지 않은 범위는 버린다.
 - 조건 키는 CONDITION_KEYS뿐이다. 판정할 수 없는 조건을 말했으면 빼고 진행하지 않고 되묻는다.
 """
@@ -14,9 +16,9 @@ import logging
 import re
 from typing import Any, Dict, List, Literal, Optional, Set, Union
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr
+from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt, StrictStr
 
-from nlu import grounding, openai_client
+from nlu import grounding, llm_types, openai_client
 from nlu.normalize import normalize
 from nlu.times import (SpokenTime, keys_of_times, says_arrival, says_return, sino_number, spoken_times,
                        time_key)
@@ -58,14 +60,15 @@ intent는 하나만 고른다.
 - unknown: 그 밖의 모든 말, 뜻이 모호한 말, 승인·거절·보류·여행 종료·기억 저장과 삭제.
 conditions의 key는 return_by(귀가 시각), arrive_by(목적지 도착 시각), max_distance(거리나 이동 시간 한도),
 companions(동행), parking(주차), crowd(붐빔), place_type(장소 종류), walking(걷는 양)뿐이다. 같은 key는 한 번만 쓴다.
-- 시각은 spoken_times의 value만 쓴다. 직접 계산하지 않는다.
+- 시각은 spoken_times의 value만 글자 그대로 쓴다. 오전·오후를 붙이거나 24시간으로 바꾸지 않는다.
 - parking은 주차가 되는 곳을 원하면 true. 나머지 값은 utterance에 나온 표현을 글자 그대로 옮긴다.
 - place_type은 식물원, 서점처럼 어떤 곳인지 나타내는 명사다. 조사를 떼고, 둘 이상이면 목록으로 넣는다(["식물원", "서점"]).
   빼 달라고 한 종류는 넣지 않는다.
 - 상관없다고 하면 unlimited=true, 조건을 빼 달라고 하면 remove=true이고 value는 null이다.
 - 이 key로 담을 수 없는 조건(실내·야외 여부, 분위기, 가격 등)은 다른 key에 억지로 넣지 말고 unsupported에 그 표현을 적는다.
   범위(가는 길, 근처)는 unsupported에 적지 않는다.
-말하지 않은 슬롯은 null로 둔다. 숫자나 장소를 지어내지 않는다. confidence는 0에서 1 사이의 확신도다."""
+말하지 않은 슬롯은 null로 둔다. 숫자나 장소를 지어내지 않는다.
+certainty는 뜻이 분명하면 clear, 그럴듯하면 likely, 잘 모르겠으면 unsure다."""
 
 
 class _Strict(BaseModel):
@@ -97,7 +100,7 @@ class _Slots(_Strict):
 
 class _Output(_Strict):
     intent: Literal[tuple(t.value for t in LLM_INTENTS) + ("unknown",)]  # type: ignore[misc]
-    confidence: float = Field(ge=0.0, le=1.0)
+    certainty: llm_types.Certainty
     unsupported: List[StrictStr]
     slots: _Slots
 
@@ -114,11 +117,8 @@ _WITH_CONDITIONS = (IntentType.RECOMMEND, IntentType.SET_CONDITION, IntentType.S
 
 
 def output_schema() -> Dict[str, Any]:
-    """구조화 출력(strict)에 넘길 JSON Schema. 범위는 여기서 빼고 _Output이 검사한다."""
-    schema = _Output.model_json_schema()
-    for name in ("minimum", "maximum"):
-        schema["properties"]["confidence"].pop(name, None)
-    return schema
+    """구조화 출력(strict)에 넘길 JSON Schema."""
+    return _Output.model_json_schema()
 
 
 def fallback(question_id: str = "clarify.unknown") -> Intent:
@@ -193,7 +193,6 @@ def _check_conditions(conditions: List[Dict[str, Any]], destination: Optional[st
     if len(keys) != len(set(keys)):
         raise _Rejected("duplicate_key")
     allowed = keys_of_times(times, text, ctx.pending_question, destination)
-    values = {t.value for t in times}
     for c in conditions:
         key, value = c["key"], c.get("value")
         if c.get("remove") or c.get("unlimited"):
@@ -202,8 +201,12 @@ def _check_conditions(conditions: List[Dict[str, Any]], destination: Optional[st
             if c.get("remove") and key not in {known.key for known in ctx.conditions}:
                 raise _Rejected("remove_missing_key")
         elif key in TIME_CONDITION_KEYS:
-            if value not in values or key not in allowed:
+            said = {t.meridiem for t in times if t.value == value}
+            if not said or key not in allowed:
                 raise _Rejected("time_not_spoken")
+            if len(said) > 1:
+                raise _Rejected("time_ambiguous")  # "오전 9시 … 오후 9시": 어느 쪽인지 LLM 값으로는 알 수 없다
+            c["meridiem"] = said.pop()
         elif value is True and key == "parking":
             if not grounding.says_parking(text):
                 raise _Rejected("value_not_spoken")
@@ -216,7 +219,8 @@ def _check_conditions(conditions: List[Dict[str, Any]], destination: Optional[st
 def _already_known(times: List[SpokenTime], text: str, ctx: UnderstandContext, destination: Optional[str]) -> bool:
     """말한 시각이 모두 이미 저장된 조건 그대로인가("여섯 시 귀가인데 여유 없어도 돼"). 시각이 없으면 True."""
     keys = keys_of_times(times, text, ctx.pending_question, destination) or TIME_CONDITION_KEYS
-    return {t.value for t in times} <= {c.value for c in ctx.conditions if c.key in keys and isinstance(c.value, str)}
+    known = [c.value for c in ctx.conditions if c.key in keys and isinstance(c.value, str)]
+    return all(any(t.matches(value) for value in known) for t in times)
 
 
 def _compact(value: Any) -> Any:
@@ -296,7 +300,7 @@ def to_intent(raw: str, text: str, ctx: UnderstandContext, times: List[SpokenTim
     if set(slots) - set(SLOT_MODELS[type_].model_fields):
         raise _Rejected("slot_not_allowed")
     try:
-        validate_slots(Intent(type=type_, slots=slots, confidence=out.confidence, source="llm"))
+        validate_slots(Intent(type=type_, slots=slots, confidence=0.0, source="llm"))
     except ValueError:
         raise _Rejected("invalid_output") from None
 
@@ -322,7 +326,7 @@ def to_intent(raw: str, text: str, ctx: UnderstandContext, times: List[SpokenTim
             return fallback("clarify.no_candidates")
         if max(slots["ranks"]) > len(ctx.candidate_ids):
             return fallback("clarify.rank_out_of_range")
-    return Intent(type=type_, slots=slots, confidence=out.confidence, source="llm")
+    return llm_types.to_intent(llm_types.LlmIntent(type=type_, slots=slots, certainty=out.certainty))
 
 
 async def understand_llm(text: str, ctx: UnderstandContext, times: Optional[List[SpokenTime]] = None) -> Intent:
@@ -336,7 +340,7 @@ async def understand_llm(text: str, ctx: UnderstandContext, times: Optional[List
     if key is None:
         log.info("LLM 되묻기: not_called:no_key")
         return fallback()
-    times = spoken_times(text, ctx.trip_id) if times is None else times
+    times = spoken_times(text) if times is None else times
     if len(text) > MAX_UTTERANCE_CHARS:
         code = "not_called:too_long"
     elif any(t.value is None for t in times):

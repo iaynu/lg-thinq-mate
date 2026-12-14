@@ -60,9 +60,10 @@ def test_screen_and_voice_store_the_same_ledger(http, monkeypatch):
     assert (result.status, result.destination.name, result.destination.area) == ("set", "양평", "both")
     assert result.ledger.version == 2  # 목적지와 함께 보낸 조건은 버전을 한 번만 올린다
 
-    heard_as(monkeypatch, place="양평", conditions=[{"key": "arrive_by", "value": "15:00"}])
+    heard_as(monkeypatch, place="양평", conditions=[{"key": "arrive_by", "value": "3:00", "meridiem": "none"}])
     reply = voice.say("양평에 세 시까지 갈래")
-    assert (reply.template_id, reply.text) == ("dest.set", "양평, 목적지로 저장했어요.")
+    assert (reply.template_id, reply.text) == (
+        "dest.set.time", "도착은 오후 3시까지로 할게요. 양평, 목적지로 저장했어요.")
     assert stored(screen) == stored(voice) and stored(voice)[0] == 2
     assert voice.say("양평에 세 시까지 갈래").template_id == "ack.already_set"
     assert stored(voice)[0] == 2
@@ -95,9 +96,25 @@ def test_how_a_place_is_matched(http, body, name):
 @pytest.mark.pipeline
 def test_voice_not_found_says_so_and_stores_nothing(http, monkeypatch):
     demo = Demo(http)
-    heard_as(monkeypatch, place="부산", conditions=[{"key": "arrive_by", "value": "15:00"}])
+    heard_as(monkeypatch, place="부산", conditions=[{"key": "arrive_by", "value": "3:00", "meridiem": "none"}])
     reply = demo.say("부산에 세 시까지 갈래")
     assert reply.template_id == "dest.not_found" and "저장하지 않았어요" in reply.text
+    assert stored(demo) == (1, {})
+
+
+@pytest.mark.pipeline
+@pytest.mark.parametrize("conditions, template_id", [
+    ([{"key": "arrive_by", "value": "10:20", "meridiem": "none"}], "clarify.time_choice"),       # 20분 뒤인지 밤인지
+    ([{"key": "arrive_by", "value": "12:00", "meridiem": "none"}], "clarify.time_choice.noon"),
+    ([{"key": "arrive_by", "value": "5:00", "meridiem": "pm"}, {"key": "return_by", "value": "4:00", "meridiem": "pm"}],
+     "cond.time_order"),
+    ([{"key": "arrive_by", "value": "15:00"}], "clarify.unknown"),                               # meridiem이 없다
+])
+def test_a_time_said_with_the_place_follows_the_time_rules(http, monkeypatch, conditions, template_id):
+    """함께 말한 시각을 정할 수 없으면 목적지까지 아무것도 저장하지 않는다."""
+    demo = Demo(http)
+    heard_as(monkeypatch, place="양평", conditions=conditions)
+    assert demo.say("양평에 갈래").template_id == template_id
     assert stored(demo) == (1, {})
 
 

@@ -32,6 +32,47 @@ HOLD = {normalize(p) for p in (
     "보류해", "이거 잠깐 미뤄둬", "결정은 조금 있다 할게",
 )}
 
+# mode_switch("진행 중인 여행은 그대로 둘까요?")의 답. 긍정(YES)은 keep이다. 끝내는 답은 되돌릴 수 없으므로
+# 분명한 말만 둔다("됐어"·"싫어"·"취소해" 같은 NO의 다른 말은 뜻이 갈려 되묻는다).
+MODE_SWITCH_KEEP = {normalize(p) for p in ("유지", "유지해", "유지해줘", "그대로 둬", "그대로 둬줘", "그대로 두자")}
+MODE_SWITCH_END = {normalize(p) for p in (
+    "아니", "아니요", "끝내", "끝내줘", "끝낼게", "종료", "종료해", "종료해줘",
+)}
+
+# place_confirm("이 장소가 맞나요?")의 답: 승인이 아니라 answer{yes|no}다. 그 질문이 걸려 있을 때만 쓴다.
+PLACE_YES = {normalize(p) for p in ("맞아", "맞아요", "응", "네", "예", "그래", "그래요", "그 장소야", "그 장소예요")}
+PLACE_NO = {normalize(p) for p in ("아니야", "아니요", "아니", "아냐", "아니에요", "틀려", "틀려요")}
+
+# rating("몇 점인가요?")의 답: 점수는 말한 숫자 그대로, 건너뛰기는 skip.
+_RATING_WORDS = {"1": ("1", "한", "일"), "2": ("2", "두", "이"), "3": ("3", "세", "삼"), "4": ("4", "네", "사"),
+                 "5": ("5", "다섯", "오")}
+RATING_SCORE = {normalize(w + "점"): value for value, words in _RATING_WORDS.items() for w in words}
+RATING_SKIP = {normalize(p) for p in (
+    "건너뛰어", "건너뛰어줘", "넘어가", "넘어가줘", "그냥 넘어가", "그냥 건너뛰어", "패스", "스킵", "스킵해",
+)}
+
+# 시각 질문(arrive_by·return_by)의 "시간은 상관없어요": 값 없이 제한 없음(unlimited)으로 저장한다.
+TIME_FREE = {normalize(p) for p in (
+    "상관없어", "상관없어요", "상관 없어", "아무 때나", "아무때나", "아무 때나 괜찮아", "아무 때나 돼",
+    "시간은 괜찮아", "시간은 상관없어", "시간 상관없어", "시간 제한 없어", "시간 제한 없어요", "시간 안 정해",
+    "시간은 안 정했어", "정해진 시간 없어", "언제든", "언제든 괜찮아", "언제든 돼", "따로 없어",
+)}
+
+# 시각이 애매할 때 서버가 되묻는 "오전 3시요, 오후 3시요?"(보기 2개)에 대한 한마디 답.
+# 단어 + 꼬리 전체가 발화와 같을 때만 맞는다. 어느 보기인지는 걸린 질문의 choices에서 고른다.
+_MERIDIEM_TAILS = ("", "이요", "으로", "로", "으로 해줘", "로 해줘", "으로 해", "로 해", "으로 할게", "로 할게", "할게", "이야")
+
+
+def _meridiem_words(*words: str):
+    return {normalize(w + tail) for w in words for tail in _MERIDIEM_TAILS}
+
+
+ANSWER_AM = _meridiem_words("오전", "아침", "새벽")
+ANSWER_PM = _meridiem_words("오후", "낮", "저녁", "밤")
+# 보기가 [정오(12:00), 자정(00:00)]인 12시 질문
+ANSWER_NOON = _meridiem_words("정오", "낮", "오후")
+ANSWER_MIDNIGHT = _meridiem_words("자정", "밤", "오전")
+
 # --- 제어: 직전 질문과 무관한 고정 문구 ----------------------------------------------
 
 CONTROLS = _table({
@@ -59,6 +100,23 @@ CONTROLS = _table({
     "케어 모드 켜줘": (IntentType.SET_MODE, {"mode": "care"}),
     "케어 모드로 바꿔줘": (IntentType.SET_MODE, {"mode": "care"}),
     "케어 모드로 바꿔": (IntentType.SET_MODE, {"mode": "care"}),
+    "케어 모드 해줘": (IntentType.SET_MODE, {"mode": "care"}),
+    "케어 모드로 전환해": (IntentType.SET_MODE, {"mode": "care"}),
+    "케어 모드 시작해": (IntentType.SET_MODE, {"mode": "care"}),
+    "케어 모드 전환해": (IntentType.SET_MODE, {"mode": "care"}),
+    "돌봄 모드": (IntentType.SET_MODE, {"mode": "care"}),
+    "돌봄 모드로": (IntentType.SET_MODE, {"mode": "care"}),
+    "돌봄 모드 켜줘": (IntentType.SET_MODE, {"mode": "care"}),
+    "돌봄 모드로 바꿔줘": (IntentType.SET_MODE, {"mode": "care"}),
+    "돌봄 모드로 바꿔": (IntentType.SET_MODE, {"mode": "care"}),
+    "돌봄 모드 해줘": (IntentType.SET_MODE, {"mode": "care"}),
+    "돌봄 모드로 전환해": (IntentType.SET_MODE, {"mode": "care"}),
+    "돌봄 모드 시작해": (IntentType.SET_MODE, {"mode": "care"}),
+    "돌봄 모드 전환해": (IntentType.SET_MODE, {"mode": "care"}),
+    "일상 모드로 돌아가줘": (IntentType.SET_MODE, {"mode": "daily"}),
+    "일상 모드로 돌아가": (IntentType.SET_MODE, {"mode": "daily"}),
+    "일상 모드로 전환해": (IntentType.SET_MODE, {"mode": "daily"}),
+    "일상 모드 해줘": (IntentType.SET_MODE, {"mode": "daily"}),
     # stop_suggestions
     "추천 그만": (IntentType.STOP_SUGGESTIONS, {}),
     "추천 그만해": (IntentType.STOP_SUGGESTIONS, {}),
@@ -80,12 +138,10 @@ CONTROLS = _table({
     "다른 후보도 더 말해줘": (IntentType.MORE_DETAILS, {"what": "rest"}),
     "그 밖에 뭐 있는지 다 알려줘": (IntentType.MORE_DETAILS, {"what": "rest"}),
     "더 자세히 말해줘": (IntentType.MORE_DETAILS, {"what": "detail"}),
-    # end_trip
+    # end_trip (끝내는 말만. "이제 집에 갈게"·"오늘은 여기까지 하자"는 확신이 낮아 규칙에 두지 않는다: LLM 연결 뒤 종료 확인 질문)
     "여행 끝내줘": (IntentType.END_TRIP, {}),
     "여행 끝낼게": (IntentType.END_TRIP, {}),
-    "오늘은 여기까지 하자": (IntentType.END_TRIP, {}),
     "나들이 종료해": (IntentType.END_TRIP, {}),
-    "이제 집에 갈게": (IntentType.END_TRIP, {}),
 })
 
 # --- 번호 선택 ---------------------------------------------------------------------

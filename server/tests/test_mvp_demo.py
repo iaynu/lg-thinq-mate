@@ -1,6 +1,5 @@
 """MVP 시연 흐름(STUB_MODE=m3,m7, TRAVEL_SIM_START 오전): 말 이해와 엔진이 같은 시연 시각으로 판단한다. LLM은 가짜 응답이다."""
 
-import asyncio
 import itertools
 import json
 import time
@@ -11,7 +10,8 @@ from fastapi.testclient import TestClient
 
 import schemas as s
 from app import clock, main
-from nlu import llm, openai_client, understand
+from app.times import resolve
+from nlu import llm, openai_client
 from nlu.times import spoken_times
 from travel.context import KST, contexts
 from travel.engine import SimClock
@@ -38,7 +38,8 @@ def new_id(prefix="mvp"):
 
 
 def hear(trip_id, text=LATE):
-    return [t.value for t in spoken_times(text, trip_id)]
+    """말한 시각을 core가 이 여행의 시각으로 정한 값. 묻거나 받지 않으면 None."""
+    return [resolve(t.value, t.meridiem, clock.trip_now(trip_id)).value for t in spoken_times(text)]
 
 
 # --- 시계 --------------------------------------------------------------------------
@@ -57,7 +58,7 @@ def test_existing_context_gives_its_own_running_time(monkeypatch):
     trip_id, real = new_id(), [MORNING]
     contexts.start(trip_id, SimClock(MORNING, speed=1.0, real_now=lambda: real[0]))
     assert hear(trip_id) == ["18:00"]
-    real[0] += timedelta(hours=9)  # 시연 시각 19:00: 오늘 안에 남은 여섯 시가 없다
+    real[0] += timedelta(hours=9)  # 시연 시각 19:00: 오늘 안에 남은 여섯 시가 없어 묻는다
     assert clock.trip_now(trip_id) == MORNING + timedelta(hours=9)
     assert hear(trip_id) == [None]
     contexts.discard(trip_id)
@@ -92,11 +93,32 @@ def test_without_demo_start_the_server_time_is_used(monkeypatch):
     assert hear("mvp-none") == [None]
 
 
+@pytest.mark.pipeline
 def test_bad_demo_start_asks_again_instead_of_guessing(monkeypatch):
-    monkeypatch.setenv("TRAVEL_SIM_START", "열 시")
-    real_time_is(monkeypatch, 13)
-    intent = asyncio.run(understand(LATE, s.UnderstandContext(session_id="s", trip_id="mvp-bad")))
-    assert intent.type == s.IntentType.UNKNOWN and intent.needs_clarification
+    with TestClient(main.app) as http:
+        demo = Demo(http)
+        monkeypatch.setenv("TRAVEL_SIM_START", "열 시")
+        real_time_is(monkeypatch, 13)
+        assert demo.say(LATE).template_id == "clarify.unknown"
+        assert demo.say("비 오면 실내로").template_id == "cond.applied"  # 시각이 없는 말은 그대로 처리한다
+        assert [c["key"] for c in demo.ledger()["conditions"]] == ["weather"]
+
+
+@pytest.mark.pipeline
+def test_time_question_uses_the_demo_time_and_expires(monkeypatch):
+    """"열 시 이십 분"은 시연 시각 10:00의 20분 뒤라 묻는다. 질문은 60초·버전 규칙(세션 질문)을 따른다."""
+    real_time_is(monkeypatch, 21)
+    ticks = [1000.0]
+    with TestClient(main.app) as http:
+        demo = Demo(http)
+        monkeypatch.setattr(clock, "monotonic", lambda: ticks[0])
+        asked = demo.say("열 시 이십 분까지 돌아와야 해")
+        assert (asked.template_id, asked.text) == ("ask.time_choice", "오전 10시 20분이요, 오후 10시 20분이요?")
+        ticks[0] += 61
+        assert demo.say("오후").pending_question is None and demo.ledger()["conditions"] == []
+        assert demo.say("열 시 이십 분까지 돌아와야 해").pending_question is not None
+        assert demo.say("오후").text == "돌아오는 시각은 오후 10시 20분까지로 할게요."
+        assert [c["value"] for c in demo.ledger()["conditions"]] == ["22:20"]
 
 
 # --- 끝에서 끝 -----------------------------------------------------------------------
@@ -110,7 +132,7 @@ def fake_llm(monkeypatch, answers):
         [user] = [m for m in json.loads(body)["input"] if m["role"] == "user"]
         utterance = json.loads(user["content"])["utterance"]
         asked.append(utterance)
-        answer = {"intent": answers[utterance], "confidence": 0.95, "unsupported": [],
+        answer = {"intent": answers[utterance], "certainty": "clear", "unsupported": [],
                   "slots": dict.fromkeys(llm._Slots.model_fields)}
         return json.dumps({"status": "completed", "output": [{"type": "message", "content": [
             {"type": "output_text", "text": json.dumps(answer)}]}]}).encode("utf-8")
@@ -169,7 +191,8 @@ def test_demo_flow_is_the_same_at_any_real_time(monkeypatch, real_hour):
         demo = Demo(http)
 
         # 조건: 시연 시각이 오전이라 "여섯 시"는 18:00이다. 기록 시각은 실제 시각이다.
-        assert demo.say(LATE).template_id == "cond.applied"
+        heard = demo.say(LATE)
+        assert (heard.template_id, heard.text) == ("cond.applied.time", "돌아오는 시각은 오후 6시까지로 할게요.")
         [saved] = demo.ledger()["conditions"]
         assert (saved["key"], saved["value"]) == ("return_by", "18:00")
         assert datetime.fromisoformat(saved["updated_at"].replace("Z", "+00:00")) == real_now

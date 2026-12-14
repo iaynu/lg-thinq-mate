@@ -19,7 +19,7 @@ from starlette.exceptions import HTTPException
 
 import stubs
 from app import clock, ws
-from app.core import Core, engine_stats, fingerprint, shutdown_engine_pool
+from app.core import Core, engine_stats, fingerprint, llm_stats, shutdown_engine_pool
 from app.pipeline import Pipeline
 from app.errors import ApiError, error_response
 from app.events import bus
@@ -76,7 +76,6 @@ from schemas import (
     TurnReply,
     TurnResult,
 )
-from travel.providers import check_fixture
 
 def cors_origins() -> List[str]:
     """CORS_ALLOW_ORIGINS(쉼표로 구분한 출처)에 적은 출처를 localhost 외에 더 허용한다. 비우면 localhost만."""
@@ -85,7 +84,10 @@ def cors_origins() -> List[str]:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    check_fixture()  # 지역 파일(TRAVEL_FIXTURE)이 잘못됐으면 여기서 시작에 실패한다
+    if {"m4", "m5", "m7"} - stubs.stubbed():  # 실제 엔진을 쓸 때만. 지역 파일(TRAVEL_FIXTURE)이 잘못됐으면 시작에 실패한다
+        from travel.providers import check_fixture
+
+        check_fixture()
     yield
     # 서버 종료 때 엔진 전용 스레드 풀을 정리한다(줄 선 계산은 취소, 도는 스레드는 기다리지 않는다).
     shutdown_engine_pool()
@@ -225,8 +227,8 @@ async def recommend(trip_id: str, body: RecommendRequest):
 
 
 # --- 세션 모드·목적지 (계약 1.4) ------------------------------------------------
-# 세션 모드(서버 ①)와 목적지 확정은 core가 맡는다. 목적지 확정은 조건 변경이라 여행 모드에서만 저장한다.
-# mode_switch 질문(서버 ②)과 목적지 고르기 질문(choose)은 아직 없다.
+# 세션 모드(서버 ①), mode_switch 질문(서버 ②), 목적지 확정은 core가 맡는다. 목적지 확정은 조건 변경이라 여행 모드에서만
+# 저장한다. 목적지 고르기 질문(choose)은 아직 없다.
 
 
 @app.get("/v1/sessions/{session_id}", response_model=SessionState)
@@ -411,7 +413,7 @@ async def metric_events():
 async def metric_summary():
     # 집계는 C(M4)의 순수 함수가 맡는다. 연결 전까지 고정 데이터에 서버 엔진 상태(engine)만 더한다.
     summary = load("metrics_summary", MetricsSummary)
-    return summary.model_copy(update={"metrics": {**summary.metrics, "engine": engine_stats()}})
+    return summary.model_copy(update={"metrics": {**summary.metrics, "engine": engine_stats(), "llm": llm_stats()}})
 
 
 @app.post("/v1/metrics/device-logs", response_model=DeviceLogAck)

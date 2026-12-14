@@ -1,31 +1,19 @@
-"""시각 표현 규칙. "저녁 6시 반", "여섯 시까지 돌아와야 해" → 24시간 "HH:MM"과 조건 키.
+"""문장 속 시각 찾기. "여섯 시까지 돌아와야 해" → 말한 그대로의 시각("6:00", meridiem none)과 조건 키 return_by.
 
 근거: docs/iaynu/contract-1.4-design.md 5절(도착 시간).
-- 값은 발화에 있는 시각만 바꿔 적는다. 새 시각을 만들지 않는다.
+- 시각을 읽는 일은 nlu/timeparse.py, 오전·오후를 정하는 일은 core(app/times.py)가 한다. 여기서는 시계를 보지 않고
+  문장에서 시각이 어디 있고 어느 조건의 시각인지만 정한다.
 - 어느 키인지: ① 돌아오·귀가·집에("집에 도착" 포함) → return_by ② 그 밖의 도착이거나 목적지와 함께 → arrive_by
   ③ 걸린 질문의 condition_key ④ 그래도 모르면 되묻는다.
-- 오전·오후를 말하지 않은 시각은 clock.trip_now() 기준 지금 이후 가장 가까운 시각이다. 다만 값에 날짜가 없어
-  오늘 안에 남은 시각이 없으면(내일로 넘어가면) 정하지 않고 되묻는다.
-  설계서는 이 일을 core에 두었지만 core는 "HH:MM"만 받아 모호했는지 알 수 없어, UnderstandContext에
-  지금 시각이 생길 때까지 여기서 한다. 시계를 읽는 곳은 now_kst() 하나뿐이다.
 """
 
-import logging
 import re
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Tuple
 
 from nlu.normalize import normalize
+from nlu.timeparse import TimeOfDay, _sino, parse_time
 from schemas import TIME_CONDITION_KEYS, Intent, IntentType, PendingQuestion, UnderstandContext
-
-log = logging.getLogger(__name__)
-
-KST = timezone(timedelta(hours=9))
-
-_HOURS = {"한": 1, "두": 2, "세": 3, "네": 4, "다섯": 5, "여섯": 6, "일곱": 7, "여덟": 8, "아홉": 9,
-          "열": 10, "열한": 11, "열두": 12}
-_DIGITS = {"일": 1, "이": 2, "삼": 3, "사": 4, "오": 5, "육": 6, "칠": 7, "팔": 8, "구": 9}
 
 # 시각 뒤에 올 수 있는 말. "두 시간", "네 시작해"의 "시"를 시각으로 읽지 않게 한다.
 _AFTER = (r"(?=$|[\s.,!?~]|까지|전|쯤|정도|경|에|엔|반|정각|안|이전|이후|부터|로|으로|은|는|이|야|요|면|나|랑|하고|말고|\d)")
@@ -69,100 +57,50 @@ _FILLER = re.compile(
 @dataclass(frozen=True)
 class SpokenTime:
     text: str               # 발화에 나온 그대로
-    value: Optional[str]    # "HH:MM". 정할 수 없으면 None(되묻는다)
+    value: Optional[str]    # 말한 그대로의 "H:MM"(nlu/timeparse.py). 읽을 수 없으면 None(되묻는다)
+    meridiem: Optional[str] = None  # am | pm | none(오전·오후를 말하지 않음)
 
-
-def now_kst(trip_id: Optional[str] = None) -> Optional[datetime]:
-    """이 여행의 지금 시각(KST). 시연 시각이 있으면 엔진과 같은 시연 시각이다. 읽지 못하면 None이고, 그때 모호한 시각은 되묻는다."""
-    from app import clock  # M5 시계의 창구(통합 규칙 5). 부를 때 가져와 M2가 app에 묶이지 않게 한다
-
-    try:
-        now = clock.trip_now(trip_id)
-    except Exception as error:  # 진짜 M5가 아직 없는 설정(STUB_MODE=0) 등
-        log.warning("지금 시각을 읽지 못해 모호한 시각은 되묻습니다: %s", type(error).__name__)
-        return None
-    return now.astimezone(KST) if now.tzinfo else now
+    def matches(self, hhmm: str) -> bool:
+        """원장 값("18:00")이 이 시각을 말한 것일 수 있는가. 오전·오후를 말하지 않았으면 둘 다 맞는다."""
+        if self.value is None:
+            return False
+        hour, minute = self.value.split(":")
+        if self.meridiem == "none":
+            return (int(hhmm[:2]) - int(hour)) % 12 == 0 and hhmm[3:] == minute
+        said = int(hour) if int(hour) > 12 else int(hour) % 12 + (12 if self.meridiem == "pm" else 0)
+        return hhmm == "%02d:%s" % (said, minute)
 
 
 def sino_number(word: str) -> Optional[int]:
-    """"삼십오" → 35, "십" → 10, "5" → 5. 1~99만 읽고, 모양이 틀리면 None."""
+    """"삼십오" → 35, "십" → 10, "5" → 5. 모양이 틀리면 None."""
     word = re.sub(r"\s", "", word)
-    if word.isdigit():
-        return int(word)
-    m = re.match(r"^(?:([이삼사오육칠팔구])?(십))?([일이삼사오육칠팔구])?$", word)
-    if not m or not word:
-        return None
-    tens = (_DIGITS[m.group(1)] if m.group(1) else 1) * 10 if m.group(2) else 0
-    return tens + (_DIGITS[m.group(3)] if m.group(3) else 0)
+    return int(word) if word.isdigit() else _sino(word)
 
 
-def _with_half(hour: int, half: str) -> Optional[int]:
-    """오전·저녁 같은 말이 붙은 1~12시 → 24시간. 뜻이 갈리거나 맞지 않으면 None(되묻는다)."""
-    pm = hour if hour == 12 else hour + 12
-    if half == "오전":
-        return hour if hour <= 11 else None      # "오전 12시"는 자정과 정오로 갈려 쓰인다
-    if half == "오후":
-        return pm
-    if half == "새벽":
-        return 0 if hour == 12 else hour if hour <= 6 else None
-    if half == "아침":
-        return hour if 5 <= hour <= 11 else None
-    if half == "점심":
-        return hour if hour in (11, 12) else pm if hour <= 3 else None
-    if half == "낮":
-        return hour if hour >= 10 else pm if hour <= 5 else None
-    if half == "저녁":
-        return pm if 4 <= hour <= 11 else None
-    return 0 if hour == 12 else pm if hour >= 6 else hour if hour <= 4 else None  # 밤
-
-
-def _nearest_today(hour: int, minute: int, now: Optional[datetime]) -> Optional[int]:
-    """오전·오후를 말하지 않은 1~12시: 지금 이후 가장 가까운 쪽. 오늘 안에 없으면 None."""
-    if now is None:
-        return None
-    for h in (hour % 12, hour % 12 + 12):
-        if (h, minute) > (now.hour, now.minute):
-            return h
-    return None
-
-
-def _value(m: "re.Match[str]", loose_half: bool, trip_id: Optional[str]) -> Optional[str]:
+def _read(m: "re.Match[str]") -> Optional[TimeOfDay]:
+    """찾은 시각을 nlu/timeparse.py로 읽는다(때를 나타내는 말과 맞는 시인지도 그 표가 정한다)."""
     if m.group("named"):
-        return "12:00" if m.group("named") == "정오" else "00:00"
+        return parse_time(m.group("named"))
     if m.group("before"):
         return None  # "여섯 시 십 분 전까지"는 5시 50분일 수도, 6시 10분 전일 수도 있다
-    raw = m.group("clock_h") or m.group("num")
-    hour = int(raw) if raw else _HOURS[m.group("word").replace(" ", "")]
-    spoken = m.group("clock_m") or m.group("min")
-    minute = 30 if m.group("half_hour") else sino_number(spoken) if spoken else 0
-    if minute is None or minute > 59 or hour > 23:
-        return None
-    half = m.group("half")
-    if hour == 0 or hour > 12 or (raw and raw.startswith("0")):  # 24시간으로 말했다
-        morning = half in ("오전", "새벽", "아침")
-        if half and morning != (hour < 12):
-            return None
-        resolved = hour  # type: Optional[int]
-    elif half:
-        resolved = _with_half(hour, half)
-    elif loose_half:
-        resolved = None  # "밤에는 아홉 시까지", "저녁 먹고 아홉 시": 떨어져 있는 말이 이 시각에 걸리는지 알 수 없다
-    else:
-        resolved = _nearest_today(hour, minute, now_kst(trip_id))
-    return None if resolved is None else "%02d:%02d" % (resolved, minute)
+    hour = m.group("clock_h") or m.group("num") or m.group("word")
+    minute = m.group("clock_m") or m.group("min")
+    rest = "반" if m.group("half_hour") else minute + "분" if minute else ""
+    return parse_time((m.group("half") or "") + hour + "시" + rest)
 
 
-def spoken_times(text: str, trip_id: Optional[str] = None) -> List[SpokenTime]:
-    """발화에 나온 시각을 말한 순서로("여섯 시 말고"처럼 버린 시각은 뺀다).
-    시계는 오전·오후를 말하지 않은 시각이 있을 때만 읽는다."""
+def spoken_times(text: str) -> List[SpokenTime]:
+    """발화에 나온 시각을 말한 순서로("여섯 시 말고"처럼 버린 시각은 뺀다)."""
     other_day = bool(_OTHER_DAY.search(text))
     loose_half = bool(_HALF_WORD.search(_TIME.sub(" ", text)))
     out = []
     for m in _TIME.finditer(text):
         if _NOT_WANTED.match(text, m.end()):
             continue
-        unusable = other_day or _NOT_DEADLINE.match(text, m.end())
-        out.append(SpokenTime(m.group(0).strip(), None if unusable else _value(m, loose_half, trip_id)))
+        found = None if other_day or _NOT_DEADLINE.match(text, m.end()) else _read(m)
+        if found is not None and found.meridiem == "none" and loose_half:
+            found = None  # "밤에는 아홉 시까지", "저녁 먹고 아홉 시": 떨어져 있는 말이 이 시각에 걸리는지 알 수 없다
+        out.append(SpokenTime(m.group(0).strip(), *((found.value, found.meridiem) if found else (None,))))
     return out
 
 
@@ -214,7 +152,7 @@ def keys_of_times(times: List[SpokenTime], text: str, pending: Optional[PendingQ
 
 
 def clarify() -> Intent:
-    # 오전·오후나 도착·귀가를 콕 집어 묻는 문장은 아직 템플릿에 없다(templates.py는 이 작업의 범위 밖).
+    # 도착·귀가를 콕 집어 묻는 문장은 아직 템플릿에 없다. 오전·오후가 애매한 시각은 core가 따로 묻는다.
     return Intent(type=IntentType.UNKNOWN, confidence=1.0, source="rule", needs_clarification=True,
                   clarify_question_id="clarify.unknown")
 
@@ -224,15 +162,15 @@ def understand_time(text: str, ctx: UnderstandContext, times: List[SpokenTime]) 
     if not times:
         return None
     if any(t.value is None for t in times):
-        return clarify()  # 시각을 정할 수 없다. LLM이 추측하게 두지 않는다
+        return clarify()  # 시각을 읽을 수 없다. LLM이 추측하게 두지 않는다
     rest = normalize(text.replace(times[0].text, " ", 1))
     if len(times) > 1 or "?" in text or not _FILLER.fullmatch(rest):
         return None
     key = time_key(text, ctx.pending_question)
     if key is None:
         return clarify()
-    return Intent(type=IntentType.SET_CONDITION, slots={"conditions": [{"key": key, "value": times[0].value}]},
-                  confidence=1.0, source="rule")
+    return Intent(type=IntentType.SET_CONDITION, confidence=1.0, source="rule", slots={"conditions": [
+        {"key": key, "value": times[0].value, "meridiem": times[0].meridiem}]})
 
 
 def cues(text: str, with_destination: bool) -> Tuple[str, ...]:

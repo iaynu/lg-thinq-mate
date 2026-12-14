@@ -17,6 +17,18 @@ _TEMPLATES: Dict[str, str] = {
     "ack.end_trip": "여행을 마칠게요.",
     "ack.mode_daily": "일상 모드로 바꿀게요.",
     "ack.mode_care": "케어 모드로 바꿀게요.",
+    # 모드 확인 질문·종료 안전장치(서버 ②-B). 안내 문장에 종료 문구를 넣지 않는다. app/core.py ANNOUNCE_TEXT와 같은 문장.
+    "ask.mode_switch": "진행 중인 여행은 그대로 둘까요?",
+    "ack.trip_kept": "여행은 그대로 둘게요.",
+    "ack.resume_travel": "하던 여행을 이어서 할게요.",
+    "ack.resume_travel.pending": "하던 여행을 이어서 할게요. 확정을 기다리는 변경안이 하나 있어요.",
+    "ack.resume_travel.pendings": "하던 여행을 이어서 할게요. 확정을 기다리는 변경안이 있어요.",
+    "ack.mode_daily.ask": "일상 모드로 바꿀게요. 진행 중인 여행은 그대로 둘까요?",
+    "ack.mode_daily.kept": "일상 모드로 바꿀게요. 여행은 그대로 둘게요.",
+    "ack.mode_care.ask": "케어 모드로 바꿀게요. 진행 중인 여행은 그대로 둘까요?",
+    "ack.mode_care.kept": "케어 모드로 바꿀게요. 여행은 그대로 둘게요.",
+    "ask.end_again": "끝낼지 한 번 더 여쭤볼게요. 진행 중인 여행은 그대로 둘까요?",
+    "clarify.question_gone": "그 질문은 이미 지나갔어요.",
     "error.travel_only": "그건 여행 모드에서 할 수 있어요. '여행 모드'라고 말해 주세요.",
     "ack.approved": "알겠어요, 그렇게 진행할게요.",
     "ack.rejected": "알겠어요, 그 안은 접어 둘게요.",
@@ -79,6 +91,31 @@ for _reason, _why in _ENGINE_REASONS.items():
 _TEMPLATES["rec.many.closed"] = CLOSED_NOTICE + _TEMPLATES["rec.many.noq"]
 for _base in ("rec.none", "rec.one", "rec.top", "rec.violated", "rec.unknown", "cond.applied", "cond.kept_itinerary", "cond.engine_failed", "dest.set"):
     _TEMPLATES[_base + ".closed"] = CLOSED_NOTICE + _TEMPLATES[_base]
+
+# 시각 조건(LLM PR 3b). 시각 말({first}·{second}·{readback})은 서버 core(app.times)가 만든 값이다.
+# {first}·{second}에는 말끝까지 들어 있다("오후 3시요", "30분이요", "자정이요").
+_TEMPLATES["ask.time_choice"] = "{first}, {second}?"
+_TEMPLATES["clarify.time_choice"] = "오전인지 오후인지 붙여서 다시 말씀해 주세요."
+_TEMPLATES["clarify.time_choice.noon"] = "낮인지 밤인지 붙여서 다시 말씀해 주세요."
+_TEMPLATES["cond.time_order"] = "도착 시각보다 이른 귀가 시각이에요. 다시 말씀해 주세요."
+_TEMPLATES["cond.time_order.arrive"] = "귀가 시각보다 늦은 도착 시각이에요. 다시 말씀해 주세요."
+# 함께 말한 다른 조건은 반영하고 애매한 시각만 묻는다(".applied"). 열린 변경안이 있으면 질문 없이(".closed").
+for _id in ("ask.time_choice", "clarify.time_choice", "clarify.time_choice.noon"):
+    _TEMPLATES[_id + ".applied"] = "조건을 반영했어요. " + _TEMPLATES[_id]
+for _id in ("clarify.time_choice.applied", "clarify.time_choice.noon.applied"):
+    _TEMPLATES[_id + ".closed"] = CLOSED_NOTICE + _TEMPLATES[_id]
+# 시각을 바꾼 조건 문장: 앞에 되읽기("도착은 오후 3시까지로 할게요.")를 붙인다(app/pipeline.py TIME_READBACK_BASES).
+# ".time"(시각만 바꿈)은 "조건을 반영했어요."·"조건은 반영했어요."를 되읽기로 갈음하고, ".time_all"(다른 조건도 바꿈)은
+# 그대로 둔다. ".past"는 되읽기 뒤에 "오늘은 이미 지난 시각이에요."를 붙인다.
+_PAST = "오늘은 이미 지난 시각이에요. "
+for _id in [t for t in list(_TEMPLATES) if t.startswith(("rec.many", "rec.one", "rec.none", "rec.top", "rec.violated", "rec.unknown", "cond.applied",
+                                                        "cond.kept_itinerary", "cond.engine_failed", "dest.set"))
+            or ".applied" in t]:
+    _all = _TEMPLATES[_id]
+    _only = _all.replace("조건을 반영했어요.", "").replace("조건은 반영했어요.", "").replace("  ", " ").strip()
+    for _kind, _rest in ((".time", _only), (".time_all", _all)):
+        _TEMPLATES[_id + _kind] = ("{readback}로 할게요. " + _rest).strip()
+        _TEMPLATES[_id + _kind + ".past"] = ("{readback}로 할게요. " + _PAST + _rest).strip()
 
 TEMPLATE_IDS = tuple(_TEMPLATES)
 

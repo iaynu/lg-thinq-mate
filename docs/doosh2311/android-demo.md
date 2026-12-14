@@ -8,7 +8,7 @@
 |---|---|
 | JDK 17 | Android Studio에 든 JDK 25로는 빌드되지 않습니다(Gradle 8.0) |
 | Android SDK platform 33, build-tools 30.0.3 | SDK 라이선스를 이미 수락했으면 빌드할 때 자동으로 받습니다 |
-| Python 3.9 이상 | 서버 의존성은 server 문서를 따릅니다 |
+| Python 3.11 이상 | 서버 의존성은 server 문서를 따릅니다 |
 | `adb` | SDK의 platform-tools |
 
 APK는 한 번만 만들면 됩니다. 화면은 PC에서 받아 오므로 `web/demo`를 고쳐도 다시 빌드하지 않습니다.
