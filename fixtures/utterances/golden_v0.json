@@ -757,7 +757,8 @@
       "mode": "travel",
       "pending_question": null,
       "trip_active": true,
-      "open_proposal_count": 0
+      "open_proposal_count": 0,
+      "candidate_count": 5
     }
   },
   {
@@ -811,9 +812,13 @@
     "note": "확정형 승인",
     "context": {
       "mode": "travel",
-      "pending_question": null,
+      "pending_question": {
+        "kind": "approve_proposal",
+        "options": [],
+        "condition_key": null
+      },
       "trip_active": true,
-      "open_proposal_count": 0
+      "open_proposal_count": 1
     }
   },
   {
@@ -827,9 +832,13 @@
     "note": "승인 단어 직접 사용",
     "context": {
       "mode": "travel",
-      "pending_question": null,
+      "pending_question": {
+        "kind": "approve_proposal",
+        "options": [],
+        "condition_key": null
+      },
       "trip_active": true,
-      "open_proposal_count": 0
+      "open_proposal_count": 1
     }
   },
   {
@@ -843,9 +852,13 @@
     "note": "진행 표현 승인",
     "context": {
       "mode": "travel",
-      "pending_question": null,
+      "pending_question": {
+        "kind": "approve_proposal",
+        "options": [],
+        "condition_key": null
+      },
       "trip_active": true,
-      "open_proposal_count": 0
+      "open_proposal_count": 1
     }
   },
   {
@@ -859,9 +872,13 @@
     "note": "거절 필수 예시. TTS 재생 중이면 끼어들기로 음성 중단 후 처리",
     "context": {
       "mode": "travel",
-      "pending_question": null,
+      "pending_question": {
+        "kind": "approve_proposal",
+        "options": [],
+        "condition_key": null
+      },
       "trip_active": true,
-      "open_proposal_count": 0,
+      "open_proposal_count": 1,
       "tts_active": true
     }
   },
@@ -876,9 +893,13 @@
     "note": "거절 완곡형",
     "context": {
       "mode": "travel",
-      "pending_question": null,
+      "pending_question": {
+        "kind": "approve_proposal",
+        "options": [],
+        "condition_key": null
+      },
       "trip_active": true,
-      "open_proposal_count": 0
+      "open_proposal_count": 1
     }
   },
   {
@@ -892,9 +913,13 @@
     "note": "취소형 거절",
     "context": {
       "mode": "travel",
-      "pending_question": null,
+      "pending_question": {
+        "kind": "approve_proposal",
+        "options": [],
+        "condition_key": null
+      },
       "trip_active": true,
-      "open_proposal_count": 0
+      "open_proposal_count": 1
     }
   },
   {
@@ -908,9 +933,13 @@
     "note": "대안 요청 포함 거절",
     "context": {
       "mode": "travel",
-      "pending_question": null,
+      "pending_question": {
+        "kind": "approve_proposal",
+        "options": [],
+        "condition_key": null
+      },
       "trip_active": true,
-      "open_proposal_count": 0
+      "open_proposal_count": 1
     }
   },
   {
@@ -940,9 +969,13 @@
     "note": "보류 필수 예시",
     "context": {
       "mode": "travel",
-      "pending_question": null,
+      "pending_question": {
+        "kind": "approve_proposal",
+        "options": [],
+        "condition_key": null
+      },
       "trip_active": true,
-      "open_proposal_count": 0
+      "open_proposal_count": 1
     }
   },
   {
@@ -956,9 +989,13 @@
     "note": "보류 명령형",
     "context": {
       "mode": "travel",
-      "pending_question": null,
+      "pending_question": {
+        "kind": "approve_proposal",
+        "options": [],
+        "condition_key": null
+      },
       "trip_active": true,
-      "open_proposal_count": 0
+      "open_proposal_count": 1
     }
   },
   {
@@ -972,9 +1009,13 @@
     "note": "나중 결정형 보류",
     "context": {
       "mode": "travel",
-      "pending_question": null,
+      "pending_question": {
+        "kind": "approve_proposal",
+        "options": [],
+        "condition_key": null
+      },
       "trip_active": true,
-      "open_proposal_count": 0
+      "open_proposal_count": 1
     }
   },
   {
@@ -988,9 +1029,13 @@
     "note": "미루기 표현 보류",
     "context": {
       "mode": "travel",
-      "pending_question": null,
+      "pending_question": {
+        "kind": "approve_proposal",
+        "options": [],
+        "condition_key": null
+      },
       "trip_active": true,
-      "open_proposal_count": 0
+      "open_proposal_count": 1
     }
   },
   {
@@ -1004,9 +1049,13 @@
     "note": "시간 지연형 보류",
     "context": {
       "mode": "travel",
-      "pending_question": null,
+      "pending_question": {
+        "kind": "approve_proposal",
+        "options": [],
+        "condition_key": null
+      },
       "trip_active": true,
-      "open_proposal_count": 0
+      "open_proposal_count": 1
     }
   },
   {
@@ -2199,7 +2248,7 @@
       },
       "needs_clarification": false
     },
-    "note": "질문 뒤 짧은 답(other). 승인 질문이 아니면 approve가 아님",
+    "note": "질문 뒤 짧은 답(other). 승인 질문이 아니면 approve가 아님 규칙 계층은 자유 답을 처리하지 않고 되묻는다. LLM이 answer로 읽는다",
     "context": {
       "mode": "travel",
       "pending_question": {
@@ -2695,7 +2744,7 @@
       },
       "needs_clarification": false
     },
-    "note": "other 질문의 '응': approve 아님. 답으로만 기록",
+    "note": "other 질문의 '응': approve 아님. 답으로만 기록 규칙 계층은 자유 답을 처리하지 않고 되묻는다. LLM이 answer로 읽는다",
     "context": {
       "mode": "travel",
       "pending_question": {
