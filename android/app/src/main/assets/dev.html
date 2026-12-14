@@ -17,6 +17,10 @@
 <button id="speak">읽기(긴 문장)</button>
 <button id="cancel">읽기 중지</button>
 <button id="pick">영상 선택</button>
+<br>서버 STT(1.5.2): <input id="api" size="24" value="http://10.0.2.2:8000"> 세션 <input id="sid" size="10" value="dev-session">
+<button id="rec">녹음 시작</button>
+<button id="recstop">녹음 끝(올리기)</button>
+<button id="speakurl">speech_url 읽기</button>
 <button id="clear">로그 지움</button>
 <div id="log"></div>
 <script>
@@ -31,6 +35,13 @@
   on("unlisten", () => mateBridge.stopListening());
   on("speak", () => mateBridge.speak("이 문장은 재생 시간이 몇 초 정도 걸리는 긴 안내 문장입니다. 중간에 끼어들어 보세요.", "dev-turn"));
   on("cancel", () => mateBridge.cancelSpeech());
+  const api = () => document.getElementById("api").value.replace(/\/$/, "");
+  const sid = () => encodeURIComponent(document.getElementById("sid").value);
+  on("rec", () => mateBridge.startListening({ stt_url: api() + "/v1/sessions/" + sid() + "/stt" }));
+  on("recstop", () => mateBridge.stopListening());
+  // 지금 서버의 speech 주소는 늘 404라 내장 TTS로 읽혀야 한다
+  on("speakurl", () => mateBridge.speak("소리 주소를 받지 못하면 내장 음성으로 읽어요.", "dev-turn",
+                                       { speech_url: api() + "/v1/speech/none" }));
   on("pick", async () => out("PICK " + JSON.stringify(await mateBridge.pickVideo())));
   on("clear", () => { log.textContent = ""; });
 </script>
