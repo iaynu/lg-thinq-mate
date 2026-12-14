@@ -277,9 +277,10 @@ def test_thresholds_are_constants():
 
 @pytest.mark.parametrize("confidence,approved", [(0.89, False), (0.9, True)])
 def test_approval_confidence_boundary(confidence, approved):
+    # 게이트의 경계(0.9)를 본다. LLM 경로(source="llm")는 서버가 0.8 이하로 묶으므로(LLM PR 2) 규칙 의도로 넣는다.
     core, trip, [p] = world()
     ask(core, p.id)
-    reply = say(core, FixedM2(intent(confidence=confidence, source="llm", slots={"proposal_id": p.id})),
+    reply = say(core, FixedM2(intent(confidence=confidence, source="rule", slots={"proposal_id": p.id})),
                 observed=seen(p)).reply
     if approved:
         assert reply.template_id == "ack.approved" and status(core, p) == "approved"
@@ -304,7 +305,9 @@ def test_state_change_confidence_boundary_for_reject(confidence, rejected):
 @pytest.mark.parametrize("confidence,expected", [(0.69, "clarify.which_condition"), (0.7, "ack.already_set")])
 def test_state_change_confidence_uses_m2_clarify_question(confidence, expected):
     core, trip, _ = world(n_open=0)
-    m2 = FixedM2(intent(I.SET_CONDITION, confidence, "llm", clarify_question_id="clarify.which_condition"))
+    # 규칙이 고른 되묻기 문장을 그대로 쓰는지 본다. LLM·폴백 출처는 정해진 clarify.* 목록만 받으므로(LLM PR 2)
+    # 목록에 없는 이 ID는 규칙 의도로 넣는다.
+    m2 = FixedM2(intent(I.SET_CONDITION, confidence, "rule", clarify_question_id="clarify.which_condition"))
     assert say(core, m2).reply.template_id == expected  # 기준 이상이면 조건 경로(빈 변경: 이미 그렇게 되어 있음)
     assert core.get_ledger(trip.id).version == 1
 

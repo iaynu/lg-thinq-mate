@@ -139,7 +139,8 @@ def test_metric_shape_and_stage_lengths():
     assert metric.input_mode == "voice" and metric.simulated is False
     payload = metric.payload
     assert set(payload) == {"turn_id", "intent_type", "understand_source", "stage_ms", "llm_timeout",
-                            "retried", "outcome", "fallback_reason", "spoken_error", "engine_error"}
+                            "retried", "outcome", "fallback_reason", "spoken_error", "engine_error",
+                            "llm", "invalid_slots"}
     assert set(payload["stage_ms"]) == set(STAGES)
     assert all(isinstance(v, int) and v >= 0 for v in payload["stage_ms"].values())
     assert payload == {**payload, "turn_id": "a", "intent_type": "recommend", "understand_source": "rule",

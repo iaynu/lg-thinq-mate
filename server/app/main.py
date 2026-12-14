@@ -17,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.exceptions import HTTPException
 
 from app import clock, ws
-from app.core import Core, engine_stats, fingerprint, shutdown_engine_pool
+from app.core import Core, engine_stats, fingerprint, llm_stats, shutdown_engine_pool
 from app.pipeline import Pipeline
 from app.errors import ApiError, error_response
 from app.events import bus
@@ -400,7 +400,7 @@ async def metric_events():
 async def metric_summary():
     # 집계는 C(M4)의 순수 함수가 맡는다. 연결 전까지 고정 데이터에 서버 엔진 상태(engine)만 더한다.
     summary = load("metrics_summary", MetricsSummary)
-    return summary.model_copy(update={"metrics": {**summary.metrics, "engine": engine_stats()}})
+    return summary.model_copy(update={"metrics": {**summary.metrics, "engine": engine_stats(), "llm": llm_stats()}})
 
 
 @app.post("/v1/metrics/device-logs", response_model=DeviceLogAck)

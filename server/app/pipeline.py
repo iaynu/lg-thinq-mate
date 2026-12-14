@@ -30,9 +30,10 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import stubs
+from nlu.llm_types import LlmIntent, Understood, cap_llm_confidence, llm_metrics, to_intent
 from app import clock
 from app.approval import DECISION_INTENTS, resolve_decision_target
-from app.core import Core, Projection, TurnContext, TurnOps, _call, call_engine, effective_change  # noqa: F401 (effective_change: 테스트가 여기서 가져온다)
+from app.core import Core, Projection, TurnContext, TurnOps, _call, call_engine, call_llm, effective_change  # noqa: F401 (effective_change: 테스트가 여기서 가져온다)
 from app.core import (
     ACK_TRIP_KEPT, ASK_MODE_SWITCH, ASK_QUESTION, KEEP_QUESTION, NO_QUESTION, RESUME_TRAVEL, QuestionGone,
     END_CONFIRM_PREFIX, LEAVE_PREFIX, leave_travel_step, mode_switch_question, resume_template,
@@ -42,13 +43,18 @@ from app.fixtures import load
 from schemas import (
     AnswerSlots, Candidate, ConditionLedger, ErrorCode, Intent, IntentType, MetricEvent, PendingQuestion, SetModeSlots,
     Trip,
-    TripConditionInput, TripSummary, TurnReply,
+    SLOT_MODELS, TripConditionInput, TripSummary, TurnReply, validate_slots,
 )
 
 log = logging.getLogger(__name__)
 
 TURN_TIMEOUT_S = 6.0  # 초기값. 발화 끝 → 응답 시작 목표(중앙값 3초)의 두 배
-M2_TIMEOUT_S = 2.0    # understand·render 한 번의 제한 시간. 넘기면 되묻기로 폴백한다(await 지점에서만 걸린다)
+M2_TIMEOUT_S = 2.0    # understand·render 한 번의 제한 시간. 넘기면 되묻기로 폴백한다
+# M2 호출 뒤에 남겨 둘 시간(템플릿 문장·반영). M2 제한 시간은 M2_TIMEOUT_S와 (턴에 남은 시간 − M2_RESERVE_S) 중 작은
+# 값이다. 그 값이 M2_MIN_S보다 작으면 따로 끊지 않고 턴 제한 시간이 끊는다(되묻기로 끝낼 시간이 없다).
+# 동기 M2는 LLM 전용 스레드 풀(core.call_llm)에서 돌아 이벤트 루프를 멈추지 않고, 제한 시간에 끊긴다.
+M2_RESERVE_S = 0.2
+M2_MIN_S = 0.1
 # 엔진(M4 recommend) 한 번의 제한 시간. STALE_VERSION 재시도로 한 턴에 두 번 부를 수 있어도
 # 이해 2초 + 엔진 1초 × 2 + 문장 2초 미만이 되도록 잡았다(전체 6초). 넘기면 조건만 반영한다.
 # 동기 함수는 끝날 때까지 끊을 수 없다(await 지점에서만 걸린다).
@@ -120,11 +126,18 @@ TEMPLATE_IDS = (CLARIFY_UNKNOWN, NEED_TRIP, NOT_READY, SORRY_RETRY, CLARIFY_REPE
                 *LEAVE_ASK.values(), *LEAVE_KEPT.values(), ASK_END_AGAIN, CLARIFY_UNSUPPORTED,
                 QUESTION_GONE)  # 파이프라인이 쓰는 모든 템플릿 ID
 
+# 규칙이 아닌 출처(LLM·폴백)의 의도가 고를 수 있는 되묻기 문장. 이 밖의 ID(ack.end_trip 등)는 clarify.unknown으로 바꾼다
+# (되묻기 자리에 "여행을 마칠게요" 같은 문장이 나가지 않게).
+ALLOWED_CLARIFY_IDS = frozenset(t for t in TEMPLATE_IDS if t.startswith("clarify."))
+
 # 신뢰도 기준. 미달이면 되묻고 상태를 바꾸지 않는다. 규칙(source=rule)은 M2가 confidence 1.0으로 낸다.
 MIN_CONFIDENCE_APPROVE = 0.9  # 승인
 MIN_CONFIDENCE_CHANGE = 0.7   # 그 밖의 상태 변경(거절·보류, 조건, 번호 선택, 되돌리기, 종료 등)
 MIN_CONFIDENCE_READ = 0.5     # 읽기(추천 요청, 자세히, 비슷한 곳, 쉬기)
 MIN_CONFIDENCE_END = 0.9      # 여행 종료(말로 하는 end_trip, mode_switch의 end). 되돌릴 수 없어 승인과 같은 기준
+# 말로 하는 end_trip을 종료 재확인 질문으로 받는 가장 낮은 확신도. 이보다 낮으면(LLM unsure 0.3) "잘 못 알아들었어요",
+# 이상이고 MIN_CONFIDENCE_END 미만이면(LLM likely 0.6·clear 0.8) 종료 재확인 질문을 건다.
+MIN_CONFIDENCE_END_ASK = 0.5
 READ_INTENTS = (IntentType.RECOMMEND, IntentType.MORE_DETAILS, IntentType.FIND_SIMILAR, IntentType.REQUEST_REST)
 
 # 반영(commit_turn) 중 오류를 말로 바꾸는 표. 아무것도 반영하지 않고 한 번 말한다. (템플릿, 직전 질문 유지)
@@ -228,7 +241,7 @@ def route(intent: Intent, ctx: TurnContext) -> Plan:
         return Plan(NEED_TRIP, pending_question=KEEP, outcome="clarified")
     if intent.type in DECISION_INTENTS:
         return _decision(intent, ctx)
-    if intent.confidence < min_confidence(intent.type):
+    if intent.confidence < min_confidence(intent.type) and not _end_to_confirm(intent):
         if intent.type in READ_INTENTS:
             return Plan(CLARIFY_REPEAT, pending_question=KEEP, outcome="clarified")
         return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
@@ -293,6 +306,11 @@ def _end(intent: Intent, ctx: TurnContext, apply: Callable[[TurnOps, Any], Any])
     return Plan(ACK_END_TRIP, pending_question=None, apply=apply)
 
 
+def _end_to_confirm(intent: Intent) -> bool:
+    """확신도가 변경 기준(0.7)에 못 미쳐도 종료 재확인으로 보낼 end_trip인가(LLM likely). _end가 재확인을 건다."""
+    return intent.type == IntentType.END_TRIP and intent.confidence >= MIN_CONFIDENCE_END_ASK
+
+
 def _expired_mode_switch(ctx: TurnContext) -> bool:
     """직전 질문이 유효 시간이 지나 버려진 mode_switch였는가(모드 변경·여행 종료로 버려진 것은 아니다)."""
     return ctx.dropped_kind == "mode_switch" and ctx.dropped_question == "expired"
@@ -313,6 +331,9 @@ def _answer(intent: Intent, ctx: TurnContext) -> Plan:
         value = AnswerSlots.model_validate(intent.slots).value
     except ValueError:
         return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
+    if intent.confidence < MIN_CONFIDENCE_END_ASK:
+        # 확신도가 너무 낮은 답(LLM unsure): 유지·종료 어느 쪽도 하지 않고 되묻는다(질문은 그대로).
+        return Plan(CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
     question = ctx.pending_question
     touch = ctx.choice is not None
     if question is None or (touch and ctx.observed.question_id != question.question_id):
@@ -632,6 +653,8 @@ class _Run:
     result: Optional[str] = None   # ok | fail | timeout | unknown(취소)
     fallback_reason: Optional[str] = None  # M2 폴백 이유. 폴백하지 않았으면 None
     llm_timeout: bool = False
+    llm: Optional[Dict[str, Any]] = None            # M2가 돌려준 LLM 사용량(모델·지연·토큰·실패 이유·추정 비용)
+    invalid_slots: Optional[Dict[str, Any]] = None  # 슬롯 검사 실패: 의도와 칸 이름(값·발화 원문은 싣지 않는다)
     spoken_error: Optional[str] = None  # 말로 바꾼 반영 오류 코드
     engine_error: Optional[str] = None  # 엔진 계산 실패 사유(ErrorCode 값 또는 timeout)
     t_first_response: Any = None
@@ -695,7 +718,7 @@ class Pipeline:
             intent = Intent(type=IntentType.ANSWER, slots={"value": ctx.choice}, confidence=1.0, source="rule")
         else:
             try:
-                intent = await self._understand(m2, ctx)
+                intent = await self._understand(m2, ctx, run)
             except _M2Failed as failure:
                 run.fallback_reason = failure.reason
                 run.llm_timeout = failure.reason.endswith("timeout")
@@ -796,22 +819,59 @@ class Pipeline:
         if turn is None or turn.state != "processing":
             raise _Stop
 
+    def _m2_limit(self) -> Optional[float]:
+        """M2 한 번의 제한 시간: m2_timeout_s와 (턴에 남은 시간 − M2_RESERVE_S) 중 작은 값.
+        남은 시간 쪽이 더 작은데 그 값이 M2_MIN_S보다 작으면 None(따로 끊지 않고 턴 제한 시간이 끊는다)."""
+        left = remaining_s()
+        if left is None or left - M2_RESERVE_S >= self.m2_timeout_s:
+            return self.m2_timeout_s
+        limit = left - M2_RESERVE_S
+        return limit if limit >= M2_MIN_S else None
+
     async def _m2_call(self, name: str, fn: Callable[..., Any], *args: Any) -> Any:
-        """M2 호출 하나. 예외·시간 초과를 _M2Failed로 바꾼다(작업 취소는 그대로 올린다)."""
+        """M2 호출 하나. 예외·시간 초과를 _M2Failed로 바꾼다(작업 취소는 그대로 올린다).
+        async 함수는 그대로 기다리고, 동기 함수는 LLM 전용 풀에서 돌린다(core.call_llm: 이벤트 루프를 멈추지 않는다)."""
         try:
-            return await asyncio.wait_for(_call(fn, *args), self.m2_timeout_s)
+            if name == "render":  # 문장은 템플릿 순수 함수다: LLM 풀을 거치지 않고 바로 부른다(풀이 차도 말할 수 있게)
+                return await asyncio.wait_for(_call(fn, *args), self._m2_limit())
+            return await call_llm(fn, *args, timeout_s=self._m2_limit())
         except asyncio.TimeoutError:
             raise _M2Failed(name + "_timeout")
         except Exception:
             log.exception("m2.%s failed", name)
             raise _M2Failed(name + "_error")
 
-    async def _understand(self, m2: Any, ctx: TurnContext) -> Intent:
+    async def _understand(self, m2: Any, ctx: TurnContext, run: _Run) -> Intent:
+        """M2 결과를 받는 한 곳(규칙 경로·LLM 경로 공통).
+        1) Understood면 LLM 사용량을 지표로 떼어 둔다. LlmIntent(certainty 3단계)면 서버 표로 확신도를 매긴다.
+        2) source="llm"이면 확신도를 0.8 이하로 묶는다(승인·종료 0.9가 LLM 경로에서 바로 실행되지 않게).
+        3) 모든 의도를 validate_slots로 검사한다. 실패하면 의도를 쓰지 않고 되묻는다(<source>_invalid_slots)."""
         raw = await self._m2_call("understand", m2.understand, ctx.turn.text or "", ctx.understand_context())
+        if isinstance(raw, Understood):
+            run.llm = llm_metrics(raw.llm)
+            raw = raw.intent
         try:
-            return Intent.model_validate(raw)
+            if isinstance(raw, dict) and "certainty" in raw:
+                raw = LlmIntent.model_validate(raw)
+            intent = to_intent(raw) if isinstance(raw, LlmIntent) else Intent.model_validate(raw)
         except Exception:
             raise _M2Failed("understand_invalid")
+        capped = cap_llm_confidence(intent)
+        if capped is not intent:  # 묶였다는 표시를 지표에 남긴다
+            run.llm = {**(run.llm or {}), "confidence_capped": True}
+            intent = capped
+        if intent.source != "rule" and intent.clarify_question_id not in (None, *ALLOWED_CLARIFY_IDS):
+            intent = intent.model_copy(update={"clarify_question_id": CLARIFY_UNKNOWN})
+        try:
+            validate_slots(intent)
+        except ValueError as error:  # pydantic ValidationError
+            known = SLOT_MODELS[intent.type].model_fields
+            names = {str(e["loc"][0]) for e in error.errors() if e.get("loc")} if hasattr(error, "errors") else set()
+            # 슬롯 모델에 있는 칸 이름만 싣는다. 모르는 이름(발화 글자일 수 있다)은 "extra" 한 단어로.
+            run.invalid_slots = {"intent": intent.type.value,
+                                 "fields": sorted({n if n in known else "extra" for n in names})}
+            raise _M2Failed(intent.source + "_invalid_slots")
+        return intent
 
     async def _render(self, run: _Run, m2: Any, plan: Plan, ctx: TurnContext) -> TurnReply:
         """문장은 M2가 만들고(문자열 또는 TurnReply), 직전 질문은 파이프라인이 정한다(Plan.pending_question)."""
@@ -881,6 +941,8 @@ class Pipeline:
                 "understand_source": run.intent.source if run.intent else None,
                 "stage_ms": dict(run.stage_ms),
                 "llm_timeout": run.llm_timeout,  # M2 understand 시간 초과(LLM은 단위 5에서 연결)
+                "llm": run.llm,  # LLM 사용량(nlu.llm_types.LLM_METRIC_KEYS 칸만, 발화 원문 없음). LLM을 안 불렀으면 None
+                "invalid_slots": run.invalid_slots,
                 "retried": run.retried,
                 "outcome": run.outcome,
                 "fallback_reason": run.fallback_reason,
