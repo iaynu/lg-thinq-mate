@@ -5,6 +5,9 @@ plugins {
 // 화면 기본 주소. 빌드 때 바꾸려면: ./gradlew assembleDebug -PmateUrl=http://10.0.2.2:5173/
 // 기본값은 앱에 들어 있는 개발용 페이지(app/src/main/assets/dev.html).
 def mateUrl = (project.findProperty('mateUrl') ?: 'file:///android_asset/dev.html').toString()
+// API 서버 주소(계약 1.5.2). 릴리스 빌드는 이 주소와 출처가 같은 stt_url·speech_url만 받는다. 비우면 릴리스는 모두 거절한다.
+// 예: ./gradlew assembleRelease -PmateApi=https://api.example.com  (디버그 빌드는 http(s) 주소를 모두 받는다)
+def mateApi = (project.findProperty('mateApi') ?: '').toString()
 
 android {
     namespace 'com.lgmate.travel.shell'
@@ -17,6 +20,7 @@ android {
         versionCode 1
         versionName '0.1.0'
         buildConfigField 'String', 'DEFAULT_URL', "\"${mateUrl}\""
+        buildConfigField 'String', 'API_URL', "\"${mateApi}\""
     }
 
     buildFeatures {
