@@ -16,3 +16,7 @@ __pycache__/
 # CX 보고서 원본 (README.md만 포함)
 docs/00_source/*
 !docs/00_source/README.md
+
+# LLM 평가 결과(기본은 저장소 밖 임시 폴더에 쓴다. --out으로 저장소 안을 고르면 올리지 않는다)
+llm-eval-results/
+travel-mate-llm-eval/
