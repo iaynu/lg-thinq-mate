@@ -16,8 +16,8 @@ Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.
 
 | 함수 | 하는 일 |
 |---|---|
-| `startListening()` / `stopListening()` | 마이크 듣기 시작·중지 |
-| `speak(text, turn_id)` | 읽어 주기. 재생 중이면 이전 것을 `tts_stopped`로 멈추고 새로 읽는다 |
+| `startListening(options?)` / `stopListening()` | 마이크 듣기 시작·중지. `options`(1.5.2)는 아래 "계약 1.5.2" |
+| `speak(text, turn_id, options?)` | 읽어 주기. 재생 중이면 이전 것을 `tts_stopped`로 멈추고 새로 읽는다. `options.speech_url`(1.5.2) |
 | `cancelSpeech()` | 재생 중지. 재생 중이 아니면 아무 일도 없다 |
 | `pickVideo()` | 영상 파일 선택. `Promise<PickedVideo \| null>` |
 
@@ -27,11 +27,11 @@ Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.
 |---|---|
 | `mate:wake` | 없음 |
 | `stt_partial` | `text` |
-| `stt_final` | `text`, `t_speech_end` |
+| `stt_final` | `text`, `t_speech_end`, 서버 STT면 `stt_id`(1.5.2) |
 | `speech_start` | `t_speech_start` |
 | `tts_done` | `turn_id` (끝까지 읽음) |
 | `tts_stopped` | `turn_id`, `t_stopped` (중간에 멈춤) |
-| `error` | `error_code`, 있으면 `turn_id` |
+| `error` | `error_code`, 있으면 `turn_id`, 서버 STT 안내면 `say`(1.5.2) |
 
 ## 사용 예시
 
@@ -252,8 +252,44 @@ fakeBridge.fail("MIC_DENIED");          // error
 
 가짜와 실제의 차이: 음성 인식·반향 제거·지연이 없다. 끼어들기 p95는 실제 단말에서만 잴 수 있다.
 
+## 계약 1.5.2 (서버 STT, 응답 소리)
+
+모두 선택 인자·선택 필드라 옛 화면은 그대로 동작한다. 배포 순서는 서버 먼저, 그다음 셸, 마지막 화면이다.
+
+- **`startListening({stt_url})`**
+  - `stt_url`은 전체 주소다. 화면이 API 주소 + `/v1/sessions/{session_id}/stt`로 만들어 넘긴다.
+  - `stt_url`이 있으면 셸은 `startListening`부터 `stopListening`까지 녹음한다(WAV, 16kHz, 모노). 15초가 되면 셸이 스스로 끝내고 올린다.
+  - 누르고 있기와 한 번 눌러 시작·끝 중 어느 방식인지는 화면이 정한다.
+  - 녹음은 그 `stt_url`로 그대로 올린다(`POST`, `Content-Type: audio/wav`).
+  - `stt_url`이 없으면 지금처럼 단말 STT로 듣는다.
+- **이벤트 순서(서버 STT)**: 끼어들기 순서는 그대로다.
+  - 녹음을 시작할 때 재생 중인 TTS를 먼저 멈추고 `speech_start`를 낸다. `t_speech_start`는 녹음 시작 시각이다.
+  - `stt_partial`은 오지 않는다.
+  - `stt_final`의 `t_speech_end`는 녹음이 끝난 시각이다(서버 답이 온 시각이 아니다).
+- **결과**(`SttResult {status, text, stt_id, error_code, say}`)
+  - `ok`면 셸은 `stt_final {text, stt_id}`를 보낸다. 화면은 평소처럼 `POST /v1/turns`(input_mode `voice`)를 보내고 `stt_id`를 함께 넣는다. `stt_id`는 voice 턴에만 넣는다(아니면 422).
+  - `ok`가 아니면 셸은 `error {error_code, say}`(SttResult 값 그대로)를 보낸다. 화면은 턴을 만들지 않는다. `say`가 있으면 그 문장을, 없으면 화면의 기본 문장 하나를 보이거나 읽는다.
+- **셸 쪽 실패**: 아래 경우 셸은 `say` 없이 `error {error_code: "STT_FAILED"}`를 낸다.
+  - 네트워크 실패, 200이 아닌 응답, 시간 초과(셸 4초 권장), 깨진 응답.
+  - 수요일까지 단말 STT로 자동 전환하지 않는다. 화면이 다음에 `stt_url` 없이 `startListening()`을 부르면 단말 STT다.
+
+  | error_code | 뜻 | 화면 |
+  |---|---|---|
+  | `STT_NOISY` | 시끄러워 음성으로 판정하지 않음 | 터치로 안내 |
+  | `STT_EMPTY` | 처음 빈 결과 | "다시 말씀해 주세요" |
+  | `STT_USE_TOUCH` | 연속 빈 결과 | 터치로 안내 |
+  | `STT_FAILED` | 서버 받아쓰기 실패(꺼짐·시간 초과·외부 오류) | 셸은 단말 STT로 돌아갈 수 있다 |
+
+  - 서버 STT 구현 전에는 늘 `failed` + `STT_FAILED`다.
+- **`speak(text, turn_id, {speech_url})`**
+  - `TurnReply.speech_id`가 있으면 화면이 API 주소 + `/v1/speech/{speech_id}`로 `speech_url`을 만들어 넘긴다.
+  - 셸은 그 주소에서 소리를 받아 응답의 Content-Type대로 재생한다(지금 선언은 audio/mpeg).
+  - 404거나 받지 못하면 내장 TTS로 `text`를 읽는다.
+  - 지금 서버는 `speech_id`를 채우지 않고, 그 주소는 늘 404 NOT_FOUND다.
+- 서버는 오디오와 받아쓴 글을 저장하거나 로그에 남기지 않는다(설계: `docs/iaynu/stt-server-design.md`).
+
 ## 확인 필요
 
 - `pickVideo()`의 반환 모양과 업로드 주체·API
-- `error_code` 목록
+- `error_code` 목록(서버 STT 코드 4개는 1.5.2에서 정했다. 셸 자체 코드는 아직 임시)
 - `stt_final` 뒤에도 계속 듣는지(가짜는 `stopListening()` 전까지 계속 듣는다)

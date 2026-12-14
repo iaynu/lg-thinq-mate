@@ -9,6 +9,7 @@
 
 import asyncio
 import os
+import uuid
 from contextlib import asynccontextmanager
 from typing import Annotated, Any, Dict, List, Optional, Set
 
@@ -73,6 +74,7 @@ from schemas import (
     RevertRequest,
     SavedContent,
     SessionState,
+    SttResult,
     Trip,
     TripCreate,
     TripEnd,
@@ -248,6 +250,32 @@ async def recommend(trip_id: str, body: RecommendRequest):
 @app.get("/v1/sessions/{session_id}", response_model=SessionState)
 async def get_session(session_id: str):
     return core.get_session(session_id)
+
+
+# 서버 STT(1.5.2). 계약 칸과 주소만 먼저 둔다. 받아쓰기 구현(OpenAI gpt-transcribe, 힌트, 소음 게이트, 빈 결과
+# 규칙, 지표)은 다음 단계다(docs/iaynu/stt-server-design.md). 그때까지는 엔진을 부르지 않고 늘 failed + 터치 안내다.
+# 오디오는 읽지도 저장하지도 않는다.
+STT_NOT_READY_SAY = "음성 인식을 아직 쓸 수 없어요. 화면으로 눌러 주세요."
+STT_REQUEST_BODY = {
+    "required": True,
+    "description": "녹음 그대로(WAV, PCM 16bit, 모노, 16kHz). multipart가 아니다.",
+    "content": {"audio/wav": {"schema": {"type": "string", "format": "binary"}}},
+}
+SPEECH_RESPONSES = {
+    200: {"description": "응답 문장의 소리(1.5.2, 아직 없음). 지금은 audio/mpeg다. 셸은 응답의 Content-Type을 보고 재생한다.",
+          "content": {"audio/mpeg": {"schema": {"type": "string", "format": "binary"}}}},
+    404: {"description": "아직 구현 전이라 늘 NOT_FOUND다. 화면은 단말 TTS로 text를 읽는다.", "model": ErrorResponse},
+}
+
+
+@app.post("/v1/sessions/{session_id}/stt", response_model=SttResult, openapi_extra={"requestBody": STT_REQUEST_BODY})
+async def session_stt(session_id: str) -> SttResult:
+    return SttResult(status="failed", stt_id="stt-" + uuid.uuid4().hex, error_code="STT_FAILED", say=STT_NOT_READY_SAY)
+
+
+@app.get("/v1/speech/{speech_id}", responses=SPEECH_RESPONSES, response_class=Response)
+async def get_speech(speech_id: str):
+    raise ApiError(ErrorCode.NOT_FOUND, "응답 소리 받기는 아직 없습니다(계약 1.5.2: 주소만 선언)")
 
 
 @app.put("/v1/sessions/{session_id}/mode", response_model=ModeChangeResult)
