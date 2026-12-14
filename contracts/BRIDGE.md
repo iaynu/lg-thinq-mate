@@ -165,6 +165,26 @@ Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.
 - 모드가 바뀌면 걸려 있던 질문은 버려진다(다시 `travel`로 돌아와도 되살아나지 않는다). 열린 변경안은 닫히지 않지만 `travel`로 돌아오기 전에는 승인할 수 없다. 진행 중 여행이 있을 때 모드를 나가면 서버는 "여행은 그대로 둘까요?" 질문을 아직 만들지 않는다(`question`은 늘 비어 있다, 후속 서버 PR).
 - 아직 고정 응답: `POST /v1/trips/{id}/destination`은 계약 모양만 선언했고 상태를 바꾸지 않는다. 실제 동작은 후속 서버 PR에서 붙는다.
 
+## 계약 1.5 (UI 기준본: 모드 5개·준비 질문·화면 동작·초안 고치기·주행)
+
+- **모르는 모드·변경안 종류·후보 출처 값은 기본 모양으로 그린다.** 모드(`Mode`)는 기본 화면(홈), 변경안 `trigger`와 후보 `origin`은 기본 카드로 그린다. 1.5에서 모드 `content`·`thinq`, 변경안 `trigger` `nearby`(주행 중 근처에 찜한 곳: 들르기 = 승인, 나중에 = 거절), 후보 `origin` `discover`(목적지 없이 고른 둘러보기 추천)가 늘었다. 모르는 질문 종류·이벤트 종류는 1.4대로 무시한다.
+- 모드: `daily`는 값 이름은 그대로이고 뜻이 "홈"(메이트를 고르기 전)이다. "홈으로 가줘"는 `set_mode{daily}`. `care`·`content`·`thinq`는 전환만 한다. 홈의 [여행 이어가기] = `PUT .../mode` `travel`, [여행 끝내기] = `POST /v1/trips/{id}/end`.
+- 화면 동작(`ui_action`): 화면만 바꾸는 명령은 닫힌 카탈로그(`UI_ACTIONS`, 12개: `show_current_location`, `show_overview`, `pause_guidance`, `resume_guidance`, `show_all_places`, `show_recommended`, `next_recommendation`, `prev_recommendation`, `search_places`, `show_map`, `mute_voice`, `unmute_voice`)의 이름으로만 오간다.
+  - 화면은 턴을 보낼 때 지금 할 수 있는 동작 이름을 `observed.ui_actions`(문자열 목록, 32개 이하, 각 40자 이하. 넘으면 422)에 넣는다. 서버는 카탈로그에 없는 이름을 거절하지 않고 버린다(버린 수만 지표에 남긴다). 그래서 새 화면이 서버보다 먼저 새 이름을 보내도 턴은 실패하지 않는다. 서버는 걸러낸 목록에 있는 동작만 통과시키고 응답 `reply.ui_action`(`{action, text}`)으로 돌려준다. 화면은 받은 `action`을 실행한다. `observed.ui_actions`를 보내지 않으면 화면 동작 발화는 "지금 화면에서는 할 수 없어요"가 된다.
+  - `reply.ui_action.text`(예: `search_places`의 검색어)는 사용자가 한 말이므로 글자로만 쓴다(검색창에 넣기). 마크업이나 명령으로 해석하지 않는다.
+  - 서버가 돌려주는 `reply.ui_action.action`과 음성 의도의 `action`은 카탈로그 이름만 받는다. 새 화면 버튼은 카탈로그 한 줄과 화면 처리기를 더해서 만든다(계약 변경). 카탈로그 이름은 화면 동사(`show`·`pause`·`resume`·`next`·`prev`·`search`·`mute`·`unmute`)로 시작하고 여행 상태를 가리키는 말(`trip`·`proposal`·`course`·`plan`·`stop`·`destination`)을 넣지 않는다(테스트로 고정).
+  - [승인하고 출발]·[여행 끝내기] 같은 상태 버튼은 화면 동작으로 만들지 않는다. 상태를 바꾸는 버튼은 지금처럼 REST 경로나 터치 턴으로 보낸다.
+  - 안내 멈춤·현 위치·전체 코스는 화면 일이라 서버 연결이 끊겨도 동작해야 한다.
+- `reply.suggestions`(선택 칸): 지금 할 수 있는 말 예시 목록이다. 버튼으로 보이고, 누르면 그 글을 텍스트 턴(`input_mode: text`, `text`)으로 보낸다(음성과 같은 길).
+- 준비 질문 걸기: `POST /v1/trips/{id}/ask`는 `key`(`destination`·`arrive_by`·`return_by`·`companions`·`mood`)가 있으면 그 질문 하나를 다시 걸고, `key`가 없으면 처음부터 다시 묻는다(첫 질문부터, 이미 아는 답도 다시 물어 덮어쓴다). 응답 `AskResult`는 읽어 줄 문장 `reply` 하나이고, 건 질문은 `reply.pending_question`에 있다. 질문 종류는 1.4의 `destination`·`condition_value`이고, 약속한 보기 값은 `unlimited`(상관없어요·제한 없음), `skip`(건너뛰기), `none`(정해진 곳 없어요)이다. 답은 1.4대로 보기 버튼(터치 턴 `choice`)이나 말로 한다.
+- 조건 키 `mood`(취향: 순서를 정한다. `place_type`처럼 꼭 지키는 조건이 아니다)와 `saved_places`(`include` 찜 반영 / `exclude` 찜 없이 보기)가 늘었다. 조건 PATCH로 보낸다.
+- 둘러보기 추천: 후보 `theme`(묶음 제목)과 추천 응답·`candidates.ready`의 `themes`(묶음 제목 목록, 표시 순서). 묶음 회전·이름 검색은 받은 목록 안에서 화면이 한다. 장소를 고르는 중간 상태는 화면만 갖고, 다 고르면 `POST /v1/itineraries`로 보낸다. 말로 이름을 대면 `select_candidate{names}`가 된다.
+- 코스 초안 고치기: [순서 바꾸기]·경유 추가/취소는 `POST /v1/proposals/{id}/revise`(`op`: `reorder`·`add_stop`·`remove_stop`, `place_id` 또는 `rank` 중 하나. 둘 다 넣으면 422. 둘 다 없으면 `add_stop`은 첫 경유 후보를 더하고 `remove_stop`은 409)로 보낸다. 응답은 새 초안(`ProposalResult`)이다. 옛 초안은 `proposal.resolved`(`status: stale`, `replaced_by`: 새 초안 ID)로 닫히고, 옛 초안에 대한 승인은 받지 않는다. 경유 후보는 `proposal.via_options`(장소, 운전 추가 분, 귀가 예정)이다. 방문지는 최대 `MAX_STOPS`(4)곳이다(목적지 포함 `stops` 길이. 출발지·귀가는 세지 않는다).
+- 출발: "다음 목적지로 출발"은 `POST /v1/trips/{id}/depart`로 보낸다. 응답 `Trip.progress`(`stop_index`: 몇 번째 방문지(0부터). 마지막 방문지를 떠난 귀가 구간은 `stops` 길이와 같다, `at_stop`: 머무는 중인가)로 화면 진행 상태를 복원한다. 화면 저장소에 따로 두지 않는다.
+- 시연 주입 `kind`에 `nearby`가 늘었다.
+- 호환 순서: 서버를 먼저 배포한다. 새 화면이 옛 서버(1.4)에 새 모드 값·`observed.ui_actions`를 보내면 422(1.4 서버는 `observed.ui_actions`를 모르는 칸으로 거절한다), 새 경로 3개는 404가 난다. 옛 화면은 새 칸이 모두 선택 칸이라 그대로 동작한다.
+- 아직 고정 응답: `POST /v1/trips/{id}/ask`, `POST /v1/proposals/{id}/revise`, `POST /v1/trips/{id}/depart`는 계약 모양만 선언했고 상태를 바꾸지 않는다(여행·변경안 ID도 확인하지 않는다). `ui_action`·`edit_plan`·`depart` 발화도 아직 "준비 중"으로 답한다. 실제 동작은 후속 서버 PR에서 붙는다.
+
 ## 이벤트 순서도
 
 보통 흐름:

@@ -11,7 +11,7 @@ LLM 모양 규칙
 - 서버가 채우는 칸은 뺀다: proposal_id(승인 대상은 LLM이 만들지 않는다), margin_min, meridiem.
 - 숫자 칸은 범위 제약 없이 둔다(ranks). 사용자가 말한 여유 분(amount)은 숫자만 쓴 문자열("" = 말하지 않음).
 - 확신도 숫자는 없다(certainty 3단계, 서버 표가 숫자를 매긴다: nlu.llm_types).
-- 조건 키는 정해진 목록(CONDITION_KEYS: 지시문의 10개 + destination + other)의 enum이다. 서버도 같은 목록으로 검사한다.
+- 조건 키는 정해진 목록(CONDITION_KEYS: 지시문의 12개 + destination + other)의 enum이다. 서버도 같은 목록으로 검사한다.
 - type·certainty·정해진 값 칸은 소문자로 바꾼 뒤 비교한다("Clear", "End_Trip"도 받는다). 조건 키는 바꾸지 않는다
   ("ARRIVE_BY"·"Parking"은 목록 밖으로 거절).
 - 시각이 아닌 조건에 value도 unlimited도 remove도 없으면 받지 않는다(빈 값으로 원장을 덮어쓰지 않게).
@@ -34,7 +34,7 @@ UNSPECIFIED = "unspecified"  # 선택 칸의 정해진 값 목록에서 "말하�
 CERTAINTIES = ("clear", "likely", "unsure")
 # LLM이 쓸 수 있는 조건 키(지시문 llm_prompt.SYSTEM_PROMPT의 설명과 같은 목록). 밖이면 llm_invalid_slots.
 CONDITION_KEYS = ("return_by", "arrive_by", "max_distance", "parking", "place_type", "companions", "crowd",
-                  "weather", "walking", "hours", "destination", "other")
+                  "weather", "walking", "hours", "mood", "saved_places", "destination", "other")
 
 # (모델 이름, 칸 이름) → 변환 방식
 #   text     : 문자열("" = 말하지 않음)
@@ -66,6 +66,7 @@ FIELD_KINDS: Dict[Tuple[str, str], str] = {
     ("SetMarginSlots", "amount"): "digits",
     ("SetMarginSlots", "key"): "enum",
     ("SelectCandidateSlots", "ranks"): "ints",
+    ("SelectCandidateSlots", "names"): "texts",
     ("DecisionSlots", "proposal_id"): "server",
     ("RevertSlots", "which"): "enum",
     ("MoreDetailsSlots", "what"): "enum",
@@ -81,6 +82,11 @@ FIELD_KINDS: Dict[Tuple[str, str], str] = {
     ("SetModeSlots", "mode"): "enum",
     ("AskStatusSlots", "what"): "enum",
     ("AnswerSlots", "value"): "text",
+    ("UiActionSlots", "action"): "enum",
+    ("UiActionSlots", "text"): "text",
+    ("EditPlanSlots", "op"): "enum",
+    ("EditPlanSlots", "place"): "text",
+    ("EditPlanSlots", "rank"): "digits",
 }
 
 # 칸 설명(LLM이 읽는다). 짧게, 값을 계산하지 말고 말한 대로 옮기라는 것만.
@@ -89,7 +95,10 @@ _DESCRIPTIONS = {
     "value": "말한 표현 그대로. 시각은 \"세 시 반\", \"오후 세 시\"처럼 말한 대로 쓰고 15:00처럼 계산하지 않는다. 없으면 \"\"",
     "replaces": "정정에서 버린 말(\"전시 말고 공원\"의 \"전시\"). 없으면 \"\"",
     "amount": "사용자가 말한 여유 분을 아라비아 숫자로(\"20\"). 말하지 않았으면 \"\"",
-    "ranks": "사용자가 말한 후보 번호(1부터)",
+    "ranks": "사용자가 말한 후보 번호(1부터). 이름으로 골랐으면 []",
+    "names": "사용자가 말한 장소 이름(번호로 골랐으면 [])",
+    "rank": "사용자가 말한 번호를 아라비아 숫자로(\"2\"). 말하지 않았으면 \"\"",
+    "text": "search_places의 검색어(말한 그대로). 없으면 \"\"",
     "value@answer": "보기가 있는 질문이면 고른 보기의 순번(choices의 value, \"1\"·\"2\") 하나. 보기가 없으면 말한 답",
 }
 

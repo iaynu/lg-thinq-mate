@@ -17,6 +17,8 @@ _TEMPLATES: Dict[str, str] = {
     "ack.end_trip": "여행을 마칠게요.",
     "ack.mode_daily": "일상 모드로 바꿀게요.",
     "ack.mode_care": "케어 모드로 바꿀게요.",
+    "ack.mode_content": "콘텐츠 모드로 바꿀게요.",  # 1.5. 문장은 서버 ⑤에서 다듬는다
+    "ack.mode_thinq": "씽큐 모드로 바꿀게요.",
     # 모드 확인 질문·종료 안전장치(서버 ②-B). 안내 문장에 종료 문구를 넣지 않는다. app/core.py ANNOUNCE_TEXT와 같은 문장.
     "ask.mode_switch": "진행 중인 여행은 그대로 둘까요?",
     "ack.trip_kept": "여행은 그대로 둘게요.",
@@ -27,6 +29,10 @@ _TEMPLATES: Dict[str, str] = {
     "ack.mode_daily.kept": "일상 모드로 바꿀게요. 여행은 그대로 둘게요.",
     "ack.mode_care.ask": "케어 모드로 바꿀게요. 진행 중인 여행은 그대로 둘까요?",
     "ack.mode_care.kept": "케어 모드로 바꿀게요. 여행은 그대로 둘게요.",
+    "ack.mode_content.ask": "콘텐츠 모드로 바꿀게요. 진행 중인 여행은 그대로 둘까요?",
+    "ack.mode_content.kept": "콘텐츠 모드로 바꿀게요. 여행은 그대로 둘게요.",
+    "ack.mode_thinq.ask": "씽큐 모드로 바꿀게요. 진행 중인 여행은 그대로 둘까요?",
+    "ack.mode_thinq.kept": "씽큐 모드로 바꿀게요. 여행은 그대로 둘게요.",
     "ask.end_again": "끝낼지 한 번 더 여쭤볼게요. 진행 중인 여행은 그대로 둘까요?",
     "clarify.question_gone": "그 질문은 이미 지나갔어요.",
     "error.travel_only": "그건 여행 모드에서 할 수 있어요. '여행 모드'라고 말해 주세요.",
