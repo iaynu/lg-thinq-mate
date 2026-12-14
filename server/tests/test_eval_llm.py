@@ -278,3 +278,48 @@ def test_eval_scripts_do_not_import_anthropic_at_import_time():
     """이 venv에는 SDK가 없다. 스크립트 파일은 SDK를 직접 가져오지 않는다(켤 때 nlu.llm.start가 가져온다)."""
     for module in (E, F):
         assert "import anthropic" not in Path(module.__file__).read_text(encoding="utf-8")
+
+
+# --- 새 스키마(③″): 버린 칸·거절 표 ----------------------------------------------------------------------
+
+
+def test_dropped_names_are_read_from_understood_and_logged_without_values():
+    from nlu.llm_types import LlmIntent, Understood
+    result = Understood(intent=LlmIntent(type=s.IntentType.RECOMMEND, slots={}, certainty="clear"),
+                        llm={"dropped_fields": 2, "latency_ms": 100}, dropped=("place", "text"))
+    g = E.to_got(result)
+    assert g.dropped == ("place", "text")
+    record = E.record_of(item("recommend"), "llm", 1, g, E.grade(item("recommend"), g))
+    assert record["dropped"] == ["place", "text"] and record["dropped_fields"] == 2
+
+
+def test_summary_has_dropped_by_intent_rejects_and_output_token_median():
+    rows = [rec("U-1", 1, dropped=["place"], dropped_fields=1), rec("U-1", 2, dropped=["place", "text"], dropped_fields=2),
+            rec("U-2", 1, expected_intent="set_margin", failure="llm_missing_required", intent_ok=False),
+            rec("U-2", 2, expected_intent="set_margin", failure="llm_invalid_json", intent_ok=False),
+            rec("U-2", 3, expected_intent="set_margin")]
+    sm = E.summarize(rows, "real")
+    assert sm["dropped_by_intent"] == {"recommend": {"place": 2, "text": 1}}
+    assert sm["dropped_total"] == 3
+    assert sm["rejects_by_intent"] == {"set_margin": {"llm_invalid_json": 1, "llm_missing_required": 1}}
+    assert sm["calls_by_intent"]["set_margin"] == 3
+    assert sm["output_tokens_median"] == 60
+    text = E.markdown([sm], {"model": "m", "thinking": "disabled", "runs": 1, "scope": "x", "when": "now", "fake": True})
+    assert "의도 × 버린 칸" in text and "place×2" in text and "2/3 (66.7%)" in text
+
+
+def test_fake_stray_run_fills_the_dropped_table_without_values(tmp_path, capsys):
+    run_main(tmp_path, "--runs", "1", "--limit", "30", "--fake-stray", "3")
+    records = [json.loads(l) for p in tmp_path.glob("*.jsonl") for l in p.read_text(encoding="utf-8").splitlines()]
+    named = [r for r in records if r.get("dropped")]
+    assert named and all(n and n != "x" for r in named for n in r["dropped"])
+    summary = next(tmp_path.glob("summary-*.md")).read_text(encoding="utf-8")
+    assert "### 의도 × 버린 칸" in summary and "### 의도별 거절" in summary
+    assert "| (없음) | |" not in summary.split("### 의도 × 버린 칸")[1].split("###")[0]
+
+
+def test_first_call_check_shows_schema_field_count_from_the_server_schema(capsys):
+    assert F.schema_field_count(F.LS.llm_schema()) == 35
+    assert F.main(["--fake", "--cache-wait", "0"]) == 0
+    out = capsys.readouterr().out
+    assert "스키마 칸 수 / 예산" in out and "35 / 45" in out and "출력 토큰 중앙값" in out

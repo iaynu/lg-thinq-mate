@@ -49,6 +49,8 @@ python -m scripts.eval_llm --thinking default                  # thinking을 끈
 python -m scripts.eval_llm --holdout
 ```
 
+> 연습: `--fake-stray 3`은 3번째마다 남의 칸에 값을 넣어 "버린 칸" 표가 채워지는지 보는 옵션이다(가짜 모드 전용).
+
 ## 옵션
 
 | 옵션 | 뜻 |
@@ -75,7 +77,8 @@ python -m scripts.eval_llm --holdout
 기본 폴더는 **저장소 밖** 임시 폴더(`travel-mate-llm-eval`)다. `--out`으로 저장소 안을 고르더라도 `.gitignore`가 올리지 않는다.
 
 - `results-<시각>.jsonl`: 호출마다 한 줄. 항목 ID, 방식, 회차, 기대·받은 의도, 의도·슬롯 일치, certainty, 실패 이유, 지연, 토큰, 추정 비용. **발화 원문과 슬롯 값은 넣지 않는다(ID만).**
-- `summary-<시각>.md`: 요약 표. 의도 정확도, 슬롯 완전 일치(구조 칸), 위험 오인식 수, 주입 실행 수, 형식·슬롯 실패율, 지연 중앙값·p95(첫 호출 제외, 캐시 적중 여부별로 따로), 시간 초과율, 호출당 비용, 의도별·certainty별 정확도, 틀린 항목(ID와 기대/실제 의도만). 합격 기준과 대조해 통과·미달을 표시한다. 저장소에는 이 요약만 올린다.
+- 호출마다 `dropped`(합친 갈래에서 버린 LLM 칸 이름 목록)와 `dropped_fields`(수)도 남는다. **이름만 있고 값은 없다.**
+- `summary-<시각>.md`: 요약 표. 의도 정확도, 슬롯 완전 일치(구조 칸), 위험 오인식 수, 주입 실행 수, 형식·슬롯 실패율, 지연 중앙값·p95(첫 호출 제외, 캐시 적중 여부별로 따로), 시간 초과율, 호출당 비용, 의도별·certainty별 정확도, **의도 × 버린 칸** 표(어느 의도가 어느 칸에 값을 잘못 넣었나, recommend의 place 버리기 판단용), **의도별 거절** 표(`llm_missing_required`·`llm_invalid_slots`·`llm_invalid_json` 수와 비율, "unspecified" 필수 칸 거절 확인용), 출력 토큰 중앙값, 틀린 항목(ID와 기대/실제 의도만). 합격 기준과 대조해 통과·미달을 표시한다. 저장소에는 이 요약만 올린다.
 
 ### 채점 기준
 

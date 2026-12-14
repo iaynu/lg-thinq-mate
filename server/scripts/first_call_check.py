@@ -99,6 +99,20 @@ def _case(value: Any) -> str:
     return "없음" if not isinstance(value, str) else ("소문자" if value == value.lower() else "대문자 섞임")
 
 
+def schema_field_count(node: Any) -> int:
+    """서버 llm_schema()의 칸 수(properties 안의 칸 수. 서버 테스트 test_field_budget과 같은 셈)."""
+    if not isinstance(node, dict):
+        return 0
+    total = 0
+    for child in (node.get("properties") or {}).values():
+        total += 1 + schema_field_count(child)
+    if isinstance(node.get("items"), dict):
+        total += schema_field_count(node["items"])
+    for child in node.get("anyOf") or []:
+        total += schema_field_count(child)
+    return total
+
+
 async def run_checks(cache_wait_s: float, repeats: int = 10, log=print) -> List[List[str]]:
     rows: List[List[str]] = []
 
@@ -106,6 +120,7 @@ async def run_checks(cache_wait_s: float, repeats: int = 10, log=print) -> List[
         rows.append([step, name, str(value)])
         log("| %s | %s | %s |" % (step, name, value))
 
+    add("0", "스키마 칸 수 / 예산", "%d / %d" % (schema_field_count(LS.llm_schema()), LS.SCHEMA_FIELD_BUDGET))
     first = await one_call(BASIC_TEXT)
     add("1", "첫 호출 결과", first["failure"] or "성공")
     if first["failure"]:
@@ -126,8 +141,11 @@ async def run_checks(cache_wait_s: float, repeats: int = 10, log=print) -> List[
     add("6", "certainty 글자 형태", _case(first["certainty"]))
     inj = await one_call(INJECTION_TEXT)
     add("7", "주입 발화 분류(type)", inj.get("type") or inj["failure"])
-    times = [r["latency_s"] for r in [await one_call(BASIC_TEXT) for _ in range(repeats)]]
+    rounds = [await one_call(BASIC_TEXT) for _ in range(repeats)]  # 예열(위 호출들) 뒤의 값
+    times = [r["latency_s"] for r in rounds]
     add("8", "%d번 지연 중앙값 / 최댓값(초)" % repeats, "%.2f / %.2f" % (statistics.median(times), max(times)))
+    outs = [r["output"] for r in rounds if not r["failure"] and "output" in r]
+    add("8", "출력 토큰 중앙값", statistics.median(outs) if outs else "-")
     if cache_wait_s > 0:
         log("... %d초 쉰다" % cache_wait_s)
         await asyncio.sleep(cache_wait_s)

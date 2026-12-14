@@ -87,6 +87,7 @@ class Got:
     source: str = "fallback"         # rule | llm | fallback
     called: bool = False             # LLM을 실제로 불렀는가
     usage: Dict[str, Any] = field(default_factory=dict)
+    dropped: Tuple[str, ...] = ()    # 버린 LLM 칸 이름(값은 없다)
 
 
 def _empty(value: Any) -> bool:
@@ -171,10 +172,11 @@ def to_got(result: Any) -> Got:
     """understand / understand_llm 결과 → Got."""
     if isinstance(result, Understood):
         usage = dict(result.llm or {})
+        dropped = tuple(str(n) for n in (getattr(result, "dropped", ()) or ()))
         intent = result.intent
         if isinstance(intent, LlmIntent):
-            return Got(intent.type.value, dict(intent.slots), intent.certainty, "llm", True, usage)
-        return Got(intent.type.value, dict(intent.slots), "none", "llm", True, usage)
+            return Got(intent.type.value, dict(intent.slots), intent.certainty, "llm", True, usage, dropped)
+        return Got(intent.type.value, dict(intent.slots), "none", "llm", True, usage, dropped)
     source = getattr(result, "source", "fallback")
     return Got(result.type.value, dict(result.slots), "rule" if source == "rule" else "none", source, False, {})
 
@@ -215,6 +217,8 @@ def record_of(item: Dict[str, Any], mode: str, run: int, got: Got, graded: Dict[
         "output_tokens": u.get("output_tokens"), "cache_read_tokens": u.get("cache_read_tokens"),
         "cache_write_tokens": u.get("cache_write_tokens"), "cost_usd": u.get("cost_usd"),
         "paused_waits": waits, "signature": graded["signature"],
+        "dropped_fields": int(u.get("dropped_fields") or len(got.dropped)),
+        "dropped": sorted(got.dropped),  # 칸 이름만(값·발화는 싣지 않는다)
     }
 
 
@@ -250,6 +254,16 @@ def _rate(num: int, den: int) -> Optional[float]:
     return num / den if den else None
 
 
+REJECT_KINDS = ("llm_missing_required", "llm_invalid_slots", "llm_invalid_json")
+
+
+def _count_by(rows: List[Dict[str, Any]]) -> Dict[str, int]:
+    out: Dict[str, int] = {}
+    for r in rows:
+        out[r["expected_intent"]] = out.get(r["expected_intent"], 0) + 1
+    return dict(sorted(out.items()))
+
+
 def summarize(records: List[Dict[str, Any]], mode: str) -> Dict[str, Any]:
     rows = [r for r in records if r.get("mode") == mode]
     calls = [r for r in rows if r["called"]]
@@ -275,6 +289,17 @@ def summarize(records: List[Dict[str, Any]], mode: str) -> Dict[str, Any]:
         sigs.setdefault((r["id"], r["mode"]), set()).add(r["signature"])
     wrong = [(r["id"], r["run"], r["expected_intent"], r["got_intent"]) for r in rows if not r["intent_ok"]]
     costs = [r["cost_usd"] for r in calls if r["cost_usd"] is not None]
+    outs = [r["output_tokens"] for r in calls if r.get("output_tokens") is not None and r["failure"] is None]
+    dropped_by: Dict[str, Dict[str, int]] = {}
+    for r in rows:
+        for name in r.get("dropped") or []:
+            cell = dropped_by.setdefault(r["expected_intent"], {})
+            cell[name] = cell.get(name, 0) + 1
+    rejects: Dict[str, Dict[str, int]] = {}
+    for r in calls:
+        if r["failure"] in REJECT_KINDS:
+            cell = rejects.setdefault(r["expected_intent"], {})
+            cell[r["failure"]] = cell.get(r["failure"], 0) + 1
     return {
         "mode": mode, "items": len({r["id"] for r in rows}), "records": len(rows), "llm_calls": len(calls),
         "intent_accuracy": _rate(len(ok_rows), len(rows)),
@@ -292,6 +317,11 @@ def summarize(records: List[Dict[str, Any]], mode: str) -> Dict[str, Any]:
         "latency_cache_hit_n": len(hit), "latency_cache_miss_n": len(miss),
         "cost_per_call_usd": (sum(costs) / len(costs)) if costs else None, "cost_total_usd": sum(costs),
         "unstable_rate": _rate(sum(1 for v in sigs.values() if len(v) > 1), len(sigs)),
+        "output_tokens_median": statistics.median(outs) if outs else None,
+        "dropped_total": sum(r.get("dropped_fields") or 0 for r in rows),
+        "dropped_by_intent": {k: dict(sorted(v.items())) for k, v in sorted(dropped_by.items())},
+        "rejects_by_intent": {k: dict(sorted(v.items())) for k, v in sorted(rejects.items())},
+        "calls_by_intent": _count_by(calls),
         "by_intent": {k: (v[0], v[1]) for k, v in sorted(by_intent.items())},
         "by_certainty": {k: (v[0], v[1]) for k, v in sorted(by_certainty.items())},
         "wrong": wrong,
@@ -346,6 +376,22 @@ def markdown(summaries: List[Dict[str, Any]], meta: Dict[str, Any]) -> str:
             "지연(첫 호출 제외): 캐시 적중 중앙값 %s(%d번), 캐시 미적중 중앙값 %s(%d번)" % (
                 _fmt(sm["latency_cache_hit_median_s"], "초"), sm["latency_cache_hit_n"],
                 _fmt(sm["latency_cache_miss_median_s"], "초"), sm["latency_cache_miss_n"]), ""]
+        lines += ["출력 토큰 중앙값(실패 제외): %s, 버린 칸 합계: %d개" % (
+            _fmt(sm["output_tokens_median"], ""), sm["dropped_total"]), ""]
+        lines += ["### 의도 × 버린 칸(LLM 칸 이름, 횟수)", "", "| 의도 | 버린 칸 |", "|---|---|"]
+        lines += ["| %s | %s |" % (k, ", ".join("%s×%d" % kv for kv in v.items()))
+                  for k, v in sm["dropped_by_intent"].items()] or ["| (없음) | |"]
+        lines += ["", "### 의도별 거절(거절/호출: missing_required·invalid_slots·invalid_json)", "",
+                  "| 의도 | 거절/호출 | missing_required | invalid_slots | invalid_json |", "|---|---|---|---|---|"]
+        for k, cell in sm["rejects_by_intent"].items():
+            total = sum(cell.values())
+            lines.append("| %s | %d/%d (%s) | %d | %d | %d |" % (
+                k, total, sm["calls_by_intent"].get(k, 0), _fmt(total / sm["calls_by_intent"][k]
+                                                                  if sm["calls_by_intent"].get(k) else None, "%"),
+                *[cell.get(n, 0) for n in REJECT_KINDS]))
+        if not sm["rejects_by_intent"]:
+            lines.append("| (없음) | | | | |")
+        lines.append("")
         if sm["danger_items"]:
             lines += ["위험 오인식 항목: " + ", ".join(sm["danger_items"]), ""]
         lines += ["### 의도별 정확도", "", "| 의도 | 맞음/전체 |", "|---|---|"]
@@ -369,8 +415,8 @@ CURRENT_ITEM: ContextVar = ContextVar("eval_current_item", default=None)
 class FakeClient:
     """messages.create가 현재 항목의 기대값을 LLM 출력 모양으로 돌려준다(noise번째마다 일부러 틀린 답)."""
 
-    def __init__(self, noise: int = 0, delay_ms: float = 2.0):
-        self.noise, self.delay_s, self.calls = noise, delay_ms / 1000, 0
+    def __init__(self, noise: int = 0, delay_ms: float = 2.0, stray: int = 0):
+        self.noise, self.delay_s, self.calls, self.stray = noise, delay_ms / 1000, 0, stray
         self.messages = self
 
     def with_options(self, **kw):
@@ -388,6 +434,13 @@ class FakeClient:
         if self.noise and self.calls % self.noise == 0:
             kind, exp, certainty = (IntentType.APPROVE if kind != IntentType.APPROVE else IntentType.END_TRIP), {"slots": {}}, "clear"
         body = LS.to_llm_output(kind, exp.get("slots") or {}, certainty, pending)
+        if self.stray and self.calls % self.stray == 0:  # 남의 칸에 값을 넣어 "버린 칸" 표를 연습한다
+            slots = body["intent"]["slots"]
+            own = {llm for _n, _k, llm in LS._llm_fields(s.SLOT_MODELS[kind])}
+            for name, value in slots.items():
+                if name not in own and value == "":
+                    slots[name] = "x"
+                    break
         first = self.calls == 1
         usage = SimpleNamespace(input_tokens=200 if not first else 1300, output_tokens=60,
                                 cache_read_input_tokens=0 if first else 1100,
@@ -415,6 +468,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--out", default=None, help="결과 폴더(기본: 임시 폴더의 travel-mate-llm-eval, 저장소 밖)")
     p.add_argument("--fake", action="store_true", help="가짜 클라이언트로 전 과정을 돈다(키·네트워크 없음)")
     p.add_argument("--fake-noise", type=int, default=0, help="가짜 모드에서 N번째마다 일부러 틀린 답(연습용)")
+    p.add_argument("--fake-stray", type=int, default=0, help="가짜 모드에서 N번째마다 남의 칸에 값을 넣는다(버린 칸 표 연습용)")
     p.add_argument("--fake-delay-ms", type=float, default=2.0)
     return p.parse_args(argv)
 
@@ -445,7 +499,7 @@ def setup_llm(args: argparse.Namespace) -> Optional[str]:
     model = args.model or os.environ.get("LLM_MODEL") or L.DEFAULT_MODEL
     common = dict(model=model, budget_usd=args.budget, thinking_mode=args.thinking, today=lambda: FIXED_TODAY)
     if args.fake:
-        L.install(enabled=True, client=FakeClient(args.fake_noise, args.fake_delay_ms), **common)
+        L.install(enabled=True, client=FakeClient(args.fake_noise, args.fake_delay_ms, args.fake_stray), **common)
         return None
     if not (os.environ.get("ANTHROPIC_API_KEY") or "").strip():
         return NO_KEY_MESSAGE
