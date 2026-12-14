@@ -2887,5 +2887,439 @@
       "trip_active": true,
       "open_proposal_count": 0
     }
+  },
+  {
+    "id": "U-147",
+    "text": "상관없어",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "arrive_by",
+            "unlimited": true
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "도착 시각 질문에 '상관없음'으로 답함: 시각 값 없이 unlimited",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "condition_value",
+        "options": [],
+        "condition_key": "arrive_by"
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-148",
+    "text": "아무 때나 괜찮아",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "arrive_by",
+            "unlimited": true
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "도착 시각 질문에 '상관없음'으로 답함: 시각 값 없이 unlimited",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "condition_value",
+        "options": [],
+        "condition_key": "arrive_by"
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-149",
+    "text": "시간 제한 없어",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "arrive_by",
+            "unlimited": true
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "도착 시각 질문에 '상관없음'으로 답함: 시각 값 없이 unlimited",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "condition_value",
+        "options": [],
+        "condition_key": "arrive_by"
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-150",
+    "text": "따로 없어",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "arrive_by",
+            "unlimited": true
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "도착 시각 질문에 '상관없음'으로 답함: 시각 값 없이 unlimited",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "condition_value",
+        "options": [],
+        "condition_key": "arrive_by"
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-151",
+    "text": "시간은 괜찮아",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "return_by",
+            "unlimited": true
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "귀가 시각 질문에 '상관없음'으로 답함: 시각 값 없이 unlimited",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "condition_value",
+        "options": [],
+        "condition_key": "return_by"
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-152",
+    "text": "언제든 돼",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "return_by",
+            "unlimited": true
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "귀가 시각 질문에 '상관없음'으로 답함: 시각 값 없이 unlimited",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "condition_value",
+        "options": [],
+        "condition_key": "return_by"
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-153",
+    "text": "시간은 안 정했어",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "return_by",
+            "unlimited": true
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "귀가 시각 질문에 '상관없음'으로 답함: 시각 값 없이 unlimited",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "condition_value",
+        "options": [],
+        "condition_key": "return_by"
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-154",
+    "text": "정해진 시간 없어",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "return_by",
+            "unlimited": true
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "귀가 시각 질문에 '상관없음'으로 답함: 시각 값 없이 unlimited",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "condition_value",
+        "options": [],
+        "condition_key": "return_by"
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-155",
+    "text": "양평 갈 건데 시간은 상관없어",
+    "expected": {
+      "type": "set_destination",
+      "slots": {
+        "place": "양평",
+        "conditions": [
+          {
+            "key": "arrive_by",
+            "unlimited": true
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "목적지 + 도착 시각 무관(LLM 몫)",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-156",
+    "text": "강남역 가는 길에 들를게, 도착 시간은 괜찮아",
+    "expected": {
+      "type": "set_destination",
+      "slots": {
+        "place": "강남역",
+        "area": "on_route",
+        "conditions": [
+          {
+            "key": "arrive_by",
+            "unlimited": true
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "경유 + 도착 시각 무관(LLM 몫)",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-157",
+    "text": "속초로 갈 거야, 몇 시까지 와야 하는 건 없어",
+    "expected": {
+      "type": "set_destination",
+      "slots": {
+        "place": "속초",
+        "conditions": [
+          {
+            "key": "arrive_by",
+            "unlimited": true
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "목적지 + 도착 시각 제한 없음(LLM 몫)",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-158",
+    "text": "남양주 가고 싶어 시간은 자유야",
+    "expected": {
+      "type": "set_destination",
+      "slots": {
+        "place": "남양주",
+        "conditions": [
+          {
+            "key": "arrive_by",
+            "unlimited": true
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "목적지 + 시간 자유(LLM 몫)",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-159",
+    "text": "정해진 데 없어",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "destination",
+            "unlimited": true
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "목적지 질문에 '없음'으로 답함. 라벨 임시안: set_condition destination unlimited(라벨 결정 필요)",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "destination",
+        "options": [],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-160",
+    "text": "딱히 목적지는 없어",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "destination",
+            "unlimited": true
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "목적지 질문에 '없음'으로 답함. 라벨 임시안: set_condition destination unlimited(라벨 결정 필요)",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "destination",
+        "options": [],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-161",
+    "text": "그냥 돌아다닐래",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "destination",
+            "unlimited": true
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "목적지 질문에 '없음'으로 답함. 라벨 임시안: set_condition destination unlimited(라벨 결정 필요)",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "destination",
+        "options": [],
+        "condition_key": null
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-162",
+    "text": "상관없어 근데 세 시면 좋긴 해",
+    "expected": {
+      "type": "unknown",
+      "slots": {},
+      "needs_clarification": true
+    },
+    "note": "경계: '상관없음'과 시각 선호가 섞임 → 되묻기",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "condition_value",
+        "options": [],
+        "condition_key": "arrive_by"
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
+  },
+  {
+    "id": "U-163",
+    "text": "시간은 상관없는데 여섯 시쯤이면 좋겠어",
+    "expected": {
+      "type": "unknown",
+      "slots": {},
+      "needs_clarification": true
+    },
+    "note": "경계: '상관없음'과 시각 선호가 섞임 → 되묻기",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "condition_value",
+        "options": [],
+        "condition_key": "arrive_by"
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    }
   }
 ]
