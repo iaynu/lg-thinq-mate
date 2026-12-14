@@ -164,15 +164,12 @@ def test_reject_and_hold_need_no_observed():
     assert status(core, a) == "rejected" and status(core, b) == "open"
 
 
-def test_untargeted_approval_question_is_dropped_so_no_needs_the_seen_proposal():
-    """대상 없는 승인 질문은 버린다(3-A). 남는 질문이 없으므로 "아니"는 열린 1개를 보고 있을 때만 거절이다."""
+def test_untargeted_approval_question_is_dropped_so_no_is_not_reject():
+    """대상 없는 승인 질문은 버린다(3-A). 그 뒤의 "아니"는 거절이 아니라 되묻기다(열린 1개를 보고 있어도)."""
     core, trip, [p] = world()
     ask(core, None)
-    assert say(core, text="아니").reply.template_id == CLARIFY_NO_QUESTION
+    assert say(core, text="아니", observed=seen(p)).reply.template_id == CLARIFY_NO_QUESTION
     assert status(core, p) == "open"
-    ask(core, None)
-    assert say(core, text="아니", observed=seen(p)).reply.template_id == "ack.rejected"
-    assert status(core, p) == "rejected"
 
 
 def test_question_a_screen_b_two_open_yes_reconfirms_a():

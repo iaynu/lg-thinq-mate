@@ -76,7 +76,8 @@ main `023ec82`(계약 1.5.1)에 `feat/doosh2311/mvp-merge` `f6f5cb9`를 합쳤�
 | 곳 | 해결 |
 |---|---|
 | `nlu/templates.py` | main의 "이미 지난 시각이라 다음에 오는 그 시각으로 볼게요." 문구에, 개발 C가 더한 템플릿(`rec.top`·`rec.violated`·`rec.unknown`·`dest.set`)의 `.past` 갈래를 함께 둔다. |
-| `nlu/llm.py` | LLM 구현이 두 개다: main은 Anthropic, 개발 C는 OpenAI(`openai_client.py`·`grounding.py`). 둘 다 한 파일에 두었다(**임시, 결정 필요**). Anthropic이 켜져 있으면 그쪽을 쓰고, 아니면 개발 C 갈래(`understand_llm_openai`)를 쓴다. 개발 C 갈래는 `OPENAI_API_KEY`가 없으면 부르지 않고 되묻는다. |
+| `nlu/llm.py` | LLM 구현이 두 개다: main은 Anthropic, 개발 C는 OpenAI(`openai_client.py`·`grounding.py`). 둘 다 한 파일에 두었다(임시, 아래 4번). Anthropic이 켜져 있으면 그쪽을 쓴다. 개발 C 갈래(`understand_llm_openai`)는 Anthropic이 꺼져 있고 명시 스위치 `NLU_PROVIDER=openai`가 있을 때만 부른다. 기본은 부르지 않고 되묻는다. `OPENAI_API_KEY`는 STT 전용이라, 그 키만 있어서는 발화가 나가지 않는다. |
+| `app/approval.py`(Fable 검토 반영) | 질문 없는 "아니" 거절을 좁혔다(아래 5번). 판정은 `approval.seen_situation_no` 한 함수이고, `pipeline.route`의 닫힌 질문 갈래도 같은 함수를 부른다. |
 | `app/main.py` 시작 | 실제 엔진이면 지역 파일 검사를 먼저 하고, 그다음 LLM 시작·예열을 한다. 개발 C가 `revert`에 덧붙이던 `current`(잠금 밖에서 읽음)는 뺐다. core가 잠금 안에서 넣는다. |
 | `app/core.py` | `_check_times` 설명을 합쳤다. 순서 검사는 `ledger_order_violation(…, clock.trip_now(trip_id))`다. 되돌리기 read는 (대상, 원장, 지금 확정본, 상황 버전)을 돌려주고, event의 `current`와 변경안을 열 때의 `situation_version`을 둘 다 쓴다. |
 | `app/pipeline.py` | import를 합쳤다. 개발 C의 `_resolve_times`(시연 시각 `ctx.trip_now`)에 원장 `due_at`(`current_due`)을 넘긴다. `_order_broken`은 `ledger_order_violation`이다. |
@@ -116,3 +117,23 @@ main `023ec82`(계약 1.5.1)에 `feat/doosh2311/mvp-merge` `f6f5cb9`를 합쳤�
    - 자정 귀가 "00:00"은 그날 0시가 되어 violated로 나온다.
    - 원장 `due_at`을 읽도록 바꿔야 한다.
 3. `bridge.to_itinerary`가 `Stop.place`(PlaceSummary, `data_source` 필수)를 채우지 않는다. `_summary`를 그대로 쓰면 된다.
+4. **말 이해는 Claude API 하나로 간다(동의 요청).**
+   - OpenAI 갈래(`openai_client.py`, `nlu/llm.py`의 "OpenAI 갈래" 절)는 지운다.
+   - 개발 C의 검증층(`grounding.py`, `to_intent`의 검사: 발화에 나온 값만, 시각·분·번호 대조, 말하지 않은 범위 버림, 판정할 수 없는 조건이면 되묻기)은 가져와 Anthropic 출력에 씌운다.
+   - `OPENAI_API_KEY`는 음성 인식(STT) 전용으로 남는다.
+   - 그때까지는 `NLU_PROVIDER=openai`를 명시했을 때만 OpenAI 갈래를 쓴다.
+5. **질문 없는 "아니" 거절을 좁혔다.** 걸린 질문이 없을 때 화면에 보이는 변경안 1개에 대한 "아니"를 거절로 받는 것은 다음 둘을 모두 만족할 때만이다.
+   - 상황으로 열린 변경안(`trigger`가 rain·delay·hours·rest·nearby)이다.
+   - 규칙으로 읽은 말(확신도 0.9 이상)이다. LLM이 읽은 거절(최대 0.8)은 질문 없이 닫지 못한다.
+
+   사용자가 만든 초안과 되돌리기 변경안은 예전 규칙 그대로다(질문 없는 "아니"는 되묻기).
+
+   **질문:** 실수로 거절한 상황 변경안을 다시 받을 방법이 있는가? 같은 상황을 다시 주입하면 새 변경안이 열리는지, 화면에 "다시 보기"가 있는지 알려 달라.
+6. **근본 해법에 대한 의견 요청:** 상황 변경안이 열릴 때 서버가 승인 질문(`approve_proposal`)을 걸고 안내 문장("비가 와서 실내로 바꾸는 안이 있어요. 바꿀까요?")을 읽어 주면 어떤가. 그러면 "아니"가 늘 그 질문의 답이 되어 5번의 예외가 필요 없다. UI에도 같은 질문을 한다: 상황 변경안이 열릴 때 화면이 그 질문과 보기 버튼을 보여 줄 수 있는가.
+
+### 병합 뒤 할 일
+
+- 규칙 층 동작 검사 테스트를 만든다.
+  - 층마다 낼 수 있는 의도 표(고정 문구·짧은 답 조합·일상 모드·되돌리기·비 조건·짧은 추천·시각 규칙)를 둔다.
+  - 각 층에 부정 조각("안", "말고", "하지 마")을 끼워 넣은 말이 승인·거절·상태 변경 의도로 나오지 않는지 본다.
+- 검증층을 Anthropic 출력에 씌운다. 그 뒤 골든셋으로 전후를 비교하고 나서 `openai_client.py`, OpenAI 갈래, HTTP 테스트(`test_nlu_http.py`, OpenAI 갈래 테스트)를 지운다.

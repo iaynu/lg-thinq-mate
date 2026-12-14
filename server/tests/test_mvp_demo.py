@@ -138,6 +138,7 @@ def fake_llm(monkeypatch, answers):
             {"type": "output_text", "text": json.dumps(answer)}]}]}).encode("utf-8")
 
     monkeypatch.setenv(openai_client.KEY_ENV, "test-key-not-real")
+    monkeypatch.setenv("NLU_PROVIDER", "openai")  # OpenAI 갈래는 명시 스위치로만 켠다
     monkeypatch.setattr(openai_client, "_post", post)
     return asked
 

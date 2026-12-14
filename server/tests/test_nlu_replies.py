@@ -193,6 +193,7 @@ def test_bare_change_verbs_are_never_an_approval(monkeypatch, text, trigger):
         return json.dumps({"intent": "approve", "confidence": 1.0, "unsupported": [], "slots": slots})
 
     monkeypatch.setenv(openai_client.KEY_ENV, "test-key-not-real")
+    monkeypatch.setenv("NLU_PROVIDER", "openai")  # OpenAI 갈래는 명시 스위치로만 켠다
     monkeypatch.setattr(openai_client, "complete", approve)
     assert asks_again(run(text, open_ids=("pr-1",), trigger=trigger)) and calls == [1]
 

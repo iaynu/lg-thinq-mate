@@ -81,9 +81,9 @@ def test_yes_still_goes_through_the_confirm_question(http):
     assert demo.say("아니", proposal_id=proposal.id).template_id == "ack.rejected"
 
 
-def decision(type_, pending=None, proposals=("p1",), seen="p1", confidence=1.0):
-    opened = [s.ChangeProposal.model_construct(id=i, status="open") for i in proposals]
-    intent = s.Intent(type=type_, slots={}, confidence=confidence, source="llm")
+def decision(type_, pending=None, proposals=("p1",), seen="p1", confidence=1.0, trigger="rain"):
+    opened = [s.ChangeProposal.model_construct(id=i, status="open", trigger=trigger) for i in proposals]
+    intent = s.Intent(type=type_, slots={}, confidence=confidence, source="rule" if confidence >= 0.9 else "llm")
     return resolve_decision_target(intent, s.Observed(proposal_id=seen), opened, pending, False, 0.7)
 
 
@@ -92,6 +92,12 @@ def test_only_a_no_without_any_question_is_loosened():
     assert decision(s.IntentType.REJECT) == ("approve", "p1")
     assert decision(s.IntentType.REJECT, pending=other) == ("ignore", "no_approval_question")
     assert decision(s.IntentType.REJECT, confidence=0.5)[0] != "approve"
+    # 질문 없는 "아니"는 상황으로 열린 변경안에 대한 규칙 말(확신도 0.9 이상)만 거절이다(Fable 검토)
+    assert decision(s.IntentType.REJECT, confidence=0.8)[0] != "approve"  # LLM이 읽은 거절(최대 0.8)
+    for trigger in ("rain", "delay", "hours", "rest", "nearby"):
+        assert decision(s.IntentType.REJECT, trigger=trigger) == ("approve", "p1")
+    for trigger in ("user", "revert"):  # 사용자 초안·되돌리기는 예전 규칙(되묻기)
+        assert decision(s.IntentType.REJECT, trigger=trigger)[0] != "approve"
     for type_ in (s.IntentType.APPROVE, s.IntentType.HOLD):
         assert decision(type_) == ("ignore", "no_approval_question")
 

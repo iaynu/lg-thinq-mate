@@ -34,7 +34,9 @@ understand_llm(text, ctx)는 예외를 던지지 않는다. 켜져 있으면 늘
 공급자 두 갈래(개발 C 병합, 2026-12-14. 어느 쪽을 남길지는 미정 - contract-1.5.1-notes.md "개발 C 병합 결과"):
 - Anthropic(이 파일 위쪽, 계약 1.5 LLM PR): start()로 켜졌으면 이 갈래를 쓴다.
 - OpenAI(개발 C, 이 파일 아래쪽 "OpenAI 갈래" 절, nlu/openai_client.py·nlu/grounding.py): Anthropic이 꺼져 있고
-  OPENAI_API_KEY가 있으면 쓴다. 출력은 아래쪽 절 설명의 검증을 통과해야 한다.
+  명시 스위치 NLU_PROVIDER=openai가 있을 때만 쓴다(그때 OPENAI_API_KEY도 있어야 부른다). 스위치가 없으면
+  OPENAI_API_KEY가 있어도 발화를 보내지 않는다(그 키는 음성 인식 STT 전용이다). 출력은 아래쪽 절 설명의 검증을
+  통과해야 한다. 이 갈래는 지울 예정이다(검증층을 Anthropic 출력에 씌운 뒤, contract-1.5.1-notes.md).
 - 둘 다 없으면 예전과 같은 되묻기(fallback()·fallback_intent()는 같은 의도).
 """
 
@@ -430,11 +432,12 @@ async def understand_llm(text: str, ctx: UnderstandContext,
                          times: Optional[List["SpokenTime"]] = None) -> Union[Intent, Understood]:
     """꺼져 있으면(llm_disabled) 예전과 같은 되묻기 의도(Intent, source="fallback")를 그대로 돌려준다: LLM 없이 도는
     팀원·CI·규칙 테스트의 동작이 바뀌지 않는다. 켜져 있으면 늘 Understood(의도, 사용량).
-    꺼져 있고 OPENAI_API_KEY가 있으면 OpenAI 갈래(understand_llm_openai, Intent). times는 그 갈래만 쓴다."""
+    꺼져 있고 NLU_PROVIDER=openai면 OpenAI 갈래(understand_llm_openai, Intent). times는 그 갈래만 쓴다."""
     st = _state
     if not st.enabled or st.client is None:
-        # 개발 C의 OpenAI 갈래(아래 절). OPENAI_API_KEY가 없으면 부르지 않고 이유(not_called:no_key)만 남긴 뒤
-        # fallback_intent()와 같은 되묻기 의도를 돌려준다.
+        # 개발 C의 OpenAI 갈래(아래 절)는 NLU_PROVIDER=openai일 때만. 아니면 부르지 않고 되묻는다.
+        if not openai_selected():
+            return fallback_intent()
         return await understand_llm_openai(text, ctx, times)
     blocked = _blocked(st)
     if blocked is not None:
@@ -870,6 +873,14 @@ def to_intent(raw: str, text: str, ctx: UnderstandContext, times: List[SpokenTim
         if max(slots["ranks"]) > len(ctx.candidate_ids):
             return fallback("clarify.rank_out_of_range")
     return llm_types.to_intent(llm_types.LlmIntent(type=type_, slots=slots, certainty=out.certainty))
+
+
+PROVIDER_ENV = "NLU_PROVIDER"
+
+
+def openai_selected(env: Optional[Dict[str, str]] = None) -> bool:
+    """OpenAI 갈래를 쓰라는 명시 스위치(NLU_PROVIDER=openai)가 있는가. 부를 때마다 읽는다."""
+    return (os.environ if env is None else env).get(PROVIDER_ENV, "").strip().lower() == "openai"
 
 
 async def understand_llm_openai(text: str, ctx: UnderstandContext, times: Optional[List[SpokenTime]] = None) -> Intent:

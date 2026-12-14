@@ -12,6 +12,10 @@ Target = Tuple[str, str]
 """("approve", proposal_id) | ("clarify", 이유) | ("ignore", 이유)"""
 
 TARGET_SLOT = "proposal_id"  # TBD(M2): 발화가 대상을 지정할 때 슬롯 이름
+# 질문 없이 열리는 상황 변경안의 까닭(ProposalTrigger 중 user·revert를 뺀 것). 이 변경안만 질문 없는 "아니"로 닫는다.
+SITUATION_TRIGGERS = ("rain", "delay", "hours", "rest", "nearby")
+# 질문 없는 "아니"를 거절로 받는 확신도 하한. 규칙으로 읽은 말(1.0)만 넘는다(LLM 의도는 최대 0.8).
+SEEN_NO_MIN_CONFIDENCE = 0.9
 
 
 def resolve_approval_target(
@@ -53,6 +57,24 @@ def resolve_approval_target(
 DECISION_INTENTS = (IntentType.APPROVE, IntentType.REJECT, IntentType.HOLD)
 
 
+def seen_situation_no(intent: Intent, observed: Observed, open_proposals: Sequence[ChangeProposal]) -> Optional[str]:
+    """질문 없이 화면에 보이는 상황 변경안에 대한 "아니"면 그 변경안 ID, 아니면 None(개발 C 병합, Fable 검토).
+
+    모두 맞아야 한다: 거절 의도, 확신도 SEEN_NO_MIN_CONFIDENCE 이상(규칙으로 읽은 말. LLM 거절은 닫지 못한다),
+    열린 변경안이 정확히 1개이고 사용자가 그것을 보고 있음(observed.proposal_id), 그 변경안이 상황으로 열린 것
+    (SITUATION_TRIGGERS: 질문 없이 열린다), 발화가 다른 변경안을 지정하지 않음. 사용자가 만든 초안(user)과
+    되돌리기(revert)는 늘 승인 질문을 거치므로 예전 규칙 그대로다(질문 없는 "아니"는 되묻기).
+    걸린 질문이 있는지는 부르는 쪽이 본다(resolve_decision_target: 질문 없음, pipeline.route: 닫힌 질문 뒤)."""
+    if intent.type != IntentType.REJECT or intent.confidence < SEEN_NO_MIN_CONFIDENCE:
+        return None
+    opened = [p for p in open_proposals if p.status == "open"]
+    if len(opened) != 1 or opened[0].id != observed.proposal_id or opened[0].trigger not in SITUATION_TRIGGERS:
+        return None
+    if intent.slots.get(TARGET_SLOT) not in (None, observed.proposal_id):
+        return None
+    return observed.proposal_id
+
+
 def resolve_decision_target(
     intent: Intent,
     observed: Observed,
@@ -64,16 +86,16 @@ def resolve_decision_target(
     """승인·거절·보류의 대상 정하기. 승인은 resolve_approval_target 그대로다.
     거절·보류도 같은 대상 규칙(직전 질문·지정 또는 열린 변경안 1개)을 따르되, observed 확인과
     끼어들기 재확인은 승인에만 한다(되돌릴 수 있는 결정이라 재확인 없이 성립한다).
-    거절 하나만 앞선 질문이 없어도 받는다: 열린 변경안이 정확히 1개이고 사용자가 그것을 보고 있을 때다
-    (상황 주입의 변경안은 질문 없이 열린다). 다른 질문이 걸려 있으면 "아니"는 그 질문의 답이다."""
+    거절 하나만 앞선 질문이 없어도 받는다: 보고 있는 상황 변경안에 대한 규칙 "아니"일 때다(seen_situation_no).
+    다른 질문이 걸려 있으면 "아니"는 그 질문의 답이다."""
     if intent.type not in DECISION_INTENTS:
         return ("ignore", "not_decision")
     if intent.type == IntentType.APPROVE:
         return resolve_approval_target(intent, observed, open_proposals, pending_question, barge_in, min_confidence)
-    if intent.type == IntentType.REJECT and pending_question is None and intent.confidence >= min_confidence:
-        open_ids = [p.id for p in open_proposals if p.status == "open"]
-        if open_ids == [observed.proposal_id] and intent.slots.get(TARGET_SLOT) in (None, observed.proposal_id):
-            return ("approve", observed.proposal_id)
+    if pending_question is None and intent.confidence >= min_confidence:
+        seen = seen_situation_no(intent, observed, open_proposals)
+        if seen is not None:
+            return ("approve", seen)
     as_approve = intent.model_copy(update={"type": IntentType.APPROVE})
     return resolve_approval_target(as_approve, observed, open_proposals, pending_question, False, min_confidence,
                                    check_observed=False)

@@ -36,6 +36,7 @@ def safe_env(monkeypatch):
         raise AssertionError("실제 API를 부르려 했다")
 
     monkeypatch.setenv(openai_client.KEY_ENV, KEY)
+    monkeypatch.setenv("NLU_PROVIDER", "openai")  # OpenAI 갈래는 명시 스위치로만 켠다
     monkeypatch.delenv(openai_client.MODEL_ENV, raising=False)
     monkeypatch.setattr(openai_client, "_post", no_network)
     monkeypatch.setattr(clock, "now", lambda: datetime(2026, 12, 13, 13, 0, tzinfo=KST))

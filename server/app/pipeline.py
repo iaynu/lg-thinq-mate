@@ -32,7 +32,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 import stubs
 from nlu.llm_types import M2_LIMIT_S, LlmIntent, Understood, cap_llm_confidence, llm_metrics, to_intent
 from app import clock
-from app.approval import DECISION_INTENTS, resolve_decision_target
+from app.approval import DECISION_INTENTS, resolve_decision_target, seen_situation_no
 from app.core import (  # noqa: F401 (effective_change: 테스트가 여기서 가져온다)
     Core, Projection, TurnContext, TurnOps, _call, call_engine, call_llm, effective_change, env_seconds,
     new_proposal_id, pick_destination,
@@ -260,8 +260,9 @@ def question_blocked(planned: Any, ctx: TurnContext) -> bool:
 
 def route(intent: Intent, ctx: TurnContext) -> Plan:
     """순수 함수. 상태를 읽거나 바꾸지 않는다(바꾸는 일은 Plan.apply가 commit_turn 안에서 한다)."""
-    # 다만 지금 열린 1개를 보고 하는 "아니"는 닫힌 질문의 답이 아니라 그 안의 거절이다
-    seen_no = intent.type == IntentType.REJECT and [p.id for p in ctx.open_proposals] == [ctx.observed.proposal_id]
+    # 다만 지금 열린 상황 변경안 1개를 보고 하는 규칙 "아니"는 닫힌 질문의 답이 아니라 그 안의 거절이다
+    # (판정은 approval.seen_situation_no 한 곳)
+    seen_no = seen_situation_no(intent, ctx.observed, ctx.open_proposals) is not None
     if ctx.dropped_question == "proposal_closed" and _answers_question(intent) and not seen_no:
         # 질문의 변경안이 그사이 닫혔다: "모르겠어요"가 아니라 닫힌 까닭에 맞게 말한다(질문은 지운다).
         # 조건 변경으로 닫혔으면(까닭은 turn_context가 버전으로 판정) "조건이 바뀌어 그 안은 닫았어요",
