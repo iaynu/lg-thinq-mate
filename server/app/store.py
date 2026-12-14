@@ -27,10 +27,13 @@ class TripRecord:
     itineraries: Dict[int, Itinerary] = field(default_factory=dict)  # 확정 버전 → 확정 일정
     # 후보 목록을 계산한 조건 원장 버전. 지금 원장 버전과 다르면 그 목록으로 번호 선택·코스 초안을 받지 않는다.
     candidates_condition_version: Optional[int] = None
+    # mode_switch 질문에 "유지"로 답한 여행이면 True. 그 여행은 여행 모드를 다시 나가도 묻지 않고 "여행은 그대로
+    # 둘게요" 한 줄만 말한다. 무응답·다른 말로 질문이 버려진 여행은 False로 남아 다음에 나갈 때 한 번 더 묻는다.
+    kept_on_leave: bool = False
 
     def copy(self) -> "TripRecord":
         return TripRecord(self.trip, self.ledger, list(self.candidates), dict(self.itineraries),
-                          self.candidates_condition_version)
+                          self.candidates_condition_version, self.kept_on_leave)
 
 
 @dataclass
@@ -41,6 +44,7 @@ class TurnRecord:
     # 생성 요청에서 받은 값. 대화 파이프라인이 턴을 처리할 때 읽는다(승인 대상 정하기·지표).
     observed: Observed = field(default_factory=Observed)
     barge_in: bool = False
+    choice: Optional[str] = None  # 보기 버튼으로 고른 값(TurnCreate.choice). 있으면 M2를 거치지 않고 answer로 처리한다
     t_utterance_end: Optional[datetime] = None
     accepted_at: Optional[float] = None  # 접수한 순간의 단조 시계 값(clock.monotonic). 대기 구간 길이 측정용
     reply: Optional[TurnReply] = None    # 반영한 응답(밖으로 나간 그대로). 대기 질문은 세션 상태(SessionRecord.question)에 있다

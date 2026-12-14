@@ -33,11 +33,15 @@ import stubs
 from app import clock
 from app.approval import DECISION_INTENTS, resolve_decision_target
 from app.core import Core, Projection, TurnContext, TurnOps, _call, call_engine, effective_change  # noqa: F401 (effective_change: 테스트가 여기서 가져온다)
-from app.core import ASK_QUESTION, KEEP_QUESTION, NO_QUESTION
+from app.core import (
+    ACK_TRIP_KEPT, ASK_MODE_SWITCH, ASK_QUESTION, KEEP_QUESTION, NO_QUESTION, RESUME_TRAVEL, QuestionGone,
+    leave_travel_step, mode_switch_question, resume_template,
+)
 from app.errors import ApiError
 from app.fixtures import load
 from schemas import (
-    Candidate, ConditionLedger, ErrorCode, Intent, IntentType, MetricEvent, PendingQuestion, SetModeSlots, Trip,
+    AnswerSlots, Candidate, ConditionLedger, ErrorCode, Intent, IntentType, MetricEvent, PendingQuestion, SetModeSlots,
+    Trip,
     TripConditionInput, TripSummary, TurnReply,
 )
 
@@ -72,6 +76,15 @@ ACK_START_TRAVEL = "ack.start_travel"        # 여행 모드로(여행이 없으
 ACK_END_TRIP = "ack.end_trip"
 ACK_MODE = {"care": "ack.mode_care", "daily": "ack.mode_daily"}  # 여행 모드 밖으로
 ACK = {"approve": "ack.approved", "reject": "ack.rejected", "hold": "ack.held"}
+# 모드 확인 질문(mode_switch)·종료 안전장치(서버 ②-B). 안내 문장에 종료 문구("여행 끝내줘")를 넣지 않는다.
+# ASK_MODE_SWITCH("진행 중인 여행은 그대로 둘까요?")·ACK_TRIP_KEPT("여행은 그대로 둘게요.")·RESUME_TRAVEL은 core에 있다
+# (버튼 경로의 announce와 같은 문장).
+LEAVE_ASK = {m: t + ".ask" for m, t in ACK_MODE.items()}    # "일상 모드로 바꿀게요. 진행 중인 여행은 그대로 둘까요?"
+LEAVE_KEPT = {m: t + ".kept" for m, t in ACK_MODE.items()}  # "일상 모드로 바꿀게요. 여행은 그대로 둘게요."
+RESUME_IDS = (RESUME_TRAVEL, RESUME_TRAVEL + ".pending", RESUME_TRAVEL + ".pendings")
+ASK_END_AGAIN = "ask.end_again"              # 끼어들기로 한 종료의 재확인(mode_switch 질문을 다시 묻는다)
+CLARIFY_UNSUPPORTED = "clarify.unsupported_answer"  # 그 질문의 보기가 아닌 답
+QUESTION_GONE = "clarify.question_gone"      # 답하려던 질문이 지나갔다(만료·교체·낡은 보기 버튼)
 STALE_CLOSED = "error.proposal_stale"         # 답하려던 질문의 변경안이 조건 변경으로 stale: "조건이 바뀌어 그 안은 닫았어요."
 # 조건 변경·추천. ".closed"는 앞에 "조건이 바뀌어 그 안은 닫았어요."를 붙인 문장(조건 변경으로 열린 변경안이 stale).
 # 추천 응답은 모두 질문 없는 문장이다: "나머지도 들려 드릴까요?"·"조건을 바꿔 볼까요?"의 답을 처리할 곳이
@@ -103,12 +116,15 @@ CONDITION_TEMPLATE_IDS = (
 TEMPLATE_IDS = (CLARIFY_UNKNOWN, NEED_TRIP, NOT_READY, SORRY_RETRY, CLARIFY_REPEAT, CLARIFY_NO_QUESTION,
                 CONFIRM_COURSE, ASK_WHICH, ALREADY_DONE, CANNOT_NOW, PRESS_CONFIRM, AFTER_QUESTION, REREAD_LIST,
                 CLARIFY_DECISION, STALE_CLOSED, TRAVEL_ONLY, ACK_START_TRAVEL, ACK_END_TRIP, *ACK_MODE.values(),
-                *ACK.values(), *CONDITION_TEMPLATE_IDS)  # 파이프라인이 쓰는 모든 템플릿 ID
+                *ACK.values(), *CONDITION_TEMPLATE_IDS, ASK_MODE_SWITCH, ACK_TRIP_KEPT, *RESUME_IDS,
+                *LEAVE_ASK.values(), *LEAVE_KEPT.values(), ASK_END_AGAIN, CLARIFY_UNSUPPORTED,
+                QUESTION_GONE)  # 파이프라인이 쓰는 모든 템플릿 ID
 
 # 신뢰도 기준. 미달이면 되묻고 상태를 바꾸지 않는다. 규칙(source=rule)은 M2가 confidence 1.0으로 낸다.
 MIN_CONFIDENCE_APPROVE = 0.9  # 승인
 MIN_CONFIDENCE_CHANGE = 0.7   # 그 밖의 상태 변경(거절·보류, 조건, 번호 선택, 되돌리기, 종료 등)
 MIN_CONFIDENCE_READ = 0.5     # 읽기(추천 요청, 자세히, 비슷한 곳, 쉬기)
+MIN_CONFIDENCE_END = 0.9      # 여행 종료(말로 하는 end_trip, mode_switch의 end). 되돌릴 수 없어 승인과 같은 기준
 READ_INTENTS = (IntentType.RECOMMEND, IntentType.MORE_DETAILS, IntentType.FIND_SIMILAR, IntentType.REQUEST_REST)
 
 # 반영(commit_turn) 중 오류를 말로 바꾸는 표. 아무것도 반영하지 않고 한 번 말한다. (템플릿, 직전 질문 유지)
@@ -180,8 +196,11 @@ def question_for(planned: Any, ctx: TurnContext) -> Optional[PendingQuestion]:
 
 
 def question_blocked(planned: Any, ctx: TurnContext) -> bool:
-    """새 질문을 실을 수 없는가(열린 변경안이 있는데 승인 질문이 아닌 질문)."""
-    return isinstance(planned, PendingQuestion) and planned.kind != "approve_proposal" and bool(ctx.open_proposals)
+    """새 질문을 실을 수 없는가(열린 변경안이 있는데 승인 질문이 아닌 질문).
+    mode_switch는 예외다: "응"이 keep(아무것도 바꾸지 않음)이고, 여행 모드 밖에서는 승인이 막혀 있어(게이트)
+    변경안 승인과 엇갈릴 일이 없다. 여행 모드를 나갈 때 열린 변경안이 있어도 묻는다."""
+    return (isinstance(planned, PendingQuestion) and planned.kind not in ("approve_proposal", "mode_switch")
+            and bool(ctx.open_proposals))
 
 
 def route(intent: Intent, ctx: TurnContext) -> Plan:
@@ -193,8 +212,13 @@ def route(intent: Intent, ctx: TurnContext) -> Plan:
         template_id = STALE_CLOSED if ctx.dropped_reason == "conditions_changed" else ALREADY_DONE
         return Plan(template_id, pending_question=None, outcome="refused",
                     spoken_error=ErrorCode.PROPOSAL_NOT_OPEN.value)
+    if ctx.dropped_kind == "mode_switch" and _answers_question(intent):
+        # 지나간 mode_switch 질문에 대한 짧은 답("응"·"아니"): 여행은 그대로 두고 다시 묻지 않는다.
+        return Plan(ACK_TRIP_KEPT, pending_question=None, outcome="refused", spoken_error=ErrorCode.INVALID_STATE.value)
     if intent.type == IntentType.UNKNOWN or intent.needs_clarification:
         return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
+    if intent.type == IntentType.ANSWER:
+        return _answer(intent, ctx)
     if ctx.mode != "travel" and not _allowed_outside_travel(intent):
         # 여행 모드 밖: 조건 변경·추천·코스·변경안 결정(승인·거절·보류)·되돌리기는 하지 않는다(core 연산도 같은 규칙).
         return Plan(TRAVEL_ONLY, pending_question=None, outcome="refused", spoken_error=ErrorCode.INVALID_STATE.value)
@@ -220,7 +244,7 @@ def route(intent: Intent, ctx: TurnContext) -> Plan:
         except ValueError:  # 모르는 모드 값
             return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
     if intent.type == IntentType.END_TRIP:
-        return Plan(ACK_END_TRIP, pending_question=None, apply=lambda ops, _computed: ops.end_trip(summarize_trip))
+        return _end(intent, ctx, lambda ops, _computed: ops.end_trip(summarize_trip))
     return Plan(NOT_READY, pending_question=KEEP)  # 의도별 처리는 다음 단위에서 더한다
 
 
@@ -234,11 +258,65 @@ def _allowed_outside_travel(intent: Intent) -> bool:
 
 
 def _set_mode(ctx: TurnContext, mode: str) -> Plan:
-    """set_mode와 start_travel은 같은 연산이다(travel로 가는데 여행이 없으면 새로 시작). 같은 모드면 바꾸지 않는다."""
+    """set_mode와 start_travel은 같은 연산이다(travel로 가는데 여행이 없으면 새로 시작). 같은 모드면 바꾸지 않는다.
+
+    여행 모드를 나가는데 진행 중 여행이 있으면 mode_switch 질문을 응답에 싣는다(버튼과 같은 판정
+    core.leave_travel_step. 질문은 반영 때 오른 모드 버전으로 찍힌다). 유지로 정한 여행이면 묻지 않고 한 줄만.
+    유지된 여행으로 돌아올 때는 묻지 않고 "하던 여행을 이어서 할게요"(열린 변경안이 있으면 한 줄 더)."""
     if mode == ctx.mode and (mode != "travel" or ctx.trip is not None):
         return Plan(ALREADY_SET, pending_question=KEEP)
-    template_id = ACK_START_TRAVEL if mode == "travel" else ACK_MODE[mode]
-    return Plan(template_id, pending_question=None, apply=lambda ops, _computed: ops.set_mode(mode))
+    apply = lambda ops, _computed: ops.set_mode(mode)  # noqa: E731
+    if mode == "travel":
+        if ctx.trip is not None:
+            return Plan(resume_template(len(ctx.open_proposals)), pending_question=None, apply=apply)
+        return Plan(ACK_START_TRAVEL, pending_question=None, apply=apply)
+    step = leave_travel_step(ctx.mode, mode, ctx.trip is not None, ctx.trip_kept)
+    if step == "ask":
+        return Plan(LEAVE_ASK[mode], pending_question=mode_switch_question(ctx.trip.id),
+                    template_without_question=LEAVE_KEPT[mode], apply=apply)
+    if step == "kept":
+        return Plan(LEAVE_KEPT[mode], pending_question=None, apply=apply)
+    return Plan(ACK_MODE[mode], pending_question=None, apply=apply)
+
+
+def _end(intent: Intent, ctx: TurnContext, apply: Callable[[TurnOps, Any], Any]) -> Plan:
+    """여행 종료(말로 하는 end_trip, mode_switch의 end) 안전장치. 되돌릴 수 없으므로
+    - 끼어들기(barge_in)면 실행하지 않고 다시 묻는다(mode_switch 질문: "응"은 유지, 끝내려면 "아니"·"끝내줘").
+    - 확신도가 MIN_CONFIDENCE_END 미만이면 여행을 유지하고 다시 묻지 않는다("여행은 그대로 둘게요").
+    본 질문 일치는 답 연산(core._op_answer)이 반영 잠금 안에서 본다."""
+    if ctx.barge_in:
+        return Plan(ASK_END_AGAIN, pending_question=mode_switch_question(ctx.trip.id),
+                    template_without_question=ACK_TRIP_KEPT, outcome="clarified")
+    if intent.confidence < MIN_CONFIDENCE_END:
+        return Plan(ACK_TRIP_KEPT, pending_question=None, outcome="clarified")
+    return Plan(ACK_END_TRIP, pending_question=None, apply=apply)
+
+
+def _answer(intent: Intent, ctx: TurnContext) -> Plan:
+    """걸린 질문에 대한 답(음성 answer, 보기 버튼 choice). 상태는 답 연산(ops.answer)이 반영 때 바꾼다.
+
+    보기 버튼은 화면에 보이던 질문(observed.question_id)이 지금 걸린 질문과 같을 때만 받는다. 걸린 질문이
+    없거나(만료·교체) 낡은 버튼이면 받지 않는다(mode_switch였으면 "여행은 그대로 둘게요")."""
+    try:
+        value = AnswerSlots.model_validate(intent.slots).value
+    except ValueError:
+        return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
+    question = ctx.pending_question
+    touch = ctx.choice is not None
+    if question is None or (touch and ctx.observed.question_id != question.question_id):
+        was_mode_switch = (ctx.dropped_kind == "mode_switch" if question is None and not touch
+                           else (ctx.observed.question_id or "").startswith("mode_switch:"))
+        return Plan(ACK_TRIP_KEPT if was_mode_switch else QUESTION_GONE, pending_question=KEEP, outcome="refused",
+                    spoken_error=ErrorCode.INVALID_STATE.value)
+    if value not in [c.value for c in question.choices]:
+        return Plan(CLARIFY_UNSUPPORTED, pending_question=KEEP, outcome="clarified")
+    seen = ctx.seen_question
+    if question.kind == "mode_switch":
+        if value == "keep":
+            return Plan(ACK_TRIP_KEPT, pending_question=None,
+                        apply=lambda ops, _computed: ops.answer(seen, "keep"))
+        return _end(intent, ctx, lambda ops, _computed: ops.answer(seen, "end", summarize_trip))
+    return Plan(NOT_READY, pending_question=KEEP)  # 다른 종류의 답(목적지 보기 등)은 서버 ③
 
 
 def summarize_trip(trip: Trip) -> TripSummary:
@@ -600,12 +678,16 @@ class Pipeline:
         m2 = self.m2()
 
         t = clock.monotonic()                                        # ②
-        try:
-            intent = await self._understand(m2, ctx)
-        except _M2Failed as failure:
-            run.fallback_reason = failure.reason
-            run.llm_timeout = failure.reason.endswith("timeout")
-            intent = fallback_intent()
+        if ctx.choice is not None:
+            # 보기 버튼: M2를 거치지 않고 answer 의도로 음성 답과 같은 길을 탄다(route → ops.answer).
+            intent = Intent(type=IntentType.ANSWER, slots={"value": ctx.choice}, confidence=1.0, source="rule")
+        else:
+            try:
+                intent = await self._understand(m2, ctx)
+            except _M2Failed as failure:
+                run.fallback_reason = failure.reason
+                run.llm_timeout = failure.reason.endswith("timeout")
+                intent = fallback_intent()
         run.add("understand", t)
         run.intent = intent
         self._check_cancel(run)
@@ -648,9 +730,13 @@ class Pipeline:
                     run.retried = True
                     ctx = self._context(run)
                     continue
-                if error.code in SPOKEN_ERRORS:
+                if isinstance(error, QuestionGone) or error.code in SPOKEN_ERRORS:
                     # 반영 중 오류를 말로 바꾼다. apply가 쓴 것은 버려졌고, 말만 한 번 반영한다.
-                    template_id, keep = SPOKEN_ERRORS[error.code]
+                    # 답하려던 질문이 반영 때 사라졌거나 조건이 어긋났으면(QuestionGone) 다시 묻지 않는다.
+                    if isinstance(error, QuestionGone):
+                        template_id, keep = (ACK_TRIP_KEPT if error.kind == "mode_switch" else QUESTION_GONE), False
+                    else:
+                        template_id, keep = SPOKEN_ERRORS[error.code]
                     spoken = Plan(template_id, pending_question=KEEP if keep else None)
                     try:
                         reply = await self._render(run, m2, spoken, ctx)
