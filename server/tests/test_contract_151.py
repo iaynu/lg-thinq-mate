@@ -236,7 +236,7 @@ def test_schema_documents_the_values():
 
 
 def test_contract_version_and_descriptions():
-    assert s.CONTRACT_VERSION == "1.5.1-draft"
+    assert s.CONTRACT_VERSION >= "1.5.1-draft"  # 1.5.2부터는 test_contract_152
     detour = s.Candidate.model_fields["detour_min"].description
     assert "늘어나는 주행 시간(분, 올림)" in detour and "머무는 시간은 넣지 않는다" in detour
     assert "다음 지점이 목적지가 아니면 비운다" in detour
@@ -257,7 +257,7 @@ def test_stop_place_is_optional():
 def test_generated_contracts_have_new_fields():
     root = core_module.__file__.replace("\\", "/").rsplit("/server/", 1)[0]
     types = open(root + "/contracts/types.ts", encoding="utf-8").read()
-    assert "due_at?:" in types and "1.5.1-draft" in types
+    assert "due_at?:" in types and s.CONTRACT_VERSION in types
     openapi = json.load(open(root + "/contracts/openapi.json", encoding="utf-8"))
     schemas_ = openapi["components"]["schemas"]
     assert "due_at" in schemas_["TripCondition"]["properties"] and "place" in schemas_["Stop"]["properties"]
