@@ -659,14 +659,16 @@ def _check_times(ledger: ConditionLedger, sets: Sequence[TripConditionInput], or
     """시각 키(return_by·arrive_by) 검사. 음성(TurnOps.patch_conditions)과 버튼(REST PATCH)이 같이 부른다.
     - 원장에는 두 자리 24시간 "HH:MM"만 들어간다("3:00"·"오후 3시"는 VALIDATION_ERROR). 음성은 파이프라인이
       app.times.resolve로 먼저 바꾼다. "제한 없음"(value 없음 + stated_unlimited)은 받는다.
-    - 다음 원장에 둘 다 있으면 귀가 시각이 도착 시각보다 늦어야 한다(이르거나 같으면 VALIDATION_ERROR).
-      날짜는 보지 않는다: 자정을 넘기는 귀가 시각(도착 22:00, 귀가 01:00)도 이른 시각으로 거절된다."""
+    - 이번 변경에 시각 키가 있고 다음 원장에 둘 다 있으면 귀가 시각이 도착 시각 이후에 와야 한다(VALIDATION_ERROR).
+      날짜 없는 시각은 지금 이후 처음 오는 그 시각이다(app.times): 도착 22:00, 귀가 01:00은 자정을 넘긴 정상 순서.
+      시각 키를 바꾸지 않는 변경은 순서를 보지 않는다(시간이 흘러 기존 두 값의 순서가 뒤집혀도 다른 조건 변경은 막지 않는다)."""
     for condition in sets:
         unlimited = condition.value is None and condition.stated_unlimited
         if condition.key in TIME_CONDITION_KEYS and not unlimited and not is_hhmm(condition.value):
             raise ApiError(ErrorCode.VALIDATION_ERROR,
                            condition.key + ' 값은 두 자리 24시간 "HH:MM"이어야 합니다(예: "15:00")', origin)
-    if time_order_violation({c.key: c.value for c in ledger.conditions}):
+    touched = any(condition.key in TIME_CONDITION_KEYS for condition in sets)
+    if touched and time_order_violation({c.key: c.value for c in ledger.conditions}, clock.now()):
         raise ApiError(ErrorCode.VALIDATION_ERROR, "귀가 시각(return_by)은 도착 시각(arrive_by)보다 늦어야 합니다",
                        origin)
 

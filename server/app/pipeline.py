@@ -39,7 +39,8 @@ from app.core import (
     END_CONFIRM_PREFIX, LEAVE_PREFIX, leave_travel_step, mode_switch_question, resume_template,
 )
 from app.errors import ApiError
-from app.times import TimeIssue, meridiem_of, readback, resolve_items, time_order_violation
+from app.times import (AFTER_ASKED, ORDER, TimeIssue, already_passed, meridiem_of, readback, resolve_items,
+                       time_order_violation, with_yo)
 from app.fixtures import load
 from schemas import (
     TIME_CONDITION_KEYS, AnswerSlots, Candidate, ConditionLedger, ErrorCode, Intent, IntentType, MetricEvent,
@@ -122,14 +123,26 @@ CONDITION_TEMPLATE_IDS = (
     *(COND_ENGINE_FAILED + "." + r + CLOSED for r in ENGINE_FAILURE_REASONS.values()),
 )
 # 시각 조건(LLM PR 3b). 시각은 app.times가 정하고, 문장의 시각은 그 값으로 만든 말만 쓴다(규칙 4).
-ASK_TIME_CHOICE = "ask.time_choice"          # "{first}요, {second}요?"(오전·오후가 애매함, 보기 2개)
+ASK_TIME_CHOICE = "ask.time_choice"          # "{first}, {second}?"(값에 말끝까지: "오후 3시요", "자정이요". 보기 2개)
 CLARIFY_TIME_CHOICE = "clarify.time_choice"  # 질문을 실을 수 없을 때: "오전인지 오후인지 붙여서 다시 말씀해 주세요."
-COND_TIME_ORDER = "cond.time_order"          # 귀가 시각이 도착 시각보다 이르거나 같음: 저장하지 않고 되묻는다
-TIME_READBACK = ".time"                      # 조건을 바꾼 문장 앞에 "{readback}로 할게요."(예: "도착은 오후 3시까지")
+CLARIFY_TIME_NOON = "clarify.time_choice.noon"  # 12시의 질문을 실을 수 없을 때: "낮인지 밤인지 붙여서 다시 말씀해 주세요."
+COND_TIME_ORDER = "cond.time_order"          # 귀가를 바꿔 귀가 ≤ 도착: "도착 시각보다 이른 귀가 시각이에요."(저장하지 않음)
+COND_TIME_ORDER_ARRIVE = "cond.time_order.arrive"  # 도착을 바꿔 귀가 ≤ 도착: "귀가 시각보다 늦은 도착 시각이에요."
+TIME_APPLIED = ".applied"                    # 다른 조건은 반영하고 애매한 시각만 묻는다: 앞에 "조건을 반영했어요."
+TIME_ASK_BASES = (ASK_TIME_CHOICE + TIME_APPLIED, CLARIFY_TIME_CHOICE + TIME_APPLIED, CLARIFY_TIME_NOON + TIME_APPLIED,
+                  CLARIFY_TIME_CHOICE + TIME_APPLIED + CLOSED, CLARIFY_TIME_NOON + TIME_APPLIED + CLOSED)
+# 되읽기: 조건을 바꾼 문장 앞에 "{readback}로 할게요."(예: "도착은 오후 3시까지"). 시각만 바꿨으면(".time")
+# "조건을 반영했어요."·"조건은 반영했어요."를 되읽기로 갈음하고, 다른 조건도 바꿨으면(".time_all") 그대로 둔다.
+# ".past"는 되읽기 뒤에 "오늘은 이미 지난 시각이에요."를 붙인다(저장은 한다).
+TIME_READBACK = ".time"
+TIME_READBACK_ALL = ".time_all"
+TIME_PAST = ".past"
 TIME_READBACK_BASES = tuple(t for t in CONDITION_TEMPLATE_IDS
-                            if t != ALREADY_SET and not t.startswith(REC_ENGINE_FAILED))
-TIME_TEMPLATE_IDS = (ASK_TIME_CHOICE, CLARIFY_TIME_CHOICE, COND_TIME_ORDER,
-                     *(t + TIME_READBACK for t in TIME_READBACK_BASES))
+                            if t != ALREADY_SET and not t.startswith(REC_ENGINE_FAILED)) + TIME_ASK_BASES
+TIME_TEMPLATE_IDS = (ASK_TIME_CHOICE, CLARIFY_TIME_CHOICE, CLARIFY_TIME_NOON, COND_TIME_ORDER, COND_TIME_ORDER_ARRIVE,
+                     *TIME_ASK_BASES,
+                     *(t + kind + past for t in TIME_READBACK_BASES
+                       for kind in (TIME_READBACK, TIME_READBACK_ALL) for past in ("", TIME_PAST)))
 TEMPLATE_IDS = (CLARIFY_UNKNOWN, NEED_TRIP, NOT_READY, SORRY_RETRY, CLARIFY_REPEAT, CLARIFY_NO_QUESTION,
                 CONFIRM_COURSE, ASK_WHICH, ALREADY_DONE, CANNOT_NOW, PRESS_CONFIRM, AFTER_QUESTION, REREAD_LIST,
                 CLARIFY_DECISION, STALE_CLOSED, TRAVEL_ONLY, ACK_START_TRAVEL, ACK_END_TRIP, *ACK_MODE.values(),
@@ -334,7 +347,10 @@ def _gone_template(was_mode_switch: bool, ctx: TurnContext) -> str:
 
 
 def _answer(intent: Intent, ctx: TurnContext) -> Plan:
-    """걸린 질문에 대한 답(음성 answer, 보기 버튼 choice). 상태는 답 연산(ops.answer)이 반영 때 바꾼다.
+    """걸린 질문에 대한 답(음성 answer, 보기 버튼 choice). mode_switch 답은 답 연산(ops.answer)이 반영 때 상태를
+    바꾼다. 시각 보기(condition_value)의 답은 조건 변경 연산(ops.patch_conditions)이 이 턴이 읽은 조건 버전(basis)
+    위에 반영하고(그사이 조건이 바뀌었으면 STALE_VERSION으로 아무것도 반영하지 않는다), 질문은 그 턴의 응답이 질문
+    없음으로 실리며 지워진다(commit_turn은 이 턴이 본 질문 인스턴스(seen.asked_by)만 지운다).
 
     보기 버튼은 화면에 보이던 질문(observed.question_id)이 지금 걸린 질문과 같을 때만 받는다. 걸린 질문이
     없거나(만료·교체) 낡은 버튼이면 받지 않는다(mode_switch였으면 "여행은 그대로 둘게요")."""
@@ -595,57 +611,107 @@ def condition_patch(items: Any) -> Optional[Tuple[List[TripConditionInput], List
 
 def _conditions(intent: Intent, ctx: TurnContext) -> Plan:
     """조건 변경과 추천. 임시 정책: 조건 변경은 후보 목록이 있고 확정 일정이 없을 때만 다시 추천하고,
-    그 밖에는 조건만 반영한다. 추천 요청(recommend)은 늘 추천한다."""
-    items, said, issue = resolve_items(intent.slots.get("conditions"), ctx.now)  # 시각 값은 여기서만 정한다
-    if issue is not None:
-        if issue.choices and intent.confidence >= MIN_CONFIDENCE_CHANGE:
-            return _ask_time(issue, ctx)
+    그 밖에는 조건만 반영한다. 추천 요청(recommend)은 늘 추천한다.
+
+    시각(app.times): 받을 수 없는 시각·순서를 지킬 수 없는 시각이 있으면 아무것도 반영하지 않는다. 애매한 시각이
+    하나면 나머지 조건(확정된 다른 시각 포함)은 먼저 반영하고 그 시각만 묻는다(이 턴은 다시 추천하지 않는다. 답한
+    턴이 정책대로 추천한다). 애매한 시각이 둘이면 아무것도 반영하지 않고 오전·오후를 붙여 다시 말해 달라고 한다."""
+    current = {c.key: c.value for c in ctx.basis.ledger.conditions} if ctx.basis is not None else {}
+    items, said, issues = resolve_items(intent.slots.get("conditions"), ctx.now, current)  # 시각 값은 여기서만 정한다
+    hard = next((i for i in issues if not i.choices), None)
+    if hard is not None and hard.reason == ORDER:
+        return _time_order(hard.key)
+    if hard is not None and hard.reason != AFTER_ASKED:
+        return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
+    if hard is not None or len(issues) > 1:  # 애매한 시각이 둘(도착에 따라 달라지는 귀가 포함)
+        return Plan(CLARIFY_TIME_CHOICE, pending_question=KEEP, outcome="clarified")
+    asking = issues[0] if issues else None
+    if asking is not None and intent.confidence < MIN_CONFIDENCE_CHANGE:
         return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
     parsed = condition_patch(items)
     if parsed is None:
         return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
     sets, removes = effective_change(ctx.basis.ledger, *parsed)
     changed = bool(sets or removes)
+    if asking is not None and not changed:
+        return _ask_time(asking, ctx)  # 함께 바뀌는 조건이 없다: 시각만 묻는다
     if intent.type == IntentType.SET_CONDITION and not changed:
         return Plan(ALREADY_SET)  # 버전·변경안·후보 모두 그대로
     if changed and intent.confidence < MIN_CONFIDENCE_CHANGE:
         # 조건이 실린 추천 요청은 읽기 기준(0.5)이 아니라 상태 변경 기준(0.7)을 넘어야 조건을 바꾼다.
         return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
     projection = ctx.basis.project(sets, removes, now=ctx.now) if changed else None
-    if projection is not None and time_order_violation({c.key: c.value for c in projection.ledger.conditions}):
+    set_keys = {c.key for c in sets}
+    if (projection is not None and set_keys & set(TIME_CONDITION_KEYS)
+            and time_order_violation({c.key: c.value for c in projection.ledger.conditions}, ctx.now)):
         # 귀가 시각이 도착 시각보다 이르거나 같다: 저장하지 않고 되묻는다(버튼은 core가 VALIDATION_ERROR).
-        return Plan(COND_TIME_ORDER, pending_question=KEEP, outcome="clarified")
-    told = readback([(k, v) for k, v in said if k in {c.key for c in sets}])  # 바뀐 시각만 되읽는다
+        return _time_order("return_by" if "return_by" in set_keys else "arrive_by")
+    told_pairs = [(k, v) for k, v in said if k in set_keys]  # 바뀐 시각만 되읽는다
+    told = readback(told_pairs)
+    others = bool(removes) or bool(set_keys - {k for k, _ in told_pairs})  # 되읽지 않는 변경도 있다
+    past = any(already_passed(v, ctx.now) for _, v in told_pairs)
     closed = changed and bool(ctx.open_proposals)  # 이 변경으로 열린 변경안이 stale이 된다
+    if asking is not None:
+        plan = _ask_time(asking, ctx, applied=True, closed=closed, apply=conditions_only_apply(projection))
+        return _read_back(plan, told, others, past)
+    # 걸린 시각 질문의 키를 이 턴이 바꿨으면(보기 버튼이든 말이든) 그 질문은 답을 받았다: 계산이 실패해도 다시 싣지 않는다.
+    question = ctx.pending_question
+    answered = (question is not None and question.kind == "condition_value"
+                and question.condition_key in TIME_CONDITION_KEYS
+                and (question.condition_key in set_keys or question.condition_key in removes))
     recompute = intent.type == IntentType.RECOMMEND or (bool(ctx.candidates) and ctx.itinerary_version == 0)
     if not recompute:
         template_id = COND_KEPT_ITINERARY if ctx.itinerary_version else COND_APPLIED
-        return _read_back(Plan(_closed(template_id, closed), apply=conditions_only_apply(projection)), told)
+        return _read_back(Plan(_closed(template_id, closed), apply=conditions_only_apply(projection)),
+                          told, others, past)
     if projection is not None:
         compute, apply = chain_compute(projection, m4_recommend), chain_apply(projection)
     else:
         compute = recommend_compute(ctx.basis.ledger, m4_recommend)
         apply = candidates_apply(ctx.basis.condition_version)
     return Plan(NOT_READY, compute=compute, apply=apply,
-                respond=lambda chained: _read_back(_recommend_reply(chained, changed, closed, apply), told))
+                respond=lambda chained: _read_back(_recommend_reply(chained, changed, closed, apply, answered),
+                                                   told, others, past))
 
 
-def _read_back(plan: Plan, told: str) -> Plan:
-    """시각을 바꿨으면 문장 앞에 되읽기를 붙인다("도착은 오후 3시까지로 할게요."). 값은 app.times가 만든 말."""
-    if not told or plan.template_id not in TIME_READBACK_BASES:
+def _time_order(key: str) -> Plan:
+    """귀가 ≤ 도착이 되는 시각: 저장하지 않고 되묻는다. 문장은 바꾸려던 키에 맞춘다."""
+    template_id = COND_TIME_ORDER if key == "return_by" else COND_TIME_ORDER_ARRIVE
+    return Plan(template_id, pending_question=KEEP, outcome="clarified")
+
+
+def _read_back(plan: Plan, told: str, others: bool = False, past: bool = False) -> Plan:
+    """시각을 바꿨으면 문장 앞에 되읽기를 붙인다("도착은 오후 3시까지로 할게요."). 값은 app.times가 만든 말.
+    others: 시각 말고 다른 조건도 바꿨다("조건을 반영했어요."를 남긴다). past: 오늘 이미 지난 시각을 저장했다."""
+    if not told:
         return plan
-    return replace(plan, template_id=plan.template_id + TIME_READBACK, values={**plan.values, "readback": told})
+    suffix = (TIME_READBACK_ALL if others else TIME_READBACK) + (TIME_PAST if past else "")
+
+    def read(template_id: Optional[str]) -> Optional[str]:
+        return template_id + suffix if template_id in TIME_READBACK_BASES else template_id
+    if plan.template_id not in TIME_READBACK_BASES:
+        return plan
+    return replace(plan, template_id=read(plan.template_id),
+                   template_without_question=read(plan.template_without_question),
+                   values={**plan.values, "readback": told})
 
 
-def _ask_time(issue: TimeIssue, ctx: TurnContext) -> Plan:
-    """오전·오후가 애매하다: condition_value 질문(보기는 24시간 값 2개, 라벨은 app.times가 만든 말)."""
+def _ask_time(issue: TimeIssue, ctx: TurnContext, applied: bool = False, closed: bool = False,
+              apply: Optional[Callable[[TurnOps, Any], Any]] = None) -> Plan:
+    """오전·오후가 애매하다: condition_value 질문(보기는 24시간 값 2개, 라벨은 app.times가 만든 말).
+    applied면 함께 말한 다른 조건을 apply로 먼저 반영하고("조건을 반영했어요.") 묻는다. 열린 변경안이 있으면
+    질문은 실리지 않고(question_blocked) 질문 없는 문장을 쓴다. 12시는 "낮인지 밤인지", 그 밖은 "오전인지 오후인지"."""
     first, second = issue.choices[0], issue.choices[1]
     question = PendingQuestion(
         question_id="condition_value:%s:%s" % (ctx.trip.id, issue.key), kind="condition_value",
         target_id=ctx.trip.id, condition_key=issue.key,
         choices=[QuestionChoice(value=c.value, label=c.label) for c in issue.choices])
-    return Plan(ASK_TIME_CHOICE, values={"first": first.label, "second": second.label}, pending_question=question,
-                template_without_question=CLARIFY_TIME_CHOICE, outcome="clarified")
+    ask = ASK_TIME_CHOICE + (TIME_APPLIED if applied else "")
+    without = CLARIFY_TIME_NOON if issue.reason == "noon_or_midnight" else CLARIFY_TIME_CHOICE
+    if applied:
+        without = _closed(without + TIME_APPLIED, closed)
+    return Plan(ask, values={"first": with_yo(first.label), "second": with_yo(second.label)},
+                pending_question=question, template_without_question=without, outcome="clarified", apply=apply)
 
 
 def _closed(template_id: str, closed: bool) -> str:
@@ -660,12 +726,13 @@ def _engine_failed_template(error: str, changed: bool, closed: bool) -> str:
 
 
 def _recommend_reply(chained: Chained, changed: bool, closed: bool,
-                     apply: Callable[[TurnOps, Any], Any]) -> Plan:
+                     apply: Callable[[TurnOps, Any], Any], answered: bool = False) -> Plan:
     """계산 결과로 문장을 정한다. 숫자는 넣지 않는다(후보의 거리·시간은 M4 결과 필드가 생기면 그 값만)."""
     if chained.error is not None:
-        # 직전 질문은 유지한다(되묻기·사과와 같다). 다만 이 변경으로 열린 변경안을 닫았으면 그 승인 질문은 지운다.
+        # 직전 질문은 유지한다(되묻기·사과와 같다). 다만 이 변경으로 열린 변경안을 닫았으면 그 승인 질문은 지우고,
+        # 이 턴이 답한 시각 질문(answered)도 지운다(남기면 다른 보기를 눌러 값이 또 바뀐다).
         return Plan(_engine_failed_template(chained.error, changed, closed), apply=apply if changed else None,
-                    pending_question=None if closed else KEEP, outcome="engine_failed")
+                    pending_question=None if closed or answered else KEEP, outcome="engine_failed")
     ranked = sorted(chained.candidates or (), key=lambda c: c.rank)
     if not ranked:
         return Plan(_closed(REC_NONE, closed), apply=apply)

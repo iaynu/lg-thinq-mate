@@ -78,14 +78,29 @@ for _base in ("rec.none", "rec.one", "cond.applied", "cond.kept_itinerary", "con
     _TEMPLATES[_base + ".closed"] = CLOSED_NOTICE + _TEMPLATES[_base]
 
 # 시각 조건(LLM PR 3b). 시각 말({first}·{second}·{readback})은 서버 core(app.times)가 만든 값이다.
-_TEMPLATES["ask.time_choice"] = "{first}요, {second}요?"
+# {first}·{second}에는 말끝까지 들어 있다("오후 3시요", "30분이요", "자정이요").
+_TEMPLATES["ask.time_choice"] = "{first}, {second}?"
 _TEMPLATES["clarify.time_choice"] = "오전인지 오후인지 붙여서 다시 말씀해 주세요."
+_TEMPLATES["clarify.time_choice.noon"] = "낮인지 밤인지 붙여서 다시 말씀해 주세요."
 _TEMPLATES["cond.time_order"] = "도착 시각보다 이른 귀가 시각이에요. 다시 말씀해 주세요."
-# 시각을 바꾼 조건 문장: 앞에 되읽기("도착은 오후 3시까지로 할게요.")를 붙인다. "조건을 반영했어요."는 되읽기로 갈음한다.
+_TEMPLATES["cond.time_order.arrive"] = "귀가 시각보다 늦은 도착 시각이에요. 다시 말씀해 주세요."
+# 함께 말한 다른 조건은 반영하고 애매한 시각만 묻는다(".applied"). 열린 변경안이 있으면 질문 없이(".closed").
+for _id in ("ask.time_choice", "clarify.time_choice", "clarify.time_choice.noon"):
+    _TEMPLATES[_id + ".applied"] = "조건을 반영했어요. " + _TEMPLATES[_id]
+for _id in ("clarify.time_choice.applied", "clarify.time_choice.noon.applied"):
+    _TEMPLATES[_id + ".closed"] = CLOSED_NOTICE + _TEMPLATES[_id]
+# 시각을 바꾼 조건 문장: 앞에 되읽기("도착은 오후 3시까지로 할게요.")를 붙인다(app/pipeline.py TIME_READBACK_BASES).
+# ".time"(시각만 바꿈)은 "조건을 반영했어요."·"조건은 반영했어요."를 되읽기로 갈음하고, ".time_all"(다른 조건도 바꿈)은
+# 그대로 둔다. ".past"는 되읽기 뒤에 "오늘은 이미 지난 시각이에요."를 붙인다.
+_PAST = "오늘은 이미 지난 시각이에요. "
 for _id in [t for t in list(_TEMPLATES) if t.startswith(("rec.many", "rec.one", "rec.none", "cond.applied",
-                                                        "cond.kept_itinerary", "cond.engine_failed"))]:
-    _rest = _TEMPLATES[_id].replace("조건을 반영했어요.", "").replace("  ", " ").strip()
-    _TEMPLATES[_id + ".time"] = ("{readback}로 할게요. " + _rest).strip()
+                                                        "cond.kept_itinerary", "cond.engine_failed"))
+            or ".applied" in t]:
+    _all = _TEMPLATES[_id]
+    _only = _all.replace("조건을 반영했어요.", "").replace("조건은 반영했어요.", "").replace("  ", " ").strip()
+    for _kind, _rest in ((".time", _only), (".time_all", _all)):
+        _TEMPLATES[_id + _kind] = ("{readback}로 할게요. " + _rest).strip()
+        _TEMPLATES[_id + _kind + ".past"] = ("{readback}로 할게요. " + _PAST + _rest).strip()
 
 TEMPLATE_IDS = tuple(_TEMPLATES)
 

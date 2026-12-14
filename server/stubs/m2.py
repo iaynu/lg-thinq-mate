@@ -71,10 +71,19 @@ for _reason, _why in {"provider_unavailable": "바깥 정보를 지금 가져올
 # 시각 조건(LLM PR 3b). stub은 값을 끼우지 않는다.
 TEMPLATES["ask.time_choice"] = "오전이에요, 오후예요?"
 TEMPLATES["clarify.time_choice"] = "오전인지 오후인지 붙여서 다시 말씀해 주세요."
+TEMPLATES["clarify.time_choice.noon"] = "낮인지 밤인지 붙여서 다시 말씀해 주세요."
 TEMPLATES["cond.time_order"] = "도착 시각보다 이른 귀가 시각이에요. 다시 말씀해 주세요."
+TEMPLATES["cond.time_order.arrive"] = "귀가 시각보다 늦은 도착 시각이에요. 다시 말씀해 주세요."
+for _id in ("ask.time_choice", "clarify.time_choice", "clarify.time_choice.noon"):
+    TEMPLATES[_id + ".applied"] = "조건을 반영했어요. " + TEMPLATES[_id]
+for _id in ("clarify.time_choice.applied", "clarify.time_choice.noon.applied"):
+    TEMPLATES[_id + ".closed"] = _CLOSED + TEMPLATES[_id]
 for _id in [t for t in list(TEMPLATES) if t.startswith(("rec.many", "rec.one", "rec.none", "cond.applied",
-                                                       "cond.kept_itinerary", "cond.engine_failed"))]:
-    TEMPLATES[_id + ".time"] = "시각을 정했어요. " + TEMPLATES[_id]
+                                                       "cond.kept_itinerary", "cond.engine_failed"))
+            or ".applied" in t]:
+    for _kind in (".time", ".time_all"):
+        TEMPLATES[_id + _kind] = "시각을 정했어요. " + TEMPLATES[_id]
+        TEMPLATES[_id + _kind + ".past"] = "시각을 정했어요. 지난 시각이에요. " + TEMPLATES[_id]
 
 
 def understand(text: str, ctx: UnderstandContext) -> Intent:
