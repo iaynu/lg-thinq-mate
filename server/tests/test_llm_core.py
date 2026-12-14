@@ -205,7 +205,7 @@ def _strip_non_time_meridiem(slots):
 
 def test_golden_round_trip_through_llm_shape():
     items = golden()
-    assert len(items) == 226
+    assert len(items) == 303
     checked = 0
     time_items = 0
     for item in items:
@@ -227,7 +227,7 @@ def test_golden_round_trip_through_llm_shape():
             time_items += 1
             assert any(not re.match(r"^\d", c["value"]) for c in data["intent"]["slots"]["conditions"]
                        if c["key"] in s.TIME_CONDITION_KEYS)  # LLM 쪽은 말투(parse_time 경로)
-    assert checked == 226 and time_items > 0
+    assert checked == 303 and time_items > 0
 
 
 # --- 2. 서버 변환 --------------------------------------------------------------------------
