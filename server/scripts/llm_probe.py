@@ -37,6 +37,8 @@ F가 400이면 스키마 갈래 수를 절반씩 줄여(예: 24 → 12 → 6 →
   P2 ③″ + 의도 12개(슬롯 없는 4개는 type 값만, 고르기 4개와 글이 있는 4개는 새 enum 칸 하나씩)
   P3 ③″로 실제 발화 1개를 두 번(P3a는 문법 컴파일이 섞여 버리고, P3b의 지연·출력 토큰·캐시 읽기 토큰을 본다)
 표에는 설명을 뺀 JSON의 수치(글자, 칸, 자유 문자열, 끝 칸 합계)를 함께 적는다.
+400마다 서버와 같은 판정(nlu.llm.grammar_too_large: 문법 크기 400인가)을 하고, 끝에 "문법 크기 400" 줄로 모은다
+(서버의 LLM_OUTPUT_MODE=auto가 plain으로 바꾸는 조건과 같다).
   칸 = properties 안의 칸 수, 자유 문자열 = enum·const 없는 string, 끝 칸 = string·integer·number·boolean 노드
   (배열 items 포함)
 
@@ -59,7 +61,8 @@ SERVER_DIR = Path(__file__).resolve().parents[1]
 if str(SERVER_DIR) not in sys.path:
     sys.path.insert(0, str(SERVER_DIR))
 
-from nlu.llm import DEFAULT_MODEL, EFFORT, MAX_TOKENS, WARMUP_TEXT, error_detail, mask_secrets, thinking_param  # noqa: E402
+from nlu.llm import (DEFAULT_MODEL, EFFORT, MAX_TOKENS, WARMUP_TEXT, error_detail, grammar_too_large,  # noqa: E402
+                     mask_secrets, thinking_param)
 from nlu.llm_prompt import build_prompt  # noqa: E402
 from nlu.llm_schema import llm_schema, per_intent_schema  # noqa: E402
 from schemas import UnderstandContext  # noqa: E402
@@ -424,12 +427,14 @@ def call(create: Callable[..., Any], step: str, label: str, params: Dict[str, An
              **({k: str(v) for k, v in shape_metrics(schema).items()} if schema else
                 {"chars": "-", "fields": "-", "free": "-", "leaves": "-"})}
     started = time.perf_counter()
+    grammar = False
     try:
         row = describe(result=create(**params))
     except Exception as error:  # noqa: BLE001 - 진단: 모든 실패를 표에 적는다
         row = describe(error=error)
+        grammar = grammar_too_large(error)
     ms = int((time.perf_counter() - started) * 1000)
-    return {"step": step, "label": label, **shape, "ms": str(ms), **row}
+    return {"step": step, "label": label, **shape, "ms": str(ms), **row, "grammar": grammar}
 
 
 def skipped(step: str, label: str, why: str) -> Dict[str, str]:
@@ -473,6 +478,8 @@ def run_probe(create: Callable[..., Any], model: str, out: Callable[[str], None]
             r["step"], r["label"], r["branches"], r["chars"], r["fields"], r["free"], r["leaves"], r["status"],
             r["stop"], r["usage"], r["ms"], r["error"].replace("|", "/")))
     out("")
+    grammar = [r["step"] for r in rows if r.get("grammar")]
+    out("문법 크기 400(서버 auto면 plain으로 바꾸는 오류): %s" % (", ".join(grammar) if grammar else "없음"))
     if basics:
         if first_fail is None:
             out("요약: 모든 단계 통과(400이 다시 나지 않음)")

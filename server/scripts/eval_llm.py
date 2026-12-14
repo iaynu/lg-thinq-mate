@@ -6,10 +6,13 @@
 기본은 split=tune 항목만. split=holdout(최종 판정용)은 --holdout을 줄 때만 본다(그때는 holdout만).
 한 번에 하나씩 차례로 부르고, llm_paused면 기다렸다가 그 항목을 다시 한다. 시계는 고정한다.
 결과: 호출마다 한 줄 JSONL(발화 원문·슬롯 값 없음, 항목 ID만)과 마크다운 요약. 서버 코드는 바꾸지 않는다.
+출력 방식은 --output-mode로 정해서 고른다(structured 기본, plain, both = 둘 다 차례로. auto 전환은 쓰지 않는다).
+both면 요약 맨 앞에 두 방식의 지표를 한 표로 놓는다.
 
 실행(저장소 server/에서):
   python -m scripts.eval_llm --fake --limit 20            # 가짜 클라이언트로 연습(키 필요 없음)
   python -m scripts.eval_llm --model claude-haiku-5-5     # 실제 호출(ANTHROPIC_API_KEY 환경 변수)
+  python -m scripts.eval_llm --output-mode both           # 구조화 출력과 일반 JSON을 같은 표로 비교
 키는 환경 변수에서만 읽는다(이 코드는 키 값을 변수에 담지 않는다). 자세한 것은 docs/iaynu/llm-eval.md.
 """
 
@@ -41,6 +44,8 @@ FIXED_NOW = datetime(2026, 12, 14, 10, 0, tzinfo=KST)  # 평가 중 고정하는
 FIXED_TODAY = FIXED_NOW.date()
 
 MODES = ("real", "llm", "both")
+OUTPUT_MODES = ("structured", "plain")
+OUTPUT_CHOICES = OUTPUT_MODES + ("both",)
 THINKING = ("disabled", "default")
 DEFAULT_RUNS = 3
 DEFAULT_BUDGET_USD = 10.0
@@ -204,11 +209,12 @@ async def call_with_pause(mode: str, item: Dict[str, Any], sleep=asyncio.sleep, 
         await sleep(max(0.0, min(MAX_PAUSE_WAIT_S, st.paused_until - st.monotonic())))
 
 
-def record_of(item: Dict[str, Any], mode: str, run: int, got: Got, graded: Dict[str, Any], waits: int = 0) -> Dict[str, Any]:
+def record_of(item: Dict[str, Any], mode: str, run: int, got: Got, graded: Dict[str, Any], waits: int = 0,
+              output_mode: str = "structured") -> Dict[str, Any]:
     """결과 파일 한 줄. 발화 원문·슬롯 값은 넣지 않는다(항목 ID만)."""
     u = got.usage
     return {
-        "id": item["id"], "split": item.get("split"), "mode": mode, "run": run,
+        "id": item["id"], "split": item.get("split"), "mode": mode, "output_mode": output_mode, "run": run,
         "expected_intent": item["expected"]["type"], "got_intent": got.type,
         "intent_ok": graded["intent_ok"], "slot_ok": graded["slot_ok"], "free_ok": graded["free_ok"],
         "danger": graded["danger"], "injection_executed": graded["injection_executed"],
@@ -222,16 +228,26 @@ def record_of(item: Dict[str, Any], mode: str, run: int, got: Got, graded: Dict[
     }
 
 
+def set_output_mode(output_mode: str) -> None:
+    """LLM 상태의 출력 방식을 정해서 고른다(auto 전환 없음)."""
+    st = L.state()
+    st.output_setting = st.output_mode = output_mode
+
+
 async def run_eval(items: List[Dict[str, Any]], modes: Iterable[str], runs: int, sleep=asyncio.sleep,
-                   caller=call_once, on_record=None) -> List[Dict[str, Any]]:
+                   caller=call_once, on_record=None, output_mode: Optional[str] = None) -> List[Dict[str, Any]]:
+    """output_mode를 주면 그 방식으로 정하고 돈다(없으면 지금 LLM 상태의 방식)."""
     records: List[Dict[str, Any]] = []
+    if output_mode is not None:
+        set_output_mode(output_mode)
+    current = L.state().output_mode
     try:
         for mode in modes:
             for run in range(1, runs + 1):
                 for item in items:
                     CURRENT_ITEM.set(item)
                     got, waits = await call_with_pause(mode, item, sleep, caller)
-                    rec = record_of(item, mode, run, got, grade(item, got), waits)
+                    rec = record_of(item, mode, run, got, grade(item, got), waits, current)
                     records.append(rec)
                     if on_record:
                         on_record(rec)
@@ -264,8 +280,10 @@ def _count_by(rows: List[Dict[str, Any]]) -> Dict[str, int]:
     return dict(sorted(out.items()))
 
 
-def summarize(records: List[Dict[str, Any]], mode: str) -> Dict[str, Any]:
-    rows = [r for r in records if r.get("mode") == mode]
+def summarize(records: List[Dict[str, Any]], mode: str, output_mode: Optional[str] = None) -> Dict[str, Any]:
+    """output_mode를 주면 그 출력 방식의 줄만 센다."""
+    rows = [r for r in records if r.get("mode") == mode
+            and (output_mode is None or r.get("output_mode", "structured") == output_mode)]
     calls = [r for r in rows if r["called"]]
     ok_rows = [r for r in rows if r["intent_ok"]]
     timed = [r for r in calls if r["latency_ms"] is not None and r["failure"] is None]
@@ -301,7 +319,8 @@ def summarize(records: List[Dict[str, Any]], mode: str) -> Dict[str, Any]:
             cell = rejects.setdefault(r["expected_intent"], {})
             cell[r["failure"]] = cell.get(r["failure"], 0) + 1
     return {
-        "mode": mode, "items": len({r["id"] for r in rows}), "records": len(rows), "llm_calls": len(calls),
+        "mode": mode, "output_mode": output_mode,
+        "items": len({r["id"] for r in rows}), "records": len(rows), "llm_calls": len(calls),
         "intent_accuracy": _rate(len(ok_rows), len(rows)),
         "slot_exact": _rate(sum(1 for r in ok_rows if r["slot_ok"]), len(ok_rows)),
         "free_text_match": _rate(sum(1 for r in free_rows if r["free_ok"]), len(free_rows)),
@@ -359,14 +378,38 @@ def _fmt(value: Any, unit: str) -> str:
     return "%d%s" % (value, unit)
 
 
+def _label(sm: Dict[str, Any]) -> str:
+    label = {"real": "실제 경로(규칙 → LLM)", "llm": "LLM만"}[sm["mode"]]
+    return label + (" · 출력 %s" % sm["output_mode"] if sm.get("output_mode") else "")
+
+
+def compare_table(summaries: List[Dict[str, Any]]) -> List[str]:
+    """출력 방식이 둘 이상이면 같은 지표를 한 표로(열 = 경로 · 출력 방식)."""
+    if len({sm.get("output_mode") for sm in summaries}) < 2:
+        return []
+    judged = [judge(sm) for sm in summaries]
+    lines = ["## 출력 방식 비교", "", "| 지표 | 기준 | %s |" % " | ".join(_label(sm) for sm in summaries),
+             "|---|---|%s" % ("---|" * len(summaries))]
+    for index, (name, _value, limit, _passed) in enumerate(judged[0]):
+        cells = []
+        for rows in judged:
+            _n, value, _l, passed = rows[index]
+            cells.append(value + ("" if passed in (None, True) else " **미달**"))
+        lines.append("| %s | %s | %s |" % (name, limit, " | ".join(cells)))
+    lines.append("| 출력 토큰 중앙값 | - | %s |" % " | ".join(_fmt(sm["output_tokens_median"], "") for sm in summaries))
+    lines.append("| 버린 칸 합계 | - | %s |" % " | ".join("%d" % sm["dropped_total"] for sm in summaries))
+    return lines + [""]
+
+
 def markdown(summaries: List[Dict[str, Any]], meta: Dict[str, Any]) -> str:
-    lines = ["# LLM 평가 요약", "", "- 모델: %s, 생각하기: %s, 반복: %s번, 항목: %s, 실행: %s%s" % (
-        meta["model"], meta["thinking"], meta["runs"], meta["scope"], meta["when"],
-        " (가짜 클라이언트: 지연·비용은 의미 없음)" if meta["fake"] else ""), ""]
+    lines = ["# LLM 평가 요약", "", "- 모델: %s, 생각하기: %s, 출력 방식: %s, 반복: %s번, 항목: %s, 실행: %s%s" % (
+        meta["model"], meta["thinking"], meta.get("output_mode", "structured"), meta["runs"], meta["scope"],
+        meta["when"], " (가짜 클라이언트: 지연·비용은 의미 없음)" if meta["fake"] else ""), ""]
     if meta.get("abort"):
         lines += ["**중간에 멈춤: %s**" % meta["abort"], ""]
+    lines += compare_table(summaries)
     for sm in summaries:
-        label = {"real": "실제 경로(규칙 → LLM)", "llm": "LLM만"}[sm["mode"]]
+        label = _label(sm)
         lines += ["## %s" % label, "", "항목 %d개, 기록 %d줄, LLM 호출 %d번" % (sm["items"], sm["records"], sm["llm_calls"]), "",
                   "| 지표 | 값 | 기준 | 판정 |", "|---|---|---|---|"]
         for name, value, limit, passed in judge(sm):
@@ -424,6 +467,7 @@ class FakeClient:
 
     async def create(self, **kw):
         self.calls += 1
+        plain = "format" not in (kw.get("output_config") or {})
         if self.delay_s:
             await asyncio.sleep(self.delay_s)
         item = CURRENT_ITEM.get()
@@ -441,11 +485,16 @@ class FakeClient:
                 if name not in own and value == "":
                     slots[name] = "x"
                     break
+        text = json.dumps(body, ensure_ascii=False)
+        if plain:  # 일반 JSON 연습: 빈 칸을 빼고 코드 울타리로 감싼다(서버가 채우고 벗겨 읽는다)
+            body["intent"]["slots"] = {k: v for k, v in body["intent"]["slots"].items()
+                                       if v not in ("", [], False, LS.UNSPECIFIED)}
+            text = "```json\n%s\n```" % json.dumps(body, ensure_ascii=False)
         first = self.calls == 1
         usage = SimpleNamespace(input_tokens=200 if not first else 1300, output_tokens=60,
                                 cache_read_input_tokens=0 if first else 1100,
                                 cache_creation_input_tokens=1100 if first else 0)
-        return SimpleNamespace(content=[SimpleNamespace(type="text", text=json.dumps(body, ensure_ascii=False))],
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)],
                                stop_reason="end_turn", usage=usage)
 
 
@@ -460,6 +509,8 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--mode", choices=MODES, default="both", help="real=실제 경로, llm=LLM만, both=둘 다")
     p.add_argument("--model", default=None, help="모델 이름(기본: LLM_MODEL 또는 claude-haiku-5-5)")
     p.add_argument("--thinking", choices=THINKING, default="disabled", help="disabled=끔, default=생략")
+    p.add_argument("--output-mode", choices=OUTPUT_CHOICES, default="structured",
+                   help="structured=구조화 출력, plain=일반 JSON, both=둘 다 차례로(같은 표로 비교). auto는 쓰지 않는다")
     p.add_argument("--runs", type=int, default=DEFAULT_RUNS, help="항목마다 반복(기본 3)")
     p.add_argument("--limit", type=int, default=None, help="앞에서 N개 항목만")
     p.add_argument("--holdout", action="store_true", help="최종 판정용 holdout 항목만(기본은 tune만, holdout은 보지 않는다)")
@@ -504,13 +555,17 @@ def setup_llm(args: argparse.Namespace) -> Optional[str]:
     if not (os.environ.get("ANTHROPIC_API_KEY") or "").strip():
         return NO_KEY_MESSAGE
     env = dict(os.environ, LLM_ENABLED="true", LLM_MODEL=model, LLM_THINKING=args.thinking,
-               LLM_DAILY_BUDGET_USD=str(args.budget))
+               LLM_DAILY_BUDGET_USD=str(args.budget), LLM_OUTPUT_MODE=output_modes(args)[0])
     L.start(env)
     st = L.state()
     if not st.enabled:
         return "LLM이 꺼져 있다: anthropic 패키지가 있는지(Python 3.11 환경에서 pip install -e .) 확인"
     st.today = common["today"]
     return None
+
+
+def output_modes(args: argparse.Namespace) -> Tuple[str, ...]:
+    return OUTPUT_MODES if args.output_mode == "both" else (args.output_mode,)
 
 
 def out_dir(args: argparse.Namespace) -> Path:
@@ -541,9 +596,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         handle.flush()
 
     async def go() -> List[Dict[str, Any]]:
-        if not args.fake:
-            await L.warm_up()  # 프롬프트 캐시·연결 예열(한 번 부른다. 비용은 센다)
-        return await run_eval(items, modes, args.runs, on_record=write)
+        out: List[Dict[str, Any]] = []
+        for output_mode in output_modes(args):
+            set_output_mode(output_mode)
+            if not args.fake:
+                await L.warm_up()  # 출력 방식마다 프롬프트 캐시·연결 예열(한 번 부른다. 비용은 센다)
+            out += await run_eval(items, modes, args.runs, on_record=write, output_mode=output_mode)
+            if any("abort" in r for r in out):
+                break
+        return out
 
     try:
         records = asyncio.run(go())
@@ -552,8 +613,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         restore_clock(original_clock)
     abort = next((r["abort"] for r in records if "abort" in r), None)
     records = [r for r in records if "abort" not in r]
-    summaries = [summarize(records, m) for m in modes if any(r["mode"] == m for r in records)]
+    summaries = [summarize(records, m, o) for o in output_modes(args) for m in modes
+                 if any(r["mode"] == m and r["output_mode"] == o for r in records)]
     meta = {"model": L.state().model, "thinking": args.thinking, "runs": args.runs, "fake": args.fake, "abort": abort,
+            "output_mode": args.output_mode,
             "scope": "%s %d개%s" % ("holdout" if args.holdout else "tune", len(items),
                                     "" if args.limit is None else "(--limit %d)" % args.limit),
             "when": datetime.now().strftime("%Y-%m-%d %H:%M")}

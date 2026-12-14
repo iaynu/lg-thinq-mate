@@ -21,6 +21,12 @@ understand_llm(text, ctx)는 예외를 던지지 않는다. 켜져 있으면 늘
 - 예열: 서버가 켜지면 뒤에서 한 번 부른다(warm_up. 시작을 막지 않고, 연속 실패에 세지 않고, 비용은 센다).
 - 발화 원문은 로그에 남기지 않는다(예외는 종류 이름만). anthropic·httpx·httpcore 로거는 WARNING 이상으로 묶는다
   (SDK 디버그 로그에 요청 본문이 실린다. ANTHROPIC_LOG는 쓰지 않는다).
+- 출력 방식 LLM_OUTPUT_MODE = auto(기본) | structured | plain.
+  structured: 구조화 출력(output_config.format json_schema). plain: 일반 JSON(format을 보내지 않고 지시문 끝에 출력 모양
+  안내, max_tokens PLAIN_MAX_TOKENS, 응답 글의 첫 JSON 객체만 읽고 빠진 칸은 "말하지 않음"으로 채운다. 미리 채우기 없음).
+  auto: structured로 예열하고, 예열이 문법 크기 400(grammar_too_large)이면 plain으로 바꿔 한 번 더 예열한다(끄지 않는다).
+  그 밖의 400·401·403은 지금 규칙 그대로다. 지금 방식은 시작 로그·status()·턴 지표 llm.mode에 남는다.
+  해석 뒤의 길(검사·확신도 표·확인 질문)은 두 방식이 같다.
 """
 
 import asyncio
@@ -35,7 +41,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from nlu.llm_prompt import build_prompt
-from nlu.llm_schema import LlmShapeError, LlmSlotError, llm_schema, parse_llm_output
+from nlu.llm_schema import LlmShapeError, LlmSlotError, extract_json_object, llm_schema, parse_llm_output
 from nlu.llm_types import M2_LIMIT_S, LlmIntent, Understood
 from schemas import Intent, IntentType, UnderstandContext
 
@@ -43,6 +49,8 @@ log = logging.getLogger("nlu.llm")
 
 DEFAULT_MODEL = "claude-haiku-5-5"
 MAX_TOKENS = 600
+PLAIN_MAX_TOKENS = 300     # 일반 JSON 방식(출력 예: 가장 긴 write 갈래도 200토큰 안팎)
+OUTPUT_SETTINGS = ("auto", "structured", "plain")
 EFFORT = "low"
 # thinking {"type": "disabled"}를 보낼 수 있는 모델(True)과 보내면 400인 모델(False). 접두사로 맞춘다(날짜 붙은 ID).
 # 표에 없는 모델에는 보내지 않는다(400을 피한다).
@@ -183,6 +191,23 @@ def classify_error(error: BaseException) -> str:
     return "llm_server_error"
 
 
+_GRAMMAR_WORDS = (("grammar", "too large"), ("schema", "too complex"))
+
+
+def grammar_too_large(error: BaseException) -> bool:
+    """구조화 출력 문법이 너무 커서 난 400인가(오류 글에 "grammar"·"too large" 또는 "schema"·"too complex").
+    인증·잔액·형식 같은 다른 400은 False. nlu.llm의 auto 전환과 scripts/llm_probe가 함께 쓴다."""
+    if getattr(error, "status_code", None) != 400:
+        return False
+    texts = [getattr(error, "api_message", None), getattr(error, "message", None), str(error)]
+    body = getattr(error, "body", None)
+    inner = body.get("error") if isinstance(body, dict) else None
+    if isinstance(inner, dict):
+        texts.append(inner.get("message"))
+    text = " ".join(t for t in texts if isinstance(t, str)).lower()
+    return any(all(word in text for word in words) for words in _GRAMMAR_WORDS)
+
+
 @dataclass
 class LlmState:
     """프로세스에 하나. 서버가 켜질 때 start()가 채운다(테스트는 install()로 가짜 클라이언트를 넣는다)."""
@@ -192,6 +217,8 @@ class LlmState:
     model: str = DEFAULT_MODEL
     budget_usd: float = DEFAULT_BUDGET_USD
     thinking_mode: str = "disabled"
+    output_setting: str = "structured"  # LLM_OUTPUT_MODE(start()의 기본은 auto. install()의 기본은 예전과 같은 structured)
+    output_mode: str = "structured"     # 지금 쓰는 방식(structured | plain). auto는 예열 결과로 plain이 될 수 있다
     make_timeout: Callable[[float, float], Any] = lambda total, connect: total
     monotonic: Callable[[], float] = time.monotonic
     today: Callable[[], date] = lambda: datetime.now(KST).date()
@@ -233,6 +260,10 @@ def start(env: Optional[Dict[str, str]] = None) -> LlmState:
     thinking = (env.get("LLM_THINKING") or "").strip().lower() or "disabled"
     if thinking not in THINKING_MODES:
         thinking = "disabled"
+    setting = (env.get("LLM_OUTPUT_MODE") or "").strip().lower() or "auto"
+    if setting not in OUTPUT_SETTINGS:
+        setting = "auto"
+    output = dict(output_setting=setting, output_mode="plain" if setting == "plain" else "structured")
     on = (_truthy(env.get("LLM_ENABLED")) and bool((env.get("ANTHROPIC_API_KEY") or "").strip())
           and budget > 0)
     anthropic = None
@@ -243,13 +274,13 @@ def start(env: Optional[Dict[str, str]] = None) -> LlmState:
             anthropic = None
     _quiet_sdk_loggers()  # SDK가 import 때 ANTHROPIC_LOG로 정한 수준도 덮는다
     if anthropic is None:
-        install(budget_usd=budget, model=model, thinking_mode=thinking)
+        install(budget_usd=budget, model=model, thinking_mode=thinking, **output)
         log.warning("LLM 꺼짐")
         return _state
     client = anthropic.AsyncAnthropic()  # 키는 SDK가 ANTHROPIC_API_KEY에서 읽는다
-    install(enabled=True, client=client, model=model, budget_usd=budget, thinking_mode=thinking,
+    install(enabled=True, client=client, model=model, budget_usd=budget, thinking_mode=thinking, **output,
             make_timeout=lambda total, connect: anthropic.Timeout(total, connect=connect))
-    log.warning("LLM 켜짐, %s", model)
+    log.warning("LLM 켜짐, %s, 출력 %s", model, setting)
     return _state
 
 
@@ -265,6 +296,7 @@ def status() -> Dict[str, Any]:
     return {
         "enabled": bool(st.enabled and st.client is not None),
         "model": st.model,
+        "output_mode": st.output_mode,
         "stopped": st.stopped,
         "paused": st.monotonic() < st.paused_until,
         "spent_today_usd": round(spent, 6),
@@ -277,7 +309,7 @@ def _unknown() -> LlmIntent:
 
 
 def _usage(st: LlmState, started: Optional[float], failure: Optional[str] = None, **numbers: Any) -> Dict[str, Any]:
-    usage: Dict[str, Any] = {"model": st.model}
+    usage: Dict[str, Any] = {"model": st.model, "mode": st.output_mode}
     if started is not None:
         usage["latency_ms"] = int((st.monotonic() - started) * 1000)
     if failure is not None:
@@ -372,11 +404,12 @@ async def understand_llm(text: str, ctx: UnderstandContext) -> Union[Intent, Und
     blocked = _blocked(st)
     if blocked is not None:
         return _failed(st, None, blocked)
-    system, messages = build_prompt(text, ctx)
+    plain = st.output_mode == "plain"
+    system, messages = build_prompt(text, ctx, st.output_mode)
     m2_limit = M2_LIMIT_S.get()
     timeout = sdk_timeout_s(m2_limit)
     started = st.monotonic()
-    schema = llm_schema()
+    schema = None if plain else llm_schema()
     guess = estimate_cost(st.model, input_tokens=estimate_tokens(system, messages, schema))
     try:
         response = await asyncio.wait_for(
@@ -403,10 +436,11 @@ async def understand_llm(text: str, ctx: UnderstandContext) -> Union[Intent, Und
     else:
         body = _text(response)
         try:
-            data = json.loads(body) if isinstance(body, str) else None
-            if data is None:
+            if not isinstance(body, str):
                 raise LlmShapeError("no text")
-            kind, slots, certainty = parse_llm_output(data, ctx.pending_question, dropped)
+            # 일반 JSON 방식은 앞뒤 글·코드 울타리를 버리고 첫 객체만 읽고 빠진 칸을 채운다(그 뒤 검사는 같다)
+            data = extract_json_object(body) if plain else json.loads(body)
+            kind, slots, certainty = parse_llm_output(data, ctx.pending_question, dropped, lenient=plain)
             intent = LlmIntent(type=kind, slots=slots, certainty=certainty)
         except (ValueError, LlmShapeError) as error:
             if isinstance(error, LlmSlotError):
@@ -422,10 +456,14 @@ async def understand_llm(text: str, ctx: UnderstandContext) -> Union[Intent, Und
 
 
 async def _create(st: LlmState, system: Any, messages: Any, schema: Any, timeout: float, connect: float) -> Any:
+    """schema가 None이면 일반 JSON 방식(format 없음, max_tokens PLAIN_MAX_TOKENS)."""
     client = st.client.with_options(timeout=st.make_timeout(timeout, connect), max_retries=0)
+    output_config: Dict[str, Any] = {"effort": EFFORT}
+    if schema is not None:
+        output_config["format"] = {"type": "json_schema", "schema": schema}
     params: Dict[str, Any] = {
-        "model": st.model, "max_tokens": MAX_TOKENS, "system": system, "messages": messages,
-        "output_config": {"effort": EFFORT, "format": {"type": "json_schema", "schema": schema}},
+        "model": st.model, "max_tokens": MAX_TOKENS if schema is not None else PLAIN_MAX_TOKENS,
+        "system": system, "messages": messages, "output_config": output_config,
     }
     thinking = thinking_param(st.model, st.thinking_mode)
     if thinking is not None:
@@ -439,13 +477,15 @@ WARMUP_TEXT = "여행 모드 켜 줘"
 async def warm_up() -> Optional[str]:
     """서버 시작 때 뒤에서 한 번 부른다(프롬프트 캐시·연결 예열). 제한 WARMUP_TIMEOUT_S, 시작을 막지 않는다.
     연속 실패·연속 400에 세지 않고 비용은 센다. 401·403이면 이후 호출을 멈춘다. 돌려주는 값은 실패 이유(성공이면 None,
-    꺼져 있거나 막혀 있으면 그 이유). 예외를 던지지 않는다(취소만 다시 던진다)."""
+    꺼져 있거나 막혀 있으면 그 이유). 예외를 던지지 않는다(취소만 다시 던진다).
+    LLM_OUTPUT_MODE=auto이고 구조화 방식 예열이 문법 크기 400이면 plain으로 바꾸고 plain으로 한 번 더 예열한다."""
     st = _state
     blocked = _blocked(st)
     if blocked is not None:
         return blocked
-    system, messages = build_prompt(WARMUP_TEXT, UnderstandContext(session_id="warm-up", mode="daily"))
-    schema = llm_schema()
+    plain = st.output_mode == "plain"
+    system, messages = build_prompt(WARMUP_TEXT, UnderstandContext(session_id="warm-up", mode="daily"), st.output_mode)
+    schema = None if plain else llm_schema()
     guess = estimate_cost(st.model, input_tokens=estimate_tokens(system, messages, schema))
     try:
         response = await asyncio.wait_for(
@@ -460,6 +500,10 @@ async def warm_up() -> Optional[str]:
         log.warning("LLM 예열 실패: %s (%s)%s", failure, type(error).__name__, error_detail(error))
         _spend(st, guess)
         _after_call(st, failure, warm_up=True)
+        if st.output_setting == "auto" and not plain and grammar_too_large(error):
+            st.output_mode = "plain"
+            log.warning("LLM 출력 방식을 plain으로 바꾼다(구조화 출력 문법이 너무 크다)")
+            return await warm_up()
         return failure
     _spend(st, _read_usage(st, response)[1])
     log.info("LLM 예열 끝")

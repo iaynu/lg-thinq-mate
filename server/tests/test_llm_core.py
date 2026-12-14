@@ -606,7 +606,7 @@ def test_start_on_creates_one_client(monkeypatch, caplog):
         st = L.start(env)
     assert st.enabled and isinstance(st.client, AsyncAnthropic) and made == [{}]  # 키를 코드가 넘기지 않는다
     assert st.budget_usd == 3.0 and st.make_timeout(1.0, 0.5) == (1.0, 0.5)
-    assert [r.getMessage() for r in caplog.records] == ["LLM 켜짐, claude-haiku-5-5"]
+    assert [r.getMessage() for r in caplog.records] == ["LLM 켜짐, claude-haiku-5-5, 출력 auto"]
     assert FAKE_KEY not in repr(vars(st))
 
 
@@ -1150,7 +1150,7 @@ def test_start_line_is_warning(caplog, monkeypatch):
         L.start({"LLM_ENABLED": "true", "ANTHROPIC_API_KEY": FAKE_KEY})
         L.start({})
     assert [(r.levelno, r.getMessage()) for r in caplog.records] == [
-        (logging.WARNING, "LLM 켜짐, claude-haiku-5-5"), (logging.WARNING, "LLM 꺼짐")]
+        (logging.WARNING, "LLM 켜짐, claude-haiku-5-5, 출력 auto"), (logging.WARNING, "LLM 꺼짐")]
 
 
 # --- 11. SDK 디버그 로그 차단 -----------------------------------------------------------------

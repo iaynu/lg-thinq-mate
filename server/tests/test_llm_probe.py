@@ -457,3 +457,18 @@ def test_extra_only_flag(capsys):
     assert "채택 규칙" not in out and "추정 한도" in out
     with pytest.raises(SystemExit):
         P.main(["--fake", "--extra-only", "--shapes-only"])
+
+
+def test_probe_marks_grammar_400_with_the_server_detector(capsys):
+    """400마다 서버와 같은 판정(nlu.llm.grammar_too_large)을 하고 끝에 모은다(auto 전환 조건과 같다)."""
+    rows = P.run_probe(P.fake_create(max_branches=2), "claude-haiku-5-5", shapes=False, extra=False)
+    out = capsys.readouterr().out
+    grammar = [r["step"] for r in rows if r["grammar"]]
+    assert grammar and set(grammar) <= {"F", "G", "H", "I"} and all(r["status"] == "400" for r in rows if r["grammar"])
+    assert "문법 크기 400(서버 auto면 plain으로 바꾸는 오류): %s" % ", ".join(grammar) in out
+    assert P.grammar_too_large is L.grammar_too_large
+
+
+def test_probe_grammar_line_is_none_when_all_pass(capsys):
+    P.run_probe(P.fake_create(max_branches=100), "claude-haiku-5-5", shapes=False, extra=False)
+    assert "문법 크기 400(서버 auto면 plain으로 바꾸는 오류): 없음" in capsys.readouterr().out

@@ -58,7 +58,8 @@ def cap_llm_confidence(intent: Intent) -> Intent:
 # 턴 지표 payload["llm"]에 싣는 칸. 이 밖의 칸(발화 원문·지시문·응답 글 등)은 버린다.
 LLM_NUMBER_KEYS = ("latency_ms", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens",
                    "cost_usd", "dropped_fields")  # dropped_fields: 합친 갈래에서 버린 남의 칸 수(있을 때만)
-LLM_METRIC_KEYS = ("model", "failure", "confidence_capped") + LLM_NUMBER_KEYS
+LLM_METRIC_KEYS = ("model", "mode", "failure", "confidence_capped") + LLM_NUMBER_KEYS
+LLM_OUTPUT_MODES = frozenset({"structured", "plain"})  # mode: 이 호출의 출력 방식(nlu.llm의 LLM_OUTPUT_MODE)
 # 실패 이유(설계서 3절). 이 밖의 값은 "other"로 싣는다(글자를 그대로 싣지 않는다).
 LLM_FAILURES = frozenset({
     "llm_disabled", "understand_timeout", "llm_timeout", "llm_rate_limited", "llm_overloaded", "llm_server_error",
@@ -71,6 +72,7 @@ _MODEL_NAME = re.compile(r"[A-Za-z0-9.\-]{1,64}")
 def llm_metrics(usage: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """LLM 사용량을 지표에 실을 모양으로 거른다(발화 글자가 섞여 나가지 않게 칸마다 모양을 고정한다).
     - model: 모델 이름 모양(영문·숫자·하이픈·점, 64자 이하)만
+    - mode: 출력 방식(structured·plain)만
     - failure: LLM_FAILURES 안이면 그대로, 밖이면 "other"
     - 숫자 칸: 0 이상의 유한한 숫자만(NaN·inf·음수·글자·참거짓은 버림)
     - confidence_capped: True일 때만(서버가 확신도를 0.8로 묶었다)"""
@@ -80,6 +82,9 @@ def llm_metrics(usage: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     model = usage.get("model")
     if isinstance(model, str) and _MODEL_NAME.fullmatch(model):
         kept["model"] = model
+    mode = usage.get("mode")
+    if isinstance(mode, str) and mode in LLM_OUTPUT_MODES:
+        kept["mode"] = mode
     failure = usage.get("failure")
     if failure is not None:
         kept["failure"] = failure if isinstance(failure, str) and failure in LLM_FAILURES else "other"
