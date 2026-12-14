@@ -1,5 +1,5 @@
 // 자동 생성: server/ 에서 `python -m scripts.export_contracts`. 손으로 고치지 않는다.
-// contract_version: 1.5.0-draft
+// contract_version: 1.5.1-draft
 
 /** origin은 왜 추천했나, area는 어디에 있나, place.data_source는 정보가 어디서 왔나.
  * 1.4의 새 칸(place, travel_min, detour_min, area)은 모두 선택 칸이다. 숫자는 M4만 채운다(통합 규칙 4).
@@ -17,7 +17,7 @@ export interface Candidate {
   place?: PlaceSummary | null;
   /** 지금 위치에서 이곳까지 걸리는 분. M4가 채운다. */
   travel_min?: number | null;
-  /** 이곳에 들르면 목적지 도착이 몇 분 늦어지나. 목적지가 없으면 비운다. M4가 채운다. */
+  /** 이곳에 들르면 늘어나는 주행 시간(분, 올림). 머무는 시간은 넣지 않는다. 목적지가 없거나 다음 지점이 목적지가 아니면 비운다. M4가 채운다(1.5.1 설명). */
   detour_min?: number | null;
   /** 어디에 있나. on_route=가는 길, near_destination=목적지 근처. TBD: 값 이름은 개발 C 확인. */
   area?: "on_route" | "near_destination" | null;
@@ -70,6 +70,7 @@ export interface ConditionCheck {
   reason_code: string;
   evidence?: string | null;
   data_source: string;
+  /** 계산에 쓴 외부 조회 중 가장 오래된 시각. 외부 조회가 없으면 계산 시각(1.5.1 설명). */
   fetched_at: string;
   basis_time: string;
   basis_clock: "sim" | "real";
@@ -301,6 +302,8 @@ export interface Stop {
   depart: string;
   visited?: boolean | null;
   dwell: Dwell;
+  /** 장소 이름·요약(1.5.1, 선택). M5가 채운다. 모양은 Candidate.place와 같다. */
+  place?: PlaceSummary | null;
 }
 
 export interface Taste {
@@ -318,6 +321,8 @@ export interface TripCondition {
   margin_min?: number | null;
   updated_at: string;
   version: number;
+  /** 1.5.1. key가 'return_by' 또는 'arrive_by'이고 value가 "HH:MM"일 때 서버(M6)가 채운다: 값을 정한 때 이후 처음 오는 그 시각(날짜 포함). 도착·귀가 순서 검사는 이 값으로 비교한다. 그 밖에는 비운다. */
+  due_at?: string | null;
 }
 
 /** 응답 문장. 숫자는 M4·M5가 만든 값을 values로 받아 끼우기만 한다(통합 규칙 4). */

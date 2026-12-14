@@ -1,4 +1,4 @@
-"""Travel 모드 스키마 원본 (contract v1.5 초안).
+"""Travel 모드 스키마 원본 (contract v1.5.1 초안).
 
 - 이 파일이 팀 전체 데이터 계약의 유일한 원본이다. openapi.json과 types.ts / events.ts는
   여기서 자동 생성한다. 손으로 고치지 않는다.
@@ -17,7 +17,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "1.5.0-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
+CONTRACT_VERSION = "1.5.1-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
 
 ID = str
 
@@ -69,11 +69,16 @@ place_type, walking, destination(C-12), mood·saved_places(1.5). 그 밖의 문�
 
 - return_by: 귀가 시각(집에 돌아오는 시각). 값은 "HH:MM"(24시간).
 - arrive_by: 목적지 도착 시각. 값은 "HH:MM"(24시간). return_by와 합치지 않는 별개 키다(1.4).
-- return_by·arrive_by의 날짜 없는 "HH:MM"은 지금 이후 처음 오는 그 시각이다(이미 지났으면 내일). 귀가는 도착 이후에
-  처음 와야 한다(도착 22:00·귀가 01:00은 자정을 넘긴 정상 순서). 날짜를 말하거나 고르는 경우는 아직 다루지 않는다.
+- return_by·arrive_by의 날짜 없는 "HH:MM"은 값을 정한 때 이후 처음 오는 그 시각이다(이미 지났으면 내일). 서버가 값을
+  정할 때 그 날짜까지 정해 TripCondition.due_at에 함께 담는다(1.5.1). 귀가는 도착 이후에 와야 하고, 서버는 이 순서를
+  due_at으로 비교한다(도착 22:00·귀가 01:00은 자정을 넘긴 정상 순서, 도착 시각이 지난 뒤에도 귀가 시각을 바꿀 수 있다).
+  날짜를 말하거나 고르는 경우는 아직 다루지 않는다.
 - destination: 확정된 목적지만 들어간다. 값은 Destination 모양이고, 확정은 POST /v1/trips/{id}/destination으로 한다.
-- mood(1.5): 여행 취향(예: 휴식, 맛집, 문화·산책). 후보 순서를 정하는 취향이다. place_type(꼭 지켜야 하는 장소 종류
-  조건)과 다르다.
+- mood(1.5): 여행 취향. 후보 순서를 정하는 취향이다. place_type(꼭 지켜야 하는 장소 종류 조건)과 다르다.
+  값(1.5.1 확정): relaxed(휴식)·food(맛집)·culture(문화·산책)·view(경치) 중 하나.
+- companions(1.5.1 값 확정): solo(혼자)·friends(친구·연인)·family(가족) 중 하나.
+- mood·companions는 준비 질문(PrepQuestionKey)의 보기 값과 같은 목록이다. 화면 버튼도 이 값을 보낸다. 말로 온 답은
+  서버가 표로 이 값으로 바꾸고, 모르는 말이면 보기를 다시 묻는다. 건너뛰기(skip)는 원장에 넣지 않는다.
 - saved_places(1.5): 둘러보기 추천에 찜한 장소를 넣을지. 값은 "include"(찜 반영) 또는 "exclude"(찜 없이 보기)."""
 
 
@@ -98,6 +103,11 @@ class TripCondition(Contract):
     )
     updated_at: datetime
     version: int
+    due_at: Optional[datetime] = Field(
+        default=None,
+        description=("1.5.1. key가 'return_by' 또는 'arrive_by'이고 value가 \"HH:MM\"일 때 서버(M6)가 채운다: 값을 정한 때 "
+                     "이후 처음 오는 그 시각(날짜 포함). 도착·귀가 순서 검사는 이 값으로 비교한다. 그 밖에는 비운다."),
+    )
 
 
 class ConditionLedger(Contract):
@@ -119,7 +129,8 @@ class ConditionCheck(Contract):
     reason_code: str
     evidence: Optional[str] = None
     data_source: str
-    fetched_at: datetime
+    fetched_at: datetime = Field(
+        description="계산에 쓴 외부 조회 중 가장 오래된 시각. 외부 조회가 없으면 계산 시각(1.5.1 설명).")
     basis_time: datetime
     basis_clock: Literal["sim", "real"]
     flags: List[Literal["margin_short"]] = Field(
@@ -226,7 +237,8 @@ class Candidate(Contract):
     place: Optional[PlaceSummary] = None
     travel_min: Optional[int] = Field(default=None, description="지금 위치에서 이곳까지 걸리는 분. M4가 채운다.")
     detour_min: Optional[int] = Field(
-        default=None, description="이곳에 들르면 목적지 도착이 몇 분 늦어지나. 목적지가 없으면 비운다. M4가 채운다.")
+        default=None, description=("이곳에 들르면 늘어나는 주행 시간(분, 올림). 머무는 시간은 넣지 않는다. 목적지가 없거나 "
+                                   "다음 지점이 목적지가 아니면 비운다. M4가 채운다(1.5.1 설명)."))
     area: Optional[Literal["on_route", "near_destination"]] = Field(
         default=None, description="어디에 있나. on_route=가는 길, near_destination=목적지 근처. TBD: 값 이름은 개발 C 확인.")
     theme: Optional[str] = Field(
@@ -251,6 +263,8 @@ class Stop(Contract):
     depart: datetime
     visited: Optional[bool] = None
     dwell: Dwell
+    place: Optional[PlaceSummary] = Field(
+        default=None, description="장소 이름·요약(1.5.1, 선택). M5가 채운다. 모양은 Candidate.place와 같다.")
 
 
 class Itinerary(Contract):
@@ -1060,7 +1074,9 @@ class DepartRequest(Contract):
 
 PrepQuestionKey = Literal["destination", "arrive_by", "return_by", "companions", "mood"]
 """준비 질문 키(1.5). 서버가 순서대로 묻고 아는 것은 건너뛴다: destination → arrive_by(목적지 있음) 또는
-return_by(목적지 없음) → companions → mood(뒤 둘은 건너뛸 수 있다). 질문 종류는 1.4의 destination·condition_value다."""
+return_by(목적지 없음) → companions → mood(뒤 둘은 건너뛸 수 있다). 질문 종류는 1.4의 destination·condition_value다.
+보기 값(1.5.1 확정, PendingQuestion.choices): companions = solo·friends·family·skip, mood = relaxed·food·culture·view·skip.
+skip(건너뛰기)은 원장에 넣지 않는다. 화면 버튼도 같은 값을 보낸다."""
 
 
 class AskRequest(Contract):

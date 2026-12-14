@@ -32,7 +32,8 @@ def check(
     return load("recommend", RecommendResponse).candidates[0].checks
 
 
-def similar(place: ExtractedPlace, keep_attrs: List[str]) -> List[Candidate]:
+def similar(place: ExtractedPlace, keep_attrs: List[str], snapshot: ConditionLedger) -> List[Candidate]:
+    """snapshot은 지금 조건 원장(1.5.1, 개발 C C-7: 여행 정보가 있어야 조건을 판정한다)."""
     return [c for c in _candidates() if c.origin == "similar_to"]
 
 

@@ -33,14 +33,14 @@ import stubs
 from nlu.llm_types import M2_LIMIT_S, LlmIntent, Understood, cap_llm_confidence, llm_metrics, to_intent
 from app import clock
 from app.approval import DECISION_INTENTS, resolve_decision_target
-from app.core import Core, Projection, TurnContext, TurnOps, _call, call_engine, call_llm, effective_change  # noqa: F401 (effective_change: 테스트가 여기서 가져온다)
+from app.core import Core, Projection, TurnContext, TurnOps, _call, call_engine, call_llm, effective_change, env_seconds  # noqa: F401 (effective_change: 테스트가 여기서 가져온다)
 from app.core import (
     ACK_TRIP_KEPT, ASK_MODE_SWITCH, ASK_QUESTION, KEEP_QUESTION, NO_QUESTION, RESUME_TRAVEL, QuestionGone,
     END_CONFIRM_PREFIX, LEAVE_PREFIX, leave_travel_step, mode_switch_question, resume_template,
 )
 from app.errors import ApiError
-from app.times import (AFTER_ASKED, ORDER, TimeIssue, already_passed, meridiem_of, readback, resolve_items,
-                       time_order_violation, with_yo)
+from app.times import (AFTER_ASKED, ORDER, TimeIssue, already_passed, ledger_order_violation, meridiem_of, readback,
+                       resolve_items, with_yo)
 from app.fixtures import load
 from schemas import (
     TIME_CONDITION_KEYS, AnswerSlots, Candidate, ConditionLedger, ErrorCode, Intent, IntentType, MetricEvent,
@@ -58,10 +58,12 @@ M2_TIMEOUT_S = 2.0    # understand·render 한 번의 제한 시간. 넘기면 �
 # 동기 M2는 LLM 전용 스레드 풀(core.call_llm)에서 돌아 이벤트 루프를 멈추지 않고, 제한 시간에 끊긴다.
 M2_RESERVE_S = 0.2
 M2_MIN_S = 0.1
-# 엔진(M4 recommend) 한 번의 제한 시간. STALE_VERSION 재시도로 한 턴에 두 번 부를 수 있어도
-# 이해 2초 + 엔진 1초 × 2 + 문장 2초 미만이 되도록 잡았다(전체 6초). 넘기면 조건만 반영한다.
-# 동기 함수는 끝날 때까지 끊을 수 없다(await 지점에서만 걸린다).
-ENGINE_TIMEOUT_S = 1.0
+# 엔진(M4 recommend) 한 번의 제한 시간(1.5.1: 2초, 환경 변수 ENGINE_TIMEOUT_S로 바꾼다. 개발 C C-3).
+# 턴 전체는 TURN_TIMEOUT_S(6초)이고, 엔진 한 번은 engine_limit()가 min(ENGINE_TIMEOUT_S, 턴에 남은 시간 −
+# ENGINE_RESERVE_S)로 끊는다. 그래서 이해(최대 2초) 뒤 엔진 2초, STALE_VERSION 재시도로 두 번째 엔진을 불러도 남은
+# 시간 안에서만 돈다(두 번째는 보통 2초보다 짧게 끊긴다). 문장(템플릿)과 반영은 그 여유(0.5초) 안에 끝난다.
+# 넘기면 조건만 반영한다. 동기 함수는 끝날 때까지 끊을 수 없다(await 지점에서만 걸린다).
+ENGINE_TIMEOUT_S = env_seconds("ENGINE_TIMEOUT_S", 2.0)
 STAGES = ("queue", "context", "understand", "route", "engine", "render", "commit", "server_total")
 
 # 응답 템플릿 ID. 문장은 M2 render가 만든다.
@@ -617,8 +619,11 @@ def _conditions(intent: Intent, ctx: TurnContext) -> Plan:
     시각(app.times): 받을 수 없는 시각·순서를 지킬 수 없는 시각이 있으면 아무것도 반영하지 않는다. 애매한 시각이
     하나면 나머지 조건(확정된 다른 시각 포함)은 먼저 반영하고 그 시각만 묻는다(이 턴은 다시 추천하지 않는다. 답한
     턴이 정책대로 추천한다). 애매한 시각이 둘이면 아무것도 반영하지 않고 오전·오후를 붙여 다시 말해 달라고 한다."""
-    current = {c.key: c.value for c in ctx.basis.ledger.conditions} if ctx.basis is not None else {}
-    items, said, issues = resolve_items(intent.slots.get("conditions"), ctx.now, current)  # 시각 값은 여기서만 정한다
+    ledger_now = ctx.basis.ledger.conditions if ctx.basis is not None else []
+    current = {c.key: c.value for c in ledger_now}
+    current_due = {c.key: c.due_at for c in ledger_now}  # 원장 시각의 날짜(1.5.1): 지난 도착 시각을 내일로 읽지 않는다
+    items, said, issues = resolve_items(intent.slots.get("conditions"), ctx.now, current,
+                                        current_due)  # 시각 값은 여기서만 정한다
     hard = next((i for i in issues if not i.choices), None)
     if hard is not None and hard.reason == ORDER:
         return _time_order(hard.key)
@@ -644,7 +649,7 @@ def _conditions(intent: Intent, ctx: TurnContext) -> Plan:
     projection = ctx.basis.project(sets, removes, now=ctx.now) if changed else None
     set_keys = {c.key for c in sets}
     if (projection is not None and set_keys & set(TIME_CONDITION_KEYS)
-            and time_order_violation({c.key: c.value for c in projection.ledger.conditions}, ctx.now)):
+            and ledger_order_violation(projection.ledger.conditions, ctx.now)):
         # 귀가 시각이 도착 시각보다 이르거나 같다: 저장하지 않고 되묻는다(버튼은 core가 VALIDATION_ERROR).
         return _time_order("return_by" if "return_by" in set_keys else "arrive_by")
     told_pairs = [(k, v) for k, v in said if k in set_keys]  # 바뀐 시각만 되읽는다
