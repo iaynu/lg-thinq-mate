@@ -29,6 +29,7 @@ SIGNATURES = {
         "plan": ["stops", "snapshot"],
         "route": ["itinerary", "snapshot"],  # 1.5.1: snapshot(개발 C C-7)
         "replan": ["event", "itinerary", "snapshot"],
+        "resolve_destination": ["trip_id", "query", "place_id"],
         "vehicle_stream": [],
     },
     "m7": {

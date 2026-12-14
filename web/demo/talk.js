@@ -1,0 +1,206 @@
+/*
+ * 대화 턴 관리. contracts/BRIDGE.md의 네 상태(currentTurnId, pendingTurnId, playing, bargeIn)와
+ * supersedes, 끼어들기 순서를 그대로 따른다. DOM을 쓰지 않는다(node --test가 같이 쓴다).
+ */
+(function (root) {
+  "use strict";
+
+  var REPLY_TIMEOUT_MS = 10000; // 서버 턴 제한(6초)보다 길게
+
+  /**
+   * options:
+   *   bridge            window.mateBridge
+   *   uuid()            새 ID
+   *   sessionId
+   *   observed()        지금 화면에 보인 것(TurnCreate.observed)
+   *   canSend()         WS가 열려 있는가(닫혀 있으면 응답을 받을 수 없다)
+   *   canSpeak()        (선택) 지금 소리를 내도 되는가. 안 되면 글만 보인다
+   *   canSendWords()    쓰거나 말한 글을 서버로 보내도 되는가(동의). 보기 버튼(글 없음)은 묻지 않는다
+   *   postTurn(body)    Promise. 실패하면 {code}로 reject
+   *   postCancel(id, body) Promise
+   *   onSent(text), onReply(reply), onNotice(text), onChange()
+   *   pendingTurnId     새로 고침 전에 남은 값
+   */
+  function createTalk(options) {
+    var bridge = options.bridge;
+    var state = {
+      currentTurnId: null,
+      pendingTurnId: options.pendingTurnId || null,
+      playing: false,
+      bargeIn: false,
+    };
+    var announceId = null;
+    var timer = null;
+    var timeoutMs = options.timeoutMs || REPLY_TIMEOUT_MS;
+
+    function changed() { options.onChange(state); }
+    function canSpeak() { return !options.canSpeak || options.canSpeak(); }
+
+    function clearTimer() {
+      clearTimeout(timer);
+      timer = null;
+    }
+
+    function silence() {
+      if (!state.playing) return;
+      state.playing = false;
+      bridge.cancelSpeech();
+    }
+
+    function read(text, id) {
+      state.playing = true;
+      try {
+        bridge.speak(text, id);
+      } catch (error) {
+        state.playing = false;
+        options.onNotice("읽어 주기를 쓸 수 없어요. 화면의 글을 확인해 주세요.");
+      }
+    }
+
+    function send(fields, shown) {
+      // 글이 서버로 나가는 곳은 여기뿐이다. 동의 전·거부면 아무것도 보내지 않는다.
+      if (fields.text !== null && !options.canSendWords()) {
+        state.bargeIn = false;
+        return null;
+      }
+      if (!options.canSend()) {
+        options.onNotice("서버와 연결이 끊겨 말을 보낼 수 없어요. 다시 연결한 뒤 해 주세요.");
+        state.bargeIn = false;
+        return null;
+      }
+      var turnId = options.uuid();
+      var previous = state.pendingTurnId;
+      var body = {
+        id: turnId,
+        session_id: options.sessionId,
+        request_id: options.uuid(),
+        supersedes: previous,
+        barge_in: fields.input_mode === "voice" ? state.bargeIn : false,
+        input_mode: fields.input_mode,
+        text: fields.text,
+        observed: options.observed(),
+      };
+      if (fields.choice !== undefined) {
+        body.choice = fields.choice;
+        body.observed.question_id = fields.question_id;
+      }
+      // 응답(WS)이 202보다 먼저 올 수 있어 보내기 전에 적는다.
+      state.currentTurnId = state.pendingTurnId = turnId;
+      state.bargeIn = false;
+      options.onSent(shown);
+      clearTimer();
+      timer = setTimeout(function () {
+        if (state.currentTurnId !== turnId || state.pendingTurnId !== turnId) return;
+        state.currentTurnId = null; // pendingTurnId는 남긴다: 다음 턴의 supersedes에 넣는다
+        options.onNotice("답을 받지 못했어요. 다시 말하거나 화면의 버튼을 눌러 주세요.");
+        changed();
+      }, timeoutMs);
+      changed();
+      return options.postTurn(body).then(function () { return body; }, function (error) {
+        if (state.currentTurnId === turnId) state.currentTurnId = null;
+        // 서버가 거절한 턴은 없던 것이다. 연결 실패는 서버가 받았을 수 있어 남긴다.
+        if (state.pendingTurnId === turnId && error.code !== "NETWORK" && error.code !== "TIMEOUT") {
+          state.pendingTurnId = previous;
+        }
+        clearTimer();
+        options.onNotice(root.MateLogic ? root.MateLogic.errorText(error) : error.code);
+        changed();
+        return body;
+      });
+    }
+
+    function bridgeEvent(event) {
+      if (event.name === "speech_start") {
+        state.bargeIn = state.playing; // tts_stopped가 먼저 와도 playing은 그대로다
+        state.playing = false;
+        announceId = null;
+        if (state.currentTurnId) {
+          // 소리는 이미 단말이 멈췄다. 서버 턴만 취소한다.
+          options.postCancel(state.currentTurnId, {
+            reason: state.bargeIn ? "barge_in" : "new_request",
+            t_speech_start: event.t_speech_start,
+          }).catch(function () {}); // 실패해도 새 턴의 supersedes·barge_in이 남는다
+          state.currentTurnId = null; // pendingTurnId는 남긴다
+          clearTimer();
+        }
+      } else if (event.name === "tts_done") {
+        if (event.turn_id === state.currentTurnId) {
+          state.playing = false;
+          state.currentTurnId = null; // 다 읽은 턴은 취소하지 않는다
+        } else if (event.turn_id === announceId) {
+          state.playing = false;
+          announceId = null;
+        }
+      } else if (event.name === "stt_final") {
+        return send({ input_mode: "voice", text: event.text }, event.text);
+      } else if (event.name === "error") {
+        if (event.turn_id && (event.turn_id === state.currentTurnId || event.turn_id === announceId)) {
+          state.playing = false;
+          state.currentTurnId = announceId = null;
+        }
+        options.onNotice(event.error_code === "MIC_DENIED"
+          ? "마이크 권한이 없어요. 글이나 버튼으로 해 주세요."
+          : "음성 기능에 문제가 있어요(" + event.error_code + "). 글이나 버튼으로 해 주세요.");
+      }
+      changed(); // tts_stopped는 끼어들기 신호로 쓰지 않는다(BRIDGE.md)
+      return null;
+    }
+
+    function turnState(data) {
+      var turnId = data.turn_id;
+      if (data.state !== "processing" && turnId === state.pendingTurnId) state.pendingTurnId = null;
+      if (turnId !== state.currentTurnId) return false; // 취소했거나 지난 턴의 늦은 결과는 버린다
+      if (data.state === "speaking" && data.reply) {
+        clearTimer();
+        options.onReply(data.reply);
+        if (data.reply.speak !== false && canSpeak()) read(data.reply.text, turnId);
+        else state.currentTurnId = null;
+      } else if (data.state !== "processing") {
+        clearTimer();
+        state.currentTurnId = null;
+        if (data.state === "failed") {
+          options.onNotice(root.MateLogic ? root.MateLogic.errorText(data.error) : "failed");
+        }
+      }
+      changed();
+      return true;
+    }
+
+    return {
+      state: state,
+      bridgeEvent: bridgeEvent,
+      turnState: turnState,
+      /** 글 입력. 읽는 소리만 멈춘다(서버 턴을 취소하면 직전 질문이 사라져 "응"을 받을 수 없다). */
+      sendText: function (text) {
+        silence();
+        state.bargeIn = false;
+        return send({ input_mode: "text", text: text }, text);
+      },
+      sendChoice: function (value, label, questionId) {
+        silence();
+        state.bargeIn = false;
+        return send({ input_mode: "touch", text: null, choice: value, question_id: questionId }, label);
+      },
+      /** 사용자 턴 없이 읽어 주는 한 줄. 대화가 진행 중이면 읽지 않는다. */
+      announce: function (reply, id) {
+        options.onReply(reply);
+        if (reply.speak === false || state.currentTurnId || state.playing || !canSpeak()) return;
+        announceId = id;
+        read(reply.text, id);
+        changed();
+      },
+      stopSpeech: function () {
+        if (!state.playing) return;
+        silence();
+        if (!state.pendingTurnId) state.currentTurnId = null;
+        announceId = null;
+        changed();
+      },
+      dispose: clearTimer,
+    };
+  }
+
+  var api = { createTalk: createTalk };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.MateTalk = api;
+})(this);

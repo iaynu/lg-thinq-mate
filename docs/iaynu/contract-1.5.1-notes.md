@@ -66,3 +66,53 @@
 ## UI 요청(한 줄)
 
 `due_at`의 날짜가 오늘이 아니면 화면에 "내일"을 붙여 보인다(예: "귀가 내일 00:00").
+
+## 개발 C 병합 결과(2026-12-14, `feat/iaynu/merge-dev-c`)
+
+main `023ec82`(계약 1.5.1)에 `feat/doosh2311/mvp-merge` `f6f5cb9`를 합쳤다. 개발 C의 코드(`travel/`, `planner/`, `recommend.py`, `nlu/`의 새 파일, `web/demo/`, Android)는 고치지 않았다. 서버 테스트는 4444개가 모두 통과했다(개발 C의 M4·M5 엔진 테스트 포함, Python 3.9). `web/demo` 35개도 통과했다.
+
+### 충돌 해결
+
+| 곳 | 해결 |
+|---|---|
+| `nlu/templates.py` | main의 "이미 지난 시각이라 다음에 오는 그 시각으로 볼게요." 문구에, 개발 C가 더한 템플릿(`rec.top`·`rec.violated`·`rec.unknown`·`dest.set`)의 `.past` 갈래를 함께 둔다. |
+| `nlu/llm.py` | LLM 구현이 두 개다: main은 Anthropic, 개발 C는 OpenAI(`openai_client.py`·`grounding.py`). 둘 다 한 파일에 두었다(**임시, 결정 필요**). Anthropic이 켜져 있으면 그쪽을 쓰고, 아니면 개발 C 갈래(`understand_llm_openai`)를 쓴다. 개발 C 갈래는 `OPENAI_API_KEY`가 없으면 부르지 않고 되묻는다. |
+| `app/main.py` 시작 | 실제 엔진이면 지역 파일 검사를 먼저 하고, 그다음 LLM 시작·예열을 한다. 개발 C가 `revert`에 덧붙이던 `current`(잠금 밖에서 읽음)는 뺐다. core가 잠금 안에서 넣는다. |
+| `app/core.py` | `_check_times` 설명을 합쳤다. 순서 검사는 `ledger_order_violation(…, clock.trip_now(trip_id))`다. 되돌리기 read는 (대상, 원장, 지금 확정본, 상황 버전)을 돌려주고, event의 `current`와 변경안을 열 때의 `situation_version`을 둘 다 쓴다. |
+| `app/pipeline.py` | import를 합쳤다. 개발 C의 `_resolve_times`(시연 시각 `ctx.trip_now`)에 원장 `due_at`(`current_due`)을 넘긴다. `_order_broken`은 `ledger_order_violation`이다. |
+
+### 시연 시계에 맞춘 것
+
+- 시각 조건의 날짜(`due_at`)와 도착·귀가 순서 검사의 "지금"은 `clock.trip_now(trip_id)`다.
+  - `TRAVEL_SIM_START`가 있으면 시연 시각이고, stub이면 `clock.now()`와 같다.
+  - 기록 시각(`updated_at`)은 `clock.now()` 그대로다.
+- 코드: `apply_patch(…, now, due_now)`, `Basis.project(…, now=, due_now=)`.
+  - REST는 `_op_patch_conditions`가 trip_now를 한 번 읽어 날짜와 순서 검사에 같이 쓴다.
+  - 음성은 `TurnContext.trip_now`를 쓴다.
+- 테스트: `tests/test_merge_dev_c.py` 5개(REST·음성 각각 날짜와 순서).
+
+### 엔진이 실제로 채우는 값(`STUB_MODE=m3,m7`, 기본은 지금처럼 stub)
+
+- **장소 이름**: `Candidate.place`(PlaceSummary)를 채운다.
+  - `data_source`: 영상 분석이면 `video`, 아니면 place_id의 공급자, 없으면 `team`.
+  - `as_of`: 가장 오래된 정보의 날짜.
+  - 추천·목적지 문장은 place_id 대신 이름(`{name}`)을 읽는다.
+- **이동 시간**: `travel_min`(주행 분)이다. 경로를 못 구한 장소는 null이다.
+  - `detour_min`은 늘어나는 주행만 세고, 코스 초안 뒤에는 null이다.
+- **위치 구분**: `area`는 목적지 주변 검색이면 `near_destination`, 가는 길 검색이면 `on_route`다. `origin`은 둘 다 `destination_area`다. 찜에서 온 후보는 area가 없다.
+- **arrive_by 판정**: 목적지 도착 예상(ETA)이 있을 때만 판정한다. 목적지가 코스에 없으면 `unknown`(destination_eta_unknown)이다.
+  - 여유는 `margin_min`, 없으면 정책 기본 10분이다.
+  - ETA > 조건이면 violated, 여유 안이면 met + `margin_short`다.
+- **이름 없는 장소 제외**: 이름이 비어 있는 장소는 추천 후보에서 뺀다.
+- **`Stop.place`**: 아직 채우지 않는다(`to_itinerary`가 넣지 않는다).
+- **되돌리기**: 이제 core가 `current`를 넘기므로 M5가 diff를 계산한다. 예전에는 current가 없으면 diff를 비웠다.
+
+### 개발 C 쪽에 남은 일(서버가 대신 맞출 수 없는 것)
+
+1. `recommend.similar(place, keep_attrs)`와 `planner.route(itinerary)`에 snapshot 인자가 없다.
+   - stub은 `similar(place, keep_attrs, snapshot)`, `route(itinerary, snapshot)`이다.
+   - 서버는 아직 둘 다 부르지 않아 지금은 깨지지 않는다. 호출부를 만들 때 맞춰야 한다.
+2. `travel/bridge._condition`과 상황 주입 `planner._inject`는 `at_trip_day`(여행 날짜에 시각을 붙이고 다음 날로 넘기지 않음)를 쓴다.
+   - 자정 귀가 "00:00"은 그날 0시가 되어 violated로 나온다.
+   - 원장 `due_at`을 읽도록 바꿔야 한다.
+3. `bridge.to_itinerary`가 `Stop.place`(PlaceSummary, `data_source` 필수)를 채우지 않는다. `_summary`를 그대로 쓰면 된다.

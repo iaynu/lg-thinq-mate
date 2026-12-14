@@ -1,7 +1,8 @@
 """M6 코어 백엔드 뼈대. 개정안 4-4의 REST API를 schemas.py 모델로 선언하고 고정 데이터를 돌려준다.
 
 여행·조건 원장·후보 목록 버전·일정·변경안·턴은 app/core.py가 메모리 저장소(app/store.py)에 보관하고
-버전 검사·멱등·승인 게이트·턴 취소를 한다. 추천 후보와 코스 내용(M4·M5 몫)은 아직 고정 데이터다.
+버전 검사·멱등·승인 게이트·턴 취소를 한다. 추천 후보와 코스 내용은 stubs.load로 가져온 M4·M5가 계산한다
+(기본은 stub의 고정 데이터, STUB_MODE=m3,m7이면 개발 C의 실제 엔진).
 영상·장소·기억·지표·평가 API는 아직 고정 데이터만 돌려준다.
 실행: server/ 에서 `uvicorn app.main:app --reload`. 워커는 1개만 쓴다(--workers를 주지 않는다): 상태가 프로세스 메모리에 있다.
 """
@@ -9,13 +10,14 @@
 import asyncio
 import os
 from contextlib import asynccontextmanager
-from typing import Annotated, Any, Dict, List, Set
+from typing import Annotated, Any, Dict, List, Optional, Set
 
 from fastapi import FastAPI, Form, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.exceptions import HTTPException
 
+import stubs
 from app import clock, ws
 from app.core import Core, engine_stats, fingerprint, llm_stats, shutdown_engine_pool
 from nlu.llm import status as nlu_llm_status
@@ -41,7 +43,6 @@ from schemas import (
     DecisionResult,
     DemoInject,
     DemoInjectResult,
-    Destination,
     DestinationResult,
     DestinationSet,
     DeviceLogAck,
@@ -90,6 +91,10 @@ def cors_origins() -> List[str]:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    if {"m4", "m5", "m7"} - stubs.stubbed():  # 실제 엔진을 쓸 때만. 지역 파일(TRAVEL_FIXTURE)이 잘못됐으면 시작에 실패한다
+        from travel.providers import check_fixture
+
+        check_fixture()
     # LLM(nlu.llm): LLM_ENABLED이고 ANTHROPIC_API_KEY가 있을 때만 클라이언트를 하나 만든다. 로그는 "LLM 꺼짐"/"LLM 켜짐, 모델, 출력 설정"(LLM_OUTPUT_MODE).
     # 켜졌으면 뒤에서 예열 호출을 한 번 한다(시작을 막지 않는다. 실패해도 서버는 그대로 뜬다).
     from nlu import llm as nlu_llm
@@ -236,8 +241,8 @@ async def recommend(trip_id: str, body: RecommendRequest):
 
 
 # --- 세션 모드·목적지 (계약 1.4) ------------------------------------------------
-# 세션 모드(서버 ①)와 mode_switch 질문(서버 ②)은 core가 맡는다. 목적지 확정 연산(서버 ③)은 아직 고정 응답이다
-# (목적지는 상태를 바꾸지 않고, 여행 ID도 확인하지 않는다).
+# 세션 모드(서버 ①), mode_switch 질문(서버 ②), 목적지 확정은 core가 맡는다. 목적지 확정은 조건 변경이라 여행 모드에서만
+# 저장한다. 목적지 고르기 질문(choose)은 아직 없다.
 
 
 @app.get("/v1/sessions/{session_id}", response_model=SessionState)
@@ -252,12 +257,7 @@ async def change_mode(session_id: str, body: ModeChange):
 
 @app.post("/v1/trips/{trip_id}/destination", response_model=DestinationResult)
 async def set_destination(trip_id: str, body: DestinationSet):
-    overrides = {"area": body.area, "query": body.query}
-    if body.place_id:
-        overrides["place_id"] = body.place_id
-    destination = load("destination", Destination, **overrides)
-    return DestinationResult(status="set", ledger=load("ledger", ConditionLedger, trip_id=trip_id),
-                             destination=destination)
+    return core.set_destination(trip_id, body, fixed_destination)
 
 
 # --- 계약 1.5: 준비 질문·초안 고치기·출발 (고정 응답) ---------------------------------
@@ -304,22 +304,24 @@ async def depart(trip_id: str, body: DepartRequest):
 
 
 # --- 계산 콜백 --------------------------------------------------------------
-# M4·M5 연결 전까지 고정 데이터. 모양은 server/stubs의 m4.recommend, m5.plan, m5.replan과 같다
-# (M4의 saved·prefs 인자는 찜·기억 저장소가 생기면 넘긴다).
+# STUB_MODE에 따라 stub이나 실제 M4·M5를 부른다(부를 때마다 읽는다). 이름의 fixed_는 stub만 있던 때의 것이고,
+# 테스트가 이 이름을 가져다 쓰므로 그대로 둔다. M4의 saved·prefs 인자는 찜·기억 저장소가 생기면 넘긴다.
 
 
 def fixed_recommend(snapshot: ConditionLedger) -> List[Candidate]:
-    return load("recommend", RecommendResponse).candidates
+    return stubs.load("m4").recommend(snapshot, [], [])
 
 
 def fixed_plan(stops: List[str], snapshot: ConditionLedger) -> Itinerary:
-    return load("itinerary", Itinerary, condition_version=snapshot.version)
+    return stubs.load("m5").plan(stops, snapshot)
 
 
 def fixed_replan(event: Dict[str, Any], itinerary: Itinerary, snapshot: ConditionLedger) -> Dict[str, Any]:
-    # stub replan과 같이 옛 일정을 복사한다. 실제 재계산(지금 위치·시각, 지난 방문 제외)은 M5 몫.
-    proposed = itinerary.model_copy(update={"status": "draft", "condition_version": snapshot.version}, deep=True)
-    return {"proposed": proposed, "reason": "예시 재계획", "diff": {}, "violations": []}
+    return stubs.load("m5").replan(event, itinerary, snapshot)
+
+
+def fixed_destination(trip_id: str, query: Optional[str], place_id: Optional[str]) -> List[dict]:
+    return stubs.load("m5").resolve_destination(trip_id, query, place_id)
 
 
 def fixed_summary(trip: Trip) -> TripSummary:
@@ -354,12 +356,15 @@ async def decide_proposal(request: Request, proposal_id: str, body: ProposalDeci
 
 @app.post("/v1/trips/{trip_id}/revert", response_model=ProposalResult)
 async def revert(trip_id: str, body: RevertRequest):
+    # 지금 확정본(event["current"])은 core.revert가 잠금 안에서 읽어 넣는다(계약 1.5.1, 개발 C EC-R5).
     return await core.revert(trip_id, body, fixed_replan)
 
 
 @app.post("/v1/trips/{trip_id}/end", response_model=TripSummary)
 async def end_trip(trip_id: str, body: TripEnd):
-    return core.end_trip(trip_id, body, fixed_summary)
+    summary = core.end_trip(trip_id, body, fixed_summary)
+    stubs.load("m5").discard_trip(trip_id)  # 여행별 계산 문맥을 버린다(stub은 아무것도 하지 않는다)
+    return summary
 
 
 # --- 대화 턴 ----------------------------------------------------------------
@@ -416,7 +421,7 @@ async def eval_text_turn(request: Request, body: EvalTextTurn):
 
 @app.post("/v1/demo/inject", response_model=DemoInjectResult)
 async def demo_inject(body: DemoInject):
-    return DemoInjectResult(request_id=body.request_id, kind=body.kind)
+    return await core.inject_situation(body, fixed_replan)
 
 
 # --- 기억 -------------------------------------------------------------------
