@@ -12,7 +12,7 @@ from typing import Any, Dict, Optional
 
 from nlu import drive, rules, screen_actions
 from nlu.destinations import destination_answer
-from nlu.edits import edit_op
+from nlu.edits import edit_name, edit_op
 from nlu.llm import understand_llm
 from nlu.modes import asks_daily_mode
 from nlu.normalize import variants
@@ -180,6 +180,9 @@ async def understand(text: str, ctx: UnderstandContext) -> Intent:
         return await understand_llm(text, ctx)
     if edit_op(text):  # 코스 초안 고치기(서버 ⑦, nlu/edits.py). "순서 바꿔줘"가 승인 질문의 답으로 읽히지 않게 먼저 본다
         return _rule(IntentType.EDIT_PLAN, {"op": edit_op(text)})
+    named = edit_name(text) if any(p.trigger == "user" for p in ctx.open_proposals) else None
+    if named is not None:  # "카페 빼줘"·"박물관 먼저 가자": 사용자 초안이 열려 있을 때만(코스의 어느 곳인지는 app/revise.py)
+        return _rule(IntentType.EDIT_PLAN, {"op": named[0], "place": named[1]})
     intent = understand_rules(text, ctx) or _answer(_combined_reply(text, ctx), ctx.pending_question,
                                                     ctx.open_proposals)
     if intent is not None:

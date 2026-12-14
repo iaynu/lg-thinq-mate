@@ -2,8 +2,10 @@
 
 core를 부르지 않는다(규칙 13). 변경안을 열거나 닫는 일, 승인은 M6(core)가 한다.
 - reorder: 남은 방문지(이미 들른 곳은 그대로 앞에 둔다) 순서를 뒤집어 그 순서 그대로 계산한다(plan_best fixed).
+  place_id가 있으면("박물관 먼저 가자") 그곳을 남은 방문의 맨 앞으로 옮기고 나머지 순서는 둔다.
 - add_stop: 경유 후보 하나를 다음 방문 앞에 끼워 넣는다(propose_insert). 위반이 생겨도 숨기지 않고 싣는다.
-- remove_stop: 이번 범위 밖이다(INVALID_STATE).
+- remove_stop: 남은 방문지 하나를 빼고 남은 순서 그대로 다시 계산한다(plan_best fixed). 들른 곳은 뺄 수 없고,
+  남은 방문지가 하나뿐이면 뺄 수 없다(INVALID_STATE). 귀가 시각 위반은 숨기지 않고 새 초안의 checks에 싣는다.
 - via_options: 지금 위치에서 다음 방문지로 가는 길 주변(corridor_for)에서 최대 2곳. 들렀을 때 귀가 시각을 지키는 곳만,
   숫자(늘어나는 운전 분, 귀가 예정)는 엔진 값 그대로다.
 """
@@ -21,36 +23,74 @@ from travel.engine.schemas import PlanDiff, PlanStopInput
 VIA_MAX = 2
 REORDER_REASON = "방문 순서 바꾸기"
 ADD_REASON = "경유지 더하기"
+REMOVE_REASON = "방문지 빼기"
 
 
 def revise_draft(op: str, itinerary: Itinerary, snapshot: ConditionLedger, place_id: Optional[str] = None) -> ProposalDraft:
     """itinerary는 고칠 초안(ChangeProposal.proposed). 만들 수 없으면 ApiError다."""
     if op == "reorder":
-        return _reorder(itinerary, snapshot)
+        return _reorder(itinerary, snapshot, place_id)
     if op == "add_stop":
         if place_id is None:
             raise ApiError(ErrorCode.VALIDATION_ERROR, "더할 곳이 없습니다")
         return _add(itinerary, snapshot, place_id)
-    raise ApiError(ErrorCode.INVALID_STATE, "방문지 빼기는 아직 할 수 없습니다")
+    if op == "remove_stop":
+        if place_id is None:
+            raise ApiError(ErrorCode.INVALID_STATE, "뺄 방문지를 정해야 합니다")
+        return _remove(itinerary, snapshot, place_id)
+    raise ApiError(ErrorCode.VALIDATION_ERROR, "모르는 고치기입니다")
 
 
-def _reorder(itinerary: Itinerary, snapshot: ConditionLedger) -> ProposalDraft:
+def _left_stop(left: List[Any], place_id: str) -> Any:
+    """남은 방문 중 place_id. 들른 곳이거나 코스에 없으면 INVALID_STATE(core가 먼저 걸러 낸다)."""
+    found = [x for x in left if x.place_id == place_id]
+    if not found:
+        raise ApiError(ErrorCode.INVALID_STATE, "이미 들렀거나 코스에 없는 곳입니다")
+    return found[0]
+
+
+def _reorder(itinerary: Itinerary, snapshot: ConditionLedger, place_id: Optional[str] = None) -> ProposalDraft:
     call = Call(snapshot)
     course = to_engine_itinerary(itinerary, call.ctx.visited_ids)
-    visited = [x for x in course.stops if x.visited]
     left = [x for x in course.stops if not x.visited]
     if len(left) < 2:
         raise ApiError(ErrorCode.INVALID_STATE, "순서를 바꿀 방문지가 둘 이상 있어야 합니다")
-    places = call.find([x.place_id for x in left])
-    stops = [PlanStopInput(place=p, dwell=x.dwell, required=x.required) for p, x in zip(places, left)][::-1]
+    if place_id is None:
+        order = left[::-1]
+    else:
+        first = _left_stop(left, place_id)
+        if first is left[0]:
+            raise ApiError(ErrorCode.INVALID_STATE, "이미 다음 방문지입니다")
+        order = [first] + [x for x in left if x is not first]
+    return _replan(call, course, order, snapshot, REORDER_REASON, removed=[])
+
+
+def _remove(itinerary: Itinerary, snapshot: ConditionLedger, place_id: str) -> ProposalDraft:
+    call = Call(snapshot)
+    course = to_engine_itinerary(itinerary, call.ctx.visited_ids)
+    left = [x for x in course.stops if not x.visited]
+    gone = _left_stop(left, place_id)
+    if len(left) < 2:
+        raise ApiError(ErrorCode.INVALID_STATE, "남은 방문지가 하나뿐이라 뺄 수 없습니다")
+    return _replan(call, course, [x for x in left if x is not gone], snapshot, REMOVE_REASON, removed=[place_id])
+
+
+def _replan(call: Call, course: Any, order: List[Any], snapshot: ConditionLedger, reason: str,
+            removed: List[str]) -> ProposalDraft:
+    """남은 방문을 order 그대로 다시 계산한다(들른 곳은 그대로 앞에 둔다)."""
+    visited = [x for x in course.stops if x.visited]
+    places = call.find([x.place_id for x in order])
+    stops = [PlanStopInput(place=p, dwell=x.dwell, required=x.required) for p, x in zip(places, order)]
     with call.errors():
         found = call.engine.plan_best(stops, call.position, call.ctx.home, call.snapshot, course.id,
                                       course.version + 1, fixed_order=True)
     after = found.itinerary.model_copy(update={"stops": visited + found.itinerary.stops})
-    kept = [x.place_id for x in left]
-    diff = PlanDiff(kept_place_ids=kept, order_changed=True, return_eta_before=course.return_eta,
-                    return_eta_after=after.return_eta, return_delta_min=_delta(course.return_eta, after.return_eta))
-    return {"proposed": to_itinerary(after, snapshot, call.places), "reason": REORDER_REASON,
+    before = [x.place_id for x in course.stops if not x.visited and x.place_id not in removed]
+    kept = [x.place_id for x in order]
+    diff = PlanDiff(removed_place_ids=removed, kept_place_ids=kept, order_changed=kept != before,
+                    return_eta_before=course.return_eta, return_eta_after=after.return_eta,
+                    return_delta_min=_delta(course.return_eta, after.return_eta))
+    return {"proposed": to_itinerary(after, snapshot, call.places), "reason": reason,
             "diff": diff.model_dump(mode="json"), "violations": []}  # 위반은 M6가 proposed.checks에서 뽑는다
 
 

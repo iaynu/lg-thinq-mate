@@ -960,8 +960,6 @@ def _revise_target(w: Work, proposal_id: str, base_version: int, op: str,
         raise _stale(origin, current, "일정")
     if old.base_version != current or old.condition_version != record.ledger.version:
         raise ApiError(ErrorCode.PROPOSAL_NOT_OPEN, "무효가 된 변경안입니다", origin)  # 방어 분기(열린 초안은 늘 같다)
-    if op == "remove_stop":
-        raise ApiError(ErrorCode.INVALID_STATE, "방문지 빼기는 아직 할 수 없습니다", origin)
     if op == "add_stop" and len(old.proposed.stops) >= MAX_STOPS:
         raise ApiError(ErrorCode.INVALID_STATE, "방문지는 %d곳까지입니다" % MAX_STOPS, origin)
     return old, record
@@ -1025,6 +1023,36 @@ def _pick_via(options: Sequence[ViaOption], place_id: Optional[str], rank: Optio
     return options[0]
 
 
+def _pick_stop(proposed: Itinerary, op: str, place_id: Optional[str], rank: Optional[int],
+               origin: Optional[str]) -> Optional[str]:
+    """빼거나(remove_stop) 맨 앞으로 옮길(reorder) 방문지. place_id 또는 rank(초안 stops 순번, 1부터).
+    - remove_stop인데 둘 다 없으면 INVALID_STATE(409, 계약). reorder는 둘 다 없으면 None(남은 순서를 뒤집는다).
+    - 초안에 없는 곳·없는 번호는 VALIDATION_ERROR. 이미 들른 곳, 남은 방문지가 하나뿐일 때 빼기, 이미 다음 방문지인 곳을
+      앞으로 옮기기는 INVALID_STATE."""
+    if place_id is None and rank is None:
+        if op == "remove_stop":
+            raise ApiError(ErrorCode.INVALID_STATE, "뺄 방문지를 정해야 합니다", origin)
+        return None
+    stops = proposed.stops
+    if place_id is not None:
+        found = [x for x in stops if x.place_id == place_id]
+        if not found:
+            raise ApiError(ErrorCode.VALIDATION_ERROR, "코스에 없는 곳입니다", origin)
+        stop = found[0]
+    elif rank is not None and rank <= len(stops):
+        stop = stops[rank - 1]
+    else:
+        raise ApiError(ErrorCode.VALIDATION_ERROR, "그 번호의 방문지는 없습니다", origin)
+    left = [x for x in stops if not x.visited]
+    if stop.visited:
+        raise ApiError(ErrorCode.INVALID_STATE, "이미 들른 곳입니다", origin)
+    if op == "remove_stop" and len(left) < 2:
+        raise ApiError(ErrorCode.INVALID_STATE, "남은 방문지가 하나뿐이라 뺄 수 없습니다", origin)
+    if op == "reorder" and left[0] is stop:
+        raise ApiError(ErrorCode.INVALID_STATE, "이미 다음 방문지입니다", origin)
+    return stop.place_id
+
+
 async def compute_revision(revise: ReviseFn, via: Optional[ViaFn], op: str, old: ChangeProposal,
                            snapshot: ConditionLedger, timeout_s: float, origin: str, place_id: Optional[str] = None,
                            rank: Optional[int] = None, name: Optional[str] = None
@@ -1033,11 +1061,14 @@ async def compute_revision(revise: ReviseFn, via: Optional[ViaFn], op: str, old:
     (add_stop인데 초안에 없거나 비었으면 다시 찾는다) → 고치기 → 새 초안의 경유 후보 순서로 부른다.
     고치기가 실패하면 ApiError(시간 초과는 INTERNAL)이고 아무것도 쓰지 않았다."""
     deadline = time.monotonic() + timeout_s
-    chosen = None
+    chosen, target = None, None
     if op == "add_stop":
         options = old.via_options or await _via_options(via, old.proposed, snapshot, deadline)
         chosen = _pick_via(options, place_id, rank, name, origin)
-    draft = await _rest_engine(revise, op, old.proposed, snapshot, chosen.place_id if chosen else None,
+        target = chosen.place_id
+    else:  # reorder·remove_stop: place_id·rank는 초안의 방문지다
+        target = _pick_stop(old.proposed, op, place_id, rank, origin)
+    draft = await _rest_engine(revise, op, old.proposed, snapshot, target,
                                timeout_s=max(0.0, deadline - time.monotonic()), request_id=origin)
     proposed = Itinerary.model_validate(draft["proposed"])
     return draft, await _via_options(via, proposed, snapshot, deadline), chosen
@@ -1526,10 +1557,10 @@ class TurnOps:
         return response
 
     def open_itinerary(self, candidate_ids: Sequence[str], proposed: Itinerary,
-                       proposal_id: Optional[str] = None) -> ChangeProposal:
-        """proposal_id는 응답의 승인 질문이 가리키도록 미리 정한 ID(new_proposal_id)."""
+                       proposal_id: Optional[str] = None, via_options: Optional[Sequence[Any]] = None) -> ChangeProposal:
+        """proposal_id는 응답의 승인 질문이 가리키도록 미리 정한 ID(new_proposal_id). via_options는 경유 후보(서버 ⑦)."""
         return _op_open_itinerary(self.w, self.basis.trip_id, self.versions["list"], candidate_ids, proposed,
-                                  self.origin, proposal_id, self.basis.situation_version)
+                                  self.origin, proposal_id, self.basis.situation_version, via_options)
 
     def open_revert(self, draft: Dict[str, Any], target_version: Optional[int] = None) -> ChangeProposal:
         return _op_open_revert(self.w, self.basis.trip_id, self.versions["itinerary"], target_version, draft,

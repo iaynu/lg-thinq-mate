@@ -55,15 +55,20 @@ def replan(
 
 
 def revise_draft(op: str, itinerary: Itinerary, snapshot: ConditionLedger, place_id: Optional[str] = None) -> ProposalDraft:
-    """코스 초안 고치기(서버 ⑦). stub은 남은 방문지 순서를 뒤집거나(reorder) 받은 곳을 남은 방문 앞에 끼운다
-    (add_stop, 시각은 다시 계산하지 않는다). remove_stop은 범위 밖(INVALID_STATE)."""
+    """코스 초안 고치기(서버 ⑦). stub은 남은 방문지 순서를 뒤집거나(reorder, place_id가 있으면 그곳을 남은 방문 맨 앞으로)
+    받은 곳을 남은 방문 앞에 끼우거나(add_stop) 남은 방문 하나를 뺀다(remove_stop). 시각은 다시 계산하지 않는다."""
     from app.errors import ApiError
     from schemas import ErrorCode, Stop
 
     visited = [x for x in itinerary.stops if x.visited]
     left = [x for x in itinerary.stops if not x.visited]
-    if op == "reorder":
+    chosen = [x for x in left if x.place_id == place_id]
+    if op == "reorder" and place_id is None:
         stops = visited + left[::-1]
+    elif op == "reorder" and chosen:
+        stops = visited + chosen + [x for x in left if x.place_id != place_id]
+    elif op == "remove_stop" and chosen and len(left) > 1:
+        stops = visited + [x for x in left if x.place_id != place_id]
     elif op == "add_stop" and place_id and left:
         stops = visited + [Stop.model_validate({**left[0].model_dump(), "place_id": place_id, "place": None})] + left
     else:

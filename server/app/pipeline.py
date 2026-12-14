@@ -548,6 +548,7 @@ class Chained:
     error: Optional[str] = None
     course: Optional[Itinerary] = None  # 번호 선택의 M5 plan 결과
     destinations: Optional[Tuple[dict, ...]] = None  # M5 resolve_destination 결과
+    via: Optional[Tuple[Any, ...]] = None  # 번호 선택 초안의 경유 후보(app/revise.course_compute, 서버 ⑦)
 
 
 def recommend_compute(ledger: ConditionLedger, recommend: Callable[[ConditionLedger], Any],
@@ -699,7 +700,8 @@ def _course(intent: Intent, ctx: TurnContext) -> Plan:
         return Plan(REREAD_LIST, pending_question=KEEP, outcome="clarified")
     picked = [ranked[r - 1] for r in dict.fromkeys(ranks)]  # 말한 순서, 같은 번호는 한 번
     candidate_ids = [c.id for c in picked]
-    return Plan(NOT_READY, compute=course_compute([c.place_id for c in picked], ctx.basis.ledger),
+    compute = importlib.import_module("app.revise").course_compute  # 경유 후보까지(서버 ⑦)
+    return Plan(NOT_READY, compute=compute([c.place_id for c in picked], ctx.basis.ledger),
                 respond=lambda chained: _course_reply(chained, candidate_ids))
 
 
@@ -710,7 +712,8 @@ def _course_reply(chained: Chained, candidate_ids: List[str]) -> Plan:
     proposal_id = new_proposal_id()  # 질문이 가리킬 ID를 반영 전에 정한다
     question = PendingQuestion(question_id=CONFIRM_COURSE, kind="approve_proposal", proposal_id=proposal_id)
     return Plan(_confirm_template(chained.course.checks), pending_question=question,
-                apply=lambda ops, _computed: ops.open_itinerary(candidate_ids, chained.course, proposal_id))
+                apply=lambda ops, _computed: ops.open_itinerary(candidate_ids, chained.course, proposal_id,
+                                                                chained.via))
 
 
 # --- 조건 변경 경로(set_condition·recommend) --------------------------------------------
