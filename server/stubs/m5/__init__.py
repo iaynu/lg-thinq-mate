@@ -7,7 +7,8 @@ from schemas import ConditionLedger, Destination, Itinerary, VehicleState
 from stubs.m5 import clock
 from stubs.types import Geometry, ProposalDraft
 
-__all__ = ["clock", "plan", "route", "replan", "resolve_destination", "vehicle_stream", "discard_trip"]
+__all__ = ["clock", "plan", "route", "replan", "resolve_destination", "vehicle_stream", "discard_trip", "revise_draft",
+           "via_options"]
 
 
 def plan(stops: List[str], snapshot: ConditionLedger) -> Itinerary:
@@ -51,6 +52,30 @@ def replan(
         deep=True,
     )
     return {"proposed": proposed, "reason": "예시 재계획", "diff": {}, "violations": []}
+
+
+def revise_draft(op: str, itinerary: Itinerary, snapshot: ConditionLedger, place_id: Optional[str] = None) -> ProposalDraft:
+    """코스 초안 고치기(서버 ⑦). stub은 남은 방문지 순서를 뒤집거나(reorder) 받은 곳을 남은 방문 앞에 끼운다
+    (add_stop, 시각은 다시 계산하지 않는다). remove_stop은 범위 밖(INVALID_STATE)."""
+    from app.errors import ApiError
+    from schemas import ErrorCode, Stop
+
+    visited = [x for x in itinerary.stops if x.visited]
+    left = [x for x in itinerary.stops if not x.visited]
+    if op == "reorder":
+        stops = visited + left[::-1]
+    elif op == "add_stop" and place_id and left:
+        stops = visited + [Stop.model_validate({**left[0].model_dump(), "place_id": place_id, "place": None})] + left
+    else:
+        raise ApiError(ErrorCode.INVALID_STATE, "stub: 고칠 수 없습니다")
+    proposed = itinerary.model_copy(update={"stops": stops, "status": "draft", "condition_version": snapshot.version},
+                                    deep=True)
+    return {"proposed": proposed, "reason": "예시 초안 고치기", "diff": {}, "violations": []}
+
+
+def via_options(itinerary: Itinerary, snapshot: ConditionLedger) -> List[dict]:
+    """경유 후보. stub은 늘 없다."""
+    return []
 
 
 def resolve_destination(trip_id: str, query: Optional[str], place_id: Optional[str]) -> List[dict]:
