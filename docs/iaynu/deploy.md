@@ -61,6 +61,24 @@ LLM 연결용 이름(`ANTHROPIC_API_KEY`, `LLM_ENABLED`, `LLM_MODEL`, `LLM_DAILY
 - 채팅·코드·문서·로그에 키를 넣지 않는다. `.env.example`에는 이름만 있고 값은 비워 둔다.
 - 키가 노출되면 즉시 Console에서 폐기하고 새로 만든다.
 
+## 서버 STT 설정
+
+서버가 단말의 녹음(WAV)을 글로 바꾸는 기능이다(`POST /v1/sessions/{session_id}/stt`, 설계는 `docs/iaynu/stt-server-design.md`). 이름과 기본값은 `.env.example`에 있다. 요청마다 읽으므로 환경 변수를 바꾸면 다시 켜지 않아도 된다(`STT_ENGINE` 포함).
+
+| 이름 | 기본값 | 뜻 |
+|---|---|---|
+| `STT_ENGINE` | 비움(꺼짐) | 비움=늘 200 + `failed` + 터치 안내(예전 동작 그대로, 지표 없음). `openai`=OpenAI gpt-transcribe(`OPENAI_API_KEY` 필요, 없으면 `failed`). `fake`=키 없이 정해진 글(Android 왕복 확인용, 서버 실행에서도 고른다) |
+| `STT_MODEL` / `STT_PROMPT` / `STT_TIMEOUT_S` | `gpt-transcribe` / 기본 문구 / 3 | 모델, 받아쓰기 안내 문구, 호출 전체 제한 시간(0.5~5초, 재시도 없음) |
+| `STT_DAILY_BUDGET_USD` / `STT_DAILY_CALLS` / `STT_USD_PER_MIN` | 1 / 1000 / 0.006 | 하루 한도(비용과 호출 횟수 중 먼저 닿는 쪽, 그날은 `failed`)와 비용 추정 단가(확정 아님) |
+| `STT_NOISE_GATE` | `off` | 계산 코드를 받기 전이라 `off`만 쓴다. **꺼져 있는 동안 소음 보호가 없다(리허설 전까지 남는 위험)** |
+| `STT_FAKE_RESULT` / `STT_FAKE_TEXT` / `STT_FAKE_DELAY_MS` | `ok` / 비움(`응`) / 0 | `fake` 엔진 조절(결과 ok·noisy·empty·failed, 글, 지연) |
+
+- 키는 위 "LLM 키 설정"과 같은 방법으로 넘긴다(`OPENAI_API_KEY`, STT 전용). 키가 없어도 서버와 테스트는 돈다.
+- 녹음 형식은 16kHz 모노 PCM16 WAV, 512KB 이하다. 아니면 422다. 0.3초보다 짧으면 `empty`다.
+- 오디오와 받아쓴 글은 저장하지도 로그에 남기지도 않는다(받아쓴 글은 턴과 잇기 위해 메모리에만 60초). 지표 `stt_completed`·`stt_link`에는 상태·이유 코드·시간·개수만 남는다.
+- 재시작하면 메모리의 stt_id와 하루 셈이 사라진다. 서버를 여러 개 띄우면 한도·잇기가 서버마다 따로다(지금은 1개 전제).
+- 첫 실제 호출은 주인이 직접 확인한다: `python -m scripts.stt_first_call --wav 녹음.wav`(dry-run, 키 불필요), `--run`을 붙이면 실제로 한 번 부른다(비용 발생).
+
 ## 상태 확인
 
 별도 `/health` 엔드포인트는 없다(서버 로직을 늘리지 않았다). 대신 아래가 응답하면 떠 있는 것이다. 모든 응답에 `contract_version` 헤더가 붙는다.
