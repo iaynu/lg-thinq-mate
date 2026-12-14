@@ -12,7 +12,8 @@ import pytest
 import schemas as s
 from app import core as core_module, main, pipeline, times
 from app.errors import ApiError
-from app.main import PREP_QUESTIONS, ask_prep_question
+from app import prep
+from app.main import PREP_QUESTIONS
 from app.times import due_at, ledger_order_violation
 from gate_helpers import fresh_core, plan
 from stubs import m4, m5
@@ -218,8 +219,7 @@ def test_prep_question_values_are_fixed():
     assert values("companions") == ["solo", "friends", "family", "skip"]
     assert values("mood") == ["relaxed", "food", "culture", "skip"]  # UI 기준본 3개. view는 말로만
     for key in ("companions", "mood"):
-        result = asyncio.run(ask_prep_question("tr-1", s.AskRequest(request_id="a-" + key, key=key)))
-        assert [c.value for c in result.reply.pending_question.choices] == values(key)
+        assert [c.value for c in prep.question("tr-1", key).choices] == values(key)  # POST /ask가 거는 질문
     assert "alone" not in json.dumps(PREP_QUESTIONS, ensure_ascii=False)
     assert '"rest"' not in json.dumps(PREP_QUESTIONS["mood"], ensure_ascii=False)
 

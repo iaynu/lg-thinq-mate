@@ -9,6 +9,7 @@ import asyncio
 import itertools
 import json
 import typing
+import uuid
 
 import pytest
 from fastapi.testclient import TestClient
@@ -355,6 +356,12 @@ def test_trip_progress_is_optional():
 # --- 9. 준비 질문 --------------------------------------------------------------------------------
 
 
+def started_trip():
+    """준비 질문은 진행 중 여행의 세션 질문으로 건다(서버 ③): 여행을 먼저 만든다."""
+    session = "ask-session-" + uuid.uuid4().hex
+    return client.post("/v1/trips", json={"request_id": "ask-trip-" + session, "session_id": session}).json()["id"]
+
+
 @pytest.mark.parametrize("key,kind,reserved", [
     ("destination", "destination", "none"),
     ("arrive_by", "condition_value", "unlimited"),
@@ -363,22 +370,24 @@ def test_trip_progress_is_optional():
     ("mood", "condition_value", "skip"),
 ])
 def test_ask_route_fixed_response(key, kind, reserved):
-    response = client.post("/v1/trips/trip-x/ask", json={"request_id": "ask-" + key, "key": key})
+    trip_id = started_trip()
+    response = client.post("/v1/trips/%s/ask" % trip_id, json={"request_id": "ask-" + key + trip_id, "key": key})
     assert response.status_code == 200, response.text
     assert "question" not in response.json()
     result = s.AskResult.model_validate(response.json())
     question = result.reply.pending_question
-    assert question.kind == kind and question.question_id == "prep:trip-x:" + key
+    assert question.kind == kind and question.question_id == "prep:%s:%s" % (trip_id, key)
     assert question.condition_key == (None if key == "destination" else key)
     assert reserved in [c.value for c in question.choices]
     assert result.reply.text
 
 
 def test_ask_without_key_starts_over():
-    response = client.post("/v1/trips/trip-x/ask", json={"request_id": "ask-all"})
+    trip_id = started_trip()
+    response = client.post("/v1/trips/%s/ask" % trip_id, json={"request_id": "ask-all" + trip_id})
     assert response.status_code == 200, response.text
     question = s.AskResult.model_validate(response.json()).reply.pending_question
-    assert question.kind == "destination" and question.question_id == "prep:trip-x:destination"
+    assert question.kind == "destination" and question.question_id == "prep:%s:destination" % trip_id
     assert s.AskRequest(request_id="r").key is None
     with pytest.raises(ValidationError):
         s.AskResult(question=question, reply=s.TurnReply(template_id="t", text="x"))  # question 칸은 없다

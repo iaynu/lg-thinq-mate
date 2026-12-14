@@ -327,9 +327,9 @@ async def set_destination(trip_id: str, body: DestinationSet):
     return core.set_destination(trip_id, body, fixed_destination)
 
 
-# --- 계약 1.5: 준비 질문·초안 고치기·출발 (고정 응답) ---------------------------------
-# 모양만 먼저 선언한다. 서버 동작(준비 질문 목록 서버 ③, 초안 고치기 서버 ⑦, 주행 서버 ⑧)은 후속 PR이다.
-# 상태를 바꾸지 않고, 여행·변경안 ID도 확인하지 않는다.
+# --- 계약 1.5: 준비 질문·초안 고치기·출발 ---------------------------------------------
+# 준비 질문은 진행 중 여행의 세션 질문으로 건다(동행·무드 답의 변환은 서버 ③ 남은 일). 초안 고치기는 서버 ⑦,
+# 출발은 서버 ⑧.
 
 # 준비 질문 표(PREP_QUESTIONS)와 질문 모양은 app/prep.py에 있다(음성 시작·목적지 답이 같은 질문을 쓴다).
 
@@ -337,9 +337,9 @@ async def set_destination(trip_id: str, body: DestinationSet):
 @app.post("/v1/trips/{trip_id}/ask", response_model=AskResult)
 async def ask_prep_question(trip_id: str, body: AskRequest):
     key = body.key or "destination"  # key가 없으면 처음부터 다시(첫 질문부터, 아는 답도 다시 묻는다)
-    question = prep.question(trip_id, key)
-    reply = TurnReply(template_id="ask.prep." + key, text=prep.text(key), pending_question=question)
-    return AskResult(reply=reply)
+    # 질문을 세션에 건다(음성 시작이 거는 질문과 같다): 보기 버튼(choice)과 말 답이 이 질문에 묶인다.
+    reply = TurnReply(template_id="ask.prep." + key, text=prep.text(key), pending_question=prep.question(trip_id, key))
+    return core.ask_prep(trip_id, body, reply)
 
 
 @app.post("/v1/proposals/{proposal_id}/revise", response_model=ProposalResult)
