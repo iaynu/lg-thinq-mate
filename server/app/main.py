@@ -90,7 +90,7 @@ def cors_origins() -> List[str]:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    # LLM(nlu.llm): LLM_ENABLED이고 ANTHROPIC_API_KEY가 있을 때만 클라이언트를 하나 만든다. 로그는 "LLM 꺼짐"/"LLM 켜짐, 모델".
+    # LLM(nlu.llm): LLM_ENABLED이고 ANTHROPIC_API_KEY가 있을 때만 클라이언트를 하나 만든다. 로그는 "LLM 꺼짐"/"LLM 켜짐, 모델, 출력 설정"(LLM_OUTPUT_MODE).
     # 켜졌으면 뒤에서 예열 호출을 한 번 한다(시작을 막지 않는다. 실패해도 서버는 그대로 뜬다).
     from nlu import llm as nlu_llm
     nlu_llm.start()

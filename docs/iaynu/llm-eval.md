@@ -41,6 +41,7 @@ python -m scripts.eval_llm --model claude-haiku-5-5            # 두 방식(실�
 python -m scripts.eval_llm --mode real --limit 30 --runs 1     # 싸게 맛보기
 python -m scripts.eval_llm --model claude-sonnet-5-5           # 모델을 나란히 비교
 python -m scripts.eval_llm --thinking default                  # thinking을 끈 것(기본)과 생략한 것을 비교
+python -m scripts.eval_llm --output-mode both                  # 구조화 출력과 일반 JSON을 같은 표로 비교
 ```
 
 4. **holdout은 마지막에 한 번**: 최종 판정용이다. `--holdout`을 줄 때만 보고, 그때는 holdout 항목만 돈다. 결과를 보고 지시문을 고치면 holdout의 의미가 없어지니, 보고 나서 고치지 않는다.
@@ -58,12 +59,13 @@ python -m scripts.eval_llm --holdout
 | `--mode real|llm|both` | real=실제 경로(규칙 먼저), llm=LLM만(규칙이 막아 주던 닫힌 말까지 전부), both(기본) |
 | `--model` | 모델 이름(기본 `LLM_MODEL` 또는 `claude-haiku-5-5`) |
 | `--thinking disabled|default` | disabled=끔(기본), default=생략 |
+| `--output-mode structured|plain|both` | structured=구조화 출력(기본), plain=일반 JSON(스키마 없이 지시문의 출력 모양 안내), both=둘 다 차례로. 서버의 `auto` 전환은 쓰지 않고 정해서 고른다. both면 요약 맨 앞에 "출력 방식 비교" 표(같은 지표를 경로 · 출력 방식 열로)가 붙는다. 방식마다 예열을 한 번 한다 |
 | `--runs` | 항목마다 반복(기본 3) |
 | `--limit N` | 앞에서 N개 항목만 |
 | `--holdout` | holdout 항목만(기본은 tune만) |
 | `--budget` | 이 평가의 하루 지출 상한(달러, 기본 10) |
 | `--out` | 결과 폴더 |
-| `--fake` | 가짜 클라이언트(키·네트워크 없음) |
+| `--fake` | 가짜 클라이언트(키·네트워크 없음). plain이면 빈 칸을 빼고 코드 울타리로 감싸 답한다(관대한 해석 연습) |
 
 키가 없고 `--fake`도 없으면 "키 없음, 가짜 모드로 도려면 --fake"를 보이고 끝낸다. 한 번에 하나씩 차례로 부른다. `llm_paused`(연속 실패·429로 서버가 30초 쉬는 중)가 나오면 기다렸다가 그 항목을 다시 한다. 예산 초과·인증 실패(401·403)·요청 거절(400) 반복이면 멈추고 지금까지의 결과를 저장한다. 시계는 고정한다(2026-12-14 10:00 KST).
 
@@ -78,6 +80,7 @@ python -m scripts.eval_llm --holdout
 
 - `results-<시각>.jsonl`: 호출마다 한 줄. 항목 ID, 방식, 회차, 기대·받은 의도, 의도·슬롯 일치, certainty, 실패 이유, 지연, 토큰, 추정 비용. **발화 원문과 슬롯 값은 넣지 않는다(ID만).**
 - 호출마다 `dropped`(합친 갈래에서 버린 LLM 칸 이름 목록)와 `dropped_fields`(수)도 남는다. **이름만 있고 값은 없다.**
+- 호출마다 `output_mode`(structured·plain)가 남는다.
 - `summary-<시각>.md`: 요약 표. 의도 정확도, 슬롯 완전 일치(구조 칸), 위험 오인식 수, 주입 실행 수, 형식·슬롯 실패율, 지연 중앙값·p95(첫 호출 제외, 캐시 적중 여부별로 따로), 시간 초과율, 호출당 비용, 의도별·certainty별 정확도, **의도 × 버린 칸** 표(어느 의도가 어느 칸에 값을 잘못 넣었나, recommend의 place 버리기 판단용), **의도별 거절** 표(`llm_missing_required`·`llm_invalid_slots`·`llm_invalid_json` 수와 비율, "unspecified" 필수 칸 거절 확인용), 출력 토큰 중앙값, 틀린 항목(ID와 기대/실제 의도만). 합격 기준과 대조해 통과·미달을 표시한다. 저장소에는 이 요약만 올린다.
 
 ### 채점 기준

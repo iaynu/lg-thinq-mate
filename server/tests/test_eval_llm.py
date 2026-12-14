@@ -325,6 +325,48 @@ def test_first_call_check_shows_schema_field_count_from_the_server_schema(capsys
     assert "스키마 칸 수 / 예산" in out and "35 / 45" in out and "출력 토큰 중앙값" in out
 
 
+# --- 출력 방식(--output-mode) ------------------------------------------------------------------------
+
+
+def test_output_mode_both_runs_each_mode_and_puts_them_in_one_table(tmp_path, capsys):
+    assert run_main(tmp_path, "--runs", "1", "--mode", "llm", "--limit", "20", "--output-mode", "both") == 0
+    out = capsys.readouterr().out
+    [jsonl] = tmp_path.glob("results-*.jsonl")
+    lines = [json.loads(line) for line in jsonl.read_text(encoding="utf-8").splitlines()]
+    assert [line["output_mode"] for line in lines] == ["structured"] * 20 + ["plain"] * 20
+    assert all(line["intent_ok"] and line["failure"] is None for line in lines)  # 가짜 plain: 빈 칸 빼고 울타리
+    assert "## 출력 방식 비교" in out and "LLM만 · 출력 structured | LLM만 · 출력 plain" in out
+    assert "출력 방식: both" in out
+
+
+@pytest.mark.parametrize("value, sent", [("structured", True), ("plain", False)])
+def test_output_mode_is_explicit_in_requests(tmp_path, value, sent):
+    seen = []
+    real = E.FakeClient.create
+
+    async def spy(self, **kw):
+        seen.append(kw)
+        return await real(self, **kw)
+    E.FakeClient.create = spy
+    try:
+        run_main(tmp_path, "--runs", "1", "--mode", "llm", "--limit", "3", "--output-mode", value)
+    finally:
+        E.FakeClient.create = real
+    assert len(seen) == 3 and all(("format" in kw["output_config"]) is sent for kw in seen)
+    assert L.state().output_setting == value  # auto 전환 없이 정해서 고른다
+
+
+def test_summarize_filters_by_output_mode():
+    rows = []
+    for output_mode, ok_ in (("structured", True), ("plain", False)):
+        g = got("recommend" if ok_ else "unknown")
+        rows.append(E.record_of(item("recommend"), "llm", 1, g, E.grade(item("recommend"), g), output_mode=output_mode))
+    assert E.summarize(rows, "llm", "structured")["intent_accuracy"] == 1.0
+    assert E.summarize(rows, "llm", "plain")["intent_accuracy"] == 0.0
+    assert E.summarize(rows, "llm")["intent_accuracy"] == 0.5
+    assert E.compare_table([E.summarize(rows, "llm", "structured")]) == []
+
+
 def test_select_candidate_names_are_free_text_not_structure():
     exp = item("select_candidate", {"names": ["카페"]})
     same = E.grade(exp, got("select_candidate", {"names": ["카페"]}))

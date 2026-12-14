@@ -35,8 +35,16 @@ LLM 모양 규칙(③″, 5갈래)
 
 예산: llm_schema()의 칸 수(properties 안의 칸 수)는 SCHEMA_FIELD_BUDGET(45, 경계 58~62의 약 75%) 이하다(테스트).
 슬롯 모델이나 FIELD_KINDS·LLM_NAMES를 바꾸는 PR은 병합 전에 scripts/llm_probe.py를 한 번 돌린다.
+
+일반 JSON 방식(plain, 구조화 출력 끔. nlu.llm의 LLM_OUTPUT_MODE): 모양은 같고, API가 모양을 강제하지 않으므로
+- extract_json_object가 응답 글에서 첫 JSON 객체만 읽는다(코드 울타리 ```json·앞뒤 설명 글은 건너뛴다). 그 뒤에
+  "{"가 또 있으면(객체가 둘) 거절한다.
+- parse_llm_output(lenient=True)는 빠진 슬롯 칸(null 포함)을 "말하지 않음" 값으로 채운다("", [], unspecified, false).
+  certainty가 없거나 null이면 거절한다. 모르는 칸은 구조화 방식과 같이 거절한다(proposal_id, 슬롯 없는 의도의 슬롯 등).
+  그 뒤의 검사(정해진 값 목록, 필수 칸, validate_slots)는 구조화 방식과 같다.
 """
 
+import json
 import typing
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -424,8 +432,59 @@ def _object_from_llm(model: type, slots: Any) -> Dict[str, Any]:
     return out
 
 
+_DECODER = json.JSONDecoder()
+
+
+def extract_json_object(text: Any) -> Any:
+    """일반 JSON 방식의 응답 글 → 첫 JSON 객체(첫 "{"부터 읽은 값 하나). 앞뒤 글·코드 울타리는 버린다.
+    글이 아니거나 "{"가 없거나 그 자리에서 JSON을 읽을 수 없거나, 객체 뒤에 "{"가 또 있으면(객체가 둘: 어느 것이
+    답인지 모른다) ValueError(llm_invalid_json으로 센다)."""
+    if not isinstance(text, str):
+        raise ValueError("no text")
+    start = text.find("{")
+    if start < 0:
+        raise ValueError("no JSON object")
+    value, end = _DECODER.raw_decode(text, start)
+    if "{" in text[end:]:
+        raise ValueError("more than one JSON object")
+    return value
+
+
+def _default(node: Dict[str, Any]) -> Any:
+    """스키마 칸의 "말하지 않음" 값."""
+    if "enum" in node or "const" in node:
+        return UNSPECIFIED
+    return {"array": [], "boolean": False}.get(node.get("type"), "")
+
+
+def _fill(values: Any, props: Dict[str, Any]) -> Any:
+    """빠졌거나 null인 칸을 "말하지 않음" 값으로 채운 사본(조건 목록 안의 조건도). 모르는 칸은 그대로 둔다
+    (뒤의 칸 검사가 거절한다). dict가 아니면 그대로 돌려준다."""
+    if not isinstance(values, dict):
+        return values
+    out = dict(values)
+    for name, node in props.items():
+        if out.get(name) is None:
+            out[name] = _default(node)
+        elif node.get("type") == "array" and "properties" in node.get("items", {}) and isinstance(out[name], list):
+            out[name] = [_fill(item, node["items"]["properties"]) for item in out[name]]
+    return out
+
+
+def _lenient_root(data: Any) -> Any:
+    """일반 JSON 방식의 맨 위 모양을 구조화 방식과 같게 맞춘다: slots가 없으면 {}. certainty는 채우지 않는다
+    (없거나 null이면 뒤에서 형식 오류). 모르는 칸이 있으면 그대로 두어 거절되게 한다."""
+    if not isinstance(data, dict):
+        return data
+    out = dict(data)
+    body = out.get("intent")
+    if isinstance(body, dict) and body.get("slots") is None:
+        out["intent"] = dict(body, slots={})
+    return out
+
+
 def parse_llm_output(data: Any, pending: Optional[PendingQuestion] = None,
-                     dropped: Optional[List[str]] = None) -> Tuple[IntentType, Dict[str, Any], str]:
+                     dropped: Optional[List[str]] = None, lenient: bool = False) -> Tuple[IntentType, Dict[str, Any], str]:
     """LLM 출력(JSON을 읽은 값) → (의도, 서버 슬롯, certainty).
 
     - slots는 그 의도 갈래의 LLM 칸을 모두 가져야 한다. 공용 칸은 의도에 따라 원래 칸으로 되돌린다.
@@ -437,7 +496,11 @@ def parse_llm_output(data: Any, pending: Optional[PendingQuestion] = None,
     - answer는 걸린 질문에 보기가 있으면 보기 순번("1"부터)이어야 하고, 서버가 그 보기의 원래 value로 바꾼다(범위 밖·
       순번이 아니면 llm_invalid_slots). 보기 없는 질문(other 등)의 자유 답과 질문이 없을 때의 답은 그대로 두고
       파이프라인이 판단한다(지나간 질문·처리 불가).
-    - type·certainty·정해진 값 칸은 소문자로 바꾼 뒤 비교한다."""
+    - type·certainty·정해진 값 칸은 소문자로 바꾼 뒤 비교한다.
+    - lenient(일반 JSON 방식): 빠진 슬롯 칸·null을 "말하지 않음" 값으로 채운 뒤 같은 검사를 한다(모르는 칸,
+      빠지거나 null인 certainty는 거절)."""
+    if lenient:
+        data = _lenient_root(data)
     if not isinstance(data, dict) or set(data) != {"certainty", "intent"}:
         raise LlmShapeError("root")
     certainty, body = _lower(data["certainty"]), data["intent"]
@@ -447,7 +510,7 @@ def parse_llm_output(data: Any, pending: Optional[PendingQuestion] = None,
         intent = IntentType(_lower(body["type"]))
     except (ValueError, TypeError):
         raise LlmShapeError("type")
-    slots = _intent_from_llm(intent, body["slots"], dropped)
+    slots = _intent_from_llm(intent, body["slots"], dropped, lenient)
     if intent == IntentType.ANSWER and pending is not None and pending.choices:
         slots["value"] = _choice_value(slots.get("value"), pending)
     try:
@@ -459,11 +522,14 @@ def parse_llm_output(data: Any, pending: Optional[PendingQuestion] = None,
     return intent, slots, certainty
 
 
-def _intent_from_llm(intent: IntentType, slots: Any, dropped: Optional[List[str]]) -> Dict[str, Any]:
+def _intent_from_llm(intent: IntentType, slots: Any, dropped: Optional[List[str]],
+                     lenient: bool = False) -> Dict[str, Any]:
     """갈래 모양의 slots → 그 의도의 서버 슬롯. 공용 칸을 원래 칸으로 되돌리고, 남의 칸 값은 버린다."""
     if not isinstance(slots, dict):
         raise LlmShapeError("slots")
     group = _group_fields(intent_group(intent))
+    if lenient:
+        slots = _fill(slots, group)
     if set(slots) != set(group):
         raise LlmShapeError("slots")
     model = SLOT_MODELS[intent]
