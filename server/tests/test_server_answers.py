@@ -17,7 +17,7 @@ import nlu
 import schemas as s
 import stubs
 from app import clock
-from app.core import ANNOUNCE_TEXT, PENDING_QUESTION_TTL_S, QUESTION_RULES, Core
+from app.core import ANNOUNCE_TEXT, PENDING_QUESTION_TTL_S, QUESTION_RULES, Core, _ask_question
 from app.events import EventBus
 from app.main import fixed_recommend
 from app.metrics import MetricStore
@@ -79,11 +79,11 @@ def say(core, text="응", observed=None, barge_in=False, intent=None, hook=None)
     return core.turn_record(turn_id)
 
 
-def press(core, value, question_id, hook=None):
+def press(core, value, question_id, hook=None, barge_in=False):
     """보기 버튼: 터치 턴(choice + observed.question_id)."""
     turn_id = "b-%d" % next(_ids)
     core.create_turn(s.TurnCreate(id=turn_id, session_id="s", request_id="req-" + turn_id, input_mode="touch",
-                                  barge_in=False, choice=value, observed=s.Observed(question_id=question_id)))
+                                  barge_in=barge_in, choice=value, observed=s.Observed(question_id=question_id)))
     m2 = M2(hook=hook)
     asyncio.run(Pipeline(core, m2=lambda: m2).run(turn_id))
     return core.turn_record(turn_id)
@@ -181,14 +181,51 @@ def test_kept_trip_is_not_asked_again():
     assert say(core, "케어 모드").reply.template_id == "ack.mode_care.kept"
 
 
-def test_unanswered_question_is_asked_again_next_time():
-    """무응답·다른 말이면 유지(질문은 버림). 그 여행은 다음에 나갈 때 한 번 더 묻는다."""
+def test_unanswered_question_counts_as_asked_once():
+    """주인 결정: 무응답·다른 말이어도 그 여행에는 한 번 물은 것으로 친다. 다음에 나갈 때는 묻지 않고
+    "여행은 그대로 둘게요"만(유지로 답한 경우와 같은 문장)."""
     core, trip, p, question = left_travel()
     other = say(core, "추천 그만")  # 다른 말
     assert other.reply.pending_question is None and session_question(core) is None
     assert trip_status(core, trip) == "active" and not core.store.get_trip(trip.id).kept_on_leave
+    assert core.store.get_trip(trip.id).asked_on_leave
     change(core, "travel")
-    assert change(core, "daily").question is not None
+    again = change(core, "daily")
+    assert again.question is None and session_question(core) is None
+    announce = core.bus.history("s")[-1].data.announce
+    assert announce.template_id == "ack.trip_kept" and announce.pending_question is None
+
+
+@pytest.mark.parametrize("answer", ["silence", "keep"])
+def test_second_leave_says_the_same_line_whether_unanswered_or_kept(answer):
+    """두 번째로 나갈 때(음성): 무응답이었든 유지로 답했든 같은 문장, 질문 없음."""
+    core, trip, p, question = left_travel()
+    if answer == "keep":
+        say(core, "유지해")
+    say(core, "여행 모드")
+    record = say(core, "케어 모드")
+    assert record.reply.template_id == "ack.mode_care.kept" and record.reply.pending_question is None
+    assert session_question(core) is None
+
+
+def test_voice_leave_marks_trip_asked_once():
+    core, trip, p = world()
+    record = say(core, "일상 모드")
+    assert record.reply.pending_question.question_id == "mode_switch:" + trip.id
+    assert core.store.get_trip(trip.id).asked_on_leave
+    say(core, "여행 모드")
+    assert say(core, "일상 모드").reply.pending_question is None
+
+
+def test_new_trip_is_asked_again():
+    core, trip, p, question = left_travel()
+    press(core, "end", question.question_id)
+    assert trip_status(core, trip) == "ended"
+    change(core, "travel")  # 새 여행
+    new_trip = core.store.get_trip(core.get_session("s").active_trip_id)
+    assert new_trip.trip.id != trip.id and not new_trip.asked_on_leave
+    asked = change(core, "daily").question
+    assert asked is not None and asked.question_id == "mode_switch:" + new_trip.trip.id
 
 
 # --- 답: 말과 버튼이 같은 연산 ------------------------------------------------------------------------
@@ -250,9 +287,11 @@ def test_barge_in_end_answer_is_reconfirmed(at):
     core, trip, p, question = left_travel()
     at(10)
     record = say(core, "아니", barge_in=True)
-    assert record.reply.template_id == "ask.end_again" and record.reply.pending_question == question
+    confirm = record.reply.pending_question
+    assert record.reply.template_id == "ask.end_again" and confirm.kind == "mode_switch"
+    assert confirm.question_id == "end_confirm:" + trip.id != question.question_id  # 나갈 때의 질문과 다른 ID
     assert trip_status(core, trip) == "active"
-    assert record.question_outcome == "reask"  # 같은 질문을 다시 묻는다: 처음 시각 그대로
+    assert record.question_outcome == "new"
     at(20)
     assert say(core, "아니").reply.template_id == "ack.end_trip"  # 끼어들기 아닌 분명한 답이면 끝낸다
     assert trip_status(core, trip) == "ended"
@@ -267,14 +306,55 @@ def test_barge_in_voice_end_trip_is_reconfirmed_with_mode_switch_question():
     assert trip_status(core, trip) == "active"
 
 
+def test_keep_on_end_confirm_does_not_set_kept_flag():
+    """종료 재확인에 "유지"로 답해도 유지 표시를 켜지 않는다. 그 뒤 모드를 나가면 나갈 때의 질문을 한다."""
+    core, trip, p = world()
+    confirm = say(core, "여행 끝내줘", barge_in=True).reply.pending_question
+    assert confirm.question_id == "end_confirm:" + trip.id
+    assert press(core, "keep", confirm.question_id).reply.template_id == "ack.trip_kept"
+    record = core.store.get_trip(trip.id)
+    assert not record.kept_on_leave and not record.asked_on_leave
+    assert change(core, "daily").question.question_id == "mode_switch:" + trip.id
+
+
+def test_barge_in_button_end_ends_the_trip():
+    """보기 버튼 터치 턴에는 끼어들기 재확인을 적용하지 않는다(barge_in=true로 와도 [종료]는 끝낸다)."""
+    core, trip, p, question = left_travel()
+    record = press(core, "end", question.question_id, barge_in=True)
+    assert record.reply.template_id == "ack.end_trip" and trip_status(core, trip) == "ended"
+
+
+def test_barge_in_button_end_on_end_confirm_ends_the_trip():
+    core, trip, p = world()
+    confirm = say(core, "여행 끝내줘", barge_in=True).reply.pending_question
+    record = press(core, "end", confirm.question_id, barge_in=True)
+    assert record.reply.template_id == "ack.end_trip" and trip_status(core, trip) == "ended"
+
+
+def test_answer_op_last_defense_still_refuses_spoken_barge_in_end():
+    """route를 지나쳐도(답 연산을 바로 부르는 경우) 말 턴의 끼어들기 종료는 답 연산이 받지 않는다."""
+    core, trip, p, question = left_travel()
+    turn_id = "v-%d" % next(_ids)
+    core.create_turn(s.TurnCreate(id=turn_id, session_id="s", request_id="req-" + turn_id, input_mode="voice",
+                                  text="아니", barge_in=True))
+    seen = core.turn_context(turn_id).seen_question
+    with pytest.raises(Exception):
+        core.commit_turn(turn_id, None, s.TurnReply(template_id="ack.end_trip", text="."), session_level=True,
+                         apply=lambda ops: ops.answer(seen, "end", lambda t: None), seen=seen)
+    assert trip_status(core, trip) == "active"
+
+
 @pytest.mark.parametrize("confidence,ended", [(0.89, False), (0.9, True)])
 def test_end_answer_needs_confidence(confidence, ended):
     core, trip, p, question = left_travel()
     record = say(core, "말", intent=answer_intent("end", confidence))
     assert trip_status(core, trip) == ("ended" if ended else "active")
-    if not ended:  # 여행 유지, 다시 묻지 않는다
-        assert record.reply.template_id == "ack.trip_kept" and record.reply.pending_question is None
-        assert session_question(core) is None
+    if not ended:  # 여행 유지, 끼어들기와 똑같이 종료 재확인 질문을 건다
+        assert record.reply.template_id == "ask.end_again"
+        assert record.reply.pending_question.question_id == "end_confirm:" + trip.id
+        assert session_question(core) == record.reply.pending_question
+        assert say(core, "아니").reply.template_id == "ack.end_trip"  # 분명한 답이면 끝낸다
+        assert trip_status(core, trip) == "ended"
 
 
 @pytest.mark.parametrize("confidence,ended", [(0.89, False), (0.9, True)])
@@ -284,7 +364,8 @@ def test_voice_end_trip_needs_confidence(confidence, ended):
     record = say(core, "말", intent=intent)
     assert trip_status(core, trip) == ("ended" if ended else "active")
     if not ended:
-        assert record.reply.template_id == "ack.trip_kept"
+        assert record.reply.template_id == "ask.end_again"
+        assert record.reply.pending_question.question_id == "end_confirm:" + trip.id
 
 
 def test_no_spoken_end_phrase_in_system_sentences():
@@ -305,8 +386,25 @@ def test_end_after_mode_round_trip_during_processing_does_not_end():
 
     def round_trip(_template_id):
         change(core, "travel")
-        change(core, "daily")  # 같은 모양의 mode_switch 질문이 새로 걸린다(다른 인스턴스)
+        change(core, "daily")  # 여행당 한 번이라 다시 묻지 않는다
     record = say(core, "아니", hook=round_trip)
+    assert trip_status(core, trip) == "active"
+    assert record.reply.template_id == "ack.trip_kept" and record.reply.pending_question is None
+    assert session_question(core) is None
+
+
+def test_end_after_same_question_reasked_by_other_path_does_not_end():
+    """처리 중 같은 모양의 mode_switch 질문이 다른 경로로 새로 걸렸으면(다른 인스턴스) 그 턴의 "아니"는 받지 않는다."""
+    core, trip, p, question = left_travel()
+
+    def reasked(_template_id):
+        change(core, "travel")
+        change(core, "daily")
+        with core.store.transaction():
+            w = core._work()
+            _ask_question(w, "s", question, asked_by="other-path", spoken_by=None)
+            w.commit(core.bus, core.metrics)
+    record = say(core, "아니", hook=reasked)
     assert trip_status(core, trip) == "active"
     assert record.reply.template_id == "ack.trip_kept" and record.reply.pending_question is None
     assert session_question(core) == question  # 그 턴이 본 적 없는 새 질문은 남는다
@@ -351,6 +449,61 @@ def test_time_is_judged_when_spoken_not_when_committed(at):
 
 
 # --- 보기 버튼 -------------------------------------------------------------------------------------
+
+
+def test_old_keep_button_after_trip_ended_says_question_gone():
+    """여행이 이미 끝난 뒤 옛 [유지]: "여행은 그대로 둘게요"가 아니라 "그 질문은 이미 지나갔어요"."""
+    core, trip, p, question = left_travel()
+    press(core, "end", question.question_id)
+    record = press(core, "keep", question.question_id)
+    assert record.reply.template_id == "clarify.question_gone" and trip_status(core, trip) == "ended"
+
+
+def test_yes_after_mode_change_dropped_question_is_not_read_as_mode_switch_answer():
+    """일상에서 여행으로 돌아와(질문은 모드 변경으로 버려짐) "변경안이 하나 있어요" 뒤의 "응"은 지나간
+    mode_switch의 답("여행은 그대로 둘게요")으로 읽지 않는다. 만료로 버려졌을 때만 그 지름길을 쓴다."""
+    core, trip, p, question = left_travel()
+    back = say(core, "여행 모드")
+    assert back.reply.template_id == "ack.resume_travel.pending"
+    record = say(core, "응", observed=s.Observed(proposal_id=p.id))
+    assert record.reply.template_id == "ask.confirm_course"  # 변경안 확정 흐름(승인 확인 질문)으로 간다
+
+
+def test_yes_after_expired_mode_switch_is_read_as_its_answer(at):
+    core, trip, p, question = left_travel()
+    at(TTL + 1)
+    assert say(core, "응").reply.template_id == "ack.trip_kept"
+    assert trip_status(core, trip) == "active"
+
+
+def _three_places(core, put=None):
+    """GET 세션·PUT 응답·마지막 mode.changed의 pending_question."""
+    events = [e for e in core.bus.history("s") if e.type == "mode.changed"]
+    got = core.get_session("s").pending_question
+    return got, (put.session.pending_question if put else got), events[-1].data.session.pending_question
+
+
+def test_pending_question_is_the_same_everywhere_button():
+    core, trip, p = world()
+    put = change(core, "daily")
+    get, put_q, event_q = _three_places(core, put)
+    assert get == put_q == event_q == put.question and get.question_id == "mode_switch:" + trip.id
+
+
+def test_pending_question_is_the_same_everywhere_voice():
+    core, trip, p = world()
+    record = say(core, "일상 모드")
+    get, _put, event_q = _three_places(core)
+    assert get == event_q == record.reply.pending_question and get is not None
+
+
+def test_pending_question_is_null_everywhere_without_question():
+    core, trip, p, question = left_travel()
+    say(core, "유지해")
+    put = change(core, "care")  # 일상↔케어는 묻지 않는다
+    assert _three_places(core, put) == (None, None, None)
+    put = change(core, "travel")
+    assert _three_places(core, put) == (None, None, None)
 
 
 def test_stale_question_id_button_is_refused():

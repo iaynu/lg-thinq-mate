@@ -35,7 +35,7 @@ from app.approval import DECISION_INTENTS, resolve_decision_target
 from app.core import Core, Projection, TurnContext, TurnOps, _call, call_engine, effective_change  # noqa: F401 (effective_change: 테스트가 여기서 가져온다)
 from app.core import (
     ACK_TRIP_KEPT, ASK_MODE_SWITCH, ASK_QUESTION, KEEP_QUESTION, NO_QUESTION, RESUME_TRAVEL, QuestionGone,
-    leave_travel_step, mode_switch_question, resume_template,
+    END_CONFIRM_PREFIX, LEAVE_PREFIX, leave_travel_step, mode_switch_question, resume_template,
 )
 from app.errors import ApiError
 from app.fixtures import load
@@ -212,9 +212,11 @@ def route(intent: Intent, ctx: TurnContext) -> Plan:
         template_id = STALE_CLOSED if ctx.dropped_reason == "conditions_changed" else ALREADY_DONE
         return Plan(template_id, pending_question=None, outcome="refused",
                     spoken_error=ErrorCode.PROPOSAL_NOT_OPEN.value)
-    if ctx.dropped_kind == "mode_switch" and _answers_question(intent):
-        # 지나간 mode_switch 질문에 대한 짧은 답("응"·"아니"): 여행은 그대로 두고 다시 묻지 않는다.
-        return Plan(ACK_TRIP_KEPT, pending_question=None, outcome="refused", spoken_error=ErrorCode.INVALID_STATE.value)
+    if _expired_mode_switch(ctx) and _answers_question(intent):
+        # 만료로 지나간 mode_switch 질문에 대한 짧은 답("응"·"아니"): 여행은 그대로 두고 다시 묻지 않는다.
+        # 모드 변경으로 버려졌으면 쓰지 않는다(여행으로 돌아온 뒤 "변경안이 하나 있어요" 다음의 "응"은 승인 흐름).
+        return Plan(_gone_template(True, ctx), pending_question=None, outcome="refused",
+                    spoken_error=ErrorCode.INVALID_STATE.value)
     if intent.type == IntentType.UNKNOWN or intent.needs_clarification:
         return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
     if intent.type == IntentType.ANSWER:
@@ -280,16 +282,26 @@ def _set_mode(ctx: TurnContext, mode: str) -> Plan:
 
 
 def _end(intent: Intent, ctx: TurnContext, apply: Callable[[TurnOps, Any], Any]) -> Plan:
-    """여행 종료(말로 하는 end_trip, mode_switch의 end) 안전장치. 되돌릴 수 없으므로
-    - 끼어들기(barge_in)면 실행하지 않고 다시 묻는다(mode_switch 질문: "응"은 유지, 끝내려면 "아니"·"끝내줘").
-    - 확신도가 MIN_CONFIDENCE_END 미만이면 여행을 유지하고 다시 묻지 않는다("여행은 그대로 둘게요").
+    """여행 종료(말로 하는 end_trip, mode_switch의 end) 안전장치. 되돌릴 수 없으므로 말 턴의 끼어들기(barge_in)나
+    확신도 MIN_CONFIDENCE_END 미만이면 실행하지 않고 종료 재확인 질문을 건다(mode_switch 종류, question_id
+    end_confirm:<여행ID>. "응"은 유지, 끝내려면 "아니"·"끝내줘"). 승인의 낮은 확신 처리와 같은 모양이다.
+    보기 버튼 터치 턴(choice)에는 끼어들기 재확인을 적용하지 않는다(버튼은 확신도 1.0, 누른 것이 곧 뜻이다).
     본 질문 일치는 답 연산(core._op_answer)이 반영 잠금 안에서 본다."""
-    if ctx.barge_in:
-        return Plan(ASK_END_AGAIN, pending_question=mode_switch_question(ctx.trip.id),
+    if (ctx.barge_in and ctx.choice is None) or intent.confidence < MIN_CONFIDENCE_END:
+        return Plan(ASK_END_AGAIN, pending_question=mode_switch_question(ctx.trip.id, end_confirm=True),
                     template_without_question=ACK_TRIP_KEPT, outcome="clarified")
-    if intent.confidence < MIN_CONFIDENCE_END:
-        return Plan(ACK_TRIP_KEPT, pending_question=None, outcome="clarified")
     return Plan(ACK_END_TRIP, pending_question=None, apply=apply)
+
+
+def _expired_mode_switch(ctx: TurnContext) -> bool:
+    """직전 질문이 유효 시간이 지나 버려진 mode_switch였는가(모드 변경·여행 종료로 버려진 것은 아니다)."""
+    return ctx.dropped_kind == "mode_switch" and ctx.dropped_question == "expired"
+
+
+def _gone_template(was_mode_switch: bool, ctx: TurnContext) -> str:
+    """지나간 질문에 대한 답의 문장. mode_switch였고 진행 중 여행이 있으면 "여행은 그대로 둘게요",
+    그 밖(여행이 이미 끝난 뒤의 옛 [유지] 등)은 "그 질문은 이미 지나갔어요"."""
+    return ACK_TRIP_KEPT if was_mode_switch and ctx.trip is not None else QUESTION_GONE
 
 
 def _answer(intent: Intent, ctx: TurnContext) -> Plan:
@@ -304,9 +316,9 @@ def _answer(intent: Intent, ctx: TurnContext) -> Plan:
     question = ctx.pending_question
     touch = ctx.choice is not None
     if question is None or (touch and ctx.observed.question_id != question.question_id):
-        was_mode_switch = (ctx.dropped_kind == "mode_switch" if question is None and not touch
-                           else (ctx.observed.question_id or "").startswith("mode_switch:"))
-        return Plan(ACK_TRIP_KEPT if was_mode_switch else QUESTION_GONE, pending_question=KEEP, outcome="refused",
+        was_mode_switch = (_expired_mode_switch(ctx) if question is None and not touch
+                           else (ctx.observed.question_id or "").startswith((LEAVE_PREFIX, END_CONFIRM_PREFIX)))
+        return Plan(_gone_template(was_mode_switch, ctx), pending_question=KEEP, outcome="refused",
                     spoken_error=ErrorCode.INVALID_STATE.value)
     if value not in [c.value for c in question.choices]:
         return Plan(CLARIFY_UNSUPPORTED, pending_question=KEEP, outcome="clarified")
@@ -734,7 +746,7 @@ class Pipeline:
                     # 반영 중 오류를 말로 바꾼다. apply가 쓴 것은 버려졌고, 말만 한 번 반영한다.
                     # 답하려던 질문이 반영 때 사라졌거나 조건이 어긋났으면(QuestionGone) 다시 묻지 않는다.
                     if isinstance(error, QuestionGone):
-                        template_id, keep = (ACK_TRIP_KEPT if error.kind == "mode_switch" else QUESTION_GONE), False
+                        template_id, keep = _gone_template(error.kind == "mode_switch", ctx), False
                     else:
                         template_id, keep = SPOKEN_ERRORS[error.code]
                     spoken = Plan(template_id, pending_question=KEEP if keep else None)

@@ -286,11 +286,26 @@ class Work:
                                   "session_id": session_id, "seq": 0})
         self._events.append((session_id, type_, data, request_id))
 
+    def _refresh_session_events(self) -> None:
+        """쌓인 이벤트의 session(SessionState)에 반영이 끝난 뒤의 걸린 질문을 싣는다. 턴 경로는 모드를 바꾼 뒤
+        (mode.changed를 쌓은 뒤) 질문을 걸기 때문이다. 그 이벤트의 모드 버전이 지금과 다르면(같은 반영에서 모드가
+        또 바뀜) 그 질문은 그 모드 것이 아니므로 null. GET·PUT 응답과 같은 값이 된다."""
+        refreshed = []
+        for session_id, type_, data, request_id in self._events:
+            state = data.get("session") if isinstance(data, dict) else None
+            if isinstance(state, SessionState):
+                now = _session_state(self, session_id)
+                pending = now.pending_question if now.mode_version == state.mode_version else None
+                data = {**data, "session": state.model_copy(update={"pending_question": pending})}
+            refreshed.append((session_id, type_, data, request_id))
+        self._events = refreshed
+
     def metric(self, event: MetricEvent) -> None:
         self._metrics.append(event)
 
     def commit(self, bus: EventBus, metrics: MetricStore) -> None:
         """검사가 모두 끝난 뒤에만 부른다. 저장소에 옮긴 다음 이벤트를 발행한다."""
+        self._refresh_session_events()
         for record in self._trips.values():
             self.store.put_trip(record)
         for record in self._sessions.values():
@@ -339,15 +354,13 @@ def _require_travel(w: Work, session_id: str, origin: Optional[str]) -> None:
         raise ApiError(ErrorCode.INVALID_STATE, MODE_ERROR_MESSAGE, origin)
 
 
-def _session_state(w: Work, session_id: str, with_question: bool = False) -> SessionState:
-    """with_question이면 지금 유효한 걸린 질문(밖에 보여도 되는 PendingQuestion 그대로)을 싣는다. 세션 조회
-    (GET /v1/sessions/{id})만 싣는다: 이벤트를 놓친 화면이 다시 붙었을 때 보기 버튼을 그릴 수 있게.
+def _session_state(w: Work, session_id: str) -> SessionState:
+    """세션 상태. 지금 유효한 걸린 질문(밖에 보여도 되는 PendingQuestion 그대로)을 싣는다. GET 세션·PUT 모드 응답·
+    mode.changed가 모두 이 값이다(이벤트는 반영 끝에 Work._refresh_session_events가 다시 채운다).
     물은 시각·버전·물은 턴 같은 내부 칸(SessionQuestion)은 싣지 않는다."""
     record = w.session(session_id)
     trip = _active_trip(w, session_id)
-    pending = None
-    if with_question:
-        pending = _valid_question(w, record.question, trip, False, record.mode_version)[0]
+    pending = _valid_question(w, record.question, trip, False, record.mode_version)[0]
     return SessionState(session_id=session_id, mode=record.mode, mode_version=record.mode_version,
                         active_trip_id=trip.trip.id if trip else None, updated_at=record.updated_at,
                         pending_question=pending)
@@ -393,7 +406,7 @@ def _op_set_mode(w: Work, session_id: str, mode: str, origin: str, turnless: boo
     새로 만든다. travel에서 나가도 진행 중 여행은 그대로 둔다.
 
     여행 모드를 나가는데 진행 중 여행이 있으면 mode_switch 질문("진행 중인 여행은 그대로 둘까요?")을 건다
-    (유지로 정한 여행은 묻지 않고 "여행은 그대로 둘게요"만, leave_travel_step). 턴 없는 경로(turnless, 버튼
+    (그 여행에 한 번 물었으면(무응답 포함) 묻지 않고 "여행은 그대로 둘게요"만, leave_travel_step). 턴 없는 경로(turnless, 버튼
     PUT)는 여기서 _ask_question으로 걸고 mode.changed의 announce로 읽어 준다(asked_by=요청 ID, spoken_by 없음).
     턴 경로(음성)는 같은 판정(leave_travel_step)으로 route가 질문을 응답에 싣고, commit_turn이 같은
     _ask_question 갈래(_stamp)로 건다. 여행 모드로 돌아올 때는 묻지 않고 "하던 여행을 이어서 할게요"."""
@@ -404,7 +417,7 @@ def _op_set_mode(w: Work, session_id: str, mode: str, origin: str, turnless: boo
 
     def announce(previous: str) -> Optional[TurnReply]:
         trip = _active_trip(w, session_id)
-        step = leave_travel_step(previous, mode, trip is not None, bool(trip and trip.kept_on_leave))
+        step = leave_travel_step(previous, mode, trip is not None, _asked_once(trip))
         if step == "ask":
             question = mode_switch_question(trip.trip.id)
             _ask_question(w, session_id, question, asked_by=origin, spoken_by=None)
@@ -448,16 +461,41 @@ def resume_template(open_proposals: int) -> str:
     return RESUME_TRAVEL + (".pending" if open_proposals == 1 else ".pendings")
 
 
-def mode_switch_question(trip_id: str) -> PendingQuestion:
-    """"진행 중인 여행은 그대로 둘까요?" 보기 keep·end. "응"은 keep(안전한 쪽)이다. 끼어들기로 한 종료의
-    재확인도 이 질문을 다시 묻는다(새 질문 종류를 만들지 않는다)."""
-    return PendingQuestion(question_id="mode_switch:" + trip_id, kind="mode_switch", target_id=trip_id,
+LEAVE_PREFIX, END_CONFIRM_PREFIX = "mode_switch:", "end_confirm:"
+
+
+def mode_switch_question(trip_id: str, end_confirm: bool = False) -> PendingQuestion:
+    """"진행 중인 여행은 그대로 둘까요?" 보기 keep·end. "응"은 keep(안전한 쪽)이다.
+    end_confirm=True는 종료 재확인(끼어들기·낮은 확신도의 종료): 종류는 같은 mode_switch, question_id만
+    "end_confirm:<여행ID>"로 모드를 나갈 때의 질문("mode_switch:<여행ID>")과 다르다(유지 표시·옛 버튼 구분)."""
+    prefix = END_CONFIRM_PREFIX if end_confirm else LEAVE_PREFIX
+    return PendingQuestion(question_id=prefix + trip_id, kind="mode_switch", target_id=trip_id,
                            choices=[QuestionChoice(value=MODE_SWITCH_KEEP, label="유지"),
                                     QuestionChoice(value=MODE_SWITCH_END, label="종료")])
 
 
+def is_leave_question(question: Optional[PendingQuestion]) -> bool:
+    """모드를 나갈 때 건 mode_switch 질문인가(종료 재확인이 아니라)."""
+    return question is not None and question.kind == "mode_switch" and question.question_id.startswith(LEAVE_PREFIX)
+
+
+def _asked_once(trip: Optional[TripRecord]) -> bool:
+    """이 여행에 모드를 나갈 때의 질문을 이미 했는가(무응답 포함 여행당 한 번, 유지 답 포함)."""
+    return bool(trip and (trip.asked_on_leave or trip.kept_on_leave))
+
+
+def _mark_asked_on_leave(w: "Work", question: Optional[PendingQuestion]) -> None:
+    """모드를 나갈 때의 질문을 건 순간 여행에 표시한다(턴 없는 경로·턴 경로 공통)."""
+    if is_leave_question(question):
+        record = w.trip(question.target_id)
+        if record is not None and not record.asked_on_leave:
+            record.asked_on_leave = True
+            w.put_trip(record)
+
+
 def leave_travel_step(previous_mode: str, mode: str, trip_active: bool, kept: bool) -> Optional[str]:
-    """모드를 바꿀 때 여행에 대해 할 일. "ask": mode_switch 질문, "kept": "여행은 그대로 둘게요" 한 줄,
+    """모드를 바꿀 때 여행에 대해 할 일. "ask": mode_switch 질문, "kept": "여행은 그대로 둘게요" 한 줄
+    (kept는 그 여행에 이미 한 번 물었음: 무응답 포함),
     None: 해당 없음(여행 모드를 나가는 것이 아니거나 진행 중 여행이 없음). 버튼(_op_set_mode)과 음성(route)이
     같이 쓴다. 일상↔케어는 묻지 않는다."""
     if previous_mode != "travel" or mode == "travel" or not trip_active:
@@ -475,7 +513,7 @@ class QuestionGone(ApiError):
 
 
 def _op_answer(w: Work, session_id: str, seen: Optional["SeenQuestion"], value: str, origin: str, barge_in: bool,
-               summarize: Optional[SummaryFn]) -> Optional[TripSummary]:
+               summarize: Optional[SummaryFn], touch: bool = False) -> Optional[TripSummary]:
     """질문에 답한다(음성 answer 의도와 보기 버튼 choice가 같이 부른다. 반영 잠금 안에서만).
 
     이 턴이 본 그 질문(asked_by 일치)이 아직 걸려 있고, 여행·목록·조건·모드 버전 조건이 지금도 맞을 때만
@@ -494,10 +532,11 @@ def _op_answer(w: Work, session_id: str, seen: Optional["SeenQuestion"], value: 
     if question.kind == "mode_switch":
         record = _require_trip(w, question.target_id, origin)
         if value == MODE_SWITCH_KEEP:
-            record.kept_on_leave = True
-            w.put_trip(record)
+            if is_leave_question(question):  # 종료 재확인(end_confirm)의 유지는 유지 표시를 켜지 않는다
+                record.kept_on_leave = True
+                w.put_trip(record)
         else:
-            if barge_in:  # route가 끼어들기 종료를 재확인으로 바꾼다. 여기는 마지막 방어선
+            if barge_in and not touch:  # route가 말 턴의 끼어들기 종료를 재확인으로 바꾼다. 여기는 마지막 방어선
                 raise QuestionGone(kind, origin)
             result = _op_end_trip(w, record.trip.id, origin, summarize)
     else:  # 다른 종류의 답(목적지 보기 등)은 서버 ③에서 더한다
@@ -942,6 +981,7 @@ def _ask_question(w: "Work", session_id: str, question: PendingQuestion, *, aske
     session = w.session(session_id)
     session.question = _stamp(w, session_id, question, asked_by, spoken_by, clock.monotonic(), session.mode_version)
     w.put_session(session)
+    _mark_asked_on_leave(w, question)
     return session.question
 
 
@@ -1022,7 +1062,7 @@ class TurnContext:
     # commit_turn(seen=)에 그대로 넘긴다. 질문이 걸려 있지 않았으면 None.
     seen_question: Optional[SeenQuestion] = None
     choice: Optional[str] = None            # 보기 버튼으로 고른 값(TurnCreate.choice). 있으면 M2 없이 answer로 처리
-    trip_kept: bool = False                 # 진행 중 여행이 mode_switch에 "유지"로 답한 여행인가(TripRecord.kept_on_leave)
+    trip_kept: bool = False                 # 진행 중 여행에 모드를 나갈 때의 질문을 이미 했는가(무응답·유지 포함)
     dropped_kind: Optional[str] = None      # 직전 질문을 버렸으면 그 질문의 종류(버린 질문에 답한 말의 문장 고르기)
 
     def understand_context(self) -> UnderstandContext:
@@ -1049,6 +1089,7 @@ class TurnOps:
     basis: Optional[Basis]  # 진행 중 여행이 없는 턴(여행 시작·모드 변경)은 None. 여행 연산은 basis가 있어야 한다
     versions: Dict[str, Optional[int]] = field(default_factory=dict)
     barge_in: bool = False  # 이 턴이 끼어들기였는가(답 연산의 끊긴 질문 판정·종료 방어)
+    touch: bool = False     # 보기 버튼 터치 턴인가(끼어들기 종료 재확인을 적용하지 않는다)
 
     def __post_init__(self) -> None:
         if self.basis is not None:
@@ -1114,7 +1155,8 @@ class TurnOps:
     def answer(self, seen: Optional[SeenQuestion], value: str,
                summarize: Optional[SummaryFn] = None) -> Optional[TripSummary]:
         """걸린 질문에 답한다(음성 answer와 보기 버튼 choice가 같은 연산). seen은 이 턴의 TurnContext.seen_question."""
-        return _op_answer(self.w, self.turn.session_id, seen, value, self.origin, self.barge_in, summarize)
+        return _op_answer(self.w, self.turn.session_id, seen, value, self.origin, self.barge_in, summarize,
+                          self.touch)
 
 
 # ---------------------------------------------------------------------------
@@ -1179,7 +1221,7 @@ class Core:
         """처음 보는 세션은 daily로 등록해 돌려준다."""
         with self.store.transaction():
             w = self._work()
-            state = _session_state(w, session_id, with_question=True)
+            state = _session_state(w, session_id)
             self._commit(w)
             return state
 
@@ -1361,7 +1403,7 @@ class Core:
                 mode=mode,
                 seen_question=SeenQuestion(session.question.asked_by, pending) if session.question else None,
                 choice=record.choice,
-                trip_kept=bool(trip and trip.kept_on_leave),
+                trip_kept=_asked_once(trip),
                 dropped_kind=session.question.question.kind if dropped else None,
             )
 
@@ -1421,7 +1463,8 @@ class Core:
                     if trip is None or trip.trip.session_id != record.turn.session_id:
                         raise ApiError(ErrorCode.INVALID_STATE, "턴의 세션과 여행의 세션이 다릅니다",
                                        record.turn.request_id)
-                result = apply(TurnOps(w, record.turn, basis, barge_in=record.barge_in))
+                result = apply(TurnOps(w, record.turn, basis, barge_in=record.barge_in,
+                                       touch=record.choice is not None))
             record = w.turn(turn_id)  # end_trip 같은 연산이 바꿨을 수 있다
             record.turn = record.turn.model_copy(update={"state": "speaking"})
             record.applied = True
@@ -1434,6 +1477,8 @@ class Core:
                 session.mode_version)
             if strip:  # 응답에 실린 질문은 서버가 기다리는 질문과 같아야 한다
                 reply = reply.model_copy(update={"pending_question": None})
+            elif record.question_outcome in ("new", "reask"):
+                _mark_asked_on_leave(w, session.question.question)
             record.reply = reply
             w.put_session(session)
             w.put_turn(record)

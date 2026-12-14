@@ -190,7 +190,7 @@ def snapshot(core: Core) -> dict:
         "mode_version": state.mode_version,
         "has_active_trip": state.active_trip_id is not None,
         "trips": sorted((r.trip.status, r.ledger.version, r.trip.list_version, r.trip.itinerary_version,
-                         r.kept_on_leave) for r in trips),
+                         r.kept_on_leave, r.asked_on_leave) for r in trips),
         "question": (lambda q: q.question.kind if q else None)(core.store.get_session(SESSION).question),
         "proposals": sorted(p.status for r in trips for p in core.proposals(r.trip.id)),
         "events": [e.type for e in core.bus.history(SESSION) if e.type != "turn.state"],
