@@ -26,6 +26,7 @@ import itertools
 import json
 import logging
 import threading
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -55,6 +56,7 @@ from schemas import (
     DestinationResult,
     DestinationSet,
     ErrorCode,
+    MAX_STOPS,
     Itinerary,
     ItineraryCreate,
     MetricEvent,
@@ -65,6 +67,7 @@ from schemas import (
     ProposalSummary,
     QuestionChoice,
     ProposalResult,
+    ProposalRevise,
     RecommendRequest,
     RecommendResponse,
     RevertRequest,
@@ -81,6 +84,7 @@ from schemas import (
     TurnCreate,
     TurnReply,
     UnderstandContext,
+    ViaOption,
 )
 
 log = logging.getLogger(__name__)
@@ -97,6 +101,8 @@ PlanFn = Callable[[List[str], ConditionLedger], Maybe]     # m5.plan(stops, snap
 ReplanFn = Callable[[Dict[str, Any], Itinerary, ConditionLedger], Maybe]  # m5.replan(...) -> ProposalDraft
 ResolveFn = Callable[[str, Optional[str], Optional[str]], List[dict]]  # m5.resolve_destination(trip_id, query, place_id)
 SummaryFn = Callable[[Trip], TripSummary]
+ReviseFn = Callable[[str, Itinerary, ConditionLedger, Optional[str]], Maybe]  # m5.revise_draft(op, 초안, snapshot, place_id)
+ViaFn = Callable[[Itinerary, ConditionLedger], Maybe]  # m5.via_options(초안, snapshot) -> [ViaOption 모양]
 
 
 def fingerprint(kind: str, body: Any, **path: Any) -> str:
@@ -649,14 +655,16 @@ def _set_trip(w: Work, record: TripRecord, **update: Any) -> None:
 
 
 def _resolve(w: Work, proposal: ChangeProposal, status: str, origin: Optional[str],
-             itinerary_version: Optional[int] = None, input_mode: Optional[str] = None) -> ChangeProposal:
+             itinerary_version: Optional[int] = None, input_mode: Optional[str] = None,
+             replaced_by: Optional[str] = None) -> ChangeProposal:
     proposal = proposal.model_copy(update={"status": status})
     w.put_proposal(proposal)
     record = w.trip(proposal.trip_id)
-    w.publish(record.trip.session_id, "proposal.resolved", {
-        "trip_id": proposal.trip_id, "proposal_id": proposal.id, "status": status,
-        "itinerary_version": itinerary_version, "input_mode": input_mode,
-    }, origin)
+    data = {"trip_id": proposal.trip_id, "proposal_id": proposal.id, "status": status,
+            "itinerary_version": itinerary_version, "input_mode": input_mode}
+    if replaced_by is not None:  # 초안 고치기(서버 ⑦)로 닫혔다
+        data["replaced_by"] = replaced_by
+    w.publish(record.trip.session_id, "proposal.resolved", data, origin)
     return proposal
 
 
@@ -840,8 +848,10 @@ def new_proposal_id() -> str:
 
 def _open_proposal(w: Work, record: TripRecord, origin: str, trigger: str, reason: str,
                    proposed: Itinerary, diff: Any = None, violations: Sequence[ConditionCheck] = (),
-                   proposal_id: Optional[str] = None, situation_version: Optional[int] = None) -> ChangeProposal:
-    """situation_version은 계산을 시작할 때 읽은 값. 그 뒤에 상황이 들어왔으면 낡은 판정이라 열지 않는다."""
+                   proposal_id: Optional[str] = None, situation_version: Optional[int] = None,
+                   via_options: Optional[Sequence[Any]] = None) -> ChangeProposal:
+    """situation_version은 계산을 시작할 때 읽은 값. 그 뒤에 상황이 들어왔으면 낡은 판정이라 열지 않는다.
+    via_options는 사용자 초안의 경유 후보(서버 ⑦). None이면 계산하지 않은 것이다."""
     trip = record.trip
     if record.situation_pending or (situation_version is not None and situation_version != record.situation_version):
         raise ApiError(ErrorCode.STALE_VERSION, "상황이 바뀌었습니다. 다시 만들어 주세요", origin,
@@ -865,6 +875,7 @@ def _open_proposal(w: Work, record: TripRecord, origin: str, trigger: str, reaso
         violations=_violations(proposed, violations),
         proposed=proposed,
         status="open",
+        via_options=None if via_options is None else list(via_options),
     )
     w.put_proposal(proposal)
     w.publish(trip.session_id, "proposal.open", {"trip_id": trip.id, "proposal": proposal}, origin)
@@ -873,7 +884,8 @@ def _open_proposal(w: Work, record: TripRecord, origin: str, trigger: str, reaso
 
 def _op_open_itinerary(w: Work, trip_id: str, list_version: Optional[int], candidate_ids: Sequence[str],
                        proposed: Itinerary, origin: str, proposal_id: Optional[str] = None,
-                       situation_version: Optional[int] = None) -> ChangeProposal:
+                       situation_version: Optional[int] = None, via_options: Optional[Sequence[Any]] = None
+                       ) -> ChangeProposal:
     record = _require_trip(w, trip_id, origin)
     _require_travel(w, record.trip.session_id, origin)
     current = record.trip.list_version
@@ -882,7 +894,7 @@ def _op_open_itinerary(w: Work, trip_id: str, list_version: Optional[int], candi
     _require_list_matches_ledger(record, origin)
     _stops(record, candidate_ids, origin)
     return _open_proposal(w, record, origin, "user", "코스 초안", proposed, proposal_id=proposal_id,
-                          situation_version=situation_version)
+                          situation_version=situation_version, via_options=via_options)
 
 
 def _stops(record: TripRecord, candidate_ids: Sequence[str], origin: Optional[str]) -> List[str]:
@@ -915,6 +927,115 @@ def _op_open_revert(w: Work, trip_id: str, base_version: int, target_version: Op
     return _open_proposal(w, record, origin, "revert", draft.get("reason") or "되돌리기", proposed,
                           draft.get("diff"), [ConditionCheck.model_validate(v) for v in draft.get("violations", [])],
                           situation_version=situation_version)
+
+
+# --- 코스 초안 고치기(서버 ⑦, 계약 1.5) ---------------------------------------------------------
+# 변경안은 고치지 않는다: 옛 초안을 stale로 닫고(replaced_by = 새 초안) 새 초안을 연다. 새 초안도 만든 그대로만
+# 승인된다(승인 게이트는 그대로). 계산은 planner/revise.py(M5)가 하고, 버튼과 음성이 아래 같은 연산을 쓴다.
+REVISE_REASON = "코스 초안 고치기"
+CONFIRM_COURSE_QUESTION = "ask.confirm_course"  # app/pipeline.py CONFIRM_COURSE와 같은 값(core는 pipeline을 부르지 않는다)
+VIA_MAX = 2  # 사용자 초안에 싣는 경유 후보 수(⑦ 지시. 계약 설명은 최대 3곳)
+ENGINE_MIN_VIA_S = 0.1  # 남은 시간이 이보다 적으면 경유 후보를 부르지 않는다
+
+
+def _revise_target(w: Work, proposal_id: str, base_version: int, op: str,
+                   origin: Optional[str]) -> Tuple[ChangeProposal, TripRecord]:
+    """고칠 수 있는 초안인가. 열린 사용자 초안(trigger user)만이고, 확정 버전이 다르면 다른 연산과 같은 STALE_VERSION."""
+    old = w.proposal(proposal_id)
+    if old is None:
+        raise ApiError(ErrorCode.NOT_FOUND, "변경안이 없습니다", origin)
+    record = _require_trip(w, old.trip_id, origin)
+    _require_travel(w, record.trip.session_id, origin)
+    if old.status != "open":
+        raise ApiError(ErrorCode.PROPOSAL_NOT_OPEN, "열려 있지 않은 변경안입니다", origin)
+    if old.trigger != "user":
+        raise ApiError(ErrorCode.INVALID_STATE, "코스 초안만 고칠 수 있습니다", origin)
+    current = record.trip.itinerary_version
+    if base_version != current:
+        raise _stale(origin, current, "일정")
+    if old.base_version != current or old.condition_version != record.ledger.version:
+        raise ApiError(ErrorCode.PROPOSAL_NOT_OPEN, "무효가 된 변경안입니다", origin)  # 방어 분기(열린 초안은 늘 같다)
+    if op == "remove_stop":
+        raise ApiError(ErrorCode.INVALID_STATE, "방문지 빼기는 아직 할 수 없습니다", origin)
+    if op == "add_stop" and len(old.proposed.stops) >= MAX_STOPS:
+        raise ApiError(ErrorCode.INVALID_STATE, "방문지는 %d곳까지입니다" % MAX_STOPS, origin)
+    return old, record
+
+
+def _op_open_revise(w: Work, proposal_id: str, base_version: int, op: str, draft: Dict[str, Any],
+                    via_options: Sequence[Any], origin: str, ask: bool, new_id: Optional[str] = None,
+                    situation_version: Optional[int] = None) -> ChangeProposal:
+    """draft는 m5.revise_draft의 ProposalDraft. 새 초안을 열고 옛 초안을 stale(replaced_by)로 닫는다. 옛 초안의 승인 질문은
+    치운다. ask면(버튼) 새 초안의 승인 질문을 건다. 음성은 응답의 질문(Plan)이 건다."""
+    old, record = _revise_target(w, proposal_id, base_version, op, origin)
+    new = _open_proposal(w, record, origin, "user", draft.get("reason") or REVISE_REASON,
+                         Itinerary.model_validate(draft["proposed"]), draft.get("diff"),
+                         [ConditionCheck.model_validate(v) for v in draft.get("violations", [])],
+                         proposal_id=new_id, situation_version=situation_version, via_options=via_options)
+    _resolve(w, old, "stale", origin, replaced_by=new.id)
+    session_id = record.trip.session_id
+    _dismiss_question(w, session_id, old.id)
+    if ask:
+        _ask_question(w, session_id, PendingQuestion(question_id=CONFIRM_COURSE_QUESTION, kind="approve_proposal",
+                                                     proposal_id=new.id), asked_by=origin, spoken_by=None)
+    return new
+
+
+async def _via_options(via: Optional[ViaFn], proposed: Itinerary, snapshot: ConditionLedger,
+                       deadline: float) -> List[ViaOption]:
+    """초안의 경유 후보(최대 2곳). 남은 시간 안에서만 부르고, 실패·시간 초과면 빈 목록이다(초안은 그대로 연다)."""
+    left = deadline - time.monotonic()
+    if via is None or left < ENGINE_MIN_VIA_S:
+        return []
+    try:
+        found = await call_engine(via, proposed, snapshot, timeout_s=left)
+        return [ViaOption.model_validate(o) for o in found][:VIA_MAX]
+    except asyncio.TimeoutError:
+        log.warning("경유 후보 계산 시간 초과(%.2f초): 경유 후보 없이 엽니다", left)
+    except ApiError as error:
+        log.warning("경유 후보 계산 실패(%s): 경유 후보 없이 엽니다", error.code.value)
+    return []
+
+
+def _pick_via(options: Sequence[ViaOption], place_id: Optional[str], rank: Optional[int], name: Optional[str],
+              origin: Optional[str]) -> ViaOption:
+    """더할 곳. place_id 또는 rank(경유 후보 순번, 1부터), 말한 이름. 없으면 첫 후보."""
+    if place_id is not None:
+        found = [o for o in options if o.place_id == place_id]
+        if found:
+            return found[0]
+        raise ApiError(ErrorCode.VALIDATION_ERROR, "경유 후보에 없는 곳입니다", origin)
+    if rank is not None:
+        if rank <= len(options):
+            return options[rank - 1]
+        raise ApiError(ErrorCode.VALIDATION_ERROR, "그 번호의 경유 후보는 없습니다", origin)
+    if name:
+        said = "".join(name.split())
+        found = [o for o in options if o.name and (said in "".join(o.name.split()) or "".join(o.name.split()) in said)]
+        if len(found) != 1:
+            raise ApiError(ErrorCode.VALIDATION_ERROR, "경유 후보에서 그 곳을 찾지 못했습니다", origin)
+        return found[0]
+    if not options:
+        raise ApiError(ErrorCode.INVALID_STATE, "더할 경유 후보가 없습니다", origin)
+    return options[0]
+
+
+async def compute_revision(revise: ReviseFn, via: Optional[ViaFn], op: str, old: ChangeProposal,
+                           snapshot: ConditionLedger, timeout_s: float, origin: str, place_id: Optional[str] = None,
+                           rank: Optional[int] = None, name: Optional[str] = None
+                           ) -> Tuple[Dict[str, Any], List[ViaOption], Optional[ViaOption]]:
+    """(m5.revise_draft 결과, 새 초안의 경유 후보, 더한 곳). 잠금 밖 계산(버튼·음성 공통). 한 제한 시간 안에서 경유 후보
+    (add_stop인데 초안에 없거나 비었으면 다시 찾는다) → 고치기 → 새 초안의 경유 후보 순서로 부른다.
+    고치기가 실패하면 ApiError(시간 초과는 INTERNAL)이고 아무것도 쓰지 않았다."""
+    deadline = time.monotonic() + timeout_s
+    chosen = None
+    if op == "add_stop":
+        options = old.via_options or await _via_options(via, old.proposed, snapshot, deadline)
+        chosen = _pick_via(options, place_id, rank, name, origin)
+    draft = await _rest_engine(revise, op, old.proposed, snapshot, chosen.place_id if chosen else None,
+                               timeout_s=max(0.0, deadline - time.monotonic()), request_id=origin)
+    proposed = Itinerary.model_validate(draft["proposed"])
+    return draft, await _via_options(via, proposed, snapshot, deadline), chosen
 
 
 def _op_open_situation(w: Work, trip_id: str, base_version: int, kind: str, draft: Dict[str, Any],
@@ -1409,6 +1530,12 @@ class TurnOps:
         return _op_open_revert(self.w, self.basis.trip_id, self.versions["itinerary"], target_version, draft,
                                self.origin, self.basis.situation_version)
 
+    def revise_proposal(self, proposal_id: str, op: str, draft: Dict[str, Any], via_options: Sequence[Any],
+                        new_id: str) -> ChangeProposal:
+        """음성 코스 초안 고치기(서버 ⑦). 버튼과 같은 연산이고, 새 초안의 승인 질문은 응답(Plan)이 건다."""
+        return _op_open_revise(self.w, proposal_id, self.versions["itinerary"], op, draft, via_options, self.origin,
+                               False, new_id, self.basis.situation_version)
+
     def decide(self, proposal_id: str, decision: str) -> DecisionResult:
         """승인 대상은 미리 app/approval.resolve_approval_target으로 정한다."""
         result = _op_decide(self.w, proposal_id, self.origin, self.versions["itinerary"], decision,
@@ -1553,8 +1680,8 @@ class Core:
 
     # --- 변경안 만들기 ----------------------------------------------------------
 
-    async def create_itinerary(self, body: ItineraryCreate, plan: PlanFn) -> ProposalResult:
-        """코스 초안. 승인 전에는 확정 일정을 바꾸지 않는다."""
+    async def create_itinerary(self, body: ItineraryCreate, plan: PlanFn, via: Optional[ViaFn] = None) -> ProposalResult:
+        """코스 초안. 승인 전에는 확정 일정을 바꾸지 않는다. via가 있으면 같은 제한 시간 안에서 경유 후보를 싣는다."""
         fp = fingerprint("itinerary.create", body)
 
         def read(w: Work):
@@ -1569,11 +1696,13 @@ class Core:
         if replayed is not None:
             return replayed
         stops, snapshot, seen = value
+        deadline = time.monotonic() + self.engine_timeout_s
         proposed = await _rest_engine(plan, stops, snapshot, timeout_s=self.engine_timeout_s,
                                       request_id=body.request_id)  # 잠금 밖(동기 함수는 엔진 스레드)
+        options = None if via is None else await _via_options(via, proposed, snapshot, deadline)
         return self._run(body.request_id, fp, lambda w: ProposalResult(proposal=_op_open_itinerary(
             w, body.trip_id, body.list_version, body.candidate_ids, proposed, body.request_id,
-            situation_version=seen)))
+            situation_version=seen, via_options=options)))
 
     async def revert(self, trip_id: str, body: RevertRequest, replan: ReplanFn) -> ProposalResult:
         """되돌리기안은 지금 조건·시각으로 다시 계산한다(M5 replan). 옛 확정본을 그대로 복사하지 않는다."""
@@ -1596,6 +1725,28 @@ class Core:
                                    request_id=body.request_id)  # 잠금 밖(동기 함수는 엔진 스레드)
         return self._run(body.request_id, fp, lambda w: ProposalResult(proposal=_op_open_revert(
             w, trip_id, body.base_version, body.target_version, draft, body.request_id, situation_version=seen)))
+
+    async def revise(self, proposal_id: str, body: ProposalRevise, revise: ReviseFn,
+                     via: Optional[ViaFn] = None) -> ProposalResult:
+        """코스 초안 고치기(서버 ⑦). 옛 초안을 stale(replaced_by)로 닫고 새 초안을 열어 승인 질문을 건다.
+        같은 request_id는 같은 결과다."""
+        if body.place_id is not None and body.rank is not None:
+            raise ApiError(ErrorCode.VALIDATION_ERROR, "place_id와 rank는 하나만 넣습니다", body.request_id)
+        fp = fingerprint("proposal.revise", body, proposal_id=proposal_id)
+
+        def read(w: Work):
+            old, record = _revise_target(w, proposal_id, body.base_version, body.op, body.request_id)
+            return old, record.ledger, record.situation_version
+
+        replayed, value = self._read(body.request_id, fp, read)
+        if replayed is not None:
+            return replayed
+        old, snapshot, seen = value
+        draft, options, _ = await compute_revision(revise, via, body.op, old, snapshot, self.engine_timeout_s,
+                                                   body.request_id, body.place_id, body.rank)
+        return self._run(body.request_id, fp, lambda w: ProposalResult(proposal=_op_open_revise(
+            w, proposal_id, body.base_version, body.op, draft, options, body.request_id, True,
+            situation_version=seen)))
 
     async def inject_situation(self, body: DemoInject, replan: ReplanFn) -> DemoInjectResult:
         """상황 주입. 요청에 여행 ID가 없어, 진행 중이고 확정 코스가 있는 여행이 1개일 때 그 여행에 적용한다

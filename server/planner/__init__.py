@@ -251,3 +251,6 @@ async def vehicle_stream() -> AsyncIterator[VehicleState]:
 def discard_trip(trip_id: str) -> None:
     """끝난 여행의 문맥을 버린다."""
     contexts.discard(trip_id)
+
+
+from planner.revise import revise_draft, via_options  # noqa: E402  코스 초안 고치기(서버 ⑦). 계산은 planner/revise.py

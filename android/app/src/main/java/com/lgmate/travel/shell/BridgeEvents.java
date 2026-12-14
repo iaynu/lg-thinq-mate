@@ -46,6 +46,11 @@ final class BridgeEvents {
         return with(with(base("stt_final", now()), "text", text), "t_speech_end", tSpeechEnd);
     }
 
+    /** 서버 STT 결과(계약 1.5.2). stt_id는 화면이 TurnCreate.stt_id에 그대로 넣는다. */
+    static JSONObject sttFinal(String text, long tSpeechEnd, String sttId) {
+        return with(sttFinal(text, tSpeechEnd), "stt_id", sttId);
+    }
+
     static JSONObject speechStart(long tSpeechStart) {
         return with(base("speech_start", tSpeechStart), "t_speech_start", tSpeechStart);
     }
@@ -56,6 +61,13 @@ final class BridgeEvents {
 
     static JSONObject ttsStopped(String turnId, long tStopped) {
         return with(with(base("tts_stopped", tStopped), "turn_id", turnId), "t_stopped", tStopped);
+    }
+
+    /** 서버 STT가 ok가 아닐 때(계약 1.5.2). say는 서버 안내 문장, 없으면 null. */
+    static JSONObject sttError(String errorCode, String say) {
+        JSONObject o = error(errorCode, null);
+        if (say != null) with(o, "say", say);
+        return o;
     }
 
     /** turnId 는 없으면 null. */
