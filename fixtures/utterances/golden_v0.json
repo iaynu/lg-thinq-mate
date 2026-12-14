@@ -245,14 +245,15 @@
         "conditions": [
           {
             "key": "return_by",
-            "value": "18:30",
-            "replaces": "18:00"
+            "value": "6:30",
+            "replaces": "6:00",
+            "meridiem": "none"
           }
         ]
       },
       "needs_clarification": false
     },
-    "note": "정정: 시각은 HH:MM으로 씀(여섯 시 반=18:30, 여섯 시=18:00). replaces도 HH:MM으로 맞춤",
+    "note": "정정: 여섯 시 반 = 6:30. meridiem none(오전·오후 말하지 않음). replaces는 지금 값 6:00으로 씀(헷갈리면 보고)",
     "context": {
       "mode": "travel",
       "pending_question": null,
@@ -1935,17 +1936,18 @@
         "conditions": [
           {
             "key": "return_by",
-            "value": "18:00"
+            "value": "6:00",
+            "meridiem": "none"
           }
         ]
       },
       "needs_clarification": false
     },
-    "note": "질문 뒤 짧은 답: 여섯 시까지 = 18:00",
+    "note": "질문 뒤 짧은 답: 여섯 시까지 = 6:00. meridiem none. 오전·오후를 말하지 않아 meridiem none. 서버가 현재 시각 기준으로 정한다",
     "context": {
       "mode": "travel",
       "pending_question": {
-        "kind": "other",
+        "kind": "condition_value",
         "options": [],
         "condition_key": "return_by"
       },
@@ -2270,13 +2272,14 @@
         "conditions": [
           {
             "key": "arrive_by",
-            "value": "15:00"
+            "value": "3:00",
+            "meridiem": "none"
           }
         ]
       },
       "needs_clarification": false
     },
-    "note": "도착 시각 + 목적지. '세 시'는 오전·오후를 말하지 않아 오후(15:00)로 가정. 가정 확인 필요",
+    "note": "도착 시각 + 목적지. 세 시까지 = 3:00. 오전·오후를 말하지 않아 meridiem none. 서버가 현재 시각 기준으로 정한다",
     "context": {
       "mode": "travel",
       "pending_question": null,
@@ -2294,13 +2297,14 @@
         "conditions": [
           {
             "key": "arrive_by",
-            "value": "18:00"
+            "value": "6:00",
+            "meridiem": "none"
           }
         ]
       },
       "needs_clarification": false
     },
-    "note": "도착 시각 + 목적지. '여섯 시'는 오후(18:00)로 가정, 말하지 않음. 가정 확인 필요",
+    "note": "도착 시각 + 목적지. 여섯 시까지 = 6:00. 오전·오후를 말하지 않아 meridiem none. 서버가 현재 시각 기준으로 정한다",
     "context": {
       "mode": "travel",
       "pending_question": null,
@@ -2317,13 +2321,14 @@
         "conditions": [
           {
             "key": "return_by",
-            "value": "18:00"
+            "value": "6:00",
+            "meridiem": "none"
           }
         ]
       },
       "needs_clarification": false
     },
-    "note": "귀가 시각 = return_by. '여섯 시'는 오후(18:00)로 가정, 말하지 않음",
+    "note": "귀가 시각 = return_by. 여섯 시까지 = 6:00. 오전·오후를 말하지 않아 meridiem none. 서버가 현재 시각 기준으로 정한다",
     "context": {
       "mode": "travel",
       "pending_question": null,
@@ -2340,13 +2345,14 @@
         "conditions": [
           {
             "key": "arrive_by",
-            "value": "15:00"
+            "value": "3:00",
+            "meridiem": "none"
           }
         ]
       },
       "needs_clarification": false
     },
-    "note": "도착 시각 = arrive_by. 오후(15:00)로 가정, 말하지 않음",
+    "note": "도착 시각 = arrive_by. 세 시까지 = 3:00. 오전·오후를 말하지 않아 meridiem none. 서버가 현재 시각 기준으로 정한다",
     "context": {
       "mode": "travel",
       "pending_question": null,
@@ -2379,13 +2385,14 @@
         "conditions": [
           {
             "key": "arrive_by",
-            "value": "15:00"
+            "value": "3:00",
+            "meridiem": "none"
           }
         ]
       },
       "needs_clarification": false
     },
-    "note": "질문 문맥(condition_value, arrive_by)에서 시각만 답함. 오후(15:00)로 가정, 말하지 않음",
+    "note": "질문 문맥(condition_value, arrive_by)에서 시각만 답함. 세 시까지 = 3:00. 오전·오후를 말하지 않아 meridiem none. 서버가 현재 시각 기준으로 정한다",
     "context": {
       "mode": "travel",
       "pending_question": {
@@ -2406,13 +2413,14 @@
         "conditions": [
           {
             "key": "arrive_by",
-            "value": "15:30"
+            "value": "3:30",
+            "meridiem": "none"
           }
         ]
       },
       "needs_clarification": false
     },
-    "note": "질문 문맥 시각 답. 세 시 반 = 15:30. 오후 가정, 말하지 않음",
+    "note": "질문 문맥 시각 답. 세 시 반까지 = 3:30. 오전·오후를 말하지 않아 meridiem none. 서버가 현재 시각 기준으로 정한다",
     "context": {
       "mode": "travel",
       "pending_question": {
@@ -2433,13 +2441,14 @@
         "conditions": [
           {
             "key": "arrive_by",
-            "value": "09:00"
+            "value": "9:00",
+            "meridiem": "am"
           }
         ]
       },
       "needs_clarification": false
     },
-    "note": "질문 문맥 시각 답. 오전을 말했으므로 09:00. meridiem 칸은 쓰지 않음",
+    "note": "질문 문맥 시각 답. 오전 아홉 시까지 = 9:00. 오전을 말했으므로 meridiem am",
     "context": {
       "mode": "travel",
       "pending_question": {
@@ -2460,13 +2469,14 @@
         "conditions": [
           {
             "key": "arrive_by",
-            "value": "16:00"
+            "value": "4:00",
+            "meridiem": "none"
           }
         ]
       },
       "needs_clarification": false
     },
-    "note": "질문 문맥 시각 답. 오후(16:00)로 가정, 말하지 않음",
+    "note": "질문 문맥 시각 답. 네 시까지 = 4:00. 오전·오후를 말하지 않아 meridiem none. 서버가 현재 시각 기준으로 정한다",
     "context": {
       "mode": "travel",
       "pending_question": {
@@ -2489,13 +2499,14 @@
         "conditions": [
           {
             "key": "arrive_by",
-            "value": "16:00"
+            "value": "4:00",
+            "meridiem": "none"
           }
         ]
       },
       "needs_clarification": false
     },
-    "note": "경유 + 도착 시각. 오후(16:00)로 가정, 말하지 않음",
+    "note": "경유 + 도착 시각. 네 시까지 = 4:00. 오전·오후를 말하지 않아 meridiem none. 서버가 현재 시각 기준으로 정한다",
     "context": {
       "mode": "travel",
       "pending_question": null,
