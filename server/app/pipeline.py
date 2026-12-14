@@ -30,7 +30,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import stubs
-from nlu.llm_types import LlmIntent, Understood, cap_llm_confidence, llm_metrics, to_intent
+from nlu.llm_types import M2_LIMIT_S, LlmIntent, Understood, cap_llm_confidence, llm_metrics, to_intent
 from app import clock
 from app.approval import DECISION_INTENTS, resolve_decision_target
 from app.core import Core, Projection, TurnContext, TurnOps, _call, call_engine, call_llm, effective_change  # noqa: F401 (effective_change: 테스트가 여기서 가져온다)
@@ -133,7 +133,7 @@ TIME_ASK_BASES = (ASK_TIME_CHOICE + TIME_APPLIED, CLARIFY_TIME_CHOICE + TIME_APP
                   CLARIFY_TIME_CHOICE + TIME_APPLIED + CLOSED, CLARIFY_TIME_NOON + TIME_APPLIED + CLOSED)
 # 되읽기: 조건을 바꾼 문장 앞에 "{readback}로 할게요."(예: "도착은 오후 3시까지"). 시각만 바꿨으면(".time")
 # "조건을 반영했어요."·"조건은 반영했어요."를 되읽기로 갈음하고, 다른 조건도 바꿨으면(".time_all") 그대로 둔다.
-# ".past"는 되읽기 뒤에 "오늘은 이미 지난 시각이에요."를 붙인다(저장은 한다).
+# ".past"는 되읽기 뒤에 "이미 지난 시각이라 다음에 오는 그 시각으로 볼게요."를 붙인다(저장은 한다).
 TIME_READBACK = ".time"
 TIME_READBACK_ALL = ".time_all"
 TIME_PAST = ".past"
@@ -942,24 +942,35 @@ class Pipeline:
     async def _m2_call(self, name: str, fn: Callable[..., Any], *args: Any) -> Any:
         """M2 호출 하나. 예외·시간 초과를 _M2Failed로 바꾼다(작업 취소는 그대로 올린다).
         async 함수는 그대로 기다리고, 동기 함수는 LLM 전용 풀에서 돌린다(core.call_llm: 이벤트 루프를 멈추지 않는다)."""
+        limit = self._m2_limit()
+        token = M2_LIMIT_S.set(limit)  # LLM 호출(nlu.llm)이 SDK 제한 시간을 이보다 조금 짧게 정한다
         try:
             if name == "render":  # 문장은 템플릿 순수 함수다: LLM 풀을 거치지 않고 바로 부른다(풀이 차도 말할 수 있게)
-                return await asyncio.wait_for(_call(fn, *args), self._m2_limit())
-            return await call_llm(fn, *args, timeout_s=self._m2_limit())
+                return await asyncio.wait_for(_call(fn, *args), limit)
+            return await call_llm(fn, *args, timeout_s=limit)
         except asyncio.TimeoutError:
             raise _M2Failed(name + "_timeout")
         except Exception:
             log.exception("m2.%s failed", name)
             raise _M2Failed(name + "_error")
+        finally:
+            M2_LIMIT_S.reset(token)
 
     async def _understand(self, m2: Any, ctx: TurnContext, run: _Run) -> Intent:
         """M2 결과를 받는 한 곳(규칙 경로·LLM 경로 공통).
-        1) Understood면 LLM 사용량을 지표로 떼어 둔다. LlmIntent(certainty 3단계)면 서버 표로 확신도를 매긴다.
+        1) Understood면 LLM 사용량을 지표로 떼어 둔다(실패 이유가 있으면 fallback_reason으로 되묻는다. 꺼짐은 제외).
+        LlmIntent(certainty 3단계)면 서버 표로 확신도를 매긴다.
         2) source="llm"이면 확신도를 0.8 이하로 묶는다(승인·종료 0.9가 LLM 경로에서 바로 실행되지 않게).
         3) 모든 의도를 validate_slots로 검사한다. 실패하면 의도를 쓰지 않고 되묻는다(<source>_invalid_slots)."""
         raw = await self._m2_call("understand", m2.understand, ctx.turn.text or "", ctx.understand_context())
         if isinstance(raw, Understood):
             run.llm = llm_metrics(raw.llm)
+            failure = (raw.llm or {}).get("failure")
+            unknown = getattr(raw.intent, "type", None) == IntentType.UNKNOWN
+            if failure and failure != "llm_disabled" and unknown:
+                # LLM 실패로 되묻는다: 일반 되묻기와 구분되게 fallback_reason에 llm_<이유>를 싣는다.
+                # 꺼짐(llm_disabled)은 실패가 아니다: 규칙만으로 도는 정상 상태라 지금처럼 되묻기(clarified)로 둔다.
+                raise _M2Failed((run.llm or {}).get("failure", "other"))  # 거른 값만(LLM_FAILURES 밖은 other)
             raw = raw.intent
         try:
             if isinstance(raw, dict) and "certainty" in raw:

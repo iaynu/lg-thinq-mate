@@ -227,7 +227,7 @@ def test_choice_button_answers_time_question_and_clears_it(now):
     record = say(core, choice="15:00", question_id=question.question_id)
     assert ledger_values(core, trip) == {"arrive_by": "15:00"}
     # 16시에 고른 오후 3시: 저장하고 지난 시각임을 덧붙인다(항목 7)
-    assert record.reply.text == "도착은 오후 3시까지로 할게요. 오늘은 이미 지난 시각이에요."
+    assert record.reply.text == "도착은 오후 3시까지로 할게요. 이미 지난 시각이라 다음에 오는 그 시각으로 볼게요."
     assert record.reply.pending_question is None
     assert session_question(core) is None
 
@@ -239,7 +239,7 @@ def test_spoken_answer_with_meridiem_answers_time_question(now):
     say(core, time_intent("arrive_by", "3:00", "none"))
     record = say(core, text="오후 세 시")  # 진짜 규칙 계층
     assert ledger_values(core, trip) == {"arrive_by": "15:00"}
-    assert record.reply.text == "도착은 오후 3시까지로 할게요. 오늘은 이미 지난 시각이에요."
+    assert record.reply.text == "도착은 오후 3시까지로 할게요. 이미 지난 시각이라 다음에 오는 그 시각으로 볼게요."
     assert session_question(core) is None
 
 
@@ -604,7 +604,7 @@ def test_explicit_return_is_kept_while_arrive_is_asked(now):
     record = say(core, intent)
     assert ledger_values(core, trip) == {"return_by": "19:00"}
     assert record.reply.template_id == "ask.time_choice.applied.time.past"
-    assert record.reply.text == "돌아오는 시각은 오후 7시까지로 할게요. 오늘은 이미 지난 시각이에요. 오전 3시요, 오후 3시요?"
+    assert record.reply.text == "돌아오는 시각은 오후 7시까지로 할게요. 이미 지난 시각이라 다음에 오는 그 시각으로 볼게요. 오전 3시요, 오후 3시요?"
 
 
 def test_return_without_meridiem_waits_for_asked_arrive(now):
@@ -682,7 +682,7 @@ def test_past_time_is_saved_with_notice(now, clock_at, value, meridiem, past):
     core, trip = world()
     record = say(core, time_intent("arrive_by", value, meridiem))
     assert core.get_ledger(trip.id).version == 2 and record.reply.pending_question is None
-    assert ("오늘은 이미 지난 시각이에요." in record.reply.text) is past
+    assert ("이미 지난 시각이라 다음에 오는 그 시각으로 볼게요." in record.reply.text) is past
     assert record.reply.template_id.endswith(".past") is past
 
 

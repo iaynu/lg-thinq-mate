@@ -12,7 +12,7 @@ dependencies = [
     "pydantic==2.12.5",
     "uvicorn[standard]>=0.30,<1",
     "python-multipart>=0.0.9",
-    "anthropic==2.20.0",  # LLM 연결용. 아직 코드가 import하지 않는다
+    "anthropic==2.20.0",  # LLM 연결용. nlu/llm.py가 켤 때만 import한다(3.9 개발 venv에는 없어도 된다)
 ]
 
 [project.optional-dependencies]

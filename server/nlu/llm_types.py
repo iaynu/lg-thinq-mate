@@ -9,6 +9,7 @@
 
 import math
 import re
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Dict, Literal, Optional, Union
 
@@ -17,6 +18,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from schemas import Intent, IntentType
 
 Certainty = Literal["clear", "likely", "unsure"]
+
+# 이 understand 호출의 서버 M2 제한 시간(초). 파이프라인이 호출 직전에 넣고, nlu.llm.sdk_timeout_s가 SDK 제한을 그보다
+# 조금 짧게 정한다. 없으면 None(SDK 기본 제한).
+M2_LIMIT_S: ContextVar[Optional[float]] = ContextVar("m2_limit_s", default=None)
 
 # 서버 확신도 표. 읽기(0.5)·되돌릴 수 있는 변경(0.7)은 clear면 실행, likely 변경은 되묻기, 승인·종료(0.9)는 항상 확인.
 CERTAINTY_CONFIDENCE: Dict[str, float] = {"clear": 0.8, "likely": 0.6, "unsure": 0.3}
