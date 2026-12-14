@@ -1009,8 +1009,9 @@ class TurnReply(Contract):
         default=None, description=("지금 할 수 있는 말 예시(1.5). 화면은 버튼으로 보이고, 누르면 그 글을 텍스트 턴으로 보낸다"
                                    "(음성과 같은 길)."))
     speech_id: Optional[ID] = Field(
-        default=None, description=("서버가 만든 이 응답의 소리(1.5.2, 칸만). 있으면 화면은 speak(text, turn_id, {speech_id})로 넘기고 "
-                                   "M1이 GET /v1/speech/{speech_id}로 받아 재생한다. 아직 서버가 채우지 않는다(늘 null). "
+        default=None, description=("서버가 만든 이 응답의 소리(1.5.2, 칸만). 있으면 화면이 speech_url을 만들어 "
+                                   "speak(text, turn_id, {speech_url})로 넘긴다(speech_url = GET /v1/speech/{speech_id}). "
+                                   "M1이 그 주소로 받아 재생한다. 아직 서버가 채우지 않는다(늘 null). "
                                    "없으면 지금처럼 단말 TTS로 text를 읽는다."))
 
 
@@ -1041,6 +1042,16 @@ class SttResult(Contract):
     say: Optional[str] = Field(
         default=None, description=("status가 ok가 아닐 때 화면이 보이거나 읽을 짧은 안내(서버가 만든다). "
                                    "예: \"다시 말씀해 주세요\", \"주변이 시끄러워요, 화면으로 눌러 주세요\"."))
+
+    @model_validator(mode="after")
+    def _status_pairs(self) -> SttResult:
+        if self.status == "ok" and not self.text:
+            raise ValueError("status가 ok면 text가 있어야 한다")
+        if self.status == "ok" and self.error_code is not None:
+            raise ValueError("status가 ok면 error_code를 넣지 않는다")
+        if self.status == "failed" and self.error_code is None:
+            raise ValueError("status가 failed면 error_code가 있어야 한다")
+        return self
 
 
 class TurnResult(Contract):

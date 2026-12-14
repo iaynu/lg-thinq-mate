@@ -9,6 +9,7 @@
 
 import asyncio
 import os
+import time
 import uuid
 from contextlib import asynccontextmanager
 from typing import Annotated, Any, Dict, List, Optional, Set
@@ -29,6 +30,8 @@ from app.fixtures import load
 from app.metrics import store
 from app.store import MemoryStore
 from app.middleware import ContractMiddleware
+from stt import config as stt_config, engine as stt_engine, wav as stt_wav
+from stt.service import SttService
 from schemas import (
     CONTRACT_VERSION,
     AskRequest,
@@ -106,6 +109,7 @@ async def lifespan(_app: FastAPI):
         warm_up.cancel()
     # 서버 종료 때 엔진 전용 스레드 풀을 정리한다(줄 선 계산은 취소, 도는 스레드는 기다리지 않는다).
     shutdown_engine_pool()
+    stt_engine.close_idle()
 
 
 app = FastAPI(
@@ -130,6 +134,15 @@ app.include_router(ws.router)
 state = MemoryStore()
 core = Core(state, bus, store)
 pipeline = Pipeline(core)
+stt_service = SttService(core.stt_hint_places, store.add)
+
+
+def _stt_link(session_id: str, stt_id: str):
+    """STT가 꺼져 있으면(STT_ENGINE 비움) 잇지 않는다(1.5.2와 같이 단말 글, 지표 없음)."""
+    return stt_service.link(session_id, stt_id) if stt_config.engine() else None
+
+
+core.stt_link = _stt_link
 
 
 # --- 오류 ------------------------------------------------------------------
@@ -251,9 +264,10 @@ async def get_session(session_id: str):
     return core.get_session(session_id)
 
 
-# 서버 STT(1.5.2). 계약 칸과 주소만 먼저 둔다. 받아쓰기 구현(OpenAI gpt-transcribe, 힌트, 소음 게이트, 빈 결과
-# 규칙, 지표)은 다음 단계다(docs/iaynu/stt-server-design.md). 그때까지는 엔진을 부르지 않고 늘 failed + 터치 안내다.
-# 오디오는 읽지도 저장하지도 않는다.
+# 서버 STT(1.5.2, docs/iaynu/stt-server-design.md). 흐름과 제한은 server/stt/에 있다.
+# STT_ENGINE이 비었으면(기본) 예전처럼 본문을 읽지 않고 늘 failed + STT_FAILED + 터치 안내다.
+# STT_ENGINE=openai|fake면: 모르는 세션 404, WAV(PCM 16bit, 모노, 16kHz)가 아니거나 512KB를 넘으면 422,
+# 그 밖은 200 + status. 오디오와 받아쓴 글은 저장하거나 로그에 남기지 않는다.
 STT_NOT_READY_SAY = "음성 인식을 아직 쓸 수 없어요. 화면으로 눌러 주세요."
 STT_REQUEST_BODY = {
     "required": True,
@@ -267,9 +281,36 @@ SPEECH_RESPONSES = {
 }
 
 
+async def _read_wav(request: Request) -> bytes:
+    """본문을 크기 상한까지만 읽는다. Content-Length가 넘으면 읽기 전에, 읽는 중 누적이 넘으면 그 자리에서 422."""
+    too_large = ApiError(ErrorCode.VALIDATION_ERROR, "녹음이 너무 큽니다(512KB 이하)")
+    length = request.headers.get("content-length")
+    if length is not None and length.strip().isdigit() and int(length) > stt_config.MAX_BYTES:
+        raise too_large
+    data = bytearray()
+    async for chunk in request.stream():
+        data.extend(chunk)
+        if len(data) > stt_config.MAX_BYTES:
+            raise too_large
+    return bytes(data)
+
+
 @app.post("/v1/sessions/{session_id}/stt", response_model=SttResult, openapi_extra={"requestBody": STT_REQUEST_BODY})
-async def session_stt(session_id: str) -> SttResult:
-    return SttResult(status="failed", stt_id="stt-" + uuid.uuid4().hex, error_code="STT_FAILED", say=STT_NOT_READY_SAY)
+async def session_stt(session_id: str, request: Request) -> SttResult:
+    received_at = time.monotonic()
+    request.state.session_id = session_id
+    engine_name = stt_config.engine()
+    if engine_name is None:
+        return SttResult(status="failed", stt_id="stt-" + uuid.uuid4().hex, error_code="STT_FAILED",
+                         say=STT_NOT_READY_SAY)
+    if not core.session_known(session_id):
+        raise ApiError(ErrorCode.NOT_FOUND, "모르는 세션입니다")
+    wav = await _read_wav(request)
+    try:
+        audio_ms = stt_wav.duration_ms(wav)
+    except stt_wav.WavError:
+        raise ApiError(ErrorCode.VALIDATION_ERROR, "WAV(PCM 16bit, 모노, 16kHz)가 아닙니다") from None
+    return await stt_service.transcribe(session_id, wav, audio_ms, engine_name, received_at)
 
 
 @app.get("/v1/speech/{speech_id}", responses=SPEECH_RESPONSES, response_class=Response)
