@@ -58,6 +58,21 @@ TIME_FREE = {normalize(p) for p in (
     "시간은 안 정했어", "정해진 시간 없어", "언제든", "언제든 괜찮아", "언제든 돼", "따로 없어",
 )}
 
+# 시각이 애매할 때 서버가 되묻는 "오전 3시요, 오후 3시요?"(보기 2개)에 대한 한마디 답.
+# 단어 + 꼬리 전체가 발화와 같을 때만 맞는다. 어느 보기인지는 걸린 질문의 choices에서 고른다.
+_MERIDIEM_TAILS = ("", "이요", "으로", "로", "으로 해줘", "로 해줘", "으로 해", "로 해", "으로 할게", "로 할게", "할게", "이야")
+
+
+def _meridiem_words(*words: str):
+    return {normalize(w + tail) for w in words for tail in _MERIDIEM_TAILS}
+
+
+ANSWER_AM = _meridiem_words("오전", "아침", "새벽")
+ANSWER_PM = _meridiem_words("오후", "낮", "저녁", "밤")
+# 보기가 [정오(12:00), 자정(00:00)]인 12시 질문
+ANSWER_NOON = _meridiem_words("정오", "낮", "오후")
+ANSWER_MIDNIGHT = _meridiem_words("자정", "밤", "오전")
+
 # --- 제어: 직전 질문과 무관한 고정 문구 ----------------------------------------------
 
 CONTROLS = _table({

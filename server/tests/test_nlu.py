@@ -427,6 +427,71 @@ def test_golden_time_free_answers_are_rules_and_no_false_positives():
     assert set(hits) == FREE_TIME_IDS
 
 
+def ampm_question(key="arrive_by", values=("03:00", "15:00")):
+    return pq("condition_value", condition_key=key,
+              choices=[s.QuestionChoice(value=v, label=v) for v in values])
+
+
+@pytest.mark.parametrize("text,value", [
+    ("오전", "03:00"), ("오전요", "03:00"), ("오전이요", "03:00"), ("오전으로", "03:00"), ("오전으로 해줘", "03:00"),
+    ("오전으로 할게", "03:00"), ("오전 할게", "03:00"), ("아침", "03:00"), ("새벽이요", "03:00"), ("새벽으로 해줘", "03:00"),
+    ("오후", "15:00"), ("오후요", "15:00"), ("오후이요", "15:00"), ("오후로", "15:00"), ("오후로 해줘", "15:00"),
+    ("오후로 해", "15:00"), ("오후로 할게", "15:00"), ("낮", "15:00"), ("저녁요", "15:00"), ("밤으로 해줘", "15:00"),
+    ("오후!", "15:00"),
+])
+def test_meridiem_one_word_answer_picks_a_choice(text, value):
+    for key in ("arrive_by", "return_by"):
+        intent = rule(text, ampm_question(key))
+        assert (intent.type, intent.slots, intent.source, intent.confidence) == (
+            s.IntentType.ANSWER, {"value": value}, "rule", 1.0), key
+        s.validate_slots(intent)
+
+
+def test_meridiem_answer_takes_values_only_from_the_choices():
+    q = ampm_question(values=("09:30", "21:30"))
+    assert rule("오전", q).slots == {"value": "09:30"} and rule("오후", q).slots == {"value": "21:30"}
+    q = ampm_question(values=("21:30", "09:30"))  # 보기 순서와 무관
+    assert rule("오전", q).slots == {"value": "09:30"}
+
+
+@pytest.mark.parametrize("text,value", [
+    ("정오", "12:00"), ("낮", "12:00"), ("낮이요", "12:00"), ("자정", "00:00"), ("밤", "00:00"), ("밤으로 해줘", "00:00"),
+])
+def test_meridiem_answer_for_noon_or_midnight_question(text, value):
+    assert rule(text, ampm_question(values=("12:00", "00:00"))).slots == {"value": value}
+    assert rule(text, ampm_question(values=("00:00", "12:00"))).slots == {"value": value}
+
+
+def test_meridiem_answer_needs_choices_and_a_time_question():
+    for pending in (None, ampm_question(values=()), pq("condition_value", condition_key="arrive_by"),
+                    pq("other", condition_key="arrive_by", choices=ampm_question().choices),
+                    pq("approve_proposal", proposal_id="pr-1"), pq("destination_choice", choices=ampm_question().choices),
+                    pq("condition_value", condition_key="parking", choices=ampm_question().choices)):
+        intent = rule("오후", pending)
+        assert intent is None or intent.type != s.IntentType.ANSWER
+
+
+def test_meridiem_answer_is_not_given_when_choices_are_ambiguous_or_not_times():
+    assert rule("오후", ampm_question(values=("03:00", "05:00"))) is None  # 둘 다 오전
+    assert rule("오전", ampm_question(values=("13:00", "15:00"))) is None  # 둘 다 오후
+    assert rule("오후", ampm_question(values=("yes", "no"))) is None
+    assert rule("오후", ampm_question(values=("15:00",))) is None
+    assert rule("오전", ampm_question(values=("12:00", "00:00"))) is not None  # 12시 질문의 오전=자정
+    assert rule("정오", ampm_question(values=("03:00", "15:00"))).type == s.IntentType.SET_CONDITION  # 보기에 없다: 시각 규칙
+
+
+@pytest.mark.parametrize("text", ["뒤에 거", "늦은 쪽", "오후 세 시 말고 오전", "오후 말고 오전", "오후에 가자", "오후 추천해줘"])
+def test_meridiem_answer_whole_sentence_only(text):
+    assert rule(text, ampm_question()) is None
+
+
+def test_meridiem_rule_does_not_break_time_and_free_rules():
+    q = ampm_question()
+    assert rule("오후 세 시", q).type == s.IntentType.SET_CONDITION
+    assert rule("세 시까지", q).slots["conditions"][0]["value"] == "3:00"
+    assert rule("상관없어", q).slots == {"conditions": [{"key": "arrive_by", "unlimited": True}]}
+
+
 # --- 응답 템플릿 -------------------------------------------------------------------
 
 def test_render_returns_nonempty_str_for_all_templates():
