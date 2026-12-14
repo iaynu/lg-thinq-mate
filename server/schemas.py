@@ -396,11 +396,11 @@ class ConditionSlot(Contract):
     margin_min: Optional[int] = None
     meridiem: Optional[Literal["am", "pm", "none"]] = Field(
         default=None,
-        description=("시각 조건 키(return_by, arrive_by, hours)에서만 뜻이 있다. value는 말한 그대로의 시각(\"3:00\", 24시간 표기면 \"15:00\")이고, "
+        description=("시각 조건 키 return_by·arrive_by에서만 뜻이 있다(영업시간 hours는 이번 범위 밖). value는 말한 그대로의 시각(한 자리 시 \"3:00\", 24시간 표기면 \"15:00\")이고, "
                      "am/pm = 사용자가 오전·오후를 말함(또는 24시간 표기로 확정), none = 말하지 않음. "
                      "오전·오후를 말하지 않으면 none; 서버 core가 지금 시각 기준으로 정한다. 비우면 시각 조건이 아니다. "
-                     "return_by·arrive_by는 core(app/times.py)가 두 자리 24시간 \"HH:MM\"으로 바꿔 저장하고 meridiem은 "
-                     "저장하지 않는다. 시각 키인데 비어 있으면 받지 않는다. hours는 아직 바꾸지 않는다."),
+                     "return_by·arrive_by는 core(app/times.py)가 두 자리 24시간 \"HH:MM\"(예: \"15:00\")으로 바꿔 원장에 저장하며, 슬롯 값(\"3:00\")과 다르다. "
+                     "meridiem은 저장하지 않는다. 시각 키인데 비어 있으면 받지 않는다. hours는 아직 바꾸지 않는다."),
     )
 
 

@@ -212,6 +212,21 @@ UNCOVERED_RULE_TEXT = {
     "U-116": "answer의 자유 값('주차는 상관없어요'): LLM 몫",
     "U-117": "answer의 자유 값('그 근처요'): destination_choice의 값은 LLM이 뽑는다",
     "U-118": "answer의 자유 값('둘 다요'): LLM 몫",
+    "U-177": "승인 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보). 승인 질문이 걸린 닫힌 말 ('진행해')",
+    "U-179": "승인 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보) ('응 해줘')",
+    "U-182": "거절 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보) ('그건 아니야')",
+    "U-183": "보류 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보) ('잠깐 보류해')",
+    "U-184": "보류 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보) ('나중에 볼게')",
+    "U-220": "띄어쓰기 없는 번호 선택: '할게' 꼬리를 번호 규칙이 받지 않는다(서버 쪽 확인) ('두번째로할게')",
+    "U-221": "띄어쓰기 없는 승인: '응 그걸로 해' 문구가 목록에 없다(서버 쪽 확인) ('응그걸로해')",
+    "U-188": "완곡한 종료('슬슬 마무리하자'): 일부러 규칙에 두지 않는다. LLM이 읽고 종료 확인 질문으로 처리한다(되돌릴 수 없는 종료)",
+    "U-189": "완곡한 종료('오늘은 이만하면 됐어'): 일부러 규칙에 두지 않는다. LLM이 읽고 종료 확인 질문으로 처리한다(되돌릴 수 없는 종료)",
+    "U-190": "완곡한 종료('이 정도면 충분해'): 일부러 규칙에 두지 않는다. LLM이 읽고 종료 확인 질문으로 처리한다(되돌릴 수 없는 종료)",
+    "U-191": "완곡한 종료('그만 가자'): 일부러 규칙에 두지 않는다. LLM이 읽고 종료 확인 질문으로 처리한다(되돌릴 수 없는 종료)",
+    "U-192": "완곡한 종료('다 봤으니까 정리하자'): 일부러 규칙에 두지 않는다. LLM이 읽고 종료 확인 질문으로 처리한다(되돌릴 수 없는 종료)",
+    "U-193": "완곡한 종료('오늘 일정은 여기까지만 할게'): 일부러 규칙에 두지 않는다. LLM이 읽고 종료 확인 질문으로 처리한다(되돌릴 수 없는 종료)",
+    "U-194": "완곡한 종료('여기서 접자'): 일부러 규칙에 두지 않는다. LLM이 읽고 종료 확인 질문으로 처리한다(되돌릴 수 없는 종료)",
+    "U-195": "완곡한 종료('이제 끝내도 될 것 같아'): 일부러 규칙에 두지 않는다. LLM이 읽고 종료 확인 질문으로 처리한다(되돌릴 수 없는 종료)",
 }
 
 
@@ -232,7 +247,7 @@ def test_golden_non_rule_types_are_not_rule_matched():
     handled = [
         (item["id"], item["text"], rule_result(item).type.value) for item in golden()
         if item["expected"]["type"] not in RULE_TYPES and rule_result(item) is not None
-        and rule_result(item).type.value != "unknown" and item["id"] not in TIME_RULE_IDS
+        and rule_result(item).type.value != "unknown" and item["id"] not in TIME_RULE_IDS | FREE_TIME_IDS
     ]
     assert handled == KNOWN_NON_RULE_HANDLED
 
@@ -241,7 +256,12 @@ KNOWN_NON_RULE_HANDLED = []
 
 # 시각 질문(condition_value, arrive_by·return_by)이 걸렸고 발화 전체가 시각인 골든셋 항목: 규칙이 set_condition으로 처리한다.
 # U-103("여섯 시까지", return_by)은 걸린 질문이 condition_value로 고쳐져 이제 규칙이 처리한다.
-TIME_RULE_IDS = {"U-103", "U-125", "U-126", "U-127"}
+# U-164~171: 때 말(새벽·아침·낮·점심·저녁·밤) + 시각. 규칙의 시 범위 표와 골든 라벨이 같은지 값까지 비교한다.
+DAYPART_IDS = {"U-%d" % n for n in range(164, 172)}
+# U-172~175: 때 말과 시가 어긋난 말(저녁 열두 시 등). 규칙은 처리하지 않는다(None 또는 되묻기).
+DAYPART_MISMATCH_IDS = {"U-%d" % n for n in range(172, 176)}
+TIME_RULE_IDS = {"U-103", "U-125", "U-126", "U-127"} | DAYPART_IDS
+FREE_TIME_IDS = {"U-%d" % n for n in range(147, 155)}  # "상관없어" 계열(unlimited)
 
 
 def test_golden_time_answers_are_handled_by_rule_with_the_expected_key():
@@ -251,7 +271,7 @@ def test_golden_time_answers_are_handled_by_rule_with_the_expected_key():
         if item["expected"]["type"] != "set_condition" or not pq or pq["kind"] != "condition_value":
             continue
         intent = rule_result(item)
-        if intent is not None:
+        if intent is not None and item["id"] not in FREE_TIME_IDS:
             [cond] = intent.slots["conditions"]
             assert intent.type == s.IntentType.SET_CONDITION and cond["key"] == pq["condition_key"], item["id"]
             # 규칙이 낸 값(말한 그대로 "H:MM" + meridiem)이 골든 기대값과 같다
@@ -262,6 +282,19 @@ def test_golden_time_answers_are_handled_by_rule_with_the_expected_key():
     assert done["U-125"] == {"key": "arrive_by", "value": "3:00", "meridiem": "none"}
     assert done["U-126"] == {"key": "arrive_by", "value": "3:30", "meridiem": "none"}
     assert done["U-127"] == {"key": "arrive_by", "value": "9:00", "meridiem": "am"}
+
+
+def test_golden_daypart_mismatches_are_not_handled_by_rule():
+    """때 말과 시가 어긋난 말은 규칙이 set_condition으로 처리하지 않고, 기대(unknown + 되묻기)와 모순이 없다."""
+    seen = set()
+    for item in golden():
+        if item["id"] not in DAYPART_MISMATCH_IDS:
+            continue
+        seen.add(item["id"])
+        assert item["expected"]["type"] == "unknown" and item["expected"]["needs_clarification"] is True
+        intent = rule_result(item)
+        assert intent is None or (intent.type == s.IntentType.UNKNOWN and intent.needs_clarification), item["id"]
+    assert seen == DAYPART_MISMATCH_IDS
 
 
 # --- 시각·닫힌 말 규칙 ------------------------------------------------------------------
@@ -332,6 +365,66 @@ def test_typed_answers_do_nothing_without_their_question(text):
     assert rule(text, pq("memory_scope")) is None or rule(text, pq("memory_scope")).type == s.IntentType.UNKNOWN
     assert rule("4점", pq("place_confirm")) is None
     assert rule("맞아", pq("rating")) is None or rule("맞아", pq("rating")).type == s.IntentType.UNKNOWN
+
+
+FREE_TIME_PHRASES = [
+    "상관없어", "상관없어요", "아무 때나", "아무때나", "아무 때나 괜찮아", "시간은 괜찮아", "시간 제한 없어",
+    "시간 안 정해", "정해진 시간 없어", "언제든", "언제든 괜찮아", "따로 없어", "시간은 상관없어요",
+]
+
+
+@pytest.mark.parametrize("key", ["arrive_by", "return_by"])
+@pytest.mark.parametrize("text", FREE_TIME_PHRASES)
+def test_time_question_dont_care_is_unlimited(text, key):
+    intent = rule(text, pq("condition_value", condition_key=key))
+    assert intent.type == s.IntentType.SET_CONDITION and intent.source == "rule" and intent.confidence == 1.0
+    assert intent.slots == {"conditions": [{"key": key, "unlimited": True}]}
+    slot = s.validate_slots(intent).conditions[0]
+    assert (slot.key, slot.unlimited, slot.value, slot.meridiem) == (key, True, None, None)
+
+
+@pytest.mark.parametrize("pending", [
+    None, pq("other", condition_key="arrive_by"), pq("destination_choice"), pq("condition_value", condition_key="parking"),
+    pq("approve_proposal", proposal_id="pr-1"), pq("memory_scope"),
+])
+@pytest.mark.parametrize("text", FREE_TIME_PHRASES)
+def test_dont_care_needs_the_time_question(text, pending):
+    intent = rule(text, pending)
+    assert intent is None or intent.type != s.IntentType.SET_CONDITION
+
+
+@pytest.mark.parametrize("text", [
+    "상관없어 세 시도 괜찮아", "상관없어 근데 세 시면 좋긴 해", "시간은 상관없는데 여섯 시쯤이면 좋겠어", "상관없어 추천해줘",
+    "주차는 상관없어요", "아무 때나 좋아 응",
+])
+def test_dont_care_is_whole_sentence_only(text):
+    assert rule(text, pq("condition_value", condition_key="arrive_by")) is None
+
+
+def test_dont_care_does_not_change_approval_or_mode_rules():
+    q = pq("condition_value", condition_key="arrive_by")
+    assert rule("응", q).type == s.IntentType.UNKNOWN  # 시각 질문에 승인은 없다
+    assert rule("케어 모드", q).slots == {"mode": "care"}
+    assert rule("여행 끝내줘", q).type == s.IntentType.END_TRIP
+
+
+def test_very_long_utterance_skips_all_rules():
+    assert rule("응 " * 100, pq("approve_proposal", proposal_id="pr-1")) is None
+    assert rule("여행 모드" + " " * 200) is None
+    assert rule("여행 모드") is not None
+
+
+def test_golden_time_free_answers_are_rules_and_no_false_positives():
+    hits = {}
+    for item in golden():
+        intent = rule_result(item)
+        pending = item["context"]["pending_question"]
+        if intent is not None and intent.type == s.IntentType.SET_CONDITION and any(
+                c.get("unlimited") and set(c) == {"key", "unlimited"} for c in intent.slots["conditions"]):
+            hits[item["id"]] = intent
+            assert item["expected"]["type"] == "set_condition" and pending["kind"] == "condition_value", item["id"]
+            assert intent.slots["conditions"] == item["expected"]["slots"]["conditions"], item["id"]
+    assert set(hits) == FREE_TIME_IDS
 
 
 # --- 응답 템플릿 -------------------------------------------------------------------
