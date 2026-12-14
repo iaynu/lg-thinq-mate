@@ -11,6 +11,7 @@
 from typing import Any, Dict, Optional
 
 from nlu import rules
+from nlu.edits import edit_op
 from nlu.llm import understand_llm
 from nlu.modes import asks_daily_mode
 from nlu.normalize import variants
@@ -170,6 +171,8 @@ def _combined_reply(text: str, ctx: UnderstandContext) -> Optional[str]:
 async def understand(text: str, ctx: UnderstandContext) -> Intent:
     if len(text) > MAX_RULE_TEXT_LEN:  # 긴 발화는 아래 규칙도 모두 건너뛴다(understand_rules와 같다)
         return await understand_llm(text, ctx)
+    if edit_op(text):  # 코스 초안 고치기(서버 ⑦, nlu/edits.py). "순서 바꿔줘"가 승인 질문의 답으로 읽히지 않게 먼저 본다
+        return _rule(IntentType.EDIT_PLAN, {"op": edit_op(text)})
     intent = understand_rules(text, ctx) or _answer(_combined_reply(text, ctx), ctx.pending_question,
                                                     ctx.open_proposals)
     if intent is not None:

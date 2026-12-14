@@ -24,6 +24,7 @@
 """
 
 import asyncio
+import importlib
 import logging
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -298,6 +299,8 @@ def route(intent: Intent, ctx: TurnContext) -> Plan:
         return _conditions(intent, ctx)
     if intent.type == IntentType.SELECT_CANDIDATE:
         return _course(intent, ctx)
+    if intent.type == IntentType.EDIT_PLAN:  # 코스 초안 고치기(서버 ⑦). app/revise.py가 pipeline을 가져오므로 부를 때 읽는다
+        return importlib.import_module("app.revise").edit_plan(intent, ctx)
     if intent.type == IntentType.SET_DESTINATION:
         return _destination(intent, ctx)
     if intent.type == IntentType.START_TRAVEL:
