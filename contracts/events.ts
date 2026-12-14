@@ -1,5 +1,5 @@
 // 자동 생성: server/ 에서 `python -m scripts.export_contracts`. 손으로 고치지 않는다.
-// contract_version: 1.4.0-draft
+// contract_version: 1.5.0-draft
 
 /** origin은 왜 추천했나, area는 어디에 있나, place.data_source는 정보가 어디서 왔나.
  * 1.4의 새 칸(place, travel_min, detour_min, area)은 모두 선택 칸이다. 숫자는 M4만 채운다(통합 규칙 4).
@@ -9,7 +9,8 @@ export interface Candidate {
   list_version: number;
   place_id: string;
   rank: number;
-  origin: "saved_exact" | "preference" | "similar_to" | "destination_area" | "preloaded";
+  /** 왜 추천했나. 1.5에서 discover(목적지 없이 고른 둘러보기 추천)가 늘었다. 화면 규칙: 모르는 값은 기본 모양으로 그린다. */
+  origin: "saved_exact" | "preference" | "similar_to" | "destination_area" | "preloaded" | "discover";
   similar_to?: string | null;
   checks: ConditionCheck[];
   taste: Taste;
@@ -20,6 +21,8 @@ export interface Candidate {
   detour_min?: number | null;
   /** 어디에 있나. on_route=가는 길, near_destination=목적지 근처. TBD: 값 이름은 개발 C 확인. */
   area?: "on_route" | "near_destination" | null;
+  /** 둘러보기 추천 묶음 제목(1.5, 예: "바다 보며 쉬기"). RecommendResponse.themes 중 하나. 묶음 회전은 화면이 받은 목록 안에서 한다. TBD: 묶음 이름은 개발 C 확인. */
+  theme?: string | null;
 }
 
 /** 음성 턴으로 만든 목록도 이 이벤트로 전달한다(list_version, condition_version 포함). */
@@ -28,6 +31,8 @@ export interface CandidatesReadyData {
   condition_version: number;
   candidates: Candidate[];
   shortage?: boolean;
+  /** 둘러보기 추천 묶음 제목 목록(1.5, 화면 표시 순서). 후보의 theme가 이 중 하나다. */
+  themes?: string[] | null;
   trip_id: string;
 }
 
@@ -48,12 +53,14 @@ export interface ChangeProposal {
   created_by_request_id: string;
   base_version: number;
   condition_version: number;
-  trigger: "user" | "rain" | "delay" | "hours" | "rest" | "revert";
+  trigger: "user" | "rain" | "delay" | "hours" | "rest" | "revert" | "nearby";
   reason: string;
   diff: unknown;
   violations: ConditionCheck[];
   proposed: Itinerary;
   status: "open" | "approved" | "rejected" | "stale" | "cancelled";
+  /** 이 초안에 더할 수 있는 경유 후보(1.5, 최대 3곳, 귀가·도착 시각 안에 드는 곳만). M5가 계산한다. 경유를 더하거나 빼는 것은 POST /v1/proposals/{id}/revise로 새 초안을 연다. */
+  via_options?: ViaOption[] | null;
 }
 
 /** [주인: C / M4] 판정 결과. 상태는 4개뿐이다. */
@@ -159,7 +166,7 @@ export interface JobState {
 export interface ModeChangedData {
   /** mode_version 포함. 가진 mode_version보다 낮으면 버린다. */
   session: SessionState;
-  previous_mode: "travel" | "care" | "daily";
+  previous_mode: "travel" | "care" | "daily" | "content" | "thinq";
   /** 사용자 턴 없이 읽어 주는 한 줄(예: mode_switch 질문). pending_question이 실릴 수 있다. */
   announce?: TurnReply | null;
 }
@@ -186,7 +193,7 @@ export interface PendingQuestion {
   options?: string[];
   /** kind가 approve_proposal일 때 이 질문이 묻는 변경안 ID. "응"이 어느 변경안에 대한 답인지 보여준다. */
   proposal_id?: string | null;
-  /** 보기. 보기 버튼은 TurnCreate.choice에 value를 넣어 터치 턴으로 보낸다. */
+  /** 보기. 보기 버튼은 TurnCreate.choice에 value를 넣어 터치 턴으로 보낸다. 약속한 보기 값(1.5): unlimited = 상관없어요·제한 없음, skip = 건너뛰기(선택 질문), none = 정해진 곳 없어요(목적지 질문). 그 밖의 value는 질문마다 다르다. */
   choices?: QuestionChoice[];
   /** 질문 대상 ID(mode_switch면 여행 ID, place_confirm이면 장소 ID 등). */
   target_id?: string | null;
@@ -228,6 +235,8 @@ export interface ProposalResolvedData {
   /** status == approved이면 새 확정 일정 버전. 이 버전보다 낮은 일정 이벤트는 버린다. */
   itinerary_version?: number | null;
   input_mode?: "voice" | "touch" | "text" | null;
+  /** status == stale이고 초안 고치기(revise)로 닫혔으면 대신 연 새 초안의 변경안 ID(1.5). 옛 초안의 늦은 승인은 받지 않는다. */
+  replaced_by?: string | null;
 }
 
 export interface ProposalResolvedEvent {
@@ -257,7 +266,7 @@ export interface SavedContent {
 /** GET /v1/sessions/{id} 응답. M6 세션 상태(Trip과 분리). */
 export interface SessionState {
   session_id: string;
-  mode: "travel" | "care" | "daily";
+  mode: "travel" | "care" | "daily" | "content" | "thinq";
   /** 모드가 바뀔 때마다 1씩 오른다. 가진 것보다 낮은 mode.changed는 버린다. */
   mode_version: number;
   active_trip_id?: string | null;
@@ -269,7 +278,7 @@ export interface SessionState {
 
 export interface SituationDetectedData {
   trip_id: string;
-  kind: "rain" | "delay" | "hours" | "rest";
+  kind: "rain" | "delay" | "hours" | "rest" | "nearby";
   simulated: boolean;
   itinerary_version: number;
   basis_time: string;
@@ -318,6 +327,10 @@ export interface TurnReply {
   text: string;
   speak?: boolean;
   pending_question?: PendingQuestion | null;
+  /** 화면이 실행할 화면 동작(1.5). ui_action 의도가 통과했을 때만 있다. */
+  ui_action?: "show_current_location" | "show_overview" | "pause_guidance" | "resume_guidance" | "show_all_places" | "show_recommended" | "next_recommendation" | "prev_recommendation" | "search_places" | "show_map" | "mute_voice" | "unmute_voice" | null;
+  /** 지금 할 수 있는 말 예시(1.5). 화면은 버튼으로 보이고, 누르면 그 글을 텍스트 턴으로 보낸다(음성과 같은 길). */
+  suggestions?: string[] | null;
 }
 
 /** 서버가 보내는 상태는 processing → speaking | failed | cancelled.
@@ -363,6 +376,16 @@ export interface VehicleStateEvent {
   contract_version?: string;
   type: "vehicle.state";
   data: VehicleState;
+}
+
+/** 코스 초안에 더할 수 있는 경유 후보 하나(1.5). 숫자는 M5가 채운다(통합 규칙 4). */
+export interface ViaOption {
+  place_id: string;
+  name?: string | null;
+  /** 이곳을 들르면 늘어나는 운전 시간(분). */
+  extra_drive_min: number;
+  /** 이곳을 들렀을 때의 귀가 예정 시각. 귀가 시각 조건이 없으면 비울 수 있다. */
+  return_eta?: string | null;
 }
 
 /** /v1/ws가 보내는 이벤트. type으로 구분한다. */

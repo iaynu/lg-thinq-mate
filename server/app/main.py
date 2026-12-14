@@ -28,6 +28,12 @@ from app.store import MemoryStore
 from app.middleware import ContractMiddleware
 from schemas import (
     CONTRACT_VERSION,
+    AskRequest,
+    AskResult,
+    ChangeProposal,
+    DepartRequest,
+    ProposalRevise,
+    QuestionChoice,
     Candidate,
     ConditionLedger,
     ConditionPatch,
@@ -252,6 +258,45 @@ async def set_destination(trip_id: str, body: DestinationSet):
     destination = load("destination", Destination, **overrides)
     return DestinationResult(status="set", ledger=load("ledger", ConditionLedger, trip_id=trip_id),
                              destination=destination)
+
+
+# --- 계약 1.5: 준비 질문·초안 고치기·출발 (고정 응답) ---------------------------------
+# 모양만 먼저 선언한다. 서버 동작(준비 질문 목록 서버 ③, 초안 고치기 서버 ⑦, 주행 서버 ⑧)은 후속 PR이다.
+# 상태를 바꾸지 않고, 여행·변경안 ID도 확인하지 않는다.
+
+# 준비 질문 키 → (질문 종류, 조건 키, 묻는 말, 보기). 보기 값 unlimited·skip·none은 약속한 값(PendingQuestion.choices).
+# TBD: 동행·무드 보기의 value 이름과 귀가 보기 시각은 서버 ③에서 확정한다.
+PREP_QUESTIONS = {
+    "destination": ("destination", None, "어디로 가세요?", [("none", "정해진 곳 없어요")]),
+    "arrive_by": ("condition_value", "arrive_by", "몇 시까지 도착하면 될까요?", [("unlimited", "상관없어요")]),
+    "return_by": ("condition_value", "return_by", "언제까지 집에 돌아오면 될까요?",
+                  [("18:00", "오후 6시"), ("21:00", "밤 9시"), ("00:00", "자정"), ("unlimited", "내일 아무 때나")]),
+    "companions": ("condition_value", "companions", "누구와 함께 가세요?",
+                   [("alone", "혼자"), ("friends", "친구·연인과"), ("family", "가족과"), ("skip", "건너뛰기")]),
+    "mood": ("condition_value", "mood", "어떤 여행이 끌리세요?",
+             [("rest", "휴식"), ("food", "맛집"), ("culture", "문화·산책"), ("skip", "건너뛰기")]),
+}
+
+
+@app.post("/v1/trips/{trip_id}/ask", response_model=AskResult)
+async def ask_prep_question(trip_id: str, body: AskRequest):
+    kind, condition_key, text, choices = PREP_QUESTIONS[body.key]
+    question = PendingQuestion(
+        question_id="prep:%s:%s" % (trip_id, body.key), kind=kind, condition_key=condition_key,
+        choices=[QuestionChoice(value=value, label=label) for value, label in choices])
+    reply = TurnReply(template_id="ask.prep." + body.key, text=text, pending_question=question)
+    return AskResult(question=question, reply=reply)
+
+
+@app.post("/v1/proposals/{proposal_id}/revise", response_model=ProposalResult)
+async def revise_proposal(proposal_id: str, body: ProposalRevise):
+    proposal = load("proposal", ChangeProposal, trigger="user", status="open", base_version=body.base_version)
+    return ProposalResult(proposal=proposal)
+
+
+@app.post("/v1/trips/{trip_id}/depart", response_model=Trip)
+async def depart(trip_id: str, body: DepartRequest):
+    return load("trip", Trip, id=trip_id, progress={"stop_index": 1, "at_stop": False})
 
 
 # --- 계산 콜백 --------------------------------------------------------------

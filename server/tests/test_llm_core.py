@@ -135,7 +135,7 @@ def test_schema_has_one_branch_per_intent_and_all_fields_required():
     schema = L.llm_schema()
     branches = schema["properties"]["intent"]["anyOf"]
     assert [b["properties"]["type"]["const"] for b in branches] == [i.value for i in s.SLOT_MODELS]
-    assert len(branches) == len(s.SLOT_MODELS) == 21
+    assert len(branches) == len(s.SLOT_MODELS) == 24
     for _, node in walk(schema):
         if isinstance(node, dict) and node.get("type") == "object":
             assert node["additionalProperties"] is False
@@ -383,6 +383,8 @@ def test_each_intent_branch(intent):
         I.SET_MARGIN: {"margin": "more"},
         I.SET_MODE: {"mode": "care"},
         I.ASK_STATUS: {"what": "mode"},
+        I.UI_ACTION: {"action": "show_overview"},
+        I.EDIT_PLAN: {"op": "add_stop", "rank": 2},
     }
     slots = samples.get(intent, {})
     fake = FakeClient(ok(intent, slots))

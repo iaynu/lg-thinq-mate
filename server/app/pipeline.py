@@ -83,7 +83,8 @@ CLARIFY_DECISION = "clarify.decision"        # 확신도 낮은 거절·보류: 
 TRAVEL_ONLY = "error.travel_only"            # "그건 여행 모드에서 할 수 있어요. '여행 모드'라고 말해 주세요."(refused)
 ACK_START_TRAVEL = "ack.start_travel"        # 여행 모드로(여행이 없으면 새로 시작)
 ACK_END_TRIP = "ack.end_trip"
-ACK_MODE = {"care": "ack.mode_care", "daily": "ack.mode_daily"}  # 여행 모드 밖으로
+ACK_MODE = {"care": "ack.mode_care", "daily": "ack.mode_daily",  # 여행 모드 밖으로
+            "content": "ack.mode_content", "thinq": "ack.mode_thinq"}  # 1.5(전환만, 문장은 서버 ⑤에서 다듬는다)
 ACK = {"approve": "ack.approved", "reject": "ack.rejected", "hold": "ack.held"}
 # 모드 확인 질문(mode_switch)·종료 안전장치(서버 ②-B). 안내 문장에 종료 문구("여행 끝내줘")를 넣지 않는다.
 # ASK_MODE_SWITCH("진행 중인 여행은 그대로 둘까요?")·ACK_TRIP_KEPT("여행은 그대로 둘게요.")·RESUME_TRAVEL은 core에 있다

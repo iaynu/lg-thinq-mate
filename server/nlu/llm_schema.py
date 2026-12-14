@@ -66,6 +66,7 @@ FIELD_KINDS: Dict[Tuple[str, str], str] = {
     ("SetMarginSlots", "amount"): "digits",
     ("SetMarginSlots", "key"): "enum",
     ("SelectCandidateSlots", "ranks"): "ints",
+    ("SelectCandidateSlots", "names"): "texts",
     ("DecisionSlots", "proposal_id"): "server",
     ("RevertSlots", "which"): "enum",
     ("MoreDetailsSlots", "what"): "enum",
@@ -81,6 +82,11 @@ FIELD_KINDS: Dict[Tuple[str, str], str] = {
     ("SetModeSlots", "mode"): "enum",
     ("AskStatusSlots", "what"): "enum",
     ("AnswerSlots", "value"): "text",
+    ("UiActionSlots", "action"): "enum",
+    ("UiActionSlots", "text"): "text",
+    ("EditPlanSlots", "op"): "enum",
+    ("EditPlanSlots", "place"): "text",
+    ("EditPlanSlots", "rank"): "digits",
 }
 
 # 칸 설명(LLM이 읽는다). 짧게, 값을 계산하지 말고 말한 대로 옮기라는 것만.
@@ -89,7 +95,10 @@ _DESCRIPTIONS = {
     "value": "말한 표현 그대로. 시각은 \"세 시 반\", \"오후 세 시\"처럼 말한 대로 쓰고 15:00처럼 계산하지 않는다. 없으면 \"\"",
     "replaces": "정정에서 버린 말(\"전시 말고 공원\"의 \"전시\"). 없으면 \"\"",
     "amount": "사용자가 말한 여유 분을 아라비아 숫자로(\"20\"). 말하지 않았으면 \"\"",
-    "ranks": "사용자가 말한 후보 번호(1부터)",
+    "ranks": "사용자가 말한 후보 번호(1부터). 이름으로 골랐으면 []",
+    "names": "사용자가 말한 장소 이름(번호로 골랐으면 [])",
+    "rank": "사용자가 말한 번호를 아라비아 숫자로(\"2\"). 말하지 않았으면 \"\"",
+    "text": "search_places의 검색어(말한 그대로). 없으면 \"\"",
     "value@answer": "보기가 있는 질문이면 고른 보기의 순번(choices의 value, \"1\"·\"2\") 하나. 보기가 없으면 말한 답",
 }
 
