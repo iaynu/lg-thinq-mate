@@ -11,6 +11,12 @@ LLM 모양 규칙
 - 서버가 채우는 칸은 뺀다: proposal_id(승인 대상은 LLM이 만들지 않는다), margin_min, meridiem.
 - 숫자 칸은 범위 제약 없이 둔다(ranks). 사용자가 말한 여유 분(amount)은 숫자만 쓴 문자열("" = 말하지 않음).
 - 확신도 숫자는 없다(certainty 3단계, 서버 표가 숫자를 매긴다: nlu.llm_types).
+- 조건 키는 정해진 목록(CONDITION_KEYS: 지시문의 10개 + destination + other)의 enum이다. 서버도 같은 목록으로 검사한다.
+- type·certainty·정해진 값 칸은 소문자로 바꾼 뒤 비교한다("Clear", "End_Trip"도 받는다). 조건 키는 바꾸지 않는다
+  ("ARRIVE_BY"·"Parking"은 목록 밖으로 거절).
+- 시각이 아닌 조건에 value도 unlimited도 remove도 없으면 받지 않는다(빈 값으로 원장을 덮어쓰지 않게).
+- 걸린 질문에 보기가 있으면 answer의 value는 보기 순번("1", "2")이다. 지시문에도 순번과 label만 보낸다(보기의 원래
+  value는 ID·"15:00"·keep 같은 값이라 보내지 않는다). 서버가 순번을 원래 value로 되돌린다.
 
 칸마다 변환 방식을 FIELD_KINDS 표에 적는다. SLOT_MODELS에 표에 없는 칸이 생기면 llm_schema()가 실패한다
 (LLM 모양을 정하지 않은 칸이 조용히 빠지거나 들어가지 않게).
@@ -26,9 +32,13 @@ from schemas import (
 
 UNSPECIFIED = "unspecified"  # 선택 칸의 정해진 값 목록에서 "말하지 않음"
 CERTAINTIES = ("clear", "likely", "unsure")
+# LLM이 쓸 수 있는 조건 키(지시문 llm_prompt.SYSTEM_PROMPT의 설명과 같은 목록). 밖이면 llm_invalid_slots.
+CONDITION_KEYS = ("return_by", "arrive_by", "max_distance", "parking", "place_type", "companions", "crowd",
+                  "weather", "walking", "hours", "destination", "other")
 
 # (모델 이름, 칸 이름) → 변환 방식
 #   text     : 문자열("" = 말하지 않음)
+#   condkey  : 조건 키(CONDITION_KEYS 중 하나)
 #   enum     : 정해진 값 하나(선택 칸이면 "unspecified"가 더해진다). 값 목록은 모델의 Literal에서 읽는다
 #   flag     : 참거짓(false = 말하지 않음)
 #   texts    : 문자열 목록([] = 말하지 않음)
@@ -38,7 +48,7 @@ CERTAINTIES = ("clear", "likely", "unsure")
 #   conditions: ConditionSlot 목록
 #   server   : LLM 모양에서 뺀다(서버가 채운다)
 FIELD_KINDS: Dict[Tuple[str, str], str] = {
-    ("ConditionSlot", "key"): "text",
+    ("ConditionSlot", "key"): "condkey",
     ("ConditionSlot", "value"): "spoken",
     ("ConditionSlot", "unlimited"): "flag",
     ("ConditionSlot", "remove"): "flag",
@@ -75,12 +85,12 @@ FIELD_KINDS: Dict[Tuple[str, str], str] = {
 
 # 칸 설명(LLM이 읽는다). 짧게, 값을 계산하지 말고 말한 대로 옮기라는 것만.
 _DESCRIPTIONS = {
-    "key": "조건 키(예: return_by 귀가 시각, arrive_by 도착 시각, parking, place_type, max_distance, weather, crowd)",
+    "key": "조건 키. 목록 밖의 조건은 other",
     "value": "말한 표현 그대로. 시각은 \"세 시 반\", \"오후 세 시\"처럼 말한 대로 쓰고 15:00처럼 계산하지 않는다. 없으면 \"\"",
     "replaces": "정정에서 버린 말(\"전시 말고 공원\"의 \"전시\"). 없으면 \"\"",
     "amount": "사용자가 말한 여유 분을 아라비아 숫자로(\"20\"). 말하지 않았으면 \"\"",
     "ranks": "사용자가 말한 후보 번호(1부터)",
-    "value@answer": "걸린 질문의 보기 값(choices의 value) 중 하나를 그대로",
+    "value@answer": "보기가 있는 질문이면 고른 보기의 순번(choices의 value, \"1\"·\"2\") 하나. 보기가 없으면 말한 답",
 }
 
 
@@ -134,6 +144,8 @@ def _field_schema(model: type, name: str, kind: str, intent: IntentType) -> Dict
     description = _DESCRIPTIONS.get("%s@%s" % (name, intent.value)) or _DESCRIPTIONS.get(name)
     if kind in ("text", "spoken", "digits"):
         schema: Dict[str, Any] = {"type": "string"}
+    elif kind == "condkey":
+        schema = {"type": "string", "enum": list(CONDITION_KEYS)}
     elif kind == "enum":
         values = _literal_values(field.annotation)
         schema = {"type": "string", "enum": values + ([UNSPECIFIED] if optional else [])}
@@ -193,7 +205,7 @@ def _empty(kind: str, value: Any) -> bool:
 
 
 def _check_type(kind: str, value: Any) -> bool:
-    if kind in ("text", "spoken", "digits", "enum"):
+    if kind in ("text", "spoken", "digits", "enum", "condkey"):
         return isinstance(value, str)
     if kind == "flag":
         return isinstance(value, bool)
@@ -210,6 +222,9 @@ def _condition_from_llm(item: Dict[str, Any]) -> Dict[str, Any]:
     out = _object_from_llm(ConditionSlot, item)
     if "key" not in out:
         raise LlmSlotError("llm_missing_required", "key")
+    if (out["key"] not in TIME_CONDITION_KEYS and "value" not in out
+            and not out.get("unlimited") and not out.get("remove")):
+        raise LlmSlotError("llm_missing_required", "value")  # 값 없는 조건으로 원장을 덮어쓰지 않는다
     if out["key"] in TIME_CONDITION_KEYS and "value" in out and not out.get("remove") and not out.get("unlimited"):
         found = parse_time(out["value"])  # 말한 표현 → value "H:MM" + meridiem. 계산된 "15:00"은 받지 않는다
         if found is None:
@@ -234,6 +249,8 @@ def _object_from_llm(model: type, slots: Any) -> Dict[str, Any]:
             raise LlmShapeError("slots")
         if isinstance(value, str):
             value = value.strip()
+            if kind == "enum":  # 조건 키(condkey)는 바꾸지 않는다: 목록과 글자 그대로 같아야 한다
+                value = value.lower()
         if _empty(kind, value):
             if model.model_fields[name].is_required():
                 raise LlmSlotError("llm_missing_required", name)
@@ -243,6 +260,8 @@ def _object_from_llm(model: type, slots: Any) -> Dict[str, Any]:
                 raise LlmSlotError("llm_invalid_slots", name)
             value = int(value)
         elif kind == "enum" and value not in _literal_values(model.model_fields[name].annotation):
+            raise LlmSlotError("llm_invalid_slots", name)
+        elif kind == "condkey" and value not in CONDITION_KEYS:
             raise LlmSlotError("llm_invalid_slots", name)
         elif kind == "conditions":
             value = [_condition_from_llm(item) for item in value]
@@ -256,21 +275,22 @@ def parse_llm_output(data: Any, pending: Optional[PendingQuestion] = None) -> Tu
     - 모양이 다르면 LlmShapeError(형식 오류: llm_invalid_json으로 센다).
     - 슬롯을 바꿀 수 없으면 LlmSlotError(llm_invalid_slots·llm_missing_required).
     - 빈 값("말하지 않음")은 지우고, 시각 조건은 parse_time으로 value("H:MM")·meridiem을 채운 뒤 validate_slots로 검사한다.
-    - answer는 걸린 질문에 보기가 있으면 그 보기 값 안에 있어야 한다(밖이면 llm_invalid_slots). 보기 없는 질문(other 등)의
-      자유 답과 질문이 없을 때의 답은 그대로 두고 파이프라인이 판단한다(지나간 질문·처리 불가)."""
+    - answer는 걸린 질문에 보기가 있으면 보기 순번("1"부터)이어야 하고, 서버가 그 보기의 원래 value로 바꾼다(범위 밖·
+      순번이 아니면 llm_invalid_slots). 보기 없는 질문(other 등)의 자유 답과 질문이 없을 때의 답은 그대로 두고
+      파이프라인이 판단한다(지나간 질문·처리 불가).
+    - type·certainty·정해진 값 칸은 소문자로 바꾼 뒤 비교한다."""
     if not isinstance(data, dict) or set(data) != {"certainty", "intent"}:
         raise LlmShapeError("root")
-    certainty, body = data["certainty"], data["intent"]
+    certainty, body = _lower(data["certainty"]), data["intent"]
     if certainty not in CERTAINTIES or not isinstance(body, dict) or set(body) != {"type", "slots"}:
         raise LlmShapeError("root")
     try:
-        intent = IntentType(body["type"])
+        intent = IntentType(_lower(body["type"]))
     except (ValueError, TypeError):
         raise LlmShapeError("type")
     slots = _object_from_llm(SLOT_MODELS[intent], body["slots"])
     if intent == IntentType.ANSWER and pending is not None and pending.choices:
-        if slots.get("value") not in [c.value for c in pending.choices]:  # 보기 있는 질문: 보기 값만 받는다
-            raise LlmSlotError("llm_invalid_slots", "value")
+        slots["value"] = _choice_value(slots.get("value"), pending)
     try:
         validate_slots(Intent(type=intent, slots=slots, confidence=0.0, source="llm"))
     except ValueError as error:
@@ -278,6 +298,29 @@ def parse_llm_output(data: Any, pending: Optional[PendingQuestion] = None) -> Tu
         field = names[0] if names and names[0] in SLOT_MODELS[intent].model_fields else "extra"
         raise LlmSlotError("llm_invalid_slots", field)
     return intent, slots, certainty
+
+
+def _lower(value: Any) -> Any:
+    return value.strip().lower() if isinstance(value, str) else value
+
+
+def _choice_value(ordinal: Any, pending: PendingQuestion) -> str:
+    """보기 순번("1"부터) → 그 보기의 원래 value. 순번이 아니거나 범위 밖이면 llm_invalid_slots."""
+    if not isinstance(ordinal, str) or not ordinal.isascii() or not ordinal.isdigit():
+        raise LlmSlotError("llm_invalid_slots", "value")
+    index = int(ordinal)
+    if not 1 <= index <= len(pending.choices):
+        raise LlmSlotError("llm_invalid_slots", "value")
+    return pending.choices[index - 1].value
+
+
+def choice_ordinal(value: str, pending: Optional[PendingQuestion]) -> str:
+    """보기 value → 순번 문자열(왕복 확인·가짜 클라이언트용). 보기가 없거나 보기에 없으면 value 그대로."""
+    if pending is not None:
+        for index, choice in enumerate(pending.choices, 1):
+            if choice.value == value:
+                return str(index)
+    return value
 
 
 # --- 서버 슬롯 → LLM 모양(왕복 확인·평가용) ------------------------------------------------------
@@ -327,7 +370,11 @@ def _object_to_llm(model: type, slots: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
-def to_llm_output(intent: IntentType, slots: Dict[str, Any], certainty: str = "clear") -> Dict[str, Any]:
-    """서버 슬롯 → LLM 출력 모양(서버가 채우는 칸은 빠진다). 골든셋 왕복 확인과 가짜 클라이언트가 쓴다."""
-    return {"certainty": certainty,
-            "intent": {"type": intent.value, "slots": _object_to_llm(SLOT_MODELS[intent], slots)}}
+def to_llm_output(intent: IntentType, slots: Dict[str, Any], certainty: str = "clear",
+                  pending: Optional[PendingQuestion] = None) -> Dict[str, Any]:
+    """서버 슬롯 → LLM 출력 모양(서버가 채우는 칸은 빠진다). 골든셋 왕복 확인과 가짜 클라이언트가 쓴다.
+    answer는 걸린 질문에 보기가 있으면 value를 보기 순번으로 바꾼다."""
+    out = _object_to_llm(SLOT_MODELS[intent], slots)
+    if intent == IntentType.ANSWER and pending is not None and pending.choices and out.get("value"):
+        out["value"] = choice_ordinal(out["value"], pending)
+    return {"certainty": certainty, "intent": {"type": intent.value, "slots": out}}

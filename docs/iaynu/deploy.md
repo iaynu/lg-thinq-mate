@@ -45,7 +45,9 @@ docker run --rm -p 8000:8000 --env-file .env travel-mate-server
 
 ## LLM 키 설정
 
-LLM 연결용 이름(`ANTHROPIC_API_KEY`, `LLM_ENABLED`, `LLM_MODEL`, `LLM_DAILY_BUDGET_USD`)은 `.env.example`에 있다. 지금 서버 코드는 아직 읽지 않는다(연결은 다음 PR).
+LLM 연결용 이름(`ANTHROPIC_API_KEY`, `LLM_ENABLED`, `LLM_MODEL`, `LLM_DAILY_BUDGET_USD`, `LLM_THINKING`)은 `.env.example`에 있다. 서버가 켜질 때 `server/nlu/llm.py`가 읽는다. `LLM_ENABLED=true`이고 키가 비어 있지 않고 일일 상한이 0보다 클 때만 켜진다. 시작 로그 한 줄("LLM 켜짐, 모델" 또는 "LLM 꺼짐")과 `GET /v1/metrics/summary`의 `metrics.llm`(켜짐·멈춤·쉬는 중·오늘 추정 지출)으로 확인한다.
+
+- **`ANTHROPIC_LOG`를 쓰지 않는다.** SDK 디버그 로그에는 요청 본문(운전자 발화)이 실린다. 서버는 `anthropic`·`httpx`·`httpcore` 로거를 WARNING 이상으로 묶는다.
 
 - 키는 서버 환경 변수로만 넘긴다. **`export ANTHROPIC_API_KEY=...`처럼 셸에 직접 적지 않는다**(셸 기록에 키가 남는다). 키는 `.env` 파일에 적고 다음 중 하나로 읽는다.
   - Docker: `docker run --env-file .env ...`
