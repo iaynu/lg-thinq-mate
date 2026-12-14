@@ -47,7 +47,7 @@ docker run --rm -p 8000:8000 --env-file .env travel-mate-server
 
 LLM 연결용 이름(`ANTHROPIC_API_KEY`, `LLM_ENABLED`, `LLM_MODEL`, `LLM_DAILY_BUDGET_USD`, `LLM_THINKING`, `LLM_OUTPUT_MODE`)은 `.env.example`에 있다. 서버가 켜질 때 `server/nlu/llm.py`가 읽는다. `LLM_ENABLED=true`이고 키가 비어 있지 않고 일일 상한이 0보다 클 때만 켜진다. 시작 로그 한 줄("LLM 켜짐, 모델, 출력 auto" 또는 "LLM 꺼짐")과 `GET /v1/metrics/summary`의 `metrics.llm`(켜짐·지금 출력 방식·멈춤·쉬는 중·오늘 추정 지출)으로 확인한다. `LLM_OUTPUT_MODE`는 auto(기본)·structured·plain이다. auto면 구조화 출력 문법이 너무 크다는 400에 일반 JSON으로 바꾸고 경고 한 줄을 남긴다. 실제로 쓰는 방식은 예열이 끝난 줄("LLM 예열 끝, 출력 structured" 또는 "plain", INFO)에 나온다.
 
-엔진(M4·M5 계산) 한 번의 제한 시간은 `ENGINE_TIMEOUT_S`(음성, 기본 2초)와 `REST_ENGINE_TIMEOUT_S`(REST 추천·코스 초안·되돌리기, 기본 3초)로 바꾼다(계약 1.5.1, `.env.example`). 서버가 켜질 때 한 번 읽고, 0보다 큰 수가 아니면 기본값을 쓴다. 음성 턴 전체 6초와 안전장치(엔진 한 번 = min(제한, 턴에 남은 시간 − 0.5초))는 그대로다.
+엔진(M4·M5 계산) 한 번의 제한 시간은 `ENGINE_TIMEOUT_S`(음성, 기본 2초)와 `REST_ENGINE_TIMEOUT_S`(REST 추천·코스 초안·되돌리기, 기본 3초)로 바꾼다(계약 1.5.1, `.env.example`). 서버가 켜질 때 한 번 읽는다. 범위는 음성 0.5~5.5초, REST 0.5~10초다. 범위 밖이거나 수가 아니면 기본값을 쓰고 시작 로그에 경고 한 줄("ENGINE_TIMEOUT_S 값이 0.5~5.5초 밖이라 기본값 2.0초를 쓴다")을 남긴다. 음성 턴 전체 6초와 안전장치(엔진 한 번 = min(제한, 턴에 남은 시간 − 0.5초))는 그대로다.
 
 - **`ANTHROPIC_LOG`를 쓰지 않는다.** SDK 디버그 로그에는 요청 본문(운전자 발화)이 실린다. 서버는 `anthropic`·`httpx`·`httpcore` 로거를 WARNING 이상으로 묶는다.
 

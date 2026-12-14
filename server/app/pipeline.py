@@ -63,7 +63,7 @@ M2_MIN_S = 0.1
 # ENGINE_RESERVE_S)로 끊는다. 그래서 이해(최대 2초) 뒤 엔진 2초, STALE_VERSION 재시도로 두 번째 엔진을 불러도 남은
 # 시간 안에서만 돈다(두 번째는 보통 2초보다 짧게 끊긴다). 문장(템플릿)과 반영은 그 여유(0.5초) 안에 끝난다.
 # 넘기면 조건만 반영한다. 동기 함수는 끝날 때까지 끊을 수 없다(await 지점에서만 걸린다).
-ENGINE_TIMEOUT_S = env_seconds("ENGINE_TIMEOUT_S", 2.0)
+ENGINE_TIMEOUT_S = env_seconds("ENGINE_TIMEOUT_S", 2.0, 0.5, 5.5)  # 범위 0.5~5.5초(턴 6초 − 여유 0.5초)
 STAGES = ("queue", "context", "understand", "route", "engine", "render", "commit", "server_total")
 
 # 응답 템플릿 ID. 문장은 M2 render가 만든다.

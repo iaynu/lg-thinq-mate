@@ -267,6 +267,7 @@ async def set_destination(trip_id: str, body: DestinationSet):
 # 준비 질문 키 → (질문 종류, 조건 키, 묻는 말, 보기). 보기 값 unlimited·skip·none은 약속한 값(PendingQuestion.choices).
 # 동행·무드 보기 값은 계약 1.5.1에서 확정했다(schemas.PrepQuestionKey 설명, 개발 C 엔진과 같은 값):
 # companions = solo·friends·family, mood = relaxed·food·culture·view. skip은 원장에 넣지 않는다.
+# 화면 버튼은 UI 기준본대로 분위기 3개(relaxed·food·culture)다. view(경치)는 말로만 받는다(계약 값 목록에는 있다).
 # TBD: 귀가 보기 시각은 서버 ③에서 확정한다. 말로 온 답의 변환표도 서버 ③(contract-1.5.1-notes.md 남은 일).
 PREP_QUESTIONS = {
     "destination": ("destination", None, "어디로 가세요?", [("none", "정해진 곳 없어요")]),
@@ -276,7 +277,7 @@ PREP_QUESTIONS = {
     "companions": ("condition_value", "companions", "누구와 함께 가세요?",
                    [("solo", "혼자"), ("friends", "친구·연인과"), ("family", "가족과"), ("skip", "건너뛰기")]),
     "mood": ("condition_value", "mood", "어떤 여행이 끌리세요?",
-             [("relaxed", "휴식"), ("food", "맛집"), ("culture", "문화·산책"), ("view", "경치"), ("skip", "건너뛰기")]),
+             [("relaxed", "휴식"), ("food", "맛집"), ("culture", "문화·전시"), ("skip", "건너뛰기")]),
 }
 
 

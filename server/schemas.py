@@ -75,10 +75,11 @@ place_type, walking, destination(C-12), mood·saved_places(1.5). 그 밖의 문�
   날짜를 말하거나 고르는 경우는 아직 다루지 않는다.
 - destination: 확정된 목적지만 들어간다. 값은 Destination 모양이고, 확정은 POST /v1/trips/{id}/destination으로 한다.
 - mood(1.5): 여행 취향. 후보 순서를 정하는 취향이다. place_type(꼭 지켜야 하는 장소 종류 조건)과 다르다.
-  값(1.5.1 확정): relaxed(휴식)·food(맛집)·culture(문화·산책)·view(경치) 중 하나.
+  값(1.5.1 확정): relaxed(휴식)·food(맛집)·culture(문화: 전시·역사)·view(경치: 산책·공원·해변) 중 하나.
 - companions(1.5.1 값 확정): solo(혼자)·friends(친구·연인)·family(가족) 중 하나.
-- mood·companions는 준비 질문(PrepQuestionKey)의 보기 값과 같은 목록이다. 화면 버튼도 이 값을 보낸다. 말로 온 답은
-  서버가 표로 이 값으로 바꾸고, 모르는 말이면 보기를 다시 묻는다. 건너뛰기(skip)는 원장에 넣지 않는다.
+- mood·companions의 준비 질문(PrepQuestionKey) 보기와 화면 버튼은 이 값을 보낸다. 분위기 버튼은 relaxed·food·culture
+  3개이고 view는 말로만 받는다. 말로 온 답은 서버가 표로 이 값으로 바꾸고, 모르는 말이면 보기를 다시 묻는다.
+  건너뛰기(skip)는 원장에 넣지 않는다.
 - saved_places(1.5): 둘러보기 추천에 찜한 장소를 넣을지. 값은 "include"(찜 반영) 또는 "exclude"(찜 없이 보기)."""
 
 
@@ -1075,8 +1076,9 @@ class DepartRequest(Contract):
 PrepQuestionKey = Literal["destination", "arrive_by", "return_by", "companions", "mood"]
 """준비 질문 키(1.5). 서버가 순서대로 묻고 아는 것은 건너뛴다: destination → arrive_by(목적지 있음) 또는
 return_by(목적지 없음) → companions → mood(뒤 둘은 건너뛸 수 있다). 질문 종류는 1.4의 destination·condition_value다.
-보기 값(1.5.1 확정, PendingQuestion.choices): companions = solo·friends·family·skip, mood = relaxed·food·culture·view·skip.
-skip(건너뛰기)은 원장에 넣지 않는다. 화면 버튼도 같은 값을 보낸다."""
+보기 값(1.5.1 확정, PendingQuestion.choices): companions = solo·friends·family·skip, mood = relaxed·food·culture·skip
+(view는 계약 값 목록에는 있지만 버튼이 아니라 말로만 받는다). skip(건너뛰기)은 원장에 넣지 않는다. 화면 버튼도 같은
+값을 보낸다."""
 
 
 class AskRequest(Contract):

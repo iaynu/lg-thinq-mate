@@ -74,6 +74,53 @@ def test_unchanged_condition_keeps_its_due_at(now):
     assert ledger_due(core, trip)["arrive_by"] == first  # 지나도 다시 정하지 않는다
 
 
+def margin_patch(core, trip, key, value, margin_min):
+    return core.patch_conditions(trip.id, s.ConditionPatch(
+        request_id="m-%s-%s" % (key, margin_min), base_version=core.get_ledger(trip.id).version,
+        set=[s.TripConditionInput(key=key, value=value, scope="trip", source="touch", margin_min=margin_min)]))
+
+
+def test_margin_only_change_keeps_due_at(now):
+    """18:10에 귀가 18:00의 여유만 바꿔도 날짜는 그대로다(예전에는 "내일 18:00"이 됐다)."""
+    now(14, 0)
+    core, trip = world()
+    patch(core, trip, ("return_by", "18:00"))
+    first = ledger_due(core, trip)["return_by"]
+    now(18, 10)
+    ledger = margin_patch(core, trip, "return_by", "18:00", 20)
+    changed = {c.key: c for c in ledger.conditions}["return_by"]
+    assert changed.margin_min == 20 and changed.version == 3
+    assert changed.due_at == first == datetime(2026, 12, 15, 18, 0, tzinfo=KST)
+    # 시각 값을 바꾸면 그때 다시 정한다
+    patch(core, trip, ("return_by", "18:00"))
+    assert ledger_due(core, trip)["return_by"] == first  # 같은 값으로 다시 써도 그대로
+    patch(core, trip, ("return_by", "17:00"))
+    assert ledger_due(core, trip)["return_by"] == datetime(2026, 12, 16, 17, 0, tzinfo=KST)
+
+
+def test_rest_margin_change_after_arrive_passed_is_accepted(now):
+    """도착 15:00·귀가 18:00(14:00에 정함), 지금 15:30에 도착 여유만 바꿔도 도착이 내일로 밀려 거절되지 않는다."""
+    now(14, 0)
+    core, trip = world()
+    patch(core, trip, ("arrive_by", "15:00"), ("return_by", "18:00"))
+    now(15, 30)
+    ledger = margin_patch(core, trip, "arrive_by", "15:00", 15)
+    assert ledger.version == 3 and {c.key: c.margin_min for c in ledger.conditions}["arrive_by"] == 15
+    assert ledger_due(core, trip)["arrive_by"] == datetime(2026, 12, 15, 15, 0, tzinfo=KST)
+
+
+def test_voice_margin_change_after_arrive_passed_is_accepted(now):
+    now(14, 0)
+    core, trip = world()
+    patch(core, trip, ("arrive_by", "15:00"), ("return_by", "18:00"))
+    now(15, 30)
+    record = say(core, time_intent("arrive_by", "3:00", "pm", margin_min=15))
+    assert record.reply.template_id != "cond.time_order" and record.reply.pending_question is None
+    ledger = core.get_ledger(trip.id)
+    assert ledger.version == 3 and {c.key: c.margin_min for c in ledger.conditions}["arrive_by"] == 15
+    assert ledger_due(core, trip)["arrive_by"] == datetime(2026, 12, 15, 15, 0, tzinfo=KST)
+
+
 def test_due_at_is_in_contract_and_client_cannot_send_it():
     assert "due_at" in s.TripCondition.model_fields and not s.TripCondition.model_fields["due_at"].is_required()
     with pytest.raises(ValueError):
@@ -169,7 +216,7 @@ def test_prep_question_values_are_fixed():
     def values(key):
         return [v for v, _label in PREP_QUESTIONS[key][3]]
     assert values("companions") == ["solo", "friends", "family", "skip"]
-    assert values("mood") == ["relaxed", "food", "culture", "view", "skip"]
+    assert values("mood") == ["relaxed", "food", "culture", "skip"]  # UI 기준본 3개. view는 말로만
     for key in ("companions", "mood"):
         result = asyncio.run(ask_prep_question("tr-1", s.AskRequest(request_id="a-" + key, key=key)))
         assert [c.value for c in result.reply.pending_question.choices] == values(key)
@@ -180,7 +227,8 @@ def test_prep_question_values_are_fixed():
 def test_schema_documents_the_values():
     import schemas
     source = inspect.getsource(schemas)
-    assert "relaxed(휴식)·food(맛집)·culture(문화·산책)·view(경치)" in source
+    assert "relaxed(휴식)·food(맛집)·culture(문화: 전시·역사)·view(경치: 산책·공원·해변)" in source
+    assert "view는 말로만 받는다" in source
     assert "solo(혼자)·friends(친구·연인)·family(가족)" in source
 
 
@@ -219,17 +267,30 @@ def test_generated_contracts_have_new_fields():
 
 
 def test_engine_timeouts_defaults():
-    assert core_module.env_seconds("NOPE_X", 2.0, {}) == 2.0
+    assert core_module.env_seconds("NOPE_X", 2.0, 0.5, 5.5, {}) == 2.0
     assert pipeline.ENGINE_TIMEOUT_S == 2.0 and core_module.REST_ENGINE_TIMEOUT_S == 3.0
     assert pipeline.TURN_TIMEOUT_S == 6.0 and pipeline.ENGINE_RESERVE_S == 0.5
     assert main.core.engine_timeout_s == core_module.REST_ENGINE_TIMEOUT_S
 
 
-@pytest.mark.parametrize("raw, expected", [
-    ("2.5", 2.5), (" 4 ", 4.0), ("0", 3.0), ("-1", 3.0), ("nan", 3.0), ("inf", 3.0), ("abc", 3.0), ("", 3.0),
+@pytest.mark.parametrize("raw, expected, warned", [
+    ("2.5", 2.5, False), (" 4 ", 4.0, False), ("0.5", 0.5, False), ("10", 10.0, False), ("", 3.0, False),
+    ("0.4", 3.0, True), ("10.1", 3.0, True), ("0", 3.0, True), ("-1", 3.0, True), ("nan", 3.0, True),
+    ("inf", 3.0, True), ("abc", 3.0, True),
 ])
-def test_env_seconds(raw, expected):
-    assert core_module.env_seconds("REST_ENGINE_TIMEOUT_S", 3.0, {"REST_ENGINE_TIMEOUT_S": raw}) == expected
+def test_rest_env_seconds_range(caplog, raw, expected, warned):
+    with caplog.at_level("WARNING", logger="app.core"):
+        got = core_module.env_seconds("REST_ENGINE_TIMEOUT_S", 3.0, 0.5, 10.0, {"REST_ENGINE_TIMEOUT_S": raw})
+    assert got == expected
+    lines = [r.getMessage() for r in caplog.records]
+    assert bool(lines) is warned
+    if warned:
+        assert lines == ["REST_ENGINE_TIMEOUT_S 값이 0.5~10.0초 밖이라 기본값 3.0초를 쓴다"]
+
+
+@pytest.mark.parametrize("raw, expected", [("5.5", 5.5), ("0.5", 0.5), ("5.6", 2.0), ("0.49", 2.0), ("6", 2.0)])
+def test_voice_env_seconds_range(raw, expected):
+    assert core_module.env_seconds("ENGINE_TIMEOUT_S", 2.0, 0.5, 5.5, {"ENGINE_TIMEOUT_S": raw}) == expected
 
 
 def test_engine_timeout_env_is_read_at_import():
@@ -241,6 +302,12 @@ def test_engine_timeout_env_is_read_at_import():
     root = core_module.__file__.replace("\\", "/").rsplit("/app/", 1)[0]
     out = subprocess.run([sys.executable, "-c", code], cwd=root, env=env, capture_output=True, text=True, check=True)
     assert out.stdout.split() == ["2.5", "4.0"]
+    env.update(ENGINE_TIMEOUT_S="9", REST_ENGINE_TIMEOUT_S="20")  # 범위 밖: 기본값 + 시작 로그
+    code = ("import logging; logging.basicConfig(); " + code)
+    out = subprocess.run([sys.executable, "-c", code], cwd=root, env=env, capture_output=True, text=True, check=True)
+    assert out.stdout.split() == ["2.0", "3.0"]
+    assert "ENGINE_TIMEOUT_S 값이 0.5~5.5초 밖이라 기본값 2.0초를 쓴다" in out.stderr
+    assert "REST_ENGINE_TIMEOUT_S 값이 0.5~10.0초 밖이라 기본값 3.0초를 쓴다" in out.stderr
 
 
 def test_engine_limit_still_capped_by_remaining_turn_time(monkeypatch):

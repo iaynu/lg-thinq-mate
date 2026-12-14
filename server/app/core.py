@@ -106,19 +106,26 @@ async def _call(fn: Callable[..., Maybe], *args: Any) -> Any:
 # 풀이 차면 새 호출은 줄을 서고, 부르는 쪽의 제한 시간이 지나면 시간 초과로 끝난다(따로 빨리 실패하지 않는다).
 ENGINE_POOL_SIZE = 8
 ENGINE_THREAD_PREFIX = "engine"
-def env_seconds(name: str, default: float, env: Optional[Mapping[str, str]] = None) -> float:
-    """환경 변수의 초 값(0보다 큰 유한한 수). 없거나 잘못된 값이면 default."""
+def env_seconds(name: str, default: float, low: float, high: float,
+                env: Optional[Mapping[str, str]] = None) -> float:
+    """환경 변수의 초 값. 없으면 default. 수가 아니거나 low~high 밖이면 default를 쓰고 경고 로그를 한 줄 남긴다
+    (서버가 켜질 때 한 번 읽는다)."""
     raw = (os.environ if env is None else env).get(name)
-    try:
-        value = float(raw) if raw is not None and raw.strip() else default
-    except ValueError:
+    if raw is None or not raw.strip():
         return default
-    return value if math.isfinite(value) and value > 0 else default
+    try:
+        value = float(raw)
+    except ValueError:
+        value = math.nan
+    if not (math.isfinite(value) and low <= value <= high):
+        log.warning("%s 값이 %s~%s초 밖이라 기본값 %s초를 쓴다", name, low, high, default)
+        return default
+    return value
 
 
 # REST 추천·코스 초안·되돌리기 계산 한 번의 제한 시간(Core.engine_timeout_s 기본값). 음성은 pipeline.ENGINE_TIMEOUT_S.
 # 1.5.1: 실제 장소 API(카카오)를 붙이기 전에 3초로 올렸다(개발 C C-3). 환경 변수 REST_ENGINE_TIMEOUT_S로 바꾼다.
-REST_ENGINE_TIMEOUT_S = env_seconds("REST_ENGINE_TIMEOUT_S", 3.0)
+REST_ENGINE_TIMEOUT_S = env_seconds("REST_ENGINE_TIMEOUT_S", 3.0, 0.5, 10.0)  # 범위 0.5~10초
 
 _engine_pool: Optional[ThreadPoolExecutor] = None
 _engine_lock = threading.Lock()
@@ -660,14 +667,23 @@ def apply_patch(ledger: ConditionLedger, sets: Sequence[TripConditionInput], rem
 
     set·remove한 키는 지우고 set한 조건을 version = ledger.version + 1, updated_at = now로 뒤에 붙인다.
     시각 키(return_by·arrive_by)의 "HH:MM" 값은 now 이후 처음 오는 그 시각을 due_at에 담는다(1.5.1. 순서 검사는 이 값).
-    바꾸지 않은 조건은 due_at도 그대로다(정한 때의 날짜를 지킨다).
+    날짜는 시각 값이 바뀔 때만 다시 정한다: 바꾸지 않은 조건, 그리고 같은 "HH:MM"으로 다시 쓴 조건(여유 margin_min·
+    scope만 바꿈)은 이전 due_at을 그대로 옮긴다(정한 때의 날짜를 지킨다. 지난 도착 시각이 내일로 밀리지 않는다).
     버전 검사·저장·이벤트는 하지 않는다(_op_patch_conditions·TurnOps.patch_conditions 몫).
     """
     version = ledger.version + 1
     changed = set(changed_keys(sets, removes))
     kept = [c.model_copy(deep=True) for c in ledger.conditions if c.key not in changed]
-    added = [TripCondition(**c.model_dump(), updated_at=now, version=version,
-                           due_at=due_at(c.value, now) if c.key in TIME_CONDITION_KEYS else None) for c in sets]
+    previous = {c.key: c for c in ledger.conditions}
+
+    def due(c: TripConditionInput) -> Optional[datetime]:
+        if c.key not in TIME_CONDITION_KEYS:
+            return None
+        old = previous.get(c.key)
+        if old is not None and old.due_at is not None and old.value == c.value:
+            return old.due_at  # 시각 값이 그대로면 날짜도 그대로
+        return due_at(c.value, now)
+    added = [TripCondition(**c.model_dump(), updated_at=now, version=version, due_at=due(c)) for c in sets]
     return ConditionLedger(trip_id=ledger.trip_id, version=version, conditions=kept + added)
 
 
