@@ -17,6 +17,13 @@ def now() -> datetime:
     return stubs.load("m5").clock.now()
 
 
+def trip_now(trip_id: Optional[str]) -> datetime:
+    """이 여행을 판단하는 시각. 말한 시각의 오전·오후를 정할 때만 쓰고 기록에는 now()를 쓴다.
+    여행별 시각이 없는 M5(stub)면 now()와 같다."""
+    read = getattr(stubs.load("m5").clock, "trip_now", None)
+    return now() if read is None else read(trip_id)
+
+
 def monotonic() -> float:
     """길이 측정 전용 단조 시계(초). 두 값의 차이만 의미가 있다."""
     return time.perf_counter()

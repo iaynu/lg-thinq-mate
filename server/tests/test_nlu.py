@@ -504,7 +504,8 @@ def test_meridiem_rule_does_not_break_time_and_free_rules():
 
 def test_render_returns_nonempty_str_for_all_templates():
     for template_id in TEMPLATE_IDS:
-        text = render(template_id, {"rank": 2, "first": "A", "second": "B", "readback": "도착은 오후 3시까지"})
+        text = render(template_id, {"rank": 2, "first": "A", "second": "B", "name": "C",
+                                    "readback": "도착은 오후 3시까지"})
         assert isinstance(text, str) and text and "{" not in text
 
 

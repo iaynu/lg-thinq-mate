@@ -1,13 +1,13 @@
 """M5 일정·경로·시뮬레이션 stub (개발 C). 저장과 승인 확정은 하지 않는다."""
 
-from typing import Any, AsyncIterator, Dict, List
+from typing import Any, AsyncIterator, Dict, List, Optional
 
 from app.fixtures import load
-from schemas import ConditionLedger, Itinerary, VehicleState
+from schemas import ConditionLedger, Destination, Itinerary, VehicleState
 from stubs.m5 import clock
 from stubs.types import Geometry, ProposalDraft
 
-__all__ = ["clock", "plan", "route", "replan", "vehicle_stream"]
+__all__ = ["clock", "plan", "route", "replan", "resolve_destination", "vehicle_stream", "discard_trip"]
 
 
 def plan(stops: List[str], snapshot: ConditionLedger) -> Itinerary:
@@ -53,6 +53,14 @@ def replan(
     return {"proposed": proposed, "reason": "예시 재계획", "diff": {}, "violations": []}
 
 
+def resolve_destination(trip_id: str, query: Optional[str], place_id: Optional[str]) -> List[dict]:
+    """늘 예시 1곳. 받은 말(query)이나 place_id를 싣는다."""
+    overrides = {"query": query}
+    if place_id:
+        overrides["place_id"] = place_id
+    return [load("destination", Destination, **overrides).model_dump(mode="json", exclude_none=True)]
+
+
 async def vehicle_stream() -> AsyncIterator[VehicleState]:
     """가상 GPS. stub은 정지한 위치 하나만 낸다."""
     yield VehicleState(
@@ -64,3 +72,7 @@ async def vehicle_stream() -> AsyncIterator[VehicleState]:
         speed_kmh=0.0,
         t_sim=clock.now(),
     )
+
+
+def discard_trip(trip_id: str) -> None:
+    """끝난 여행의 계산 문맥을 버린다. stub은 문맥이 없어 할 일이 없다."""

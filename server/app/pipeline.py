@@ -32,8 +32,11 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 import stubs
 from nlu.llm_types import M2_LIMIT_S, LlmIntent, Understood, cap_llm_confidence, llm_metrics, to_intent
 from app import clock
-from app.approval import DECISION_INTENTS, resolve_decision_target
-from app.core import Core, Projection, TurnContext, TurnOps, _call, call_engine, call_llm, effective_change, env_seconds  # noqa: F401 (effective_change: 테스트가 여기서 가져온다)
+from app.approval import DECISION_INTENTS, resolve_decision_target, seen_situation_no
+from app.core import (  # noqa: F401 (effective_change: 테스트가 여기서 가져온다)
+    Core, Projection, TurnContext, TurnOps, _call, call_engine, call_llm, effective_change, env_seconds,
+    new_proposal_id, pick_destination,
+)
 from app.core import (
     ACK_TRIP_KEPT, ASK_MODE_SWITCH, ASK_QUESTION, KEEP_QUESTION, NO_QUESTION, RESUME_TRAVEL, QuestionGone,
     END_CONFIRM_PREFIX, LEAVE_PREFIX, leave_travel_step, mode_switch_question, resume_template,
@@ -43,8 +46,8 @@ from app.times import (AFTER_ASKED, ORDER, TimeIssue, already_passed, ledger_ord
                        resolve_items, with_yo)
 from app.fixtures import load
 from schemas import (
-    TIME_CONDITION_KEYS, AnswerSlots, Candidate, ConditionLedger, ErrorCode, Intent, IntentType, MetricEvent,
-    PendingQuestion, QuestionChoice, SetModeSlots,
+    TIME_CONDITION_KEYS, AnswerSlots, Candidate, ConditionCheck, ConditionLedger, ErrorCode, Intent, IntentType,
+    Itinerary, MetricEvent, PendingQuestion, QuestionChoice, SetModeSlots,
     Trip,
     SLOT_MODELS, TripConditionInput, TripSummary, TurnReply, validate_slots,
 )
@@ -74,6 +77,9 @@ SORRY_RETRY = "sorry.retry"          # 다시 해도 버전이 맞지 않을 때
 CLARIFY_REPEAT = "clarify.repeat"            # 읽기 요청의 신뢰도 미달: "다시 말씀해 주세요."
 CLARIFY_NO_QUESTION = "clarify.no_question"  # 직전 질문이 승인 요청이 아닌데 온 "응"
 CONFIRM_COURSE = "ask.confirm_course"        # 승인 재확인: "이 코스로 확정할까요?"(approve_proposal 질문)
+CONFIRM_VIOLATION = CONFIRM_COURSE + ".violation"  # 위반이 있는 안의 확정 질문. 조건 하나면 아래의 문장
+CONFIRM_WARNED = {key: CONFIRM_COURSE + "." + name
+                  for key, name in (("weather", "rain"), ("hours", "hours"), ("return_by", "return"))}
 ASK_WHICH = "error.ambiguous_target"         # "어느 변경안인지 알려 주세요."(질문 유지)
 ALREADY_DONE = "error.proposal_not_open"     # "그 변경안은 이미 처리됐어요."(질문 지움)
 CANNOT_NOW = "error.invalid_state"           # "지금은 그 요청을 할 수 없어요."(질문 지움)
@@ -105,6 +111,8 @@ ALREADY_SET = "ack.already_set"              # 바뀌는 것이 없는 변경: "
 REC_MANY = "rec.many.noq"                    # 후보 2개 이상: 상위 2개(질문 없음)
 REC_MANY_CLOSED = "rec.many.closed"
 REC_ONE = "rec.one"                          # 후보 1개
+REC_TOP = "rec.top"                          # 둘째 후보는 조건을 다 채우지 못함: 첫째만
+REC_DOUBT = {"violated": "rec.violated", "unknown": "rec.unknown"}  # 첫 후보가 위반·확인 필요
 REC_NONE = "rec.none"                        # 후보 0개: 안내 문장(질문 없음). 후보 목록은 새로 만들지 않는다
 COND_APPLIED = "cond.applied"                # 조건만 반영(후보 목록이 아직 없음)
 COND_KEPT_ITINERARY = "cond.kept_itinerary"  # 조건만 반영(확정 일정이 있어 다시 추천하지 않음)
@@ -116,10 +124,16 @@ ENGINE_FAILURE_REASONS = {
     ErrorCode.PROVIDER_RATE_LIMITED.value: "provider_rate_limited",  # 외부 API 호출 한도
     "timeout": "timeout",                                            # 엔진 제한 시간 초과
 }
+COURSE_FAILED = "course.failed"              # 번호로 고른 곳의 코스 계산 실패(변경안을 열지 않음)
+DEST_SET = "dest.set"                        # 목적지 저장. 자동 추천은 하지 않는다
+DEST_NOT_FOUND = "dest.not_found"            # 못 찾음: 함께 말한 조건까지 아무것도 저장하지 않는다
+DEST_FAILED = "dest.failed"                  # 목적지 조회 실패
+DESTINATION_TEMPLATE_IDS = (DEST_SET, DEST_SET + ".closed", DEST_NOT_FOUND, DEST_FAILED)
 CLOSED = ".closed"
 CONDITION_TEMPLATE_IDS = (
     ALREADY_SET, REC_ENGINE_FAILED, REC_MANY, REC_MANY_CLOSED, REC_NONE, REC_NONE + CLOSED,
     REC_ONE, REC_ONE + CLOSED, COND_APPLIED, COND_APPLIED + CLOSED,
+    *(t + c for t in (REC_TOP, *REC_DOUBT.values()) for c in ("", CLOSED)),
     COND_KEPT_ITINERARY, COND_KEPT_ITINERARY + CLOSED, COND_ENGINE_FAILED, COND_ENGINE_FAILED + CLOSED,
     *(REC_ENGINE_FAILED + "." + r for r in ENGINE_FAILURE_REASONS.values()),
     *(COND_ENGINE_FAILED + "." + r for r in ENGINE_FAILURE_REASONS.values()),
@@ -140,17 +154,18 @@ TIME_ASK_BASES = (ASK_TIME_CHOICE + TIME_APPLIED, CLARIFY_TIME_CHOICE + TIME_APP
 TIME_READBACK = ".time"
 TIME_READBACK_ALL = ".time_all"
 TIME_PAST = ".past"
-TIME_READBACK_BASES = tuple(t for t in CONDITION_TEMPLATE_IDS
+TIME_READBACK_BASES = tuple(t for t in (*CONDITION_TEMPLATE_IDS, DEST_SET, DEST_SET + CLOSED)
                             if t != ALREADY_SET and not t.startswith(REC_ENGINE_FAILED)) + TIME_ASK_BASES
 TIME_TEMPLATE_IDS = (ASK_TIME_CHOICE, CLARIFY_TIME_CHOICE, CLARIFY_TIME_NOON, COND_TIME_ORDER, COND_TIME_ORDER_ARRIVE,
                      *TIME_ASK_BASES,
                      *(t + kind + past for t in TIME_READBACK_BASES
                        for kind in (TIME_READBACK, TIME_READBACK_ALL) for past in ("", TIME_PAST)))
 TEMPLATE_IDS = (CLARIFY_UNKNOWN, NEED_TRIP, NOT_READY, SORRY_RETRY, CLARIFY_REPEAT, CLARIFY_NO_QUESTION,
-                CONFIRM_COURSE, ASK_WHICH, ALREADY_DONE, CANNOT_NOW, PRESS_CONFIRM, AFTER_QUESTION, REREAD_LIST,
-                CLARIFY_DECISION, STALE_CLOSED, TRAVEL_ONLY, ACK_START_TRAVEL, ACK_END_TRIP, *ACK_MODE.values(),
-                *ACK.values(), *CONDITION_TEMPLATE_IDS, ASK_MODE_SWITCH, ACK_TRIP_KEPT, *RESUME_IDS,
-                *LEAVE_ASK.values(), *LEAVE_KEPT.values(), ASK_END_AGAIN, CLARIFY_UNSUPPORTED,
+                CONFIRM_COURSE, CONFIRM_VIOLATION, *CONFIRM_WARNED.values(), ASK_WHICH, ALREADY_DONE, CANNOT_NOW,
+                PRESS_CONFIRM, AFTER_QUESTION, REREAD_LIST, CLARIFY_DECISION, STALE_CLOSED, COURSE_FAILED,
+                TRAVEL_ONLY, ACK_START_TRAVEL, ACK_END_TRIP, *ACK_MODE.values(),
+                *DESTINATION_TEMPLATE_IDS, *ACK.values(), *CONDITION_TEMPLATE_IDS, ASK_MODE_SWITCH, ACK_TRIP_KEPT,
+                *RESUME_IDS, *LEAVE_ASK.values(), *LEAVE_KEPT.values(), ASK_END_AGAIN, CLARIFY_UNSUPPORTED,
                 QUESTION_GONE, *TIME_TEMPLATE_IDS)  # 파이프라인이 쓰는 모든 템플릿 ID
 
 # 규칙이 아닌 출처(LLM·폴백)의 의도가 고를 수 있는 되묻기 문장. 이 밖의 ID(ack.end_trip 등)는 clarify.unknown으로 바꾼다
@@ -245,7 +260,10 @@ def question_blocked(planned: Any, ctx: TurnContext) -> bool:
 
 def route(intent: Intent, ctx: TurnContext) -> Plan:
     """순수 함수. 상태를 읽거나 바꾸지 않는다(바꾸는 일은 Plan.apply가 commit_turn 안에서 한다)."""
-    if ctx.dropped_question == "proposal_closed" and _answers_question(intent):
+    # 다만 지금 열린 상황 변경안 1개를 보고 하는 규칙 "아니"는 닫힌 질문의 답이 아니라 그 안의 거절이다
+    # (판정은 approval.seen_situation_no 한 곳)
+    seen_no = seen_situation_no(intent, ctx.observed, ctx.open_proposals) is not None
+    if ctx.dropped_question == "proposal_closed" and _answers_question(intent) and not seen_no:
         # 질문의 변경안이 그사이 닫혔다: "모르겠어요"가 아니라 닫힌 까닭에 맞게 말한다(질문은 지운다).
         # 조건 변경으로 닫혔으면(까닭은 turn_context가 버전으로 판정) "조건이 바뀌어 그 안은 닫았어요",
         # 그 밖(다른 변경안 승인으로 stale, 화면에서 결정 등)은 "이미 처리됐어요".
@@ -278,6 +296,10 @@ def route(intent: Intent, ctx: TurnContext) -> Plan:
         return Plan(REREAD_LIST, pending_question=KEEP, outcome="clarified")
     if intent.type in (IntentType.SET_CONDITION, IntentType.RECOMMEND):
         return _conditions(intent, ctx)
+    if intent.type == IntentType.SELECT_CANDIDATE:
+        return _course(intent, ctx)
+    if intent.type == IntentType.SET_DESTINATION:
+        return _destination(intent, ctx)
     if intent.type == IntentType.START_TRAVEL:
         return _set_mode(ctx, "travel")
     if intent.type == IntentType.SET_MODE:
@@ -417,7 +439,7 @@ def _decision(intent: Intent, ctx: TurnContext) -> Plan:
         if decision == "approve" and len(open_ids) == 1 and ctx.observed.proposal_id == open_ids[0]:
             # 다만 열린 1개를 보고 있는 긍정이면 그 변경안으로 확정할지 묻는다(승인은 다음 "응"에서).
             question = PendingQuestion(question_id=CONFIRM_COURSE, kind="approve_proposal", proposal_id=open_ids[0])
-            return Plan(CONFIRM_COURSE, pending_question=question, outcome="clarified")
+            return Plan(_confirm_open(ctx, question), pending_question=question, outcome="clarified")
         return Plan(CLARIFY_NO_QUESTION, pending_question=KEEP, outcome="clarified")
     if value == "ambiguous_target":
         return Plan(ASK_WHICH, pending_question=KEEP, outcome="clarified")
@@ -437,9 +459,22 @@ def _decision(intent: Intent, ctx: TurnContext) -> Plan:
             seen = ctx.observed.proposal_id == question.proposal_id
             template_id = AFTER_QUESTION if seen else PRESS_CONFIRM
             return Plan(template_id, pending_question=current, outcome="clarified")
-        return Plan(CONFIRM_COURSE, pending_question=question, outcome="clarified")
+        return Plan(_confirm_open(ctx, question), pending_question=question, outcome="clarified")
     # 확신도 낮은 거절·보류: 잘 못 들은 것이 아니라 어떻게 할지 확실하지 않다(상태는 바꾸지 않는다).
     return Plan(CLARIFY_DECISION, pending_question=KEEP, outcome="clarified")
+
+
+def _confirm_template(violations: Sequence[ConditionCheck]) -> str:
+    """확정 질문의 문장. 위반(violated)이 있으면 짧게 함께 말한다. 확인 불가(unknown)는 위반으로 말하지 않는다.
+    question_id는 문장과 상관없이 CONFIRM_COURSE다."""
+    keys = {c.key for c in violations if c.state == "violated"}
+    if not keys:
+        return CONFIRM_COURSE
+    return CONFIRM_WARNED.get(next(iter(keys)) if len(keys) == 1 else None, CONFIRM_VIOLATION)
+
+
+def _confirm_open(ctx: TurnContext, question: PendingQuestion) -> str:
+    return _confirm_template([c for p in ctx.open_proposals if p.id == question.proposal_id for c in p.violations])
 
 
 def _confirm_question(intent: Intent, ctx: TurnContext) -> Optional[PendingQuestion]:
@@ -492,10 +527,12 @@ def engine_limit(timeout_s: Optional[float] = None) -> float:
 
 @dataclass(frozen=True)
 class Chained:
-    """계산 1단계의 결과. 계산이 실패하면 candidates는 None이고 error에 사유(ErrorCode 값 또는 timeout)를 둔다."""
+    """계산 1단계의 결과. 계산이 실패하면 결과 칸은 None이고 error에 사유(ErrorCode 값 또는 timeout)를 둔다."""
 
     candidates: Optional[Tuple[Candidate, ...]] = None
     error: Optional[str] = None
+    course: Optional[Itinerary] = None  # 번호 선택의 M5 plan 결과
+    destinations: Optional[Tuple[dict, ...]] = None  # M5 resolve_destination 결과
 
 
 def recommend_compute(ledger: ConditionLedger, recommend: Callable[[ConditionLedger], Any],
@@ -508,21 +545,30 @@ def recommend_compute(ledger: ConditionLedger, recommend: Callable[[ConditionLed
     - 그 밖의 예외(TypeError 등)는 코드 잘못이라 삼키지 않고 그대로 올린다(턴은 failed).
     - 작업 취소(CancelledError)도 그대로 올린다.
     """
+    return _engine_compute(recommend, (ledger,), lambda found: Chained(candidates=tuple(found)), timeout_s)
 
+
+def course_compute(stops: Sequence[str], ledger: ConditionLedger) -> Callable[[TurnContext], Any]:
+    """Plan.compute용. 고른 곳(stops)으로 M5 plan 1번. 규칙은 recommend_compute와 같다."""
+    return _engine_compute(m5_plan, (list(stops), ledger), lambda course: Chained(course=course), None)
+
+
+def _engine_compute(call: Callable[..., Any], args: Tuple[Any, ...], wrap: Callable[[Any], Chained],
+                    timeout_s: Optional[float]) -> Callable[[TurnContext], Any]:
     async def compute(_ctx: TurnContext) -> Chained:
         limit = engine_limit(timeout_s)
         if limit < ENGINE_MIN_S:  # 문장·반영할 시간을 남기면 엔진에 줄 시간이 없다: 부르지 않는다
             log.warning("턴에 남은 시간이 모자라 엔진을 부르지 않았습니다(제한 %.2f초)", limit)
             return Chained(error=ENGINE_TIMEOUT)
         try:
-            candidates = await call_engine(recommend, ledger, timeout_s=limit)
+            result = await call_engine(call, *args, timeout_s=limit)
         except asyncio.TimeoutError:
             log.warning("엔진 계산 시간 초과(%.1f초)", limit)
             return Chained(error=ENGINE_TIMEOUT)
         except ApiError as error:
             log.warning("엔진 계산 실패: %s %s", error.code.value, error.message)
             return Chained(error=error.code.value)
-        return Chained(candidates=tuple(candidates))
+        return wrap(result)
 
     return compute
 
@@ -566,6 +612,88 @@ def m4_recommend(ledger: ConditionLedger) -> Any:
     """M4 recommend 호출 자리. 부를 때 모듈을 가져온다(STUB_MODE를 그때 읽는다).
     찜(saved)·기억(prefs)은 저장소가 생기면 넘긴다."""
     return stubs.load("m4").recommend(ledger, [], [])
+
+
+def m5_plan(stops: List[str], ledger: ConditionLedger) -> Any:
+    """M5 plan 호출 자리(STUB_MODE를 그때 읽는다)."""
+    return stubs.load("m5").plan(stops, ledger)
+
+
+def m5_resolve(trip_id: str, query: str) -> Any:
+    """M5 resolve_destination 호출 자리(STUB_MODE를 그때 읽는다)."""
+    return stubs.load("m5").resolve_destination(trip_id, query, None)
+
+
+# --- 목적지 저장 ---------------------------------------------------------------
+
+
+def _destination(intent: Intent, ctx: TurnContext) -> Plan:
+    """말한 목적지와 함께 말한 조건을 한 번에 저장한다(REST 목적지 확정과 같은 core 연산).
+    함께 말한 시각은 조건 변경과 같은 변환을 탄다(_resolve_times). 애매하면 목적지까지 아무것도 저장하지 않고
+    오전·오후를 붙여 다시 말해 달라고 한다."""
+    place, area = intent.slots.get("place"), intent.slots.get("area") or "both"
+    items, said, asking, refused = _resolve_times(intent, ctx)
+    if refused is not None:
+        return refused
+    if asking is not None:
+        return Plan(_again_with_meridiem(asking), pending_question=KEEP, outcome="clarified")
+    parsed = condition_patch(items)
+    if not isinstance(place, str) or not place.strip() or area not in ("both", "on_route", "near_destination") \
+            or parsed is None:
+        return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
+    late = _order_broken(ctx, ctx.basis.project(*parsed, now=ctx.now, due_now=ctx.trip_now),
+                         {c.key for c in parsed[0]})
+    if late is not None:
+        return late
+    compute = _engine_compute(m5_resolve, (ctx.basis.trip_id, place),
+                              lambda found: Chained(destinations=tuple(found)), None)
+    return Plan(NOT_READY, compute=compute,
+                respond=lambda chained: _destination_reply(chained, ctx, place, area, *parsed, said))
+
+
+def _destination_reply(chained: Chained, ctx: TurnContext, place: str, area: str,
+                       sets: List[TripConditionInput], removes: List[str], said: List[Tuple[str, str]]) -> Plan:
+    if chained.error is not None:
+        return Plan(DEST_FAILED, pending_question=KEEP, outcome="engine_failed")
+    found = pick_destination(chained.destinations or (), place)
+    if found is None:
+        return Plan(DEST_NOT_FOUND, pending_question=KEEP, outcome="clarified")
+    destination = found.model_copy(update={"area": area})
+    stored = TripConditionInput(key="destination", value=destination.model_dump(mode="json", exclude_none=True),
+                                scope="trip", source="utterance")
+    changed, removed = effective_change(ctx.basis.ledger, [*sets, stored], removes)
+    if not changed and not removed:
+        return Plan(ALREADY_SET)
+    told = [(k, v) for k, v in said if k in {c.key for c in changed}]  # 바뀐 시각만 되읽는다
+    return _read_back(Plan(_closed(DEST_SET, bool(ctx.open_proposals)), values={"name": destination.name},
+                           apply=lambda ops, _computed: ops.set_destination(destination, sets, removes)),
+                      readback(told), past=any(already_passed(v, ctx.trip_now) for _, v in told))
+
+
+# --- 번호 선택 → 코스 초안 ------------------------------------------------------
+
+
+def _course(intent: Intent, ctx: TurnContext) -> Plan:
+    """말한 번호(1부터)를 지금 목록의 장소로 바꿔 코스 초안을 만든다. 초안일 뿐이고 확정은 승인 관문이 한다.
+    본 목록 검사는 route가 끝냈다."""
+    ranked = sorted(ctx.candidates, key=lambda c: c.rank)
+    ranks = intent.slots.get("ranks")
+    if not isinstance(ranks, list) or not ranks or not all(type(r) is int and 1 <= r <= len(ranked) for r in ranks):
+        return Plan(REREAD_LIST, pending_question=KEEP, outcome="clarified")
+    picked = [ranked[r - 1] for r in dict.fromkeys(ranks)]  # 말한 순서, 같은 번호는 한 번
+    candidate_ids = [c.id for c in picked]
+    return Plan(NOT_READY, compute=course_compute([c.place_id for c in picked], ctx.basis.ledger),
+                respond=lambda chained: _course_reply(chained, candidate_ids))
+
+
+def _course_reply(chained: Chained, candidate_ids: List[str]) -> Plan:
+    if chained.error is not None:
+        # 직전 질문을 지운다: 새 코스를 말한 뒤의 "응"이 앞서 물은 다른 안의 승인이 되지 않게 한다.
+        return Plan(COURSE_FAILED, pending_question=None, outcome="engine_failed")
+    proposal_id = new_proposal_id()  # 질문이 가리킬 ID를 반영 전에 정한다
+    question = PendingQuestion(question_id=CONFIRM_COURSE, kind="approve_proposal", proposal_id=proposal_id)
+    return Plan(_confirm_template(chained.course.checks), pending_question=question,
+                apply=lambda ops, _computed: ops.open_itinerary(candidate_ids, chained.course, proposal_id))
 
 
 # --- 조건 변경 경로(set_condition·recommend) --------------------------------------------
@@ -612,6 +740,43 @@ def condition_patch(items: Any) -> Optional[Tuple[List[TripConditionInput], List
     return sets, removes
 
 
+def _resolve_times(intent: Intent, ctx: TurnContext
+                   ) -> Tuple[Any, List[Tuple[str, str]], Optional[TimeIssue], Optional[Plan]]:
+    """(시각을 원장 값으로 바꾼 항목, 되읽을 시각, 물어야 할 애매한 시각 하나, 받을 수 없으면 되묻는 Plan).
+    시각 값은 여기서만 정한다(app.times). "지금"은 이 여행을 판단하는 시각(ctx.trip_now)이다.
+    원장 시각의 날짜(due_at, 1.5.1)도 함께 넘긴다: 지난 도착 시각을 내일로 읽지 않는다."""
+    items = intent.slots.get("conditions")
+    unclear = Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
+    if ctx.trip_now is None and isinstance(items, list) and any(
+            isinstance(i, dict) and i.get("key") in TIME_CONDITION_KEYS and not (i.get("remove") or i.get("unlimited"))
+            for i in items):
+        return items, [], None, unclear  # 시각을 읽지 못했다: 짐작하지 않는다
+    ledger_now = ctx.basis.ledger.conditions if ctx.basis is not None else []
+    current = {c.key: c.value for c in ledger_now}
+    current_due = {c.key: c.due_at for c in ledger_now}
+    items, said, issues = resolve_items(items, ctx.trip_now, current, current_due)
+    hard = next((i for i in issues if not i.choices), None)
+    if hard is not None and hard.reason == ORDER:
+        return items, said, None, _time_order(hard.key)
+    if hard is not None and hard.reason != AFTER_ASKED:
+        return items, said, None, unclear
+    if hard is not None or len(issues) > 1:  # 애매한 시각이 둘(도착에 따라 달라지는 귀가 포함)
+        return items, said, None, Plan(CLARIFY_TIME_CHOICE, pending_question=KEEP, outcome="clarified")
+    asking = issues[0] if issues else None
+    if asking is not None and intent.confidence < MIN_CONFIDENCE_CHANGE:
+        return items, said, None, unclear
+    return items, said, asking, None
+
+
+def _order_broken(ctx: TurnContext, projection: Projection, set_keys: set) -> Optional[Plan]:
+    """이번에 바꾼 시각으로 귀가 시각이 도착 시각보다 이르거나 같아지면: 저장하지 않고 되묻는다
+    (버튼은 core가 VALIDATION_ERROR)."""
+    if not set_keys & set(TIME_CONDITION_KEYS) or not ledger_order_violation(
+            projection.ledger.conditions, ctx.trip_now or ctx.now):  # 원장 날짜(due_at)로 비교(1.5.1)
+        return None
+    return _time_order("return_by" if "return_by" in set_keys else "arrive_by")
+
+
 def _conditions(intent: Intent, ctx: TurnContext) -> Plan:
     """조건 변경과 추천. 임시 정책: 조건 변경은 후보 목록이 있고 확정 일정이 없을 때만 다시 추천하고,
     그 밖에는 조건만 반영한다. 추천 요청(recommend)은 늘 추천한다.
@@ -619,21 +784,9 @@ def _conditions(intent: Intent, ctx: TurnContext) -> Plan:
     시각(app.times): 받을 수 없는 시각·순서를 지킬 수 없는 시각이 있으면 아무것도 반영하지 않는다. 애매한 시각이
     하나면 나머지 조건(확정된 다른 시각 포함)은 먼저 반영하고 그 시각만 묻는다(이 턴은 다시 추천하지 않는다. 답한
     턴이 정책대로 추천한다). 애매한 시각이 둘이면 아무것도 반영하지 않고 오전·오후를 붙여 다시 말해 달라고 한다."""
-    ledger_now = ctx.basis.ledger.conditions if ctx.basis is not None else []
-    current = {c.key: c.value for c in ledger_now}
-    current_due = {c.key: c.due_at for c in ledger_now}  # 원장 시각의 날짜(1.5.1): 지난 도착 시각을 내일로 읽지 않는다
-    items, said, issues = resolve_items(intent.slots.get("conditions"), ctx.now, current,
-                                        current_due)  # 시각 값은 여기서만 정한다
-    hard = next((i for i in issues if not i.choices), None)
-    if hard is not None and hard.reason == ORDER:
-        return _time_order(hard.key)
-    if hard is not None and hard.reason != AFTER_ASKED:
-        return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
-    if hard is not None or len(issues) > 1:  # 애매한 시각이 둘(도착에 따라 달라지는 귀가 포함)
-        return Plan(CLARIFY_TIME_CHOICE, pending_question=KEEP, outcome="clarified")
-    asking = issues[0] if issues else None
-    if asking is not None and intent.confidence < MIN_CONFIDENCE_CHANGE:
-        return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
+    items, said, asking, refused = _resolve_times(intent, ctx)
+    if refused is not None:
+        return refused
     parsed = condition_patch(items)
     if parsed is None:
         return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
@@ -646,16 +799,15 @@ def _conditions(intent: Intent, ctx: TurnContext) -> Plan:
     if changed and intent.confidence < MIN_CONFIDENCE_CHANGE:
         # 조건이 실린 추천 요청은 읽기 기준(0.5)이 아니라 상태 변경 기준(0.7)을 넘어야 조건을 바꾼다.
         return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
-    projection = ctx.basis.project(sets, removes, now=ctx.now) if changed else None
+    projection = ctx.basis.project(sets, removes, now=ctx.now, due_now=ctx.trip_now) if changed else None
     set_keys = {c.key for c in sets}
-    if (projection is not None and set_keys & set(TIME_CONDITION_KEYS)
-            and ledger_order_violation(projection.ledger.conditions, ctx.now)):
-        # 귀가 시각이 도착 시각보다 이르거나 같다: 저장하지 않고 되묻는다(버튼은 core가 VALIDATION_ERROR).
-        return _time_order("return_by" if "return_by" in set_keys else "arrive_by")
+    late = _order_broken(ctx, projection, set_keys) if projection is not None else None
+    if late is not None:
+        return late
     told_pairs = [(k, v) for k, v in said if k in set_keys]  # 바뀐 시각만 되읽는다
     told = readback(told_pairs)
     others = bool(removes) or bool(set_keys - {k for k, _ in told_pairs})  # 되읽지 않는 변경도 있다
-    past = any(already_passed(v, ctx.now) for _, v in told_pairs)
+    past = any(already_passed(v, ctx.trip_now) for _, v in told_pairs)
     closed = changed and bool(ctx.open_proposals)  # 이 변경으로 열린 변경안이 stale이 된다
     if asking is not None:
         plan = _ask_time(asking, ctx, applied=True, closed=closed, apply=conditions_only_apply(projection))
@@ -678,6 +830,11 @@ def _conditions(intent: Intent, ctx: TurnContext) -> Plan:
     return Plan(NOT_READY, compute=compute, apply=apply,
                 respond=lambda chained: _read_back(_recommend_reply(chained, changed, closed, apply, answered),
                                                    told, others, past))
+
+
+def _again_with_meridiem(issue: TimeIssue) -> str:
+    """애매한 시각을 질문 없이 다시 말해 달라는 문장. 12시는 "낮인지 밤인지", 그 밖은 "오전인지 오후인지"."""
+    return CLARIFY_TIME_NOON if issue.reason == "noon_or_midnight" else CLARIFY_TIME_CHOICE
 
 
 def _time_order(key: str) -> Plan:
@@ -713,7 +870,7 @@ def _ask_time(issue: TimeIssue, ctx: TurnContext, applied: bool = False, closed:
         target_id=ctx.trip.id, condition_key=issue.key,
         choices=[QuestionChoice(value=c.value, label=c.label) for c in issue.choices])
     ask = ASK_TIME_CHOICE + (TIME_APPLIED if applied else "")
-    without = CLARIFY_TIME_NOON if issue.reason == "noon_or_midnight" else CLARIFY_TIME_CHOICE
+    without = _again_with_meridiem(issue)
     if applied:
         without = _closed(without + TIME_APPLIED, closed)
     return Plan(ask, values={"first": with_yo(first.label), "second": with_yo(second.label)},
@@ -731,6 +888,17 @@ def _engine_failed_template(error: str, changed: bool, closed: bool) -> str:
     return _closed(template_id, closed) if changed else template_id
 
 
+def _spoken_name(candidate: Candidate) -> str:
+    """문장에 넣을 장소 이름. 이름이 없으면 place_id."""
+    return candidate.place.name if candidate.place and candidate.place.name else candidate.place_id
+
+
+def _standing(candidate: Candidate) -> str:
+    """후보의 판정 요약: 위반이 하나라도 있으면 violated, 그다음 unknown, 아니면 met."""
+    states = {c.state for c in candidate.checks}
+    return next((s for s in ("violated", "unknown") if s in states), "met")
+
+
 def _recommend_reply(chained: Chained, changed: bool, closed: bool,
                      apply: Callable[[TurnOps, Any], Any], answered: bool = False) -> Plan:
     """계산 결과로 문장을 정한다. 숫자는 넣지 않는다(후보의 거리·시간은 M4 결과 필드가 생기면 그 값만)."""
@@ -742,10 +910,14 @@ def _recommend_reply(chained: Chained, changed: bool, closed: bool,
     ranked = sorted(chained.candidates or (), key=lambda c: c.rank)
     if not ranked:
         return Plan(_closed(REC_NONE, closed), apply=apply)
-    if len(ranked) == 1:
-        return Plan(_closed(REC_ONE, closed), values={"first": ranked[0].place_id}, apply=apply)
+    first = {"first": _spoken_name(ranked[0])}
+    doubt = REC_DOUBT.get(_standing(ranked[0]))
+    if doubt or len(ranked) == 1:
+        return Plan(_closed(doubt or REC_ONE, closed), values=first, apply=apply)
+    if _standing(ranked[1]) != "met":
+        return Plan(_closed(REC_TOP, closed), values=first, apply=apply)
     return Plan(REC_MANY_CLOSED if closed else REC_MANY,
-                values={"first": ranked[0].place_id, "second": ranked[1].place_id}, apply=apply)
+                values={**first, "second": _spoken_name(ranked[1])}, apply=apply)
 
 
 class _Stop(Exception):

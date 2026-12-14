@@ -22,8 +22,11 @@ dev = [
 ]
 
 [tool.setuptools]
-packages = ["app", "nlu", "stubs", "stubs.m5", "scripts"]
-py-modules = ["schemas"]
+packages = ["app", "nlu", "stubs", "stubs.m5", "scripts", "planner", "travel", "travel.engine", "travel.providers"]
+py-modules = ["schemas", "recommend"]
+
+[tool.setuptools.package-data]
+travel = ["fixtures/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

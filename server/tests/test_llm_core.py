@@ -713,7 +713,8 @@ def test_only_rule_layer_creates_rule_source():
         for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if re.search(r"source\s*=\s*[\"']rule[\"']", line) and not line.lstrip().startswith(("#", "\"", "규칙")):
                 hits.append("%s/%s" % (path.parent.name, path.name))
-    assert set(hits) <= {"nlu/understand.py", "app/pipeline.py"}  # 규칙 계층과 버튼(보기 고름) 경로만
+    # nlu/times.py: 개발 C의 시각 규칙 층(말한 시각 하나만 있는 문장을 규칙으로 읽는다, 병합 2026-12-14)
+    assert set(hits) <= {"nlu/understand.py", "app/pipeline.py", "nlu/times.py"}  # 규칙 계층과 버튼(보기 고름) 경로만
     assert "nlu/llm.py" not in hits and "nlu/llm_schema.py" not in hits
 
 
