@@ -120,12 +120,15 @@ def engine_pool() -> ThreadPoolExecutor:
 
 
 def shutdown_engine_pool() -> None:
-    """서버 종료 때 부른다. 줄 선 호출은 취소하고, 도는 스레드는 기다리지 않는다(결과는 이미 버려졌다)."""
-    global _engine_pool
+    """서버 종료 때 부른다. 줄 선 호출은 취소하고, 도는 스레드는 기다리지 않는다(결과는 이미 버려졌다).
+    LLM 전용 풀도 같이 닫는다."""
+    global _engine_pool, _llm_pool
     with _engine_lock:
-        pool, _engine_pool = _engine_pool, None
-    if pool is not None:
-        pool.shutdown(wait=False, cancel_futures=True)
+        pools = (_engine_pool, _llm_pool)
+        _engine_pool = _llm_pool = None
+    for pool in pools:
+        if pool is not None:
+            pool.shutdown(wait=False, cancel_futures=True)
 
 
 def engine_stats() -> Dict[str, int]:
@@ -135,23 +138,71 @@ def engine_stats() -> Dict[str, int]:
         return {**_engine_stats, "pool_size": ENGINE_POOL_SIZE}
 
 
-def _abandoned(name: str, future: Any, reason: str) -> None:
-    """제한 시간 초과·취소로 결과를 버린 호출을 센다. 아직 줄에 있으면 취소되어 스레드를 차지하지 않는다."""
+def _abandoned(name: str, future: Any, reason: str, stats: Optional[Dict[str, int]] = None,
+               pool_size: int = ENGINE_POOL_SIZE, what: str = "엔진") -> None:
+    """제한 시간 초과·취소로 결과를 버린 호출을 센다. 아직 줄에 있으면 취소되어 스레드를 차지하지 않는다.
+    stats는 센 값을 담을 표(엔진 _engine_stats, LLM _llm_stats)."""
+    stats = _engine_stats if stats is None else stats
     queued = future.cancel()
     with _engine_lock:
-        _engine_stats["abandoned_total"] += 1
+        stats["abandoned_total"] += 1
         if not queued:
-            _engine_stats["abandoned_running"] += 1
-        running, total = _engine_stats["abandoned_running"], _engine_stats["abandoned_total"]
+            stats["abandoned_running"] += 1
+        running, total = stats["abandoned_running"], stats["abandoned_total"]
     if not queued:
-        future.add_done_callback(_abandoned_finished)
-    log.warning("엔진 호출 %s를 %s로 버렸습니다(줄에서 취소=%s). 버리고 아직 도는 호출 %d/%d, 누적 %d",
-                name, reason, queued, running, ENGINE_POOL_SIZE, total)
+        future.add_done_callback(lambda _f: _abandoned_finished(stats))
+    log.warning("%s 호출 %s를 %s로 버렸습니다(줄에서 취소=%s). 버리고 아직 도는 호출 %d/%d, 누적 %d",
+                what, name, reason, queued, running, pool_size, total)
 
 
-def _abandoned_finished(_future: Any) -> None:
+def _abandoned_finished(stats: Dict[str, int]) -> None:
     with _engine_lock:
-        _engine_stats["abandoned_running"] -= 1
+        stats["abandoned_running"] -= 1
+
+
+# --- LLM 호출(M2 이해·문장) ------------------------------------------------------
+# LLM 전용 스레드 풀. 엔진 풀과 나눈다: 느린 LLM이 엔진 계산 자리를 차지하지 않고, 그 반대도 없다.
+# 동기 M2(동기 SDK 등)는 여기서 돌고, async M2는 그대로 await한다. 이벤트 루프는 어느 쪽에서도 멈추지 않는다.
+LLM_POOL_SIZE = 4
+LLM_THREAD_PREFIX = "llm"
+_llm_pool: Optional[ThreadPoolExecutor] = None
+_llm_stats = {"abandoned_total": 0, "abandoned_running": 0}
+
+
+def llm_pool() -> ThreadPoolExecutor:
+    global _llm_pool
+    with _engine_lock:
+        if _llm_pool is None:
+            _llm_pool = ThreadPoolExecutor(max_workers=LLM_POOL_SIZE, thread_name_prefix=LLM_THREAD_PREFIX)
+        return _llm_pool
+
+
+def llm_stats() -> Dict[str, int]:
+    """끊고 버린 M2(LLM) 호출 수. abandoned_running이 LLM_POOL_SIZE에 가까우면 풀이 곧 찬다."""
+    with _engine_lock:
+        return {**_llm_stats, "pool_size": LLM_POOL_SIZE}
+
+
+async def call_llm(fn: Callable[..., Maybe], *args: Any, timeout_s: Optional[float] = None) -> Any:
+    """M2 호출(understand·render). call_engine과 같은 규칙이지만 LLM 전용 풀을 쓴다.
+    async 함수는 그대로 기다리고, 동기 함수는 LLM 풀에서 돌린다. 시간 초과·취소면 결과를 버리고 센다(llm_stats).
+    인자는 복사하지 않는다(문맥 값은 잠금 안에서 만든 읽기 전용 복사본이다)."""
+    name = getattr(fn, "__name__", type(fn).__name__)
+    if inspect.iscoroutinefunction(fn):
+        return await asyncio.wait_for(fn(*args), timeout_s)
+    context = contextvars.copy_context()
+    future = llm_pool().submit(context.run, fn, *args)
+    try:
+        result = await asyncio.wait_for(asyncio.wrap_future(future), timeout_s)
+    except asyncio.TimeoutError:
+        _abandoned(name, future, "시간 초과", _llm_stats, LLM_POOL_SIZE, "M2")
+        raise
+    except asyncio.CancelledError:
+        _abandoned(name, future, "취소", _llm_stats, LLM_POOL_SIZE, "M2")
+        raise
+    if inspect.isawaitable(result):  # 동기 함수가 코루틴을 돌려준 경우
+        result = await asyncio.wait_for(result, timeout_s)
+    return result
 
 
 async def call_engine(fn: Callable[..., Maybe], *args: Any, timeout_s: Optional[float] = None) -> Any:

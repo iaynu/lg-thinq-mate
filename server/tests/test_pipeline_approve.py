@@ -277,9 +277,10 @@ def test_thresholds_are_constants():
 
 @pytest.mark.parametrize("confidence,approved", [(0.89, False), (0.9, True)])
 def test_approval_confidence_boundary(confidence, approved):
+    # 게이트의 경계(0.9)를 본다. LLM 경로(source="llm")는 서버가 0.8 이하로 묶으므로(LLM PR 2) 규칙 의도로 넣는다.
     core, trip, [p] = world()
     ask(core, p.id)
-    reply = say(core, FixedM2(intent(confidence=confidence, source="llm", slots={"proposal_id": p.id})),
+    reply = say(core, FixedM2(intent(confidence=confidence, source="rule", slots={"proposal_id": p.id})),
                 observed=seen(p)).reply
     if approved:
         assert reply.template_id == "ack.approved" and status(core, p) == "approved"

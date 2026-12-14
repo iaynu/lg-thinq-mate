@@ -105,8 +105,8 @@ def left_travel(proposal=True):
     return core, trip, p, result.question
 
 
-def answer_intent(value, confidence=1.0):
-    return s.Intent(type=I.ANSWER, slots={"value": value}, confidence=confidence, source="llm")
+def answer_intent(value, confidence=1.0, source="llm"):
+    return s.Intent(type=I.ANSWER, slots={"value": value}, confidence=confidence, source=source)
 
 
 # --- mode_switch 질문 걸기: 버튼(턴 없음)과 음성(턴)이 같은 판정·같은 길 --------------------------------
@@ -347,7 +347,8 @@ def test_answer_op_last_defense_still_refuses_spoken_barge_in_end():
 @pytest.mark.parametrize("confidence,ended", [(0.89, False), (0.9, True)])
 def test_end_answer_needs_confidence(confidence, ended):
     core, trip, p, question = left_travel()
-    record = say(core, "말", intent=answer_intent("end", confidence))
+    # 종료 경계(0.9)를 본다. LLM 경로는 서버가 0.8 이하로 묶으므로(LLM PR 2) 규칙 의도로 넣는다.
+    record = say(core, "말", intent=answer_intent("end", confidence, source="rule"))
     assert trip_status(core, trip) == ("ended" if ended else "active")
     if not ended:  # 여행 유지, 끼어들기와 똑같이 종료 재확인 질문을 건다
         assert record.reply.template_id == "ask.end_again"
@@ -360,7 +361,7 @@ def test_end_answer_needs_confidence(confidence, ended):
 @pytest.mark.parametrize("confidence,ended", [(0.89, False), (0.9, True)])
 def test_voice_end_trip_needs_confidence(confidence, ended):
     core, trip, p = world()
-    intent = s.Intent(type=I.END_TRIP, confidence=confidence, source="llm")
+    intent = s.Intent(type=I.END_TRIP, confidence=confidence, source="rule")  # 경계를 본다(LLM은 0.8 이하로 묶임)
     record = say(core, "말", intent=intent)
     assert trip_status(core, trip) == ("ended" if ended else "active")
     if not ended:
