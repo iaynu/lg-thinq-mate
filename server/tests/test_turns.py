@@ -93,7 +93,7 @@ def test_late_result_is_discarded_and_changes_nothing():
     applied = []
 
     with pytest.raises(ApiError) as late:
-        core.commit_turn("a", basis, REPLY, apply=lambda ops: applied.append(ops.patch_conditions(ops.basis.project([condition("x")], (), now=NOW))))
+        core.commit_turn("a", basis, REPLY, apply=lambda ops: applied.append(ops.patch_conditions(ops.basis.project([condition("x")], (), now=NOW))), seen=None)
     assert late.value.code == s.ErrorCode.TURN_CANCELLED
     assert applied == []
     assert core.get_ledger(trip["id"]).version == 1
@@ -110,11 +110,11 @@ def test_live_result_is_applied_once_and_speaking_comes_last():
     trip, _ = new_trip()
     client.post("/v1/turns", json=turn_body("a"))
     reply = s.TurnReply(template_id="t", text="바꿨어요")
-    core.commit_turn("a", core.snapshot(trip["id"]), reply, apply=set_key("x"))
+    core.commit_turn("a", core.snapshot(trip["id"]), reply, apply=set_key("x"), seen=None)
     assert core.turn("a").state == "speaking"
     assert core.get_ledger(trip["id"]).version == 2
     with pytest.raises(ApiError) as twice:
-        core.commit_turn("a", None, reply)
+        core.commit_turn("a", None, reply, seen=None)
     assert twice.value.code == s.ErrorCode.INVALID_STATE
     types = [e.type for e in events("s1")]
     assert types[-2:] == ["condition.updated", "turn.state"]  # 상태 이벤트 먼저, speaking 마지막
@@ -128,7 +128,7 @@ def test_turn_opens_proposal_under_its_own_request_id():
     client.post("/v1/turns", json=body)
     basis = core.snapshot(trip["id"])
     proposed = fixed_plan([], basis.ledger)
-    proposal = core.commit_turn("a", basis, REPLY, apply=lambda ops: ops.open_itinerary([candidate], proposed))
+    proposal = core.commit_turn("a", basis, REPLY, apply=lambda ops: ops.open_itinerary([candidate], proposed), seen=None)
     assert proposal.created_by_request_id == body["request_id"]
     [opened] = events("s1", "proposal.open")
     assert opened.request_id == body["request_id"]  # 화면이 자기 턴의 request_id로 묶을 수 있다
@@ -140,7 +140,7 @@ def test_end_trip_cancels_processing_turns_but_not_the_ending_turn():
     end_turn = turn_body("ender", supersedes=None)
     client.post("/v1/turns", json=end_turn)
     summary = core.commit_turn("ender", core.snapshot(trip["id"]), REPLY,
-                               apply=lambda ops: ops.end_trip(fixed_summary))
+                               apply=lambda ops: ops.end_trip(fixed_summary), seen=None)
     assert summary.trip.status == "ended" and summary.replayed is False
     assert core.turn("other").state == "cancelled"
     assert core.turn("ender").state == "speaking"
@@ -156,7 +156,7 @@ def test_race_a_barge_in_while_speaking_keeps_proposal():
     client.post("/v1/turns", json=turn_body("a"))
     basis = core.snapshot(trip["id"])
     proposal = core.commit_turn("a", basis, REPLY,
-                                apply=lambda ops: ops.open_itinerary([candidate], fixed_plan([], basis.ledger)))
+                                apply=lambda ops: ops.open_itinerary([candidate], fixed_plan([], basis.ledger)), seen=None)
     # 코스 설명을 읽는 중 "좋아 이 코스로 가자" → K-03 ③ 취소 → 다음 턴
     assert client.post("/v1/turns/a/cancel", json={"reason": "barge_in"}).json()["state"] == "cancelled"
     assert state.get_turn("a").applied is True
@@ -179,7 +179,7 @@ def test_race_b_skipped_turn_supersedes_is_applied():
     assert late_b.json()["code"] == "TURN_CANCELLED"
     assert core.turn("a").state == "cancelled"
     with pytest.raises(ApiError) as late:
-        core.commit_turn("a", basis, REPLY, apply=set_key("from_a"))
+        core.commit_turn("a", basis, REPLY, apply=set_key("from_a"), seen=None)
     assert late.value.code == s.ErrorCode.TURN_CANCELLED
     assert core.get_ledger(trip["id"]).version == 1
 
@@ -198,7 +198,7 @@ def test_race_c_failure_midway_leaves_nothing():
         return ops.open_itinerary([candidate], proposed)          # v1 계산 → STALE_VERSION
 
     with pytest.raises(ApiError) as failed:
-        core.commit_turn("a", basis, REPLY, apply=apply)
+        core.commit_turn("a", basis, REPLY, apply=apply, seen=None)
     assert failed.value.code == s.ErrorCode.STALE_VERSION
     assert core.get_ledger(trip["id"]).version == 1
     assert events("s1", "condition.updated") == [] and events("s1", "proposal.open") == []
@@ -222,7 +222,7 @@ def test_race_d_touch_change_during_turn_makes_turn_result_stale():
         "set": [{"key": "return_by", "value": "17:00", "scope": "trip", "source": "touch"}]})
     assert touch.status_code == 200  # 터치 요청은 턴을 취소하지 않는다
     with pytest.raises(ApiError) as stale:
-        core.commit_turn("a", basis, REPLY, apply=set_key("from_voice"))
+        core.commit_turn("a", basis, REPLY, apply=set_key("from_voice"), seen=None)
     assert stale.value.code == s.ErrorCode.STALE_VERSION and stale.value.current_version == 2
     assert [c.key for c in core.get_ledger(trip["id"]).conditions] == ["return_by"]
 
@@ -231,7 +231,7 @@ def test_state_changing_result_needs_basis():
     trip, _ = new_trip()
     client.post("/v1/turns", json=turn_body("a"))
     with pytest.raises(ApiError) as missing:
-        core.commit_turn("a", None, REPLY, apply=set_key("x"))
+        core.commit_turn("a", None, REPLY, apply=set_key("x"), seen=None)
     assert missing.value.code == s.ErrorCode.INVALID_STATE
 
 
@@ -281,7 +281,7 @@ def test_every_arrival_order(order):
                 local.create_turn(s.TurnCreate(**turn_body(name, SUPERSEDES[name], "r" + name, session="s")))
             else:
                 local.commit_turn(name, bases.get(name) or local.snapshot(trip.id), REPLY,
-                                  apply=set_key("from_" + name))
+                                  apply=set_key("from_" + name), seen=None)
         except ApiError as e:
             ok = (s.ErrorCode.TURN_CANCELLED, s.ErrorCode.NOT_FOUND, s.ErrorCode.STALE_VERSION)
             assert e.code in ok, e.code
