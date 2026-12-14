@@ -215,6 +215,19 @@ def test_free_text_in_write_group_must_use_shared_field(monkeypatch):
         LS.llm_schema()
 
 
+@pytest.mark.parametrize("model,field,other", [
+    ("RequestRestSlots", "duration", "place"),   # place → place와 duration → place
+    ("FindSimilarSlots", "keep_attrs", "text"),     # reason → text와 keep_attrs → text
+])
+def test_one_intent_cannot_use_a_shared_field_twice(monkeypatch, model, field, other):
+    names = dict(LS.LLM_NAMES)
+    names[(model, field)] = "place" if other == "place" else "text"
+    monkeypatch.setattr(LS, "LLM_NAMES", names)
+    with pytest.raises(LS.SchemaError, match="같은 LLM 칸") as error:
+        LS.llm_schema()
+    assert model in str(error.value) and field in str(error.value)
+
+
 def test_shared_field_kind_must_match(monkeypatch):
     names = dict(LS.LLM_NAMES)
     names[("FindSimilarSlots", "keep_attrs")] = "text"
@@ -230,7 +243,9 @@ def test_per_intent_schema_is_the_old_shape():
 
 def test_prompt_says_which_fields_each_intent_uses():
     for phrase in ("text에 기억할 내용", "text에 잊을 내용", "numbers", "names", "공용 칸",
-                   "그 의도와 상관없는 칸은 비워 둔다"):
+                   "그 의도와 상관없는 칸은 비워 둔다",
+                   "꼭 골라야 하는 값 칸(action, op, mode, what, margin)에는 unspecified를 쓰지 않는다. "
+                   "고를 수 없으면 type을 unknown으로"):
         assert phrase in SYSTEM_PROMPT, phrase
     for removed in ("content는 기억할 내용", "amount는", "rank는 말한 번호"):
         assert removed not in SYSTEM_PROMPT

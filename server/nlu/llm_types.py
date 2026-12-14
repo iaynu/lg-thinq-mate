@@ -11,7 +11,7 @@ import math
 import re
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Any, Dict, Literal, Optional, Union
+from typing import Any, Dict, Literal, Optional, Tuple, Union
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -98,3 +98,6 @@ class Understood:
 
     intent: Union[Intent, LlmIntent, Dict[str, Any]]
     llm: Optional[Dict[str, Any]] = None
+    # 합친 갈래에서 그 의도에 없는 칸에 값이 와서 버린 LLM 칸 이름(예: ("place", "area")). 평가 기록용이다:
+    # 파이프라인·지표·로그는 읽거나 싣지 않는다(지표는 llm["dropped_fields"]의 수만).
+    dropped: Tuple[str, ...] = ()

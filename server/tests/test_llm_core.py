@@ -1217,4 +1217,40 @@ def test_dropped_fields_are_counted_in_llm_metrics():
     kept = llm_metrics(out.llm)
     assert kept["dropped_fields"] == 2 and "양평" not in json.dumps(kept, ensure_ascii=False)
     install(FakeClient(response(llm_out(I.RECOMMEND, {"conditions": [cond("parking", "있어")]}))))
-    assert "dropped_fields" not in call().llm  # 버린 칸이 없으면 싣지 않는다
+    clean = call()
+    assert "dropped_fields" not in clean.llm and clean.dropped == ()  # 버린 칸이 없으면 싣지 않는다
+
+
+@pytest.mark.parametrize("intent,base,stray,names", [
+    (I.RECOMMEND, {"conditions": [cond("parking", "있어")]}, {"place": "양평", "area": "on_route"}, ("place", "area")),
+    (I.SET_MODE, {"mode": "care"}, {"which": "first"}, ("which",)),
+    (I.REMEMBER, {"text": "창가 자리"}, {"numbers": [3], "action": "show_map"}, ("numbers", "action")),
+])
+def test_understood_dropped_has_llm_field_names_per_intent(intent, base, stray, names):
+    install(FakeClient(response(llm_out(intent, {**base, **stray}))))
+    out = call()
+    assert out.intent.type == intent and "failure" not in out.llm
+    assert sorted(out.dropped) == sorted(names) and out.llm["dropped_fields"] == len(names)
+
+
+def test_dropped_names_never_reach_metrics_or_logs(caplog):
+    from app.metrics import MetricStore  # noqa: F401 - 지표 모양은 llm_metrics가 정한다
+    from nlu.llm_types import llm_metrics
+    data = llm_out(I.RECOMMEND, {"conditions": [cond("parking", "있어")], "place": "비밀장소XYZ", "area": "both"})
+    install(FakeClient(response(data)))
+    with caplog.at_level(logging.DEBUG):
+        out = call()
+    assert out.dropped == ("place", "area")
+    kept = json.dumps(llm_metrics(out.llm), ensure_ascii=False)
+    assert '"dropped_fields": 2' in kept
+    for word in ("place", "area", "비밀장소XYZ"):
+        assert word not in kept, word
+    logs = " / ".join(r.getMessage() for r in caplog.records)
+    assert "비밀장소XYZ" not in logs and "area" not in logs
+
+
+def test_failed_parse_has_no_dropped():
+    data = llm_out(I.SET_MARGIN, {"margin": "more", "numbers": [10, 20], "place": "집"})
+    install(FakeClient(response(data)))
+    out = call()
+    assert out.llm["failure"] == "llm_invalid_slots" and out.dropped == () and "dropped_fields" not in out.llm

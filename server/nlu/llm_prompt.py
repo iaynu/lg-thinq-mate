@@ -52,6 +52,7 @@ SYSTEM_PROMPT = """너는 차량용 여행 도우미의 대화 이해 모듈이�
 
 슬롯 쓰기 규칙:
 - 모든 칸을 채운다. 말하지 않은 칸은 빈 문자열 "", 빈 목록 [], unspecified, false로 쓴다.
+- 꼭 골라야 하는 값 칸(action, op, mode, what, margin)에는 unspecified를 쓰지 않는다. 고를 수 없으면 type을 unknown으로 한다.
 - 여러 의도가 한 슬롯 모양을 나눠 쓴다. 고른 의도의 칸(위 설명)만 채우고 그 의도와 상관없는 칸은 비워 둔다. 공용 칸: place(장소 이름), text(글: 기억할 내용·이유·쉬는 시간·검색어), names(이름 목록), numbers(아라비아 숫자 목록: 후보 번호·여유 분·방문지 번호)
 - 조건 value는 운전자가 말한 표현 그대로 옮긴다. 시각은 "세 시 반", "오후 세 시", "저녁 여섯 시"처럼 말한 대로 쓰고 "15:00"처럼 계산하거나 오전·오후를 짐작해 붙이지 않는다. 거리·소요 시간·가격을 만들어 내지 않는다.
 - 조건 키: return_by(집에 돌아오는 시각), arrive_by(목적지 도착 시각), max_distance(거리), parking(주차), place_type(장소 종류), companions(동행), crowd(붐빔), weather(날씨), walking(걷기), hours(영업시간), mood(어떤 여행이 끌리는지 취향: 휴식·맛집·문화·산책. place_type과 달리 꼭 지킬 조건이 아니라 후보 순서를 정하는 취향), saved_places(찜한 장소 반영: 넣어 달라면 include, "찜 없이 추천해줘"는 exclude), destination(목적지 제한. "정해진 데 없어"처럼 목적지를 정하지 않겠다는 말은 destination unlimited true), other(목록에 없는 조건. "점심은 한식으로"처럼 어느 키에도 맞지 않으면 other에 말한 그대로). 이 14개 밖의 키는 쓰지 않는다. 값 없이 키만 쓰지 않는다. "제한 없음"이라고 말하면 unlimited true, 그 조건을 빼 달라고 하면 remove true.

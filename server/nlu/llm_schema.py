@@ -281,7 +281,12 @@ def _group_fields(group: str) -> Dict[str, Dict[str, Any]]:
             fields[shared] = {}
     for intent in intents:
         model = SLOT_MODELS[intent]
+        used: Dict[str, str] = {}
         for name, kind, llm in _llm_fields(model):
+            if llm in used:  # 한 의도의 두 칸이 같은 LLM 칸으로 가면 되돌릴 때 어느 칸인지 알 수 없다
+                raise SchemaError("한 의도의 두 칸이 같은 LLM 칸 %s을 쓴다: %s.%s와 %s.%s (LLM_NAMES를 고친다)"
+                                  % (llm, model.__name__, used[llm], model.__name__, name))
+            used[llm] = name
             if llm in SHARED_KINDS:
                 if kind not in SHARED_FROM[llm]:
                     raise SchemaError("공용 칸 %s에 맞지 않는 칸: %s.%s" % (llm, model.__name__, name))

@@ -414,8 +414,11 @@ async def understand_llm(text: str, ctx: UnderstandContext) -> Union[Intent, Und
             else:
                 failure = "llm_invalid_json"
     _after_call(st, failure)
+    if failure is not None:
+        dropped = []  # 거절한 출력에서 세던 것은 버린다
     return Understood(intent=intent, llm=_usage(st, started, failure, cost_usd=cost,
-                                                dropped_fields=len(dropped) or None, **tokens))
+                                                dropped_fields=len(dropped) or None, **tokens),
+                      dropped=tuple(dropped))
 
 
 async def _create(st: LlmState, system: Any, messages: Any, schema: Any, timeout: float, connect: float) -> Any:
