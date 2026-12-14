@@ -15,7 +15,8 @@ from datetime import datetime
 from threading import RLock
 from typing import Any, Dict, Iterator, List, Optional
 
-from schemas import Candidate, ChangeProposal, ConditionLedger, Itinerary, Observed, Trip, Turn, TurnReply
+from schemas import (Candidate, ChangeProposal, ConditionLedger, Itinerary, Observed, PendingQuestion, Trip, Turn,
+                     TurnReply)
 
 
 @dataclass
@@ -42,30 +43,48 @@ class TurnRecord:
     barge_in: bool = False
     t_utterance_end: Optional[datetime] = None
     accepted_at: Optional[float] = None  # 접수한 순간의 단조 시계 값(clock.monotonic). 대기 구간 길이 측정용
-    reply: Optional[TurnReply] = None    # 반영한 응답. 직전 질문(pending_question)을 여기서 찾는다
-    applied_seq: Optional[int] = None    # 반영 순서. "가장 최근에 반영된 턴"을 고를 때 쓴다
-    # 반영 순간의 값. 직전 질문이 아직 유효한지 거를 때 쓴다(core.turn_context).
-    applied_at: Optional[float] = None         # 단조 시계(clock.monotonic). 질문 유효 시간 판정용
-    asked_trip_id: Optional[str] = None        # 그때의 진행 중 여행
-    asked_list_version: Optional[int] = None   # 그때의 후보 목록 버전
-    asked_condition_version: Optional[int] = None  # 그때의 조건 원장 버전
-    asked_mode_version: Optional[int] = None   # 그때의 세션 모드 버전. 모드가 바뀌면(돌아와도) 이전 질문은 버린다
-    # 이 턴의 질문을 처음 물은 순간(단조 시계). 같은 질문을 다시 물으면(되묻기·재확인) 앞 턴의 값을 이어받아
-    # 유효 시간이 다시 시작되지 않는다. 새 질문이면 applied_at과 같다. 질문이 없으면 None.
-    question_asked_at: Optional[float] = None
+    reply: Optional[TurnReply] = None    # 반영한 응답(밖으로 나간 그대로). 대기 질문은 세션 상태(SessionRecord.question)에 있다
+    applied_seq: Optional[int] = None    # 반영 순서
+    applied_at: Optional[float] = None   # 반영 순간의 단조 시계(clock.monotonic)
+    # 반영 때 응답의 질문을 어떻게 다뤘는가(core.commit_turn). "keep": 이 턴이 본 질문을 유지(처음 시각·버전 그대로),
+    # "keep_dropped": 유지하려 했지만 그사이 세션 질문이 만료·교체·삭제·무효가 되어 질문 없음으로 반영,
+    # "new": 새로 물음(지금 시각·버전), None: 질문 없음. 내부 값이라 밖(Turn·이벤트·지표)으로 나가지 않는다.
+    question_outcome: Optional[str] = None
 
     def copy(self) -> "TurnRecord":
         return replace(self)
 
 
+@dataclass(frozen=True)
+class SessionQuestion:
+    """세션에 걸린 대기 질문 하나(M6 내부). 세션마다 최대 한 개다.
+
+    물은 때의 값을 그대로 가진다. 같은 질문을 유지하는 턴은 이 값을 바꾸지 않고(spoken_by만 그 턴으로),
+    새로 묻는 턴만 지금 값으로 새로 만든다(core.commit_turn). 유효한지는 읽을 때마다 core._valid_question이
+    지금 상태와 비교해 정한다(만료·여행·목록·조건·모드 버전·변경안). 밖으로 나가는 값(SessionState·Turn·
+    이벤트·지표)에는 싣지 않는다. asked_at은 단조 시계 값이라 특히 밖으로 내보내지 않는다.
+    """
+
+    question: PendingQuestion
+    asked_by: str              # 처음 물은 턴(또는 요청) ID. 같은 질문 "인스턴스"를 가리키는 식별자
+    asked_at: float            # 처음 물은 순간(clock.monotonic). 유효 시간은 여기서부터 센다
+    spoken_by: Optional[str]   # 이 질문을 가장 최근에 실어 반영한 턴. 그 턴이 말하는 중 취소됐으면 끊긴 질문
+    trip_id: Optional[str]     # 물은 때의 진행 중 여행
+    list_version: Optional[int]       # 물은 때의 후보 목록 버전
+    condition_version: Optional[int]  # 물은 때의 조건 원장 버전
+    mode_version: int          # 물은 때의 세션 모드 버전. 모드가 바뀌면(돌아와도) 버린다
+
+
 @dataclass
 class SessionRecord:
-    """세션 상태(M6). 모드와 모드 버전. 진행 중 여행은 여행 기록에서 찾는다(active_trip_id를 따로 저장하지 않는다)."""
+    """세션 상태(M6). 모드와 모드 버전, 대기 질문 하나. 진행 중 여행은 여행 기록에서 찾는다(active_trip_id를
+    따로 저장하지 않는다). updated_at은 모드를 바꾼 시각이다(질문이 바뀌어도 그대로)."""
 
     session_id: str
     mode: str
     mode_version: int
     updated_at: datetime
+    question: Optional[SessionQuestion] = None
 
     def copy(self) -> "SessionRecord":
         return replace(self)

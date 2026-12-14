@@ -544,6 +544,9 @@ class _Run:
     spoken_error: Optional[str] = None  # 말로 바꾼 반영 오류 코드
     engine_error: Optional[str] = None  # 엔진 계산 실패 사유(ErrorCode 값 또는 timeout)
     t_first_response: Any = None
+    # 가장 최근 문맥(turn_context)에서 본 질문. 응답 문장은 늘 이 문맥으로 만들므로 반영 때 그대로 넘긴다
+    # (STALE 재시도는 문맥을 다시 읽으므로 새로 본 질문으로 바뀐다).
+    seen_question: Any = None
 
     def add(self, stage: str, start: float) -> None:
         self.stage_ms[stage] = (self.stage_ms[stage] or 0) + clock.elapsed_ms(start)
@@ -683,6 +686,7 @@ class Pipeline:
         run.add("context", t)
         if ctx is None:
             raise _Stop  # 시작 전에 취소됐다
+        run.seen_question = ctx.seen_question
         return ctx
 
     def _check_cancel(self, run: _Run) -> None:
@@ -736,7 +740,7 @@ class Pipeline:
         try:
             # 진행 중 여행이 없는 턴의 반영은 세션 연산(여행 시작·모드 변경)뿐이다(route가 그렇게만 만든다).
             self.core.commit_turn(run.turn_id, ctx.basis if ctx else None, reply, apply,
-                                  session_level=ctx is not None and ctx.basis is None)
+                                  session_level=ctx is not None and ctx.basis is None, seen=run.seen_question)
         except ApiError as error:
             run.add("commit", t)
             if error.code == ErrorCode.TURN_CANCELLED:
