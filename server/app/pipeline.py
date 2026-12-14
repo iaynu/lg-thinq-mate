@@ -194,6 +194,7 @@ SPOKEN_ERRORS = {
 }
 
 KEEP = "keep"  # Plan.pending_question: 직전 질문을 그대로 싣는다
+PREP_CHOICE_KEYS = ("mood", "companions")  # 보기로 답하는 준비 질문의 조건 키(app/prep.py)
 
 
 def min_confidence(intent_type: IntentType) -> float:
@@ -406,6 +407,8 @@ def _answer(intent: Intent, ctx: TurnContext) -> Plan:
                            else (ctx.observed.question_id or "").startswith((LEAVE_PREFIX, END_CONFIRM_PREFIX)))
         return Plan(_gone_template(was_mode_switch, ctx), pending_question=KEEP, outcome="refused",
                     spoken_error=ErrorCode.INVALID_STATE.value)
+    if question.kind == "condition_value" and question.condition_key in PREP_CHOICE_KEYS:  # 준비 질문 분위기·동행(app/prep.py)
+        return importlib.import_module("app.prep").answer(intent, ctx, question, value, _conditions)
     if value not in [c.value for c in question.choices]:
         return Plan(CLARIFY_UNSUPPORTED, pending_question=KEEP, outcome="clarified")
     seen = ctx.seen_question
@@ -838,8 +841,9 @@ def _conditions(intent: Intent, ctx: TurnContext) -> Plan:
     recompute = intent.type == IntentType.RECOMMEND or (bool(ctx.candidates) and ctx.itinerary_version == 0)
     if not recompute:
         template_id = COND_KEPT_ITINERARY if ctx.itinerary_version else COND_APPLIED
-        return _read_back(Plan(_closed(template_id, closed), apply=conditions_only_apply(projection)),
+        plan = _read_back(Plan(_closed(template_id, closed), apply=conditions_only_apply(projection)),
                           told, others, past)
+        return importlib.import_module("app.prep").after_time(plan, ctx, set_keys | set(removes))  # 도착 시각 뒤 준비 질문
     if projection is not None:
         compute, apply = chain_compute(projection, m4_recommend), chain_apply(projection)
     else:
@@ -1209,8 +1213,9 @@ class Pipeline:
         question = question_for(plan.pending_question, ctx)
         run.question_action = (NO_QUESTION if question is None
                                else KEEP_QUESTION if plan.pending_question == KEEP else ASK_QUESTION)
+        speech_id = await self.core.speech_for(text, remaining_s()) if self.core.speech_for else None  # 서버 TTS
         return TurnReply(template_id=template_id, values=plan.values, text=text, pending_question=question,
-                         ui_action=plan.ui_action)
+                         ui_action=plan.ui_action, speech_id=speech_id)
 
     async def _render_clarify(self, run: _Run, m2: Any, ctx: TurnContext) -> TurnReply:
         """폴백 되묻기 문장(직전 질문 유지). 이것마저 실패하면 예외가 올라가 failed로 끝난다."""

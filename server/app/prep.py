@@ -12,6 +12,7 @@
   날짜 없는 시각은 지금 이후 처음 오는 그 시각이다(app/times.py).
 """
 
+import dataclasses
 import importlib
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -38,7 +39,17 @@ DEST_ASK_ARRIVE = "dest.set.ask_arrive"     # "{name}, 목적지로 저장했어
 DEST_WHICH = "dest.which"                   # "{name} 중 어디로 갈까요?"(name에 이름 여럿을 쉼표로)
 NO_DEST_ASK_RETURN = "prep.no_destination"  # "알겠어요. 언제까지 집에 돌아오면 될까요?"
 NO_DEST_PLAIN = "prep.no_destination.plain"
-TEMPLATE_IDS = (START_PLAIN, DEST_ASK_ARRIVE, DEST_WHICH, NO_DEST_ASK_RETURN, NO_DEST_PLAIN)
+# 시각 답 뒤에 분위기 질문을 잇는 문장(원래 문장 + ".ask_mood"), 분위기·동행 답의 문장
+ASK_MOOD = ".ask_mood"
+CHAIN_BASES = ("cond.applied", "cond.applied.time", "cond.applied.time.past")
+MOOD_SET_ASK = "prep.mood.set.ask_companions"    # "좋아요. 누구와 함께 가세요?"
+MOOD_SKIP_ASK = "prep.mood.skip.ask_companions"  # "알겠어요. 누구와 함께 가세요?"
+PREP_SET = "prep.set"                            # "좋아요, 반영했어요."
+PREP_SKIP = "prep.skip"                          # "알겠어요, 건너뛸게요."
+NEXT_KEY = {"mood": "companions"}                # 분위기 → 동행
+EXTRA_VALUES = {"mood": ("view",)}               # 말로만 받는 보기 값
+TEMPLATE_IDS = (START_PLAIN, DEST_ASK_ARRIVE, DEST_WHICH, NO_DEST_ASK_RETURN, NO_DEST_PLAIN,
+                *(base + ASK_MOOD for base in CHAIN_BASES), MOOD_SET_ASK, MOOD_SKIP_ASK, PREP_SET, PREP_SKIP)
 WHICH_MAX = 3  # 되물을 때 읽어 주는 목적지 수
 
 
@@ -94,3 +105,35 @@ def no_destination(ctx: Any) -> Any:
     p = _pipeline()
     return p.Plan(NO_DEST_ASK_RETURN, pending_question=question(ctx.trip.id, "return_by"),
                   template_without_question=NO_DEST_PLAIN)
+
+
+def after_time(plan: Any, ctx: Any, answered_keys: Any) -> Any:
+    """도착(귀가) 시각 준비 질문에 시각으로 답한 응답이면 이어서 분위기를 묻는다(버튼 흐름의 순서: 목적지 → 도착 시각
+    → 분위기 → 동행). 묻지 않는 경우: 그 질문이 아니거나, 그 키를 이번에 바꾸지 않았거나, 문장이 시각 답이 아니다."""
+    asked = ctx.pending_question
+    if (asked is None or not asked.question_id.startswith("prep:") or asked.kind != "condition_value"
+            or asked.condition_key not in ("arrive_by", "return_by") or asked.condition_key not in answered_keys
+            or plan.pending_question is not None or plan.template_id not in CHAIN_BASES or ctx.trip is None):
+        return plan
+    return dataclasses.replace(plan, template_id=plan.template_id + ASK_MOOD, template_without_question=plan.template_id,
+                               pending_question=question(ctx.trip.id, "mood"))
+
+
+def answer(intent: Any, ctx: Any, asked: PendingQuestion, value: str, conditions: Any) -> Any:
+    """분위기·동행 질문의 답(말과 보기 버튼 같은 길). 값은 원장에 그대로 저장하고(PATCH 조건과 같은 키·값),
+    건너뛰기(skip)는 원장에 넣지 않는다. 이어서 다음 준비 질문(분위기 → 동행)을 건다."""
+    p = _pipeline()
+    key = asked.condition_key
+    if value not in {c.value for c in asked.choices} | set(EXTRA_VALUES.get(key, ())) or ctx.trip is None:
+        return p.Plan(p.CLARIFY_UNSUPPORTED, pending_question=p.KEEP, outcome="clarified")
+    following = question(ctx.trip.id, NEXT_KEY[key]) if key in NEXT_KEY else None
+    if value == "skip":
+        return p.Plan(MOOD_SKIP_ASK if following else PREP_SKIP, pending_question=following,
+                      template_without_question=PREP_SKIP)
+    plan = conditions(intent.model_copy(update={"type": p.IntentType.SET_CONDITION,
+                                                "slots": {"conditions": [{"key": key, "value": value}]}}), ctx)
+    if plan.compute is not None or plan.respond is not None or plan.template_id not in (
+            p.COND_APPLIED, p.COND_KEPT_ITINERARY, p.ALREADY_SET):
+        return plan  # 추천을 다시 계산하는 길이거나 받지 못한 답: 그대로 둔다
+    return dataclasses.replace(plan, template_id=MOOD_SET_ASK if following else PREP_SET, pending_question=following,
+                               template_without_question=PREP_SET)

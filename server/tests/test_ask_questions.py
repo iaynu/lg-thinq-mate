@@ -89,7 +89,7 @@ def test_unlimited_arrival_button_after_ask(http):
     screen = Demo(http)
     asked = ask(screen, "arrive_by").json()["reply"]["pending_question"]
     press(screen, "unlimited", asked["question_id"])
-    assert waiting(screen) is None
+    assert waiting(screen).condition_key == "mood"  # 도착 시각 뒤 분위기 질문이 이어진다
     [arrive] = [c for c in screen.ledger()["conditions"] if c["key"] == "arrive_by"]
     assert arrive["stated_unlimited"] is True
 
