@@ -1415,6 +1415,9 @@ class Core:
         # 반영한 여행 ID. 상황 주입은 여행 ID를 받지 않는데 Store에는 전체 여행 조회가 없다.
         self._trip_ids: Dict[str, None] = {}
         self.engine_timeout_s = REST_ENGINE_TIMEOUT_S  # REST 계산 한 번의 제한 시간
+        # 서버 STT 잇기(stt.service.SttService.link). (세션 ID, stt_id) → (잇기 결과, 받아쓴 글, 엔진 호출 ms).
+        # 잇기 결과는 linked·missing·expired·foreign·used. 없거나 None을 돌려주면(STT 꺼짐) 지표 없이 단말 글로 돈다.
+        self.stt_link: Optional[Callable[[str, str], Optional[Tuple[str, Optional[str], Optional[int]]]]] = None
 
     def _work(self) -> Work:
         return Work(self.store)
@@ -1692,7 +1695,7 @@ class Core:
 
             turn = Turn(id=body.id, session_id=body.session_id, request_id=body.request_id,
                         supersedes=body.supersedes, state="processing", input_mode=body.input_mode,
-                        text=body.text, created_at=clock.now())
+                        text=self._stt_text(w, body), created_at=clock.now())
             if body.supersedes:
                 _cancel(w, body.supersedes, "barge_in" if body.barge_in else "new_request", body.request_id)
             else:
@@ -1703,6 +1706,64 @@ class Core:
             _publish_turn(w, turn, body.request_id)
             self._commit(w)
             return turn, True
+
+    def _stt_text(self, w: Work, body: TurnCreate) -> str:
+        """서버 STT와 잇는다(1.5.2). 이으면 서버가 받아쓴 글로 턴을 돈다. 단말 글은 비교만 하고 다르면 지표만 남긴다.
+        stt_id가 없거나 이을 수 없으면 단말 글 그대로다. 지표에는 글을 싣지 않는다(잇기 결과·ID·시간만).
+        재전송(같은 request_id)은 위에서 예전 턴을 돌려주므로 여기에 오지 않는다."""
+        found = self.stt_link(body.session_id, body.stt_id) if body.stt_id is not None and self.stt_link else None
+        if found is None:
+            return body.text
+        link, server_text, api_ms = found
+        w.metric(MetricEvent(
+            session_id=body.session_id, request_id=body.request_id, type="stt_link", input_mode=body.input_mode,
+            simulated=False, result="ok" if link == "linked" else "fail", t_result=clock.now(),
+            payload={"turn_id": body.id, "stt_id": body.stt_id, "stt_link": link, "stt_api_ms": api_ms},
+        ))
+        if link != "linked" or server_text is None:
+            return body.text
+        if " ".join(server_text.split()) != " ".join(body.text.split()):
+            w.metric(MetricEvent(
+                session_id=body.session_id, request_id=body.request_id, type="stt_text_mismatch",
+                input_mode=body.input_mode, simulated=False, result="unknown", t_result=clock.now(),
+                payload={"turn_id": body.id, "stt_id": body.stt_id},
+            ))
+        return server_text
+
+    def session_known(self, session_id: str) -> bool:
+        """세션을 아는가(읽기만, 등록하지 않는다). 세션 기록·여행·턴 중 하나라도 있으면 안다."""
+        with self.store.transaction():
+            return (self.store.get_session(session_id) is not None or bool(self.store.trips_for_session(session_id))
+                    or bool(self.store.turns_for_session(session_id)))
+
+    def stt_hint_places(self, session_id: str) -> List[str]:
+        """서버 STT 힌트 후보 이름(읽기만). 요청이 온 순간의 세션 상태에서 센다(따로 기억하지 않는다).
+        순서: 걸린 질문의 변경안이 새로 넣는 장소 → 목적지 → 지금 후보 목록의 위 2곳. 거르기·3개 자르기는 stt.hints."""
+        with self.store.transaction():
+            w = self._work()  # 반영하지 않는다(처음 보는 세션도 등록되지 않는다)
+            record = w.session(session_id)
+            trip = _active_trip(w, session_id)
+            if trip is None:
+                return []
+            names: List[str] = []
+            by_place = {c.place_id: c.place.name for c in trip.candidates if c.place is not None}
+            pending = _valid_question(w, record.question, trip, False, record.mode_version)[0]
+            proposal = w.proposal(pending.proposal_id) if pending and pending.proposal_id else None
+            if proposal is not None:
+                current = trip.itineraries[max(trip.itineraries)] if trip.itineraries else None
+                known = {stop.place_id for stop in current.stops} if current else set()
+                for stop in proposal.proposed.stops:
+                    name = stop.place.name if stop.place is not None else by_place.get(stop.place_id)
+                    if stop.place_id not in known and name:
+                        names.append(name)
+            for condition in trip.ledger.conditions:
+                if condition.key == "destination" and isinstance(condition.value, dict):
+                    name = condition.value.get("name")
+                    if isinstance(name, str) and name:
+                        names.append(name)
+            ranked = sorted((c for c in trip.candidates if c.place is not None), key=lambda c: c.rank)
+            names.extend(c.place.name for c in ranked[:2])
+            return names
 
     def _note_missing_supersedes(self, w: Work, body: TurnCreate) -> None:
         """처리 중 턴이 있는데 supersedes 없이 새 턴이 왔다. 서버는 취소하지 않고(순서를 모른다) 지표만 남긴다."""

@@ -336,7 +336,7 @@ export interface TurnReply {
   ui_action?: UiActionSlots | null;
   /** 지금 할 수 있는 말 예시(1.5). 화면은 버튼으로 보이고, 누르면 그 글을 텍스트 턴으로 보낸다(음성과 같은 길). */
   suggestions?: string[] | null;
-  /** 서버가 만든 이 응답의 소리(1.5.2, 칸만). 있으면 화면은 speak(text, turn_id, {speech_id})로 넘기고 M1이 GET /v1/speech/{speech_id}로 받아 재생한다. 아직 서버가 채우지 않는다(늘 null). 없으면 지금처럼 단말 TTS로 text를 읽는다. */
+  /** 서버가 만든 이 응답의 소리(1.5.2, 칸만). 있으면 화면이 speech_url을 만들어 speak(text, turn_id, {speech_url})로 넘긴다(speech_url = GET /v1/speech/{speech_id}). M1이 그 주소로 받아 재생한다. 아직 서버가 채우지 않는다(늘 null). 없으면 지금처럼 단말 TTS로 text를 읽는다. */
   speech_id?: string | null;
 }
 
