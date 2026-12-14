@@ -27,7 +27,8 @@ def asked(core, kind="approve_proposal", proposal_id=None):
     question = s.PendingQuestion(question_id="ask." + kind, kind=kind, proposal_id=proposal_id)
     core.create_turn(s.TurnCreate(id=turn_id, session_id="s", request_id="req-" + turn_id, input_mode="voice",
                                   barge_in=False))
-    core.commit_turn(turn_id, None, s.TurnReply(template_id="ask", text="?", pending_question=question))
+    core.commit_turn(turn_id, None, s.TurnReply(template_id="ask", text="?", pending_question=question),
+                     seen=core.turn_context(turn_id).seen_question)
     return turn_id, question
 
 
@@ -78,9 +79,12 @@ def test_question_expires_after_ttl(monkeypatch):
 
 def test_approval_question_without_target_is_dropped():
     core, trip, [p] = world()
-    asked(core, proposal_id=None)
+    turn_id, _ = asked(core, proposal_id=None)
+    # 대상 없는 승인 질문은 반영 때부터 무효다: 응답에서 빼고 세션에 걸지 않는다(응답의 질문 = 서버가 기다리는 질문)
+    assert core.turn_record(turn_id).reply.pending_question is None
+    assert core.turn_record(turn_id).question_outcome == "ask_dropped"
     ctx = context(core)
-    assert ctx.pending_question is None and ctx.dropped_question == "no_target"
+    assert ctx.pending_question is None and ctx.seen_question is None
 
 
 def test_question_from_previous_trip_is_dropped():

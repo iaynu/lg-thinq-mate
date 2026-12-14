@@ -198,8 +198,9 @@ def turn(core, text="응", observed=None):
 
 def ask(core, proposal_id):
     question = s.PendingQuestion(question_id="ask.approve_proposal", kind="approve_proposal", proposal_id=proposal_id)
-    core.commit_turn(turn(core), None, s.TurnReply(template_id="ask.approve_proposal", text="확정할까요?",
-                                                   pending_question=question))
+    asker = turn(core)
+    core.commit_turn(asker, None, s.TurnReply(template_id="ask.approve_proposal", text="확정할까요?",
+                                              pending_question=question), seen=core.turn_context(asker).seen_question)
     return question
 
 
@@ -240,8 +241,9 @@ def say(core, text, observed=None, hook=None):
 
 
 def test_revived_approval_question_cannot_approve_in_daily_mode():
-    """승인 질문이 걸린 채 버튼으로 일상 모드가 되고, 처리 중이던 턴이 질문을 유지한 채 반영되면 질문이 일상
-    모드로 다시 찍힌다. 그래도 "응"은 승인이 되지 않는다(게이트가 세션 모드를 직접 본다)."""
+    """승인 질문이 걸린 채 버튼으로 일상 모드가 되고, 처리 중이던 턴이 질문을 유지한 채 반영된다.
+    서버 ②-A부터 늦게 반영된 "유지"는 질문을 되살리지 않는다(세션 질문 없음). 그래도 "응"이 승인이 되지
+    않는 것은 그대로다(게이트가 세션 모드를 직접 본다)."""
     core, trip, proposal = world()
     question = ask(core, proposal.id)
 
@@ -253,9 +255,11 @@ def test_revived_approval_question_cannot_approve_in_daily_mode():
             flipped.append(change(core, "s", "daily"))
 
     reply = say(core, "음 그러니까 그게", hook=button_switches_to_daily)
-    assert flipped and reply.pending_question == question  # 질문이 일상 모드로 다시 찍혔다(되살아남)
-    revived = max((r for r in core.store.turns_for_session("s") if r.applied_seq), key=lambda r: r.applied_seq)
-    assert revived.asked_mode_version == core.get_session("s").mode_version
+    # 들리는 문장은 유지 문장이지만 버려진 질문은 응답에서 뺀다(응답의 질문 = 서버가 기다리는 질문)
+    assert flipped and reply.pending_question is None and question is not None
+    kept = max((r for r in core.store.turns_for_session("s") if r.applied_seq), key=lambda r: r.applied_seq)
+    assert kept.question_outcome == "keep_dropped"  # 모드가 바뀌어 되살리지 않았다
+    assert core.store.get_session("s").question is None
 
     # 말로 "응": 여행 모드 밖이라 승인하지 않고 모드 안내로 답한다.
     answer = say(core, "응", observed=s.Observed(proposal_id=proposal.id))

@@ -985,7 +985,7 @@ class SessionState(Contract):
     mode: Mode  # 서버가 채운다. 처음 세션은 DEFAULT_MODE(daily)
     mode_version: int = Field(description="모드가 바뀔 때마다 1씩 오른다. 가진 것보다 낮은 mode.changed는 버린다.")
     active_trip_id: Optional[ID] = None  # 진행 중 여행. 모드가 travel이 아니어도 유지 중인 여행이 있을 수 있다
-    updated_at: datetime
+    updated_at: datetime = Field(description="모드가 마지막으로 바뀐 시각(질문이 바뀌어도 그대로).")
 
 
 class ModeChange(Contract):

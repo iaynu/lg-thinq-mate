@@ -558,13 +558,15 @@ def test_turn_context_carries_create_values_and_last_pending_question():
     assert ctx.basis.trip_id == trip.id and ctx.basis.condition_version == 1
 
     asked = s.PendingQuestion(question_id="q1", kind="other")  # 변경안에 묶인 질문은 test_pipeline_approve
-    core.commit_turn("a", None, s.TurnReply(template_id="ask", text="할까요?", pending_question=asked))
+    core.commit_turn("a", None, s.TurnReply(template_id="ask", text="할까요?", pending_question=asked),
+                     seen=ctx.seen_question)
     turn(core, "b")
-    core.commit_turn("b", None, s.TurnReply(template_id="ok", text="네"))
+    core.commit_turn("b", None, s.TurnReply(template_id="ok", text="네"), seen=core.turn_context("b").seen_question)
     turn(core, "c")
     # 가장 최근에 반영된 턴(b)의 질문: 없음
     assert core.turn_context("c").pending_question is None
-    core.commit_turn("c", None, s.TurnReply(template_id="ask", text="할까요?", pending_question=asked))
+    core.commit_turn("c", None, s.TurnReply(template_id="ask", text="할까요?", pending_question=asked),
+                     seen=core.turn_context("c").seen_question)
     turn(core, "d")
     understand = core.turn_context("d").understand_context()
     assert understand.pending_question == asked and understand.trip_id == trip.id
@@ -593,6 +595,6 @@ def test_commit_rejects_turn_from_other_session():
     basis = core.snapshot(trip.id)
     with pytest.raises(Exception) as error:
         core.commit_turn("a", basis, s.TurnReply(template_id="t", text="네"),
-                         lambda ops: ops.patch_conditions(ops.basis.project([condition("x")], (), now=NOW)))
+                         lambda ops: ops.patch_conditions(ops.basis.project([condition("x")], (), now=NOW)), seen=None)
     assert error.value.code == s.ErrorCode.INVALID_STATE
     assert core.get_ledger(trip.id).version == 1
