@@ -4,18 +4,19 @@ core를 부르지 않는다(규칙 13). 저장과 승인 확정은 하지 않는
 """
 
 from collections import Counter
-from datetime import datetime
-from typing import Any, AsyncIterator, Dict, List, Optional
+from datetime import datetime, timedelta
+from typing import Any, AsyncIterator, Dict, List, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, model_validator
 
 from app.errors import ApiError
+from app.times import NIGHT_END_HOUR
 from planner import clock
 from schemas import ConditionLedger, Destination, ErrorCode, Itinerary, VehicleState
 from stubs.types import Geometry, ProposalDraft
 from travel.bridge import HHMM, Call, at_trip_day, to_engine_itinerary, to_itinerary
-from travel.context import contexts
-from travel.engine.schemas import PlanStopInput, WeatherSlot
+from travel.context import KST, TripContext, contexts
+from travel.engine.schemas import PlaceInfo, PlanStopInput, WeatherSlot
 
 __all__ = ["clock", "plan", "route", "replan", "resolve_destination", "vehicle_stream", "discard_trip", "NoProposal"]
 
@@ -42,7 +43,9 @@ class _Rain(_Params):
 
     @model_validator(mode="after")
     def _in_order(self) -> "_Rain":
-        if self.start >= self.end:
+        # 자정을 넘기는 비(22:00~00:00, 23:00~01:00)는 end가 새벽이다. 그 밖에 end가 start보다 이르면 잘못이다
+        overnight = self.end < self.start and int(self.end[:2]) < NIGHT_END_HOUR
+        if self.start >= self.end and not overnight:
             raise ValueError("end는 start보다 늦어야 합니다")
         return self
 
@@ -131,23 +134,42 @@ def _inject(kind: str, raw: Any, itinerary: Itinerary, snapshot: ConditionLedger
         fields = ", ".join("{}: {}".format(".".join(map(str, x["loc"])) or "params", x["msg"]) for x in exc.errors())
         raise ApiError(ErrorCode.VALIDATION_ERROR, "상황 주입 params가 올바르지 않습니다({}): {}".format(kind, fields)) from exc
 
-    def at(value: str) -> datetime:
-        return at_trip_day(value, call.ctx)
-
     if kind == "delay":
         contexts.update(snapshot.trip_id, head_delay_s=params.minutes * 60)
     elif kind == "hours":
         call.find([params.place_id])
+        close = _closing_at(params.close, call.ctx.places[params.place_id], call.ctx)  # 주입 전의 영업시간으로
         contexts.edit(snapshot.trip_id, lambda ctx: {
-            "injected_close": {**ctx.injected_close, params.place_id: at(params.close)}})
+            "injected_close": {**ctx.injected_close, params.place_id: close}})
     elif kind == "rain":
         # params에 지역이 없어 지금 코스의 방문지마다 비가 온다고 본다
         areas = [p.location for p in stops if p.location]
-        slots = tuple(WeatherSlot(area=a, start=at(params.start), end=at(params.end), precip_prob=params.prob,
+        start, end = _rain_window(params.start, params.end, call.ctx, call.snapshot.now)
+        slots = tuple(WeatherSlot(area=a, start=start, end=end, precip_prob=params.prob,
                                   source="injected", fetched_at=call.snapshot.now) for a in areas)
         replaced = {(x.start, x.end) for x in slots}
         contexts.edit(snapshot.trip_id, lambda ctx: {
             "injected_weather": tuple(w for w in ctx.injected_weather if (w.start, w.end) not in replaced) + slots})
+
+
+def _closing_at(value: str, place: PlaceInfo, ctx: TripContext) -> datetime:
+    """주입한 마감 "HH:MM"의 날짜. 새벽 시각인데 그날 여는 시각보다 늦지 않으면 밤을 넘긴 마감(다음 날)이다.
+    낮의 지난 시각(09:00·11:00)은 그대로 오늘이다: 이미 닫은 곳이 열린 것으로 바뀌지 않는다."""
+    close = at_trip_day(value, ctx)
+    opens = [i.open for i in place.hours.value or [] if i.open.astimezone(KST).date() == ctx.trip_date]
+    if close.hour < NIGHT_END_HOUR and opens and close <= min(opens):
+        close += timedelta(days=1)
+    return close
+
+
+def _rain_window(start: str, end: str, ctx: TripContext, now: datetime) -> Tuple[datetime, datetime]:
+    """주입한 비 시간대의 날짜. end가 start보다 이르면 자정을 넘긴다. 새벽에 끝나는데 이미 다 지난 시간대는 오는 밤이다."""
+    first, last = at_trip_day(start, ctx), at_trip_day(end, ctx)
+    if last <= first:
+        last += timedelta(days=1)
+    if last.hour < NIGHT_END_HOUR and last <= now:
+        first, last = first + timedelta(days=1), last + timedelta(days=1)
+    return first, last
 
 
 def _situation(call: Call, kind: str, course: Any) -> Any:

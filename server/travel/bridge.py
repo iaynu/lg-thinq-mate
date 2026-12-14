@@ -13,6 +13,7 @@ from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
 import schemas as s
 from app.errors import ApiError
+from app.times import due_at
 from travel import engine as e
 from travel import taste
 from travel.context import KST, TripContext, contexts
@@ -71,7 +72,7 @@ class Call:
             trip_id=ledger.trip_id, conditions_version=ledger.version, now=now, basis_clock=basis,
             destination_place_id=destination_id,
             # destination은 판정 조건이 아니라 검색 중심이고, mood는 취향이다
-            conditions=[_condition(c, self.ctx) for c in ledger.conditions if c.key not in ("destination", "mood")],
+            conditions=[_condition(c, now) for c in ledger.conditions if c.key not in ("destination", "mood")],
         )
         # 영업시간은 말하지 않아도 늘 확인한다. 원장에는 넣지 않고 판정 입력에만 더한다(원장·버전은 그대로)
         if not any(c.key == "hours" for c in ledger.conditions):
@@ -129,16 +130,18 @@ class Call:
 
 
 def at_trip_day(value: str, ctx: TripContext) -> datetime:
-    """"HH:MM"에 여행 날짜와 Asia/Seoul을 붙인다. 이미 지난 시각이어도 다음 날로 넘기지 않는다."""
+    """"HH:MM"에 여행 날짜와 Asia/Seoul을 붙인다. 이미 지난 시각이어도 다음 날로 넘기지 않는다.
+    상황 주입 params에만 쓴다(자정을 넘는 값은 planner._inject가 다룬다). 원장의 시각 조건은 due_at을 읽는다."""
     return datetime.combine(ctx.trip_date, time.fromisoformat(value), KST)
 
 
-def _condition(c: s.TripCondition, ctx: TripContext) -> e.TripCondition:
-    """"HH:MM"은 여행 날짜의 시각으로 바꾼다. 이미 지난 시각이면 판정은 violated가 된다.
+def _condition(c: s.TripCondition, now: datetime) -> e.TripCondition:
+    """"HH:MM"은 원장의 due_at(서버가 값을 정할 때 날짜까지 정한 시각)으로 바꾼다. 그 시각이 지났으면 판정은 violated다.
+    due_at이 없는 옛 원장 값은 서버와 같은 규칙(app.times.due_at: now 이후 처음 오는 그 시각)으로 읽는다.
     모양이 다른 값("여섯 시")은 그대로 넘기고, 엔진이 unknown(invalid_condition_value)으로 판정한다."""
     value = c.value
     if c.key in s.TIME_CONDITION_KEYS and isinstance(value, str) and HHMM.fullmatch(value):
-        value = at_trip_day(value, ctx)
+        value = (c.due_at or due_at(value, now)).astimezone(KST)
     return e.TripCondition(key=c.key, value=value, scope=c.scope, source=c.source,
                            stated_unlimited=bool(c.stated_unlimited), margin_min=c.margin_min,
                            updated_at=c.updated_at, version=c.version)

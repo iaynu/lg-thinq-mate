@@ -150,7 +150,10 @@ def test_return_by_hhmm_is_judged_on_trip_date():
 
 
 def test_past_return_by_is_violated_not_moved_to_tomorrow():
-    check = check_of(recommend(ledger(return_by="09:00"))[0], "return_by")
+    """09:00 전에 정한 귀가 09:00(원장 due_at이 오늘)은 10:00에는 지났다. due_at이 없는 옛 값은 test_contract_151_c.py."""
+    trip = ledger(return_by="09:00")
+    trip.conditions[0].due_at = STARTED.replace(hour=9)
+    check = check_of(recommend(trip)[0], "return_by")
     assert (check.state, check.reason_code) == ("violated", "return_late")
 
 
