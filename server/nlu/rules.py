@@ -80,12 +80,10 @@ CONTROLS = _table({
     "다른 후보도 더 말해줘": (IntentType.MORE_DETAILS, {"what": "rest"}),
     "그 밖에 뭐 있는지 다 알려줘": (IntentType.MORE_DETAILS, {"what": "rest"}),
     "더 자세히 말해줘": (IntentType.MORE_DETAILS, {"what": "detail"}),
-    # end_trip
+    # end_trip (끝내는 말만. "이제 집에 갈게"·"오늘은 여기까지 하자"는 확신이 낮아 규칙에 두지 않는다: LLM 연결 뒤 종료 확인 질문)
     "여행 끝내줘": (IntentType.END_TRIP, {}),
     "여행 끝낼게": (IntentType.END_TRIP, {}),
-    "오늘은 여기까지 하자": (IntentType.END_TRIP, {}),
     "나들이 종료해": (IntentType.END_TRIP, {}),
-    "이제 집에 갈게": (IntentType.END_TRIP, {}),
 })
 
 # --- 번호 선택 ---------------------------------------------------------------------

@@ -261,6 +261,12 @@ def test_travel_mode_off_is_not_end_trip_and_end_trip_phrases_are_unchanged():
     assert run("여행 모드로").type == s.IntentType.START_TRAVEL
 
 
+@pytest.mark.parametrize("text", ["이제 집에 갈게", "이제 집에 갈게요", "오늘은 여기까지 하자", "오늘은 여기까지 하자요"])
+def test_ambiguous_leaving_phrases_are_not_end_trip_rules(text):
+    """종료 확신이 낮은 말은 규칙으로 여행을 끝내지 않는다(되묻기로 간다)."""
+    assert run(text).type != s.IntentType.END_TRIP
+
+
 def test_mode_rules_need_the_whole_sentence():
     """전체 일치 규칙을 지킨다: 남는 말이 있으면 규칙이 아니다."""
     for text in ("케어 모드로 바꾸고 추천해줘", "일상 모드 말고 여행 모드 꺼줘 제발"):

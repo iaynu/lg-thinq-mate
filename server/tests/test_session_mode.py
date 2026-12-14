@@ -373,3 +373,20 @@ def test_http_session_and_mode_routes():
         "set": [{"key": "place_type", "value": "전시", "scope": "trip", "source": "touch"}]})
     assert refused.status_code == 409 and refused.json()["code"] == "INVALID_STATE"
     client.post("/v1/trips/%s/end" % trip_id, json={"request_id": "http-end"})
+
+
+@pytest.mark.parametrize("text", ["이제 집에 갈게", "오늘은 여기까지 하자", "이제 집에 갈게요", "오늘은 여기까지 하자요"])
+def test_leaving_phrases_clarify_and_leave_trip_and_proposal_untouched(text):
+    core, trip, proposal = world()
+    reply = say(core, text)
+    assert reply.template_id in ("clarify.unknown", "clarify.no_question")
+    assert core.store.get_trip(trip.id).trip.status != "ended"
+    assert core.get_session("s").mode == "travel"
+    assert core.store.get_proposal(proposal.id).status == "open"
+
+
+def test_voice_end_trip_in_daily_without_trip_asks_to_start_travel_first():
+    core = new_core()
+    reply = say(core, "여행 끝내줘")
+    assert reply.template_id == "need_trip" and reply.text == "먼저 여행 모드를 시작해 주세요."
+    assert core.get_session("s").mode == "daily" and mode_events(core) == []

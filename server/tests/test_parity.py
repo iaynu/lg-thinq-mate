@@ -87,6 +87,19 @@ def button_end_trip(core: Core) -> None:
     core.end_trip(active_trip(core).trip.id, s.TripEnd(request_id=rid("btn")), fixed_summary)
 
 
+def button_patch_conditions(core: Core) -> None:
+    record = active_trip(core)
+    core.patch_conditions(record.trip.id, s.ConditionPatch(
+        request_id=rid("btn"), base_version=record.ledger.version,
+        set=[s.TripConditionInput(key="parking", value=True, scope="trip", source="utterance")]))
+
+
+def button_recommend(core: Core) -> None:
+    record = active_trip(core)
+    asyncio.run(core.recommend(record.trip.id, s.RecommendRequest(
+        request_id=rid("btn"), base_version=record.ledger.version), fixed_recommend))
+
+
 def button_approve(core: Core) -> None:
     proposal = open_proposal(core)
     core.decide(proposal.id, rid("btn"), 0, "approve", "touch", rid("fp"))
@@ -102,6 +115,28 @@ def speak(text: str, observed: Optional[Callable[[Core], s.Observed]] = None) ->
             id=turn_id, session_id=SESSION, request_id="req-" + turn_id, input_mode="voice", text=text,
             barge_in=False, observed=observed(core) if observed else s.Observed()))
         asyncio.run(Pipeline(core, m2=lambda: nlu).run(turn_id))
+    return run
+
+
+class FixedM2:
+    """정해진 의도만 돌려주는 M2(규칙에 없는 의도를 음성 쪽에서 내 볼 때 쓴다)."""
+
+    def __init__(self, intent: s.Intent):
+        self.intent = intent
+
+    async def understand(self, text, ctx):
+        return self.intent
+
+    async def render(self, template_id, values):
+        return nlu.render(template_id, values)
+
+
+def speak_intent(intent: s.Intent) -> Callable[[Core], None]:
+    def run(core: Core) -> None:
+        turn_id = rid("turn")
+        core.create_turn(s.TurnCreate(id=turn_id, session_id=SESSION, request_id="req-" + turn_id,
+                                      input_mode="voice", text="말", barge_in=False, observed=s.Observed()))
+        asyncio.run(Pipeline(core, m2=lambda: FixedM2(intent)).run(turn_id))
     return run
 
 
@@ -145,6 +180,7 @@ ROWS = [
     Row("모드 전환 travel→daily", world_trip, button_mode("daily"), speak("일상 모드로 바꿔줘")),
     Row("모드 전환 travel→care", world_trip, button_mode("care"), speak("케어 모드로 바꿔줘")),
     Row("모드 전환 travel→daily('여행 모드 꺼줘')", world_trip, button_mode("daily"), speak("여행 모드 꺼줘")),
+    Row("모드 전환 care→daily", lambda: world_trip_in("care"), button_mode("daily"), speak("일상 모드로 바꿔줘")),
     Row("모드 전환 daily→care", world_nothing, button_mode("care"), speak("케어 모드")),
     Row("모드 전환 daily→travel", world_nothing, button_mode("travel"), speak("여행 모드")),
     Row("모드 전환 care→travel(여행 이어서)", lambda: world_trip_in("care"), button_mode("travel"),
@@ -154,6 +190,11 @@ ROWS = [
     Row("여행 종료", world_trip, button_end_trip, speak("여행 끝내줘")),
     Row("여행 모드 밖의 승인 거절", lambda: world_trip_in("daily"), button_approve,
         speak("응", seeing_open_proposal), refused=True),
+    Row("여행 모드 밖의 조건 변경 거절", lambda: world_trip_in("daily"), button_patch_conditions,
+        speak_intent(s.Intent(type=s.IntentType.SET_CONDITION, confidence=1.0, source="llm",
+                              slots={"conditions": [{"key": "parking", "value": "주차"}]})), refused=True),
+    Row("여행 모드 밖의 추천 거절", lambda: world_trip_in("care"), button_recommend,
+        speak_intent(s.Intent(type=s.IntentType.RECOMMEND, confidence=1.0, source="llm")), refused=True),
 ]
 
 
@@ -180,5 +221,5 @@ def test_button_and_voice_end_in_the_same_state(row):
 def test_rows_cover_every_session_mode_change():
     """모드 전환 줄이 (travel, care, daily)의 서로 다른 짝을 빠짐없이 다룬다(같은 모드 포함)."""
     names = " ".join(row.name for row in ROWS)
-    for pair in ("travel→daily", "travel→care", "daily→care", "daily→travel", "care→travel", "같은 모드"):
+    for pair in ("travel→daily", "travel→care", "care→daily", "daily→care", "daily→travel", "care→travel", "같은 모드"):
         assert pair in names
