@@ -145,17 +145,7 @@ def test_bad_new_slot_shapes_fail(type_, slots):
         s.validate_slots(s.Intent(type=type_, slots=slots, confidence=0.8))
 
 
-@pytest.mark.parametrize("intent", [
-    s.Intent(type=I.UI_ACTION, slots={"action": "show_map"}, confidence=0.8, source="llm"),
-    # edit_plan은 서버 ⑦에서, depart는 서버 ⑧에서 구현했다(tests/test_server_revise.py, tests/test_drive.py).
-])
-def test_new_intents_do_not_break_the_current_pipeline(intent):
-    """서버 연결 전: 새 의도가 와도 턴이 실패하지 않고 "아직 준비 중"으로 답한다(상태는 그대로)."""
-    core, trip = fresh_core()
-    before = (core.get_ledger(trip.id).version, core.store.get_trip(trip.id).trip.itinerary_version)
-    record = say(core, intent)
-    assert record.turn.state == "speaking" and record.reply.template_id == NOT_READY
-    assert (core.get_ledger(trip.id).version, core.store.get_trip(trip.id).trip.itinerary_version) == before
+# ui_action은 서버 ⑥(tests/test_screen_actions.py), edit_plan은 ⑦, depart는 ⑧에서 구현했다. "아직 준비 중" 답을 받는 새 의도는 없다.
 
 
 # --- 3. 화면 동작 카탈로그 ---------------------------------------------------------------------

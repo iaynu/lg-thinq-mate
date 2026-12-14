@@ -36,13 +36,14 @@ from app import clock
 from app.approval import DECISION_INTENTS, resolve_decision_target, seen_situation_no
 from app.core import (  # noqa: F401 (effective_change: 테스트가 여기서 가져온다)
     Core, Projection, TurnContext, TurnOps, _call, call_engine, call_llm, effective_change, env_seconds,
-    new_proposal_id, pick_destination,
+    new_proposal_id, new_trip_id, pick_destination,
 )
 from app.core import (
     ACK_TRIP_KEPT, ASK_MODE_SWITCH, ASK_QUESTION, KEEP_QUESTION, NO_QUESTION, RESUME_TRAVEL, QuestionGone,
     END_CONFIRM_PREFIX, LEAVE_PREFIX, leave_travel_step, mode_switch_question, resume_template,
 )
 from app.drive import DRIVE_TEMPLATE_IDS, plan as drive_plan
+from app.screen import SCREEN_TEMPLATE_IDS, plan as screen_plan
 from app.errors import ApiError
 from app.times import (AFTER_ASKED, ORDER, TimeIssue, already_passed, ledger_order_violation, meridiem_of, readback,
                        resolve_items, with_yo)
@@ -168,7 +169,8 @@ TEMPLATE_IDS = (CLARIFY_UNKNOWN, NEED_TRIP, NOT_READY, SORRY_RETRY, CLARIFY_REPE
                 TRAVEL_ONLY, ACK_START_TRAVEL, ACK_END_TRIP, *ACK_MODE.values(),
                 *DESTINATION_TEMPLATE_IDS, *ACK.values(), *CONDITION_TEMPLATE_IDS, ASK_MODE_SWITCH, ACK_TRIP_KEPT,
                 *RESUME_IDS, *LEAVE_ASK.values(), *LEAVE_KEPT.values(), ASK_END_AGAIN, CLARIFY_UNSUPPORTED,
-                QUESTION_GONE, *TIME_TEMPLATE_IDS, *DRIVE_TEMPLATE_IDS)  # 파이프라인이 쓰는 모든 템플릿 ID
+                QUESTION_GONE, *TIME_TEMPLATE_IDS, *DRIVE_TEMPLATE_IDS, *SCREEN_TEMPLATE_IDS,
+                *importlib.import_module("app.prep").TEMPLATE_IDS)  # 파이프라인이 쓰는 모든 템플릿 ID
 
 # 규칙이 아닌 출처(LLM·폴백)의 의도가 고를 수 있는 되묻기 문장. 이 밖의 ID(ack.end_trip 등)는 clarify.unknown으로 바꾼다
 # (되묻기 자리에 "여행을 마칠게요" 같은 문장이 나가지 않게).
@@ -226,6 +228,7 @@ class Plan:
     apply: Optional[Callable[[TurnOps, Any], Any]] = None    # ⑥ commit_turn 안에서 (ops, 계산 결과)로 실행
     # ④ 뒤에 계산 결과로 최종 Plan(문장·질문·apply)을 정한다. 문장이 계산 결과에 달린 경로(추천)만 쓴다.
     respond: Optional[Callable[[Any], "Plan"]] = None
+    ui_action: Optional[Any] = None  # ⑥ 화면이 실행할 화면 동작(UiActionSlots). 응답 TurnReply.ui_action으로 간다
 
     def __post_init__(self) -> None:
         asks = self.pending_question
@@ -281,6 +284,8 @@ def route(intent: Intent, ctx: TurnContext) -> Plan:
         return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
     if intent.type == IntentType.ANSWER:
         return _answer(intent, ctx)
+    if intent.type == IntentType.UI_ACTION:  # ⑥ 화면 동작: 서버 상태는 그대로, 화면에만 넘긴다(모드·여행과 무관)
+        return screen_plan(intent, ctx, KEEP, CLARIFY_UNKNOWN, min_confidence(intent.type))
     if ctx.mode != "travel" and not _allowed_outside_travel(intent):
         # 여행 모드 밖: 조건 변경·추천·코스·변경안 결정(승인·거절·보류)·되돌리기는 하지 않는다(core 연산도 같은 규칙).
         return Plan(TRAVEL_ONLY, pending_question=None, outcome="refused", spoken_error=ErrorCode.INVALID_STATE.value)
@@ -339,7 +344,9 @@ def _set_mode(ctx: TurnContext, mode: str) -> Plan:
     if mode == "travel":
         if ctx.trip is not None:
             return Plan(resume_template(len(ctx.open_proposals)), pending_question=None, apply=apply)
-        return Plan(ACK_START_TRAVEL, pending_question=None, apply=apply)
+        trip_id = new_trip_id()  # 목적지 질문(prep:<여행ID>:destination)이 가리킬 여행 ID를 반영 전에 정한다
+        return importlib.import_module("app.prep").start_travel(
+            trip_id, lambda ops, _computed: ops.set_mode(mode, trip_id=trip_id))
     step = leave_travel_step(ctx.mode, mode, ctx.trip is not None, ctx.trip_kept)
     if step == "ask":
         return Plan(LEAVE_ASK[mode], pending_question=mode_switch_question(ctx.trip.id),
@@ -413,7 +420,9 @@ def _answer(intent: Intent, ctx: TurnContext) -> Plan:
         item = {"key": question.condition_key, "value": value, "meridiem": meridiem_of(value)}
         return _conditions(intent.model_copy(update={"type": IntentType.SET_CONDITION,
                                                      "slots": {"conditions": [item]}}), ctx)
-    return Plan(NOT_READY, pending_question=KEEP)  # 다른 종류의 답(목적지 보기 등)은 서버 ③
+    if question.kind == "destination":  # 준비 질문 "어디로 가세요?"의 "정해진 곳 없어요"(app/prep.py)
+        return importlib.import_module("app.prep").no_destination(ctx)
+    return Plan(NOT_READY, pending_question=KEEP)  # 다른 종류의 답은 서버 ③
 
 
 def summarize_trip(trip: Trip) -> TripSummary:
@@ -662,8 +671,9 @@ def _destination_reply(chained: Chained, ctx: TurnContext, place: str, area: str
     if chained.error is not None:
         return Plan(DEST_FAILED, pending_question=KEEP, outcome="engine_failed")
     found = pick_destination(chained.destinations or (), place)
-    if found is None:
-        return Plan(DEST_NOT_FOUND, pending_question=KEEP, outcome="clarified")
+    if found is None:  # 여럿이면 어느 곳인지 되묻는다(app/prep.py)
+        return (importlib.import_module("app.prep").which_destination(chained.destinations or ())
+                or Plan(DEST_NOT_FOUND, pending_question=KEEP, outcome="clarified"))
     destination = found.model_copy(update={"area": area})
     stored = TripConditionInput(key="destination", value=destination.model_dump(mode="json", exclude_none=True),
                                 scope="trip", source="utterance")
@@ -671,9 +681,10 @@ def _destination_reply(chained: Chained, ctx: TurnContext, place: str, area: str
     if not changed and not removed:
         return Plan(ALREADY_SET)
     told = [(k, v) for k, v in said if k in {c.key for c in changed}]  # 바뀐 시각만 되읽는다
-    return _read_back(Plan(_closed(DEST_SET, bool(ctx.open_proposals)), values={"name": destination.name},
+    plan = _read_back(Plan(_closed(DEST_SET, bool(ctx.open_proposals)), values={"name": destination.name},
                            apply=lambda ops, _computed: ops.set_destination(destination, sets, removes)),
                       readback(told), past=any(already_passed(v, ctx.trip_now) for _, v in told))
+    return importlib.import_module("app.prep").after_destination(plan, ctx, sets)  # 이어서 도착 시각 묻기
 
 
 # --- 번호 선택 → 코스 초안 ------------------------------------------------------
@@ -1197,7 +1208,8 @@ class Pipeline:
         question = question_for(plan.pending_question, ctx)
         run.question_action = (NO_QUESTION if question is None
                                else KEEP_QUESTION if plan.pending_question == KEEP else ASK_QUESTION)
-        return TurnReply(template_id=template_id, values=plan.values, text=text, pending_question=question)
+        return TurnReply(template_id=template_id, values=plan.values, text=text, pending_question=question,
+                         ui_action=plan.ui_action)
 
     async def _render_clarify(self, run: _Run, m2: Any, ctx: TurnContext) -> TurnReply:
         """폴백 되묻기 문장(직전 질문 유지). 이것마저 실패하면 예외가 올라가 failed로 끝난다."""

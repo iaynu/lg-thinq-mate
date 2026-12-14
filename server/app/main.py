@@ -20,7 +20,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.exceptions import HTTPException
 
 import stubs
-from app import clock, ws
+from app import clock, prep, ws
+from app.prep import PREP_QUESTIONS  # noqa: F401 (테스트가 여기서 가져온다)
 from app.core import Core, engine_stats, fingerprint, llm_stats, shutdown_engine_pool
 from nlu.llm import status as nlu_llm_status
 from app.pipeline import Pipeline
@@ -38,7 +39,6 @@ from schemas import (
     AskResult,
     DepartRequest,
     ProposalRevise,
-    QuestionChoice,
     Candidate,
     ConditionLedger,
     ConditionPatch,
@@ -66,7 +66,6 @@ from schemas import (
     MetricsSummary,
     ModeChange,
     ModeChangeResult,
-    PendingQuestion,
     PlaceConfirm,
     PlaceList,
     ProposalDecision,
@@ -332,31 +331,14 @@ async def set_destination(trip_id: str, body: DestinationSet):
 # 모양만 먼저 선언한다. 서버 동작(준비 질문 목록 서버 ③, 초안 고치기 서버 ⑦, 주행 서버 ⑧)은 후속 PR이다.
 # 상태를 바꾸지 않고, 여행·변경안 ID도 확인하지 않는다.
 
-# 준비 질문 키 → (질문 종류, 조건 키, 묻는 말, 보기). 보기 값 unlimited·skip·none은 약속한 값(PendingQuestion.choices).
-# 동행·무드 보기 값은 계약 1.5.1에서 확정했다(schemas.PrepQuestionKey 설명, 개발 C 엔진과 같은 값):
-# companions = solo·friends·family, mood = relaxed·food·culture·view. skip은 원장에 넣지 않는다.
-# 화면 버튼은 UI 기준본대로 분위기 3개(relaxed·food·culture)다. view(경치)는 말로만 받는다(계약 값 목록에는 있다).
-# TBD: 귀가 보기 시각은 서버 ③에서 확정한다. 말로 온 답의 변환표도 서버 ③(contract-1.5.1-notes.md 남은 일).
-PREP_QUESTIONS = {
-    "destination": ("destination", None, "어디로 가세요?", [("none", "정해진 곳 없어요")]),
-    "arrive_by": ("condition_value", "arrive_by", "몇 시까지 도착하면 될까요?", [("unlimited", "상관없어요")]),
-    "return_by": ("condition_value", "return_by", "언제까지 집에 돌아오면 될까요?",
-                  [("18:00", "오후 6시"), ("21:00", "밤 9시"), ("00:00", "자정"), ("unlimited", "내일 아무 때나")]),
-    "companions": ("condition_value", "companions", "누구와 함께 가세요?",
-                   [("solo", "혼자"), ("friends", "친구·연인과"), ("family", "가족과"), ("skip", "건너뛰기")]),
-    "mood": ("condition_value", "mood", "어떤 여행이 끌리세요?",
-             [("relaxed", "휴식"), ("food", "맛집"), ("culture", "문화·전시"), ("skip", "건너뛰기")]),
-}
+# 준비 질문 표(PREP_QUESTIONS)와 질문 모양은 app/prep.py에 있다(음성 시작·목적지 답이 같은 질문을 쓴다).
 
 
 @app.post("/v1/trips/{trip_id}/ask", response_model=AskResult)
 async def ask_prep_question(trip_id: str, body: AskRequest):
     key = body.key or "destination"  # key가 없으면 처음부터 다시(첫 질문부터, 아는 답도 다시 묻는다)
-    kind, condition_key, text, choices = PREP_QUESTIONS[key]
-    question = PendingQuestion(
-        question_id="prep:%s:%s" % (trip_id, key), kind=kind, condition_key=condition_key,
-        choices=[QuestionChoice(value=value, label=label) for value, label in choices])
-    reply = TurnReply(template_id="ask.prep." + key, text=text, pending_question=question)
+    question = prep.question(trip_id, key)
+    reply = TurnReply(template_id="ask.prep." + key, text=prep.text(key), pending_question=question)
     return AskResult(reply=reply)
 
 

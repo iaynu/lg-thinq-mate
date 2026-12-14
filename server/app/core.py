@@ -473,11 +473,11 @@ def _set_mode(w: Work, session_id: str, mode: str, origin: Optional[str],
     return True
 
 
-def _op_create_trip(w: Work, session_id: str, origin: str) -> Trip:
+def _op_create_trip(w: Work, session_id: str, origin: str, trip_id: Optional[str] = None) -> Trip:
     # 세션당 진행 중 여행 1개. 턴은 세션으로 여행을 찾는다(turn_context).
     if _active_trip(w, session_id) is not None:
         raise ApiError(ErrorCode.INVALID_STATE, "이 세션에 이미 진행 중인 여행이 있습니다", origin)
-    trip_id = "trip-" + uuid.uuid4().hex
+    trip_id = trip_id or new_trip_id()  # 음성 시작은 질문이 가리킬 ID를 미리 정해 넘긴다(app/prep.py)
     trip = Trip(id=trip_id, session_id=session_id, status="active", condition_version=1,
                 itinerary_id="itinerary-" + trip_id[5:], itinerary_version=0, started_at=clock.now())
     w.put_trip(TripRecord(trip=trip, ledger=ConditionLedger(trip_id=trip_id, version=1, conditions=[])))
@@ -491,7 +491,8 @@ def _op_start_trip(w: Work, session_id: str, origin: str) -> Trip:
     return trip
 
 
-def _op_set_mode(w: Work, session_id: str, mode: str, origin: str, turnless: bool = False) -> ModeChangeResult:
+def _op_set_mode(w: Work, session_id: str, mode: str, origin: str, turnless: bool = False,
+                 trip_id: Optional[str] = None) -> ModeChangeResult:
     """모드 변경(PUT mode, 음성 set_mode·start_travel). 즉시 바꾼다. travel로 가는데 진행 중 여행이 없으면
     새로 만든다. travel에서 나가도 진행 중 여행은 그대로 둔다.
 
@@ -502,7 +503,7 @@ def _op_set_mode(w: Work, session_id: str, mode: str, origin: str, turnless: boo
     _ask_question 갈래(_stamp)로 건다. 여행 모드로 돌아올 때는 묻지 않고 "하던 여행을 이어서 할게요"."""
     resumed = mode == "travel" and _active_trip(w, session_id) is not None
     if mode == "travel" and not resumed:
-        _op_create_trip(w, session_id, origin)
+        _op_create_trip(w, session_id, origin, trip_id)
     asked: List[PendingQuestion] = []
 
     def announce(previous: str) -> Optional[TurnReply]:
@@ -840,6 +841,10 @@ def _violations(proposed: Itinerary, extra: Sequence[ConditionCheck]) -> List[Co
     found = [c for c in proposed.checks if c.state == "violated"]
     keys = {c.key for c in found}
     return found + [c for c in extra if c.key not in keys]
+
+
+def new_trip_id() -> str:
+    return "trip-" + uuid.uuid4().hex
 
 
 def new_proposal_id() -> str:
@@ -1477,9 +1482,9 @@ class TurnOps:
     def origin(self) -> str:
         return self.turn.request_id
 
-    def set_mode(self, mode: str) -> ModeChangeResult:
-        """모드를 바꾼다(여행 시작 포함). 버튼 PUT /v1/sessions/{id}/mode와 같은 연산."""
-        return _op_set_mode(self.w, self.turn.session_id, mode, self.origin)
+    def set_mode(self, mode: str, trip_id: Optional[str] = None) -> ModeChangeResult:
+        """모드를 바꾼다(여행 시작 포함). 버튼 PUT /v1/sessions/{id}/mode와 같은 연산. trip_id는 새 여행의 미리 정한 ID."""
+        return _op_set_mode(self.w, self.turn.session_id, mode, self.origin, trip_id=trip_id)
 
     def patch_conditions(self, projection: Projection) -> ConditionLedger:
         """projection.ledger를 저장한다(다시 만들지 않으므로 updated_at도 계산 때와 같다).

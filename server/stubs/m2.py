@@ -29,6 +29,8 @@ TEMPLATES = {
     "error.invalid_state": "지금은 그 요청을 할 수 없어요.",
     "ack.start_travel": "여행 모드를 시작할게요. 어디로 가세요?",
     "ack.end_trip": "여행을 마칠게요.",
+    "ack.screen": "알겠어요.",  # ⑥ 화면 동작
+    "error.screen_unavailable": "지금 화면에서는 할 수 없어요.",
     "ack.depart": "다음 목적지로 출발할게요.",  # ⑧ 주행
     "ack.mode_daily": "일상 모드로 바꿀게요.",
     "ack.mode_care": "케어 모드로 바꿀게요. 안의 기능은 아직 준비 중이에요.",
@@ -75,6 +77,11 @@ TEMPLATES = {
     "dest.set": "목적지를 저장했어요.",
     "dest.not_found": "그 곳을 찾지 못해서 아무것도 저장하지 않았어요. 장소 이름을 다시 말씀해 주세요.",
     "dest.failed": "목적지를 저장하지 못했어요. 잠시 뒤 다시 말씀해 주세요.",
+    "ack.start_travel.plain": "여행 모드를 시작할게요.",
+    "dest.set.ask_arrive": "목적지를 저장했어요. 몇 시까지 도착하면 될까요?",
+    "dest.which": "찾은 곳이 여럿이에요. 장소 이름으로 말씀해 주세요.",
+    "prep.no_destination": "알겠어요. 언제까지 집에 돌아오면 될까요?",
+    "prep.no_destination.plain": "알겠어요. 목적지 없이 둘러볼게요.",
 }
 _CLOSED = "조건이 바뀌어 그 안은 닫았어요. "
 TEMPLATES["error.proposal_stale"] = "조건이 바뀌어 그 안은 닫았어요."
