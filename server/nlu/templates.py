@@ -91,8 +91,8 @@ for _id in ("clarify.time_choice.applied", "clarify.time_choice.noon.applied"):
     _TEMPLATES[_id + ".closed"] = CLOSED_NOTICE + _TEMPLATES[_id]
 # 시각을 바꾼 조건 문장: 앞에 되읽기("도착은 오후 3시까지로 할게요.")를 붙인다(app/pipeline.py TIME_READBACK_BASES).
 # ".time"(시각만 바꿈)은 "조건을 반영했어요."·"조건은 반영했어요."를 되읽기로 갈음하고, ".time_all"(다른 조건도 바꿈)은
-# 그대로 둔다. ".past"는 되읽기 뒤에 "오늘은 이미 지난 시각이에요."를 붙인다.
-_PAST = "오늘은 이미 지난 시각이에요. "
+# 그대로 둔다. ".past"는 되읽기 뒤에 "이미 지난 시각이라 다음에 오는 그 시각으로 볼게요."를 붙인다.
+_PAST = "이미 지난 시각이라 다음에 오는 그 시각으로 볼게요. "
 for _id in [t for t in list(_TEMPLATES) if t.startswith(("rec.many", "rec.one", "rec.none", "cond.applied",
                                                         "cond.kept_itinerary", "cond.engine_failed"))
             or ".applied" in t]:

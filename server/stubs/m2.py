@@ -83,7 +83,7 @@ for _id in [t for t in list(TEMPLATES) if t.startswith(("rec.many", "rec.one", "
             or ".applied" in t]:
     for _kind in (".time", ".time_all"):
         TEMPLATES[_id + _kind] = "시각을 정했어요. " + TEMPLATES[_id]
-        TEMPLATES[_id + _kind + ".past"] = "시각을 정했어요. 지난 시각이에요. " + TEMPLATES[_id]
+        TEMPLATES[_id + _kind + ".past"] = "시각을 정했어요. 이미 지난 시각이라 다음에 오는 그 시각으로 볼게요. " + TEMPLATES[_id]
 
 
 def understand(text: str, ctx: UnderstandContext) -> Intent:
