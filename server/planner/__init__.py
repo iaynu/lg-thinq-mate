@@ -80,9 +80,9 @@ def plan(stops: List[str], snapshot: ConditionLedger) -> Itinerary:
     return to_itinerary(found.itinerary, snapshot, call.places)
 
 
-def route(itinerary: Itinerary) -> Geometry:
-    # 인자에 여행(원장)이 없어 출발 위치를 알 수 없다. 엔진도 아직 직선만 낸다.
-    raise ApiError(ErrorCode.INVALID_STATE, "지도 경로는 아직 연결되지 않았습니다(여행 ID 필요)")
+def route(itinerary: Itinerary, snapshot: ConditionLedger) -> Geometry:
+    # snapshot은 지금 조건 원장이다. 계산은 아직 없다(엔진이 직선만 낸다).
+    raise ApiError(ErrorCode.INVALID_STATE, "지도 경로는 아직 연결되지 않았습니다")
 
 
 def replan(

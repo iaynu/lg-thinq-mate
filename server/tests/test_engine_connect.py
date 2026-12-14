@@ -525,7 +525,7 @@ def test_rest_provider_failure_is_503_and_keeps_state():
 
 
 @pytest.mark.parametrize("call", [
-    lambda: stubs.load("m4").similar(None, []), lambda: planner().route(None),
+    lambda: stubs.load("m4").similar(None, [], ledger()), lambda: planner().route(None, ledger()),
     lambda: asyncio.run(planner().vehicle_stream().__anext__()),
 ])
 def test_unconnected_functions_fail_clearly(call):
