@@ -13,6 +13,9 @@ from nlu.timeparse import parse_time
 from schemas import Intent, IntentType, PendingQuestion, UnderstandContext
 
 
+MAX_RULE_TEXT_LEN = 100  # 닫힌 문구의 가장 긴 것보다 훨씬 길다
+
+
 def _rule(type_: IntentType, slots: Optional[Dict[str, Any]] = None, **extra: Any) -> Intent:
     return Intent(type=type_, slots=slots or {}, confidence=1.0, source="rule", **extra)
 
@@ -68,6 +71,9 @@ def _typed_answer(norms, text: str, pending: Optional[PendingQuestion]) -> Optio
     if pending.kind == "condition_value" and pending.condition_key in ("arrive_by", "return_by"):
         found = parse_time(text)
         if found is None:
+            if any(n in rules.TIME_FREE for n in norms):
+                return _rule(IntentType.SET_CONDITION, {"conditions": [
+                    {"key": pending.condition_key, "unlimited": True}]})
             return None
         return _rule(IntentType.SET_CONDITION, {"conditions": [
             {"key": pending.condition_key, "value": found.value, "meridiem": found.meridiem}]})
@@ -87,6 +93,8 @@ def _typed_answer(norms, text: str, pending: Optional[PendingQuestion]) -> Optio
 
 def understand_rules(text: str, ctx: UnderstandContext) -> Optional[Intent]:
     """규칙으로 처리하면 Intent, 규칙이 아니면 None."""
+    if len(text) > MAX_RULE_TEXT_LEN:  # 비정상적으로 긴 발화는 규칙 계층을 모두 건너뛴다
+        return None
     norms = variants(text)
     if not norms[0]:
         return None

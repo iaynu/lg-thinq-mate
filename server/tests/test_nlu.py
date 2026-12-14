@@ -230,7 +230,7 @@ def test_golden_non_rule_types_are_not_rule_matched():
     handled = [
         (item["id"], item["text"], rule_result(item).type.value) for item in golden()
         if item["expected"]["type"] not in RULE_TYPES and rule_result(item) is not None
-        and rule_result(item).type.value != "unknown" and item["id"] not in TIME_RULE_IDS
+        and rule_result(item).type.value != "unknown" and item["id"] not in TIME_RULE_IDS | FREE_TIME_IDS
     ]
     assert handled == KNOWN_NON_RULE_HANDLED
 
@@ -239,6 +239,7 @@ KNOWN_NON_RULE_HANDLED = []
 
 # 시각 질문(condition_value, arrive_by·return_by)이 걸렸고 발화 전체가 시각인 골든셋 항목: 규칙이 set_condition으로 처리한다.
 TIME_RULE_IDS = {"U-125", "U-126", "U-127"}
+FREE_TIME_IDS = {"U-%d" % n for n in range(147, 155)}  # "상관없어" 계열(unlimited)
 
 
 def test_golden_time_answers_are_handled_by_rule_with_the_expected_key():
@@ -248,7 +249,7 @@ def test_golden_time_answers_are_handled_by_rule_with_the_expected_key():
         if item["expected"]["type"] != "set_condition" or not pq or pq["kind"] != "condition_value":
             continue
         intent = rule_result(item)
-        if intent is not None:
+        if intent is not None and item["id"] not in FREE_TIME_IDS:
             [cond] = intent.slots["conditions"]
             assert intent.type == s.IntentType.SET_CONDITION and cond["key"] == pq["condition_key"], item["id"]
             done[item["id"]] = cond
@@ -326,6 +327,66 @@ def test_typed_answers_do_nothing_without_their_question(text):
     assert rule(text, pq("memory_scope")) is None or rule(text, pq("memory_scope")).type == s.IntentType.UNKNOWN
     assert rule("4점", pq("place_confirm")) is None
     assert rule("맞아", pq("rating")) is None or rule("맞아", pq("rating")).type == s.IntentType.UNKNOWN
+
+
+FREE_TIME_PHRASES = [
+    "상관없어", "상관없어요", "아무 때나", "아무때나", "아무 때나 괜찮아", "시간은 괜찮아", "시간 제한 없어",
+    "시간 안 정해", "정해진 시간 없어", "언제든", "언제든 괜찮아", "따로 없어", "시간은 상관없어요",
+]
+
+
+@pytest.mark.parametrize("key", ["arrive_by", "return_by"])
+@pytest.mark.parametrize("text", FREE_TIME_PHRASES)
+def test_time_question_dont_care_is_unlimited(text, key):
+    intent = rule(text, pq("condition_value", condition_key=key))
+    assert intent.type == s.IntentType.SET_CONDITION and intent.source == "rule" and intent.confidence == 1.0
+    assert intent.slots == {"conditions": [{"key": key, "unlimited": True}]}
+    slot = s.validate_slots(intent).conditions[0]
+    assert (slot.key, slot.unlimited, slot.value, slot.meridiem) == (key, True, None, None)
+
+
+@pytest.mark.parametrize("pending", [
+    None, pq("other", condition_key="arrive_by"), pq("destination_choice"), pq("condition_value", condition_key="parking"),
+    pq("approve_proposal", proposal_id="pr-1"), pq("memory_scope"),
+])
+@pytest.mark.parametrize("text", FREE_TIME_PHRASES)
+def test_dont_care_needs_the_time_question(text, pending):
+    intent = rule(text, pending)
+    assert intent is None or intent.type != s.IntentType.SET_CONDITION
+
+
+@pytest.mark.parametrize("text", [
+    "상관없어 세 시도 괜찮아", "상관없어 근데 세 시면 좋긴 해", "시간은 상관없는데 여섯 시쯤이면 좋겠어", "상관없어 추천해줘",
+    "주차는 상관없어요", "아무 때나 좋아 응",
+])
+def test_dont_care_is_whole_sentence_only(text):
+    assert rule(text, pq("condition_value", condition_key="arrive_by")) is None
+
+
+def test_dont_care_does_not_change_approval_or_mode_rules():
+    q = pq("condition_value", condition_key="arrive_by")
+    assert rule("응", q).type == s.IntentType.UNKNOWN  # 시각 질문에 승인은 없다
+    assert rule("케어 모드", q).slots == {"mode": "care"}
+    assert rule("여행 끝내줘", q).type == s.IntentType.END_TRIP
+
+
+def test_very_long_utterance_skips_all_rules():
+    assert rule("응 " * 100, pq("approve_proposal", proposal_id="pr-1")) is None
+    assert rule("여행 모드" + " " * 200) is None
+    assert rule("여행 모드") is not None
+
+
+def test_golden_time_free_answers_are_rules_and_no_false_positives():
+    hits = {}
+    for item in golden():
+        intent = rule_result(item)
+        pending = item["context"]["pending_question"]
+        if intent is not None and intent.type == s.IntentType.SET_CONDITION and any(
+                c.get("unlimited") and set(c) == {"key", "unlimited"} for c in intent.slots["conditions"]):
+            hits[item["id"]] = intent
+            assert item["expected"]["type"] == "set_condition" and pending["kind"] == "condition_value", item["id"]
+            assert intent.slots["conditions"] == item["expected"]["slots"]["conditions"], item["id"]
+    assert set(hits) == FREE_TIME_IDS
 
 
 # --- 응답 템플릿 -------------------------------------------------------------------
