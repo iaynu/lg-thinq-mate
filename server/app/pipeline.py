@@ -34,9 +34,10 @@ from app import clock
 from app.approval import DECISION_INTENTS, resolve_decision_target
 from app.core import Core, Projection, TurnContext, TurnOps, _call, call_engine, effective_change  # noqa: F401 (effective_change: 테스트가 여기서 가져온다)
 from app.errors import ApiError
+from app.fixtures import load
 from schemas import (
-    Candidate, ConditionLedger, ErrorCode, Intent, IntentType, MetricEvent, PendingQuestion, TripConditionInput,
-    TurnReply,
+    Candidate, ConditionLedger, ErrorCode, Intent, IntentType, MetricEvent, PendingQuestion, SetModeSlots, Trip,
+    TripConditionInput, TripSummary, TurnReply,
 )
 
 log = logging.getLogger(__name__)
@@ -64,6 +65,11 @@ PRESS_CONFIRM = "ask.press_confirm"          # 같은 대상 재확인 반복(�
 AFTER_QUESTION = "ask.after_question"        # 같은 대상 재확인 반복(끼어들기): "질문이 끝난 뒤에 말씀해 주세요."
 REREAD_LIST = "clarify.reread_list"          # 번호 선택인데 본 목록 버전이 다르거나 빔: 목록을 다시 보게 한다
 CLARIFY_DECISION = "clarify.decision"        # 확신도 낮은 거절·보류: 어떻게 할지 확실하지 않다
+# 세션 모드(계약 1.4). 모드 검사의 진짜 규칙은 core(_require_travel)에 있고, 여기서는 말만 고른다.
+TRAVEL_ONLY = "error.travel_only"            # "그건 여행 모드에서 할 수 있어요. '여행 모드'라고 말해 주세요."(refused)
+ACK_START_TRAVEL = "ack.start_travel"        # 여행 모드로(여행이 없으면 새로 시작)
+ACK_END_TRIP = "ack.end_trip"
+ACK_MODE = {"care": "ack.mode_care", "daily": "ack.mode_daily"}  # 여행 모드 밖으로
 ACK = {"approve": "ack.approved", "reject": "ack.rejected", "hold": "ack.held"}
 STALE_CLOSED = "error.proposal_stale"         # 답하려던 질문의 변경안이 조건 변경으로 stale: "조건이 바뀌어 그 안은 닫았어요."
 # 조건 변경·추천. ".closed"는 앞에 "조건이 바뀌어 그 안은 닫았어요."를 붙인 문장(조건 변경으로 열린 변경안이 stale).
@@ -95,7 +101,8 @@ CONDITION_TEMPLATE_IDS = (
 )
 TEMPLATE_IDS = (CLARIFY_UNKNOWN, NEED_TRIP, NOT_READY, SORRY_RETRY, CLARIFY_REPEAT, CLARIFY_NO_QUESTION,
                 CONFIRM_COURSE, ASK_WHICH, ALREADY_DONE, CANNOT_NOW, PRESS_CONFIRM, AFTER_QUESTION, REREAD_LIST,
-                CLARIFY_DECISION, STALE_CLOSED, *ACK.values(), *CONDITION_TEMPLATE_IDS)  # 파이프라인이 쓰는 모든 템플릿 ID
+                CLARIFY_DECISION, STALE_CLOSED, TRAVEL_ONLY, ACK_START_TRAVEL, ACK_END_TRIP, *ACK_MODE.values(),
+                *ACK.values(), *CONDITION_TEMPLATE_IDS)  # 파이프라인이 쓰는 모든 템플릿 ID
 
 # 신뢰도 기준. 미달이면 되묻고 상태를 바꾸지 않는다. 규칙(source=rule)은 M2가 confidence 1.0으로 낸다.
 MIN_CONFIDENCE_APPROVE = 0.9  # 승인
@@ -187,7 +194,10 @@ def route(intent: Intent, ctx: TurnContext) -> Plan:
                     spoken_error=ErrorCode.PROPOSAL_NOT_OPEN.value)
     if intent.type == IntentType.UNKNOWN or intent.needs_clarification:
         return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
-    if ctx.trip is None and intent.type != IntentType.START_TRAVEL:
+    if ctx.mode != "travel" and not _allowed_outside_travel(intent):
+        # 여행 모드 밖: 조건 변경·추천·코스·변경안 결정(승인·거절·보류)·되돌리기는 하지 않는다(core 연산도 같은 규칙).
+        return Plan(TRAVEL_ONLY, pending_question=None, outcome="refused", spoken_error=ErrorCode.INVALID_STATE.value)
+    if ctx.trip is None and intent.type not in (IntentType.START_TRAVEL, IntentType.SET_MODE):
         return Plan(NEED_TRIP, pending_question=KEEP, outcome="clarified")
     if intent.type in DECISION_INTENTS:
         return _decision(intent, ctx)
@@ -201,7 +211,38 @@ def route(intent: Intent, ctx: TurnContext) -> Plan:
         return Plan(REREAD_LIST, pending_question=KEEP, outcome="clarified")
     if intent.type in (IntentType.SET_CONDITION, IntentType.RECOMMEND):
         return _conditions(intent, ctx)
+    if intent.type == IntentType.START_TRAVEL:
+        return _set_mode(ctx, "travel")
+    if intent.type == IntentType.SET_MODE:
+        try:
+            return _set_mode(ctx, SetModeSlots.model_validate(intent.slots).mode)
+        except ValueError:  # 모르는 모드 값
+            return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
+    if intent.type == IntentType.END_TRIP:
+        return Plan(ACK_END_TRIP, pending_question=None, apply=lambda ops, _computed: ops.end_trip(summarize_trip))
     return Plan(NOT_READY, pending_question=KEEP)  # 의도별 처리는 다음 단위에서 더한다
+
+
+OUTSIDE_TRAVEL_OK = (IntentType.SET_MODE, IntentType.START_TRAVEL, IntentType.ANSWER, IntentType.END_TRIP)
+
+
+def _allowed_outside_travel(intent: Intent) -> bool:
+    """여행 모드 밖에서 받는 의도: 모드 변경, 여행 시작, 걸린 질문에 대한 답, 여행 종료, 모드 조회."""
+    return intent.type in OUTSIDE_TRAVEL_OK or (
+        intent.type == IntentType.ASK_STATUS and intent.slots.get("what") == "mode")
+
+
+def _set_mode(ctx: TurnContext, mode: str) -> Plan:
+    """set_mode와 start_travel은 같은 연산이다(travel로 가는데 여행이 없으면 새로 시작). 같은 모드면 바꾸지 않는다."""
+    if mode == ctx.mode and (mode != "travel" or ctx.trip is not None):
+        return Plan(ALREADY_SET, pending_question=KEEP)
+    template_id = ACK_START_TRAVEL if mode == "travel" else ACK_MODE[mode]
+    return Plan(template_id, pending_question=None, apply=lambda ops, _computed: ops.set_mode(mode))
+
+
+def summarize_trip(trip: Trip) -> TripSummary:
+    """여행 종료 요약. 버튼(main.fixed_summary)과 같은 고정 데이터다(3주차 기억·종료 작업 전까지)."""
+    return load("trip_summary", TripSummary)
 
 
 def _answers_question(intent: Intent) -> bool:
@@ -693,7 +734,9 @@ class Pipeline:
                 apply: Optional[Callable[[TurnOps], Any]]) -> None:
         t = clock.monotonic()
         try:
-            self.core.commit_turn(run.turn_id, ctx.basis if ctx else None, reply, apply)
+            # 진행 중 여행이 없는 턴의 반영은 세션 연산(여행 시작·모드 변경)뿐이다(route가 그렇게만 만든다).
+            self.core.commit_turn(run.turn_id, ctx.basis if ctx else None, reply, apply,
+                                  session_level=ctx is not None and ctx.basis is None)
         except ApiError as error:
             run.add("commit", t)
             if error.code == ErrorCode.TURN_CANCELLED:

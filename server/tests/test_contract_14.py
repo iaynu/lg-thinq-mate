@@ -276,28 +276,13 @@ def test_place_id_provider(place_id, provider):
 # --- 고정 응답 경로 -------------------------------------------------------------------
 
 
-def mode_change(mode):
-    return s.ModeChangeResult.model_validate(
-        client.put("/v1/sessions/s9/mode", json={"request_id": "r", "mode": mode}).json())
-
-
-def test_fixed_session_routes():
-    assert client.get("/v1/sessions/s9").json()["session_id"] == "s9"
-
-
-@pytest.mark.parametrize("mode", ["care", "daily"])
-def test_fixed_mode_change_out_of_travel_asks_mode_switch(mode):
-    result = mode_change(mode)
-    assert result.session.session_id == "s9" and result.session.mode == mode
-    assert result.trip.id == "trip-stub-1"
-    q = result.question
-    assert (q.kind, q.question_id, q.target_id) == ("mode_switch", "mode_switch:trip-stub-1", "trip-stub-1")
-    assert [c.value for c in q.choices] == ["keep", "end"]
-
-
-def test_fixed_mode_change_to_travel_has_no_question():
-    result = mode_change("travel")
-    assert result.trip.id == "trip-stub-1" and result.question is None
+def test_session_routes_answer_with_contract_models():
+    """세션 경로는 서버 ①부터 실제 동작이다(자세한 동작은 test_session_mode.py). 응답이 계약 모양인지만 본다."""
+    session = s.SessionState.model_validate(client.get("/v1/sessions/s9").json())
+    assert session.session_id == "s9" and session.mode == "daily"
+    result = s.ModeChangeResult.model_validate(
+        client.put("/v1/sessions/s9/mode", json={"request_id": "r14", "mode": "care"}).json())
+    assert result.session.mode == "care" and result.trip is None and result.question is None
 
 
 def test_fixed_destination_values_are_destination_objects():

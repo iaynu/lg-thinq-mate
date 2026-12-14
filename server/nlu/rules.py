@@ -42,8 +42,23 @@ CONTROLS = _table({
     "여행 모드 시작해": (IntentType.START_TRAVEL, {}),
     "나들이 모드 시작해": (IntentType.START_TRAVEL, {}),
     "여행 모드로 바꿔줘": (IntentType.START_TRAVEL, {}),
+    "여행 모드로": (IntentType.START_TRAVEL, {}),
+    "여행 모드로 바꿔": (IntentType.START_TRAVEL, {}),
     "여행 모드 들어갈게": (IntentType.START_TRAVEL, {}),
     "오늘 나들이 계획 좀 짜자": (IntentType.START_TRAVEL, {}),
+    # set_mode: 모드를 나가는 말(여행을 끝내는 말이 아니다). 여행 모드로 들어가는 말은 위의 start_travel이다.
+    "일상 모드": (IntentType.SET_MODE, {"mode": "daily"}),
+    "일상 모드로": (IntentType.SET_MODE, {"mode": "daily"}),
+    "일상 모드 켜줘": (IntentType.SET_MODE, {"mode": "daily"}),
+    "일상 모드로 바꿔줘": (IntentType.SET_MODE, {"mode": "daily"}),
+    "일상 모드로 바꿔": (IntentType.SET_MODE, {"mode": "daily"}),
+    "여행 모드 꺼줘": (IntentType.SET_MODE, {"mode": "daily"}),
+    "여행 모드 꺼": (IntentType.SET_MODE, {"mode": "daily"}),
+    "케어 모드": (IntentType.SET_MODE, {"mode": "care"}),
+    "케어 모드로": (IntentType.SET_MODE, {"mode": "care"}),
+    "케어 모드 켜줘": (IntentType.SET_MODE, {"mode": "care"}),
+    "케어 모드로 바꿔줘": (IntentType.SET_MODE, {"mode": "care"}),
+    "케어 모드로 바꿔": (IntentType.SET_MODE, {"mode": "care"}),
     # stop_suggestions
     "추천 그만": (IntentType.STOP_SUGGESTIONS, {}),
     "추천 그만해": (IntentType.STOP_SUGGESTIONS, {}),
@@ -65,13 +80,10 @@ CONTROLS = _table({
     "다른 후보도 더 말해줘": (IntentType.MORE_DETAILS, {"what": "rest"}),
     "그 밖에 뭐 있는지 다 알려줘": (IntentType.MORE_DETAILS, {"what": "rest"}),
     "더 자세히 말해줘": (IntentType.MORE_DETAILS, {"what": "detail"}),
-    # end_trip
+    # end_trip (끝내는 말만. "이제 집에 갈게"·"오늘은 여기까지 하자"는 확신이 낮아 규칙에 두지 않는다: LLM 연결 뒤 종료 확인 질문)
     "여행 끝내줘": (IntentType.END_TRIP, {}),
     "여행 끝낼게": (IntentType.END_TRIP, {}),
-    "오늘은 여기까지 하자": (IntentType.END_TRIP, {}),
     "나들이 종료해": (IntentType.END_TRIP, {}),
-    "여행 모드 꺼줘": (IntentType.END_TRIP, {}),
-    "이제 집에 갈게": (IntentType.END_TRIP, {}),
 })
 
 # --- 번호 선택 ---------------------------------------------------------------------

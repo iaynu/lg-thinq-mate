@@ -156,7 +156,10 @@ Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.
 - 목적지의 `area`(`both`·`on_route`·`near_destination`, 보내지 않으면 `both`)는 추천을 가는 길·목적지 근처 중 어디서 찾을지이고, 음성 `set_destination`의 `area`와 같은 값이다. 확정된 `Destination`에는 서버가 `area`를 늘 채우고, `query`는 사용자가 말하거나 입력한 말 그대로다.
 - 후보 카드의 `place.as_of`(정보 기준일)는 날짜 `"YYYY-MM-DD"`다.
 - 호환 순서: 서버를 먼저 배포한다. 새 화면이 옛 서버에 `choice`·`observed.question_id`를 보내면 422, `PUT /v1/sessions/{id}/mode`는 404가 난다.
-- 아직 고정 응답: `GET /v1/sessions/{id}`, `PUT /v1/sessions/{id}/mode`, `POST /v1/trips/{id}/destination`은 계약 모양만 선언했고 상태를 바꾸지 않는다. 실제 동작은 후속 서버 PR에서 붙는다.
+- 세션·모드는 실제로 동작한다. `GET /v1/sessions/{id}`는 처음 보는 세션을 `daily`(mode_version 1)로 등록해 돌려준다. `PUT /v1/sessions/{id}/mode`는 같은 모드면 아무것도 바꾸지 않고(버전·이벤트 없음), 다르면 즉시 바꿔 `mode_version`을 올리고 `mode.changed`를 보낸다. 같은 `request_id` 재전송은 처음 결과를 `replayed=true`로 돌려준다. `travel`로 가는데 진행 중 여행이 없으면 새로 시작하고, `POST /v1/trips`도 모드를 `travel`로 바꾸며, 여행을 끝내면 `travel`이던 모드는 `daily`가 된다(`care`는 그대로).
+- 여행 모드가 아니면 조건 변경·추천·코스 초안·변경안 결정(승인·거절·보류)·되돌리기는 409 `INVALID_STATE`다(조회·여행 종료·영상·찜·기억은 모드와 무관). 화면은 이 버튼들을 `travel`일 때만 켠다. 음성도 같은 규칙이라 "그건 여행 모드에서 할 수 있어요. '여행 모드'라고 말해 주세요."라고 답한다.
+- 모드가 바뀌면 걸려 있던 질문은 버려진다(다시 `travel`로 돌아와도 되살아나지 않는다). 열린 변경안은 닫히지 않지만 `travel`로 돌아오기 전에는 승인할 수 없다. 진행 중 여행이 있을 때 모드를 나가면 서버는 "여행은 그대로 둘까요?" 질문을 아직 만들지 않는다(`question`은 늘 비어 있다, 후속 서버 PR).
+- 아직 고정 응답: `POST /v1/trips/{id}/destination`은 계약 모양만 선언했고 상태를 바꾸지 않는다. 실제 동작은 후속 서버 PR에서 붙는다.
 
 ## 이벤트 순서도
 
