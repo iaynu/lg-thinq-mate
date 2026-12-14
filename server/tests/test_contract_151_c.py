@@ -166,6 +166,7 @@ def injected_rain(start, end):
 @pytest.mark.parametrize("start, end, expected", [
     ("22:00", "00:00", (at(19, 22), at(20, 0))),
     ("23:00", "01:00", (at(19, 23), at(20, 1))),
+    ("18:00", "05:59", (at(19, 18), at(20, 5, 59))),
     ("00:00", "02:00", (at(20, 0), at(20, 2))),
     ("13:00", "15:00", (at(19, 13), at(19, 15))),
 ])
@@ -173,7 +174,8 @@ def test_injected_rain_across_midnight(start, end, expected):
     assert injected_rain(start, end) == {expected}
 
 
-@pytest.mark.parametrize("start, end", [("15:00", "14:00"), ("00:00", "00:00"), ("23:00", "06:00")])
+@pytest.mark.parametrize("start, end", [("15:00", "14:00"), ("00:00", "00:00"), ("23:00", "06:00"),
+                                        ("05:00", "03:00"), ("15:00", "05:00"), ("17:59", "00:00")])
 def test_injected_rain_out_of_order_is_still_refused(start, end):
     with pytest.raises(ApiError) as failed:
         injected_rain(start, end)

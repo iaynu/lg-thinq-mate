@@ -36,6 +36,9 @@ class _Params(BaseModel):
 _HHMM = "^" + HHMM.pattern + "$"
 
 
+NIGHT_RAIN_FROM = "18:00"
+
+
 class _Rain(_Params):
     start: str = Field(pattern=_HHMM)
     end: str = Field(pattern=_HHMM)
@@ -43,8 +46,8 @@ class _Rain(_Params):
 
     @model_validator(mode="after")
     def _in_order(self) -> "_Rain":
-        # 자정을 넘기는 비(22:00~00:00, 23:00~01:00)는 end가 새벽이다. 그 밖에 end가 start보다 이르면 잘못이다
-        overnight = self.end < self.start and int(self.end[:2]) < NIGHT_END_HOUR
+        # 자정을 넘기는 비는 밤비만 받는다: 18시 이후에 시작해 새벽(06시 전)에 끝난다(최대 12시간)
+        overnight = self.start >= NIGHT_RAIN_FROM and int(self.end[:2]) < NIGHT_END_HOUR
         if self.start >= self.end and not overnight:
             raise ValueError("end는 start보다 늦어야 합니다")
         return self
