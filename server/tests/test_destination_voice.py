@@ -116,13 +116,13 @@ def test_arrival_time_answer_is_stored_like_the_button(http, said, value):
     voice.start()
     voice.say("양평")
     reply = voice.say(said)
-    assert reply.pending_question is None and "도착" in reply.text
+    assert reply.pending_question.condition_key == "mood" and "도착" in reply.text  # 도착 시각 뒤 분위기 질문이 이어진다
     screen.post("/v1/trips/%s/destination" % screen.trip_id, base_version=screen.ledger()["version"], query="양평")
     screen.http.patch("/v1/trips/%s/conditions" % screen.trip_id, json={
         "request_id": new_id("dv-cond"), "base_version": screen.ledger()["version"],
         "set": [{"key": "arrive_by", "value": value, "scope": "trip", "source": "touch"}]}).raise_for_status()
     assert stored(voice) == stored(screen)
-    assert waiting(voice) is None
+    assert waiting(voice).condition_key == "mood"
 
 
 def test_a_time_already_passed_today_is_the_next_one(http):

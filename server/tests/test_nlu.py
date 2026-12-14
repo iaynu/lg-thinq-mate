@@ -169,7 +169,9 @@ def test_golden_rule_matches_agree_with_expected_type():
 # (answer는 mode_switch만 규칙으로 받는다). 서버가 LLM 몫으로 넘겨야 하는 자리일 수 있다.
 # (전에 있던 U-038·U-041~047·U-049~053은 골든셋 문맥(승인 질문·열린 변경안 1개, 후보 5개)을 채운 뒤 규칙이
 #  기대 의도(select_candidate·approve·reject·hold)를 그대로 낸다. 아래 테스트가 확인한다.)
-KNOWN_RULE_MISMATCHES = [("U-119", "unknown"), ("U-139", "unknown")]
+# U-274·275(동행 질문에 "혼자 가요"·"가족이랑 같이"): 골든 라벨은 set_condition(말한 그대로)이지만 규칙은 보기 값(solo·family)으로
+# answer를 낸다. 버튼 보기와 같은 값·같은 길을 쓰려는 것이다(app/prep.answer, 서버 준비 질문 음성 답).
+KNOWN_RULE_MISMATCHES = [("U-119", "unknown"), ("U-139", "unknown"), ("U-274", "answer"), ("U-275", "answer")]
 
 # 골든셋 문맥을 채워 규칙이 기대 의도와 같게 처리하게 된 항목. 예외 목록으로 되돌아가지 않게 따로 본다.
 CONTEXT_FIXED = {"U-038": "select_candidate", **{"U-%03d" % n: "approve" for n in (41, 42, 43)},
@@ -260,7 +262,8 @@ def test_golden_non_rule_types_are_not_rule_matched():
 # ⑧ 주행: "다음 목적지로 …" 말은 규칙(nlu/drive.py)이 출발로 처리한다. 골든 라벨도 depart라 같다. 나머지 depart 말("출발해줘" 등)은 LLM 몫.
 KNOWN_NON_RULE_HANDLED = [
     ("U-017", "주차 되는 데로 짜줘", "set_condition"), ("U-022", "주차 조건 빼줘", "set_condition"),  # rules-more(common_rules)
-    ("U-263", "다음 목적지로 출발하자", "depart"), ("U-294", "이제 출발해", "depart"), ("U-295", "출발해줘", "depart"),
+    ("U-263", "다음 목적지로 출발하자", "depart"), ("U-274", "혼자 가요", "answer"),
+    ("U-275", "가족이랑 같이", "answer"), ("U-294", "이제 출발해", "depart"), ("U-295", "출발해줘", "depart"),
 ]
 
 # 시각 질문(condition_value, arrive_by·return_by)이 걸렸고 발화 전체가 시각인 골든셋 항목: 규칙이 set_condition으로 처리한다.
@@ -282,7 +285,7 @@ def test_golden_time_answers_are_handled_by_rule_with_the_expected_key():
         if item["expected"]["type"] != "set_condition" or not pq or pq["kind"] != "condition_value":
             continue
         intent = rule_result(item)
-        if intent is not None and item["id"] not in FREE_TIME_IDS:
+        if intent is not None and item["id"] not in FREE_TIME_IDS and intent.type != s.IntentType.ANSWER:
             [cond] = intent.slots["conditions"]
             assert intent.type == s.IntentType.SET_CONDITION and cond["key"] == pq["condition_key"], item["id"]
             # 규칙이 낸 값(말한 그대로 "H:MM" + meridiem)이 골든 기대값과 같다
