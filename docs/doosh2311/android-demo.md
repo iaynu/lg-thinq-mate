@@ -44,8 +44,10 @@ OpenAI 키 없이 시연할 수 있습니다. 포트가 이미 쓰이면 PC 쪽 
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 adb reverse tcp:5500 tcp:5500
 adb reverse tcp:8000 tcp:8000
-adb shell am start -n com.lgmate.travel.shell/.MainActivity --es url http://127.0.0.1:5500/web/demo/
+adb shell am start -n com.lgmate.travel.shell/.MainActivity --es url http://127.0.0.1:5500/web/demo/ --ez hide_debug_bar true
 ```
+
+- `--ez hide_debug_bar true`는 아래쪽 디버그 버튼 줄을 숨깁니다(디버그 빌드만, 저장하지 않음). **wake**·**TTS** 같은 버튼이 필요하면 이 값을 빼고 `adb shell am force-stop com.lgmate.travel.shell` 뒤에 다시 실행하거나 `--ez hide_debug_bar false`를 줍니다.
 
 - `adb reverse`를 쓰면 앱 주소가 `127.0.0.1`이라 서버의 CORS 설정을 바꾸지 않아도 됩니다.
 - **USB를 뽑으면 끊깁니다.** 다시 꽂으면 `adb reverse` 두 줄을 다시 실행합니다.
@@ -82,7 +84,7 @@ adb shell am start -n com.lgmate.travel.shell/.MainActivity --es url http://127.
 
 | 항목 | 내용 | 시연에서 |
 |---|---|---|
-| 뒤로 가기 키 | 앱 화면이 없어져 여행을 이어 볼 수 없습니다. 다시 열면 앞 여행을 끝내고 처음부터입니다 | 뒤로 가기를 누르지 않습니다. 잠깐 나갈 때는 홈 |
+| 뒤로 가기 키 | 홈처럼 앱이 뒤로 물러납니다. 다시 열면 여행이 이어지고 듣기·읽기는 꺼집니다. 최근 앱 목록에서 밀어 끄면 이어 볼 수 없습니다 | **듣기 시작**을 다시 누릅니다 |
 | 홈으로 나갔다 오기 | 여행은 이어지고 듣기·읽기는 꺼집니다 | **듣기 시작**을 다시 누릅니다 |
 | 반향 제거 없음 | 읽는 소리를 마이크가 들으면 읽기가 끊길 수 있습니다. 읽는 중에 들어온 "승인"은 확정하지 않습니다 | 조용한 곳, 스피커 볼륨을 낮게. 필요하면 듣기를 끄고 버튼으로 |
 | 조용할 때 듣기 | 에뮬레이터에서 5초쯤 조용하면 인식 서비스가 끊겨(오류 11) 화면이 다시 켭니다. 그 사이의 말은 놓칠 수 있습니다 | 말이 안 잡히면 다시 말합니다 |
