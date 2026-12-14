@@ -1209,8 +1209,9 @@ class Pipeline:
         question = question_for(plan.pending_question, ctx)
         run.question_action = (NO_QUESTION if question is None
                                else KEEP_QUESTION if plan.pending_question == KEEP else ASK_QUESTION)
+        speech_id = await self.core.speech_for(text, remaining_s()) if self.core.speech_for else None  # 서버 TTS
         return TurnReply(template_id=template_id, values=plan.values, text=text, pending_question=question,
-                         ui_action=plan.ui_action)
+                         ui_action=plan.ui_action, speech_id=speech_id)
 
     async def _render_clarify(self, run: _Run, m2: Any, ctx: TurnContext) -> TurnReply:
         """폴백 되묻기 문장(직전 질문 유지). 이것마저 실패하면 예외가 올라가 failed로 끝난다."""
