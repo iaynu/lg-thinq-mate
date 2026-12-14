@@ -4,7 +4,7 @@
 2. 부정 불변식: 승인·확정·종료가 되는 말에 부정 조각("안", "말고", "아니", "하지 마" 등)을 끼워 넣으면 어떤 문맥
    (승인 질문, 질문 없이 열린 변경안 1개, 근처 제안, 모드 확인 질문, 아무것도 없음)에서도 approve·end_trip·answer{end}가
    나오지 않는다. LLM은 꺼진 상태(키 없음)라 규칙 층만 본다.
-3. 알려진 잘못 반영: 고치지 않고 strict xfail로 남긴다(고치면 이 표시를 지운다).
+3. 목적지 준비 질문의 거절 끝말: 발견 1(docs/iaynu/rules-audit.md)을 고친 뒤 고정한다.
 """
 
 import asyncio
@@ -160,12 +160,19 @@ def test_negation_does_not_select_edit_or_set_a_destination(text, context, inten
     assert run(text, context).type != intent
 
 
-# --- 3. 알려진 잘못 반영(고치지 않음, docs/iaynu/rules-audit.md 발견 1) ---------------------------------
+# --- 3. 목적지 준비 질문의 거절 끝말(docs/iaynu/rules-audit.md 발견 1) ------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="발견 1: 목적지 답 규칙(nlu/destinations.py)이 '가지 마'·'빼고'·'됐어' 같은 거절 끝말을 "
-                                       "이름의 일부로 받는다. 목적지 조회가 부분 일치라 '양평'이 저장된다")
 @pytest.mark.parametrize("text", ["양평 가지 마", "양평 가지 말자", "양평 빼고", "양평은 됐어", "양평 별로", "양평 말자",
-                                  "양평 패스", "양평 제외", "양평 됐고"])
-def test_known_negated_destination_answers(text):
+                                  "양평 패스", "양평 제외", "양평 됐고", "양평 가지마", "양평 가지말자", "양평은 빼줘",
+                                  "양평 말아줘", "양평은 제외해", "양평은 별로"])
+def test_refused_destination_is_not_set(text):
     assert run(text, ctx(pending_question=DEST_Q)).type != I.SET_DESTINATION
+
+
+@pytest.mark.parametrize("text, place", [("마산", "마산"), ("마산으로 가자", "마산"), ("마포로 가요", "마포"),
+                                         ("패스트파이브", "패스트파이브"), ("별마당 도서관", "별마당 도서관"),
+                                         ("빼빼로 공장", "빼빼로 공장"), ("양평 두물머리요", "양평 두물머리")])
+def test_names_that_contain_refusal_syllables_still_set_the_destination(text, place):
+    got = run(text, ctx(pending_question=DEST_Q))
+    assert (got.type, got.slots.get("place")) == (I.SET_DESTINATION, place)
