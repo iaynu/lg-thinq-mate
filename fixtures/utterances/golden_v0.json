@@ -2022,7 +2022,17 @@
       "pending_question": {
         "kind": "destination_choice",
         "options": [],
-        "condition_key": null
+        "condition_key": null,
+        "choices": [
+          {
+            "value": "kakao:stub-1",
+            "label": "양평역"
+          },
+          {
+            "value": "kakao:stub-2",
+            "label": "양평군청"
+          }
+        ]
       },
       "trip_active": true,
       "open_proposal_count": 0
@@ -2328,7 +2338,17 @@
       "pending_question": {
         "kind": "destination_choice",
         "options": [],
-        "condition_key": null
+        "condition_key": null,
+        "choices": [
+          {
+            "value": "kakao:stub-1",
+            "label": "양평역"
+          },
+          {
+            "value": "kakao:stub-2",
+            "label": "양평군청"
+          }
+        ]
       },
       "trip_active": true,
       "open_proposal_count": 0
@@ -2662,7 +2682,17 @@
           "keep",
           "end"
         ],
-        "condition_key": null
+        "condition_key": null,
+        "choices": [
+          {
+            "value": "keep",
+            "label": "유지"
+          },
+          {
+            "value": "end",
+            "label": "종료"
+          }
+        ]
       },
       "trip_active": true,
       "open_proposal_count": 0
@@ -2688,7 +2718,17 @@
           "keep",
           "end"
         ],
-        "condition_key": null
+        "condition_key": null,
+        "choices": [
+          {
+            "value": "keep",
+            "label": "유지"
+          },
+          {
+            "value": "end",
+            "label": "종료"
+          }
+        ]
       },
       "trip_active": true,
       "open_proposal_count": 0
@@ -2714,7 +2754,17 @@
           "keep",
           "end"
         ],
-        "condition_key": null
+        "condition_key": null,
+        "choices": [
+          {
+            "value": "keep",
+            "label": "유지"
+          },
+          {
+            "value": "end",
+            "label": "종료"
+          }
+        ]
       },
       "trip_active": true,
       "open_proposal_count": 0
@@ -2740,7 +2790,17 @@
           "keep",
           "end"
         ],
-        "condition_key": null
+        "condition_key": null,
+        "choices": [
+          {
+            "value": "keep",
+            "label": "유지"
+          },
+          {
+            "value": "end",
+            "label": "종료"
+          }
+        ]
       },
       "trip_active": true,
       "open_proposal_count": 0
@@ -2764,7 +2824,17 @@
           "keep",
           "end"
         ],
-        "condition_key": null
+        "condition_key": null,
+        "choices": [
+          {
+            "value": "keep",
+            "label": "유지"
+          },
+          {
+            "value": "end",
+            "label": "종료"
+          }
+        ]
       },
       "trip_active": true,
       "open_proposal_count": 0
@@ -2790,7 +2860,17 @@
           "yes",
           "no"
         ],
-        "condition_key": null
+        "condition_key": null,
+        "choices": [
+          {
+            "value": "yes",
+            "label": "맞아요"
+          },
+          {
+            "value": "no",
+            "label": "아니에요"
+          }
+        ]
       },
       "trip_active": true,
       "open_proposal_count": 0
@@ -2816,7 +2896,17 @@
           "yes",
           "no"
         ],
-        "condition_key": null
+        "condition_key": null,
+        "choices": [
+          {
+            "value": "yes",
+            "label": "맞아요"
+          },
+          {
+            "value": "no",
+            "label": "아니에요"
+          }
+        ]
       },
       "trip_active": true,
       "open_proposal_count": 0
@@ -2846,7 +2936,33 @@
           "5",
           "skip"
         ],
-        "condition_key": null
+        "condition_key": null,
+        "choices": [
+          {
+            "value": "1",
+            "label": "1점"
+          },
+          {
+            "value": "2",
+            "label": "2점"
+          },
+          {
+            "value": "3",
+            "label": "3점"
+          },
+          {
+            "value": "4",
+            "label": "4점"
+          },
+          {
+            "value": "5",
+            "label": "5점"
+          },
+          {
+            "value": "skip",
+            "label": "건너뛰기"
+          }
+        ]
       },
       "trip_active": true,
       "open_proposal_count": 0
@@ -2876,7 +2992,33 @@
           "5",
           "skip"
         ],
-        "condition_key": null
+        "condition_key": null,
+        "choices": [
+          {
+            "value": "1",
+            "label": "1점"
+          },
+          {
+            "value": "2",
+            "label": "2점"
+          },
+          {
+            "value": "3",
+            "label": "3점"
+          },
+          {
+            "value": "4",
+            "label": "4점"
+          },
+          {
+            "value": "5",
+            "label": "5점"
+          },
+          {
+            "value": "skip",
+            "label": "건너뛰기"
+          }
+        ]
       },
       "trip_active": true,
       "open_proposal_count": 0
@@ -2941,7 +3083,17 @@
       "pending_question": {
         "kind": "destination_choice",
         "options": [],
-        "condition_key": null
+        "condition_key": null,
+        "choices": [
+          {
+            "value": "kakao:stub-1",
+            "label": "양평역"
+          },
+          {
+            "value": "kakao:stub-2",
+            "label": "양평군청"
+          }
+        ]
       },
       "trip_active": true,
       "open_proposal_count": 0
@@ -4854,5 +5006,416 @@
       "open_proposal_count": 0
     },
     "split": "holdout"
+  },
+  {
+    "id": "U-227",
+    "text": "오후",
+    "expected": {
+      "type": "answer",
+      "slots": {
+        "value": "15:00"
+      },
+      "needs_clarification": false
+    },
+    "note": "시각 확인 질문(오전·오후 되묻기): 보기 값은 24시간 HH:MM, 가까운 쪽 먼저",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "condition_value",
+        "options": [],
+        "condition_key": "arrive_by",
+        "choices": [
+          {
+            "value": "15:00",
+            "label": "오후 3시"
+          },
+          {
+            "value": "03:00",
+            "label": "오전 3시"
+          }
+        ]
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    },
+    "split": "tune"
+  },
+  {
+    "id": "U-228",
+    "text": "오전",
+    "expected": {
+      "type": "answer",
+      "slots": {
+        "value": "03:00"
+      },
+      "needs_clarification": false
+    },
+    "note": "시각 확인 질문(오전·오후 되묻기): 보기 값은 24시간 HH:MM, 가까운 쪽 먼저",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "condition_value",
+        "options": [],
+        "condition_key": "return_by",
+        "choices": [
+          {
+            "value": "15:00",
+            "label": "오후 3시"
+          },
+          {
+            "value": "03:00",
+            "label": "오전 3시"
+          }
+        ]
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    },
+    "split": "holdout"
+  },
+  {
+    "id": "U-229",
+    "text": "오후 세 시",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "arrive_by",
+            "value": "3:00",
+            "meridiem": "pm"
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "시각 확인 질문(오전·오후 되묻기): 보기 값은 24시간 HH:MM, 가까운 쪽 먼저",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "condition_value",
+        "options": [],
+        "condition_key": "arrive_by",
+        "choices": [
+          {
+            "value": "15:00",
+            "label": "오후 3시"
+          },
+          {
+            "value": "03:00",
+            "label": "오전 3시"
+          }
+        ]
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    },
+    "split": "holdout"
+  },
+  {
+    "id": "U-230",
+    "text": "네 시로 해줘",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "return_by",
+            "value": "4:00",
+            "meridiem": "none"
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "시각 확인 질문(오전·오후 되묻기): 보기 값은 24시간 HH:MM, 가까운 쪽 먼저",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "condition_value",
+        "options": [],
+        "condition_key": "return_by",
+        "choices": [
+          {
+            "value": "15:00",
+            "label": "오후 3시"
+          },
+          {
+            "value": "03:00",
+            "label": "오전 3시"
+          }
+        ]
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    },
+    "split": "tune"
+  },
+  {
+    "id": "U-231",
+    "text": "오후로 해줘",
+    "expected": {
+      "type": "answer",
+      "slots": {
+        "value": "15:00"
+      },
+      "needs_clarification": false
+    },
+    "note": "시각 확인 질문(오전·오후 되묻기): 보기 값은 24시간 HH:MM, 가까운 쪽 먼저",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "condition_value",
+        "options": [],
+        "condition_key": "return_by",
+        "choices": [
+          {
+            "value": "15:00",
+            "label": "오후 3시"
+          },
+          {
+            "value": "03:00",
+            "label": "오전 3시"
+          }
+        ]
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    },
+    "split": "tune"
+  },
+  {
+    "id": "U-232",
+    "text": "새벽이요",
+    "expected": {
+      "type": "answer",
+      "slots": {
+        "value": "03:00"
+      },
+      "needs_clarification": false
+    },
+    "note": "시각 확인 질문(오전·오후 되묻기): 보기 값은 24시간 HH:MM, 가까운 쪽 먼저",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "condition_value",
+        "options": [],
+        "condition_key": "arrive_by",
+        "choices": [
+          {
+            "value": "15:00",
+            "label": "오후 3시"
+          },
+          {
+            "value": "03:00",
+            "label": "오전 3시"
+          }
+        ]
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    },
+    "split": "holdout"
+  },
+  {
+    "id": "U-233",
+    "text": "그냥 아무 때나",
+    "expected": {
+      "type": "set_condition",
+      "slots": {
+        "conditions": [
+          {
+            "key": "arrive_by",
+            "unlimited": true
+          }
+        ]
+      },
+      "needs_clarification": false
+    },
+    "note": "시각 확인 질문(오전·오후 되묻기): 보기 값은 24시간 HH:MM, 가까운 쪽 먼저",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "condition_value",
+        "options": [],
+        "condition_key": "arrive_by",
+        "choices": [
+          {
+            "value": "15:00",
+            "label": "오후 3시"
+          },
+          {
+            "value": "03:00",
+            "label": "오전 3시"
+          }
+        ]
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    },
+    "split": "holdout"
+  },
+  {
+    "id": "U-234",
+    "text": "뒤에 거",
+    "expected": {
+      "type": "unknown",
+      "slots": {},
+      "needs_clarification": true
+    },
+    "note": "시각 확인 질문(오전·오후 되묻기): 보기 값은 24시간 HH:MM, 가까운 쪽 먼저; 모호해서 되묻기",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "condition_value",
+        "options": [],
+        "condition_key": "return_by",
+        "choices": [
+          {
+            "value": "15:00",
+            "label": "오후 3시"
+          },
+          {
+            "value": "03:00",
+            "label": "오전 3시"
+          }
+        ]
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    },
+    "split": "tune"
+  },
+  {
+    "id": "U-235",
+    "text": "정오",
+    "expected": {
+      "type": "answer",
+      "slots": {
+        "value": "12:00"
+      },
+      "needs_clarification": false
+    },
+    "note": "12시 확인 질문: 정오=12:00, 자정=00:00",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "condition_value",
+        "options": [],
+        "condition_key": "arrive_by",
+        "choices": [
+          {
+            "value": "12:00",
+            "label": "정오"
+          },
+          {
+            "value": "00:00",
+            "label": "자정"
+          }
+        ]
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    },
+    "split": "holdout"
+  },
+  {
+    "id": "U-236",
+    "text": "낮이요",
+    "expected": {
+      "type": "answer",
+      "slots": {
+        "value": "12:00"
+      },
+      "needs_clarification": false
+    },
+    "note": "12시 확인 질문: 정오=12:00, 자정=00:00",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "condition_value",
+        "options": [],
+        "condition_key": "return_by",
+        "choices": [
+          {
+            "value": "12:00",
+            "label": "정오"
+          },
+          {
+            "value": "00:00",
+            "label": "자정"
+          }
+        ]
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    },
+    "split": "holdout"
+  },
+  {
+    "id": "U-237",
+    "text": "자정",
+    "expected": {
+      "type": "answer",
+      "slots": {
+        "value": "00:00"
+      },
+      "needs_clarification": false
+    },
+    "note": "12시 확인 질문: 정오=12:00, 자정=00:00",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "condition_value",
+        "options": [],
+        "condition_key": "arrive_by",
+        "choices": [
+          {
+            "value": "12:00",
+            "label": "정오"
+          },
+          {
+            "value": "00:00",
+            "label": "자정"
+          }
+        ]
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    },
+    "split": "tune"
+  },
+  {
+    "id": "U-238",
+    "text": "밤이요",
+    "expected": {
+      "type": "answer",
+      "slots": {
+        "value": "00:00"
+      },
+      "needs_clarification": false
+    },
+    "note": "12시 확인 질문: 정오=12:00, 자정=00:00",
+    "context": {
+      "mode": "travel",
+      "pending_question": {
+        "kind": "condition_value",
+        "options": [],
+        "condition_key": "return_by",
+        "choices": [
+          {
+            "value": "12:00",
+            "label": "정오"
+          },
+          {
+            "value": "00:00",
+            "label": "자정"
+          }
+        ]
+      },
+      "trip_active": true,
+      "open_proposal_count": 0
+    },
+    "split": "tune"
   }
 ]
