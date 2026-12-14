@@ -28,10 +28,11 @@ import json
 import logging
 import math
 import os
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Callable, Dict, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from nlu.llm_prompt import build_prompt
 from nlu.llm_schema import LlmShapeError, LlmSlotError, llm_schema, parse_llm_output
@@ -119,6 +120,44 @@ def estimate_tokens(system: Any, messages: Any, schema: Any = None) -> int:
     if schema is not None:
         total += len(json.dumps(schema, ensure_ascii=False))
     return total
+
+
+ERROR_DETAIL_MAX = 600
+_KEY_LIKE = re.compile(r"sk-ant-[A-Za-z0-9_\-]+|sk-[A-Za-z0-9_\-]{16,}")
+
+
+def mask_secrets(text: str) -> str:
+    """키 모양(sk-ant-…, 긴 sk-…)을 가린다."""
+    return _KEY_LIKE.sub("sk-***", text)
+
+
+def error_detail(error: BaseException) -> str:
+    """API 오류의 종류·코드·글(예열 로그용). 키 모양은 가리고 줄바꿈은 공백으로, 전체 ERROR_DETAIL_MAX자 이하.
+    SDK 예외(APIStatusError)는 type·error_code·api_message, 그 밖은 body.error.message, 없으면 str(error)."""
+    parts = []
+    status = getattr(error, "status_code", None)
+    if isinstance(status, int):
+        parts.append("status=%d" % status)
+    kind = getattr(error, "type", None)
+    if isinstance(kind, str) and kind:
+        parts.append("type=%s" % kind)
+    code = getattr(error, "error_code", None)
+    if isinstance(code, str) and code:
+        parts.append("code=%s" % code)
+    message = getattr(error, "api_message", None)
+    if not isinstance(message, str) or not message:
+        body = getattr(error, "body", None)
+        inner = body.get("error") if isinstance(body, dict) else None
+        message = inner.get("message") if isinstance(inner, dict) else None
+    if not isinstance(message, str) or not message:
+        message = getattr(error, "message", None) or str(error)
+    if message:
+        parts.append(str(message))
+    text = mask_secrets(" ".join(" ".join(parts).split()))
+    if not text:
+        return ""
+    text = ": " + text
+    return text if len(text) <= ERROR_DETAIL_MAX else text[:ERROR_DETAIL_MAX - 1] + "…"
 
 
 def classify_error(error: BaseException) -> str:
@@ -356,6 +395,7 @@ async def understand_llm(text: str, ctx: UnderstandContext) -> Union[Intent, Und
     stop = getattr(response, "stop_reason", None)
     failure: Optional[str] = None
     intent: LlmIntent = _unknown()
+    dropped: List[str] = []  # 합친 갈래에서 그 의도에 없는 칸에 온 값(버린 칸 이름. 지표에는 수만)
     if stop == "refusal":
         failure = "llm_refusal"
     elif stop == "max_tokens":
@@ -366,7 +406,7 @@ async def understand_llm(text: str, ctx: UnderstandContext) -> Union[Intent, Und
             data = json.loads(body) if isinstance(body, str) else None
             if data is None:
                 raise LlmShapeError("no text")
-            kind, slots, certainty = parse_llm_output(data, ctx.pending_question)
+            kind, slots, certainty = parse_llm_output(data, ctx.pending_question, dropped)
             intent = LlmIntent(type=kind, slots=slots, certainty=certainty)
         except (ValueError, LlmShapeError) as error:
             if isinstance(error, LlmSlotError):
@@ -374,7 +414,11 @@ async def understand_llm(text: str, ctx: UnderstandContext) -> Union[Intent, Und
             else:
                 failure = "llm_invalid_json"
     _after_call(st, failure)
-    return Understood(intent=intent, llm=_usage(st, started, failure, cost_usd=cost, **tokens))
+    if failure is not None:
+        dropped = []  # 거절한 출력에서 세던 것은 버린다
+    return Understood(intent=intent, llm=_usage(st, started, failure, cost_usd=cost,
+                                                dropped_fields=len(dropped) or None, **tokens),
+                      dropped=tuple(dropped))
 
 
 async def _create(st: LlmState, system: Any, messages: Any, schema: Any, timeout: float, connect: float) -> Any:
@@ -411,7 +455,9 @@ async def warm_up() -> Optional[str]:
         raise
     except Exception as error:  # noqa: BLE001
         failure = classify_error(error)
-        log.warning("LLM 예열 실패: %s (%s)", failure, type(error).__name__)
+        # 예열은 고정 발화와 빈 문맥이라 사용자 발화가 섞이지 않는다: API 오류 글을 한 번 남겨 원인을 찾게 한다
+        # (키 모양은 가리고 ERROR_DETAIL_MAX자까지). 일반 턴의 실패 로그는 종류 이름만 남긴다.
+        log.warning("LLM 예열 실패: %s (%s)%s", failure, type(error).__name__, error_detail(error))
         _spend(st, guess)
         _after_call(st, failure, warm_up=True)
         return failure

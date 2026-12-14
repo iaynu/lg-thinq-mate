@@ -36,7 +36,7 @@ from app.events import EventBus, ws_event
 from app.metrics import MetricStore
 from app.store import Idempotent, SessionQuestion, SessionRecord, Store, TripRecord, TurnRecord
 from app.times import is_hhmm, time_order_violation
-from schemas import TIME_CONDITION_KEYS
+from schemas import TIME_CONDITION_KEYS, UI_ACTIONS
 from schemas import (
     DEFAULT_MODE,
     Candidate,
@@ -530,6 +530,18 @@ def mode_switch_question(trip_id: str, end_confirm: bool = False) -> PendingQues
 def is_leave_question(question: Optional[PendingQuestion]) -> bool:
     """모드를 나갈 때 건 mode_switch 질문인가(종료 재확인이 아니라)."""
     return question is not None and question.kind == "mode_switch" and question.question_id.startswith(LEAVE_PREFIX)
+
+
+def _known_ui_actions(observed: Observed) -> Tuple[Observed, int]:
+    """observed.ui_actions에서 카탈로그(UI_ACTIONS)에 있는 이름만 남긴다(1.5). (걸러낸 observed, 버린 수).
+    화면이 서버보다 먼저 새 이름을 보내도 턴은 거절하지 않는다. 버린 이름의 글자는 어디에도 남기지 않는다."""
+    names = observed.ui_actions
+    if not names:
+        return observed, 0
+    known = [name for name in names if name in UI_ACTIONS]
+    if len(known) == len(names):
+        return observed, 0
+    return observed.model_copy(update={"ui_actions": known}), len(names) - len(known)
 
 
 def _asked_once(trip: Optional[TripRecord]) -> bool:
@@ -1133,6 +1145,9 @@ class TurnContext:
     # 이 턴이 시작할 때 세션에 걸려 있던 질문(유효했으면 그 질문, 아니면 question=None). 파이프라인이
     # commit_turn(seen=)에 그대로 넘긴다. 질문이 걸려 있지 않았으면 None.
     seen_question: Optional[SeenQuestion] = None
+    # observed.ui_actions에서 카탈로그에 없어 버린 이름 수(1.5). observed는 걸러낸 뒤의 값만 담는다
+    # (걸러내기 전 글자는 문맥·LLM·로그에 쓰지 않는다).
+    ui_actions_dropped: int = 0
     choice: Optional[str] = None            # 보기 버튼으로 고른 값(TurnCreate.choice). 있으면 M2 없이 answer로 처리
     trip_kept: bool = False                 # 진행 중 여행에 모드를 나갈 때의 질문을 이미 했는가(무응답·유지 포함)
     dropped_kind: Optional[str] = None      # 직전 질문을 버렸으면 그 질문의 종류(버린 질문에 답한 말의 문장 고르기)
@@ -1463,8 +1478,9 @@ class Core:
                                                             session.mode_version)
             dropped_reason = _closed_reason(w, session.question.question.proposal_id) \
                 if dropped == "proposal_closed" else None
+            observed, ui_actions_dropped = _known_ui_actions(record.observed)
             return TurnContext(
-                turn=record.turn, observed=record.observed, barge_in=record.barge_in,
+                turn=record.turn, observed=observed, barge_in=record.barge_in,
                 t_utterance_end=record.t_utterance_end, accepted_at=record.accepted_at,
                 trip=trip.trip if trip else None, basis=basis, open_proposals=proposals,
                 candidates=candidates,
@@ -1478,6 +1494,7 @@ class Core:
                 choice=record.choice,
                 trip_kept=_asked_once(trip),
                 dropped_kind=session.question.question.kind if dropped else None,
+                ui_actions_dropped=ui_actions_dropped,
             )
 
     def snapshot(self, trip_id: str) -> Basis:
