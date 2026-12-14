@@ -20,3 +20,12 @@ docs/00_source/*
 # LLM 평가 결과(기본은 저장소 밖 임시 폴더에 쓴다. --out으로 저장소 안을 고르면 올리지 않는다)
 llm-eval-results/
 travel-mate-llm-eval/
+
+# TTS 청취 테스트 키트: 만든 소리, 측정 결과, 듣기 화면, 점수(키·소리·결과는 올리지 않는다)
+tools/tts-test-kit/out/
+tools/tts-test-kit/results*.csv
+tools/tts-test-kit/ratings*.json
+tools/tts-test-kit/answer_key.json
+tools/tts-test-kit/listen.html
+tools/tts-test-kit/*.mp3
+tools/tts-test-kit/*.wav
