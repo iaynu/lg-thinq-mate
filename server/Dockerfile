@@ -1,7 +1,7 @@
 # 저장소 루트에서 빌드한다(wheel이 루트의 fixtures/ 를 함께 넣는다):
 #   docker build -f server/Dockerfile -t travel-mate-server .
 #   docker run --rm -p 8000:8000 --env-file .env travel-mate-server
-FROM python:3.9-slim
+FROM python:3.11-slim
 
 WORKDIR /srv
 COPY server/ /srv/server/
