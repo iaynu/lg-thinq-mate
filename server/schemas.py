@@ -398,7 +398,9 @@ class ConditionSlot(Contract):
         default=None,
         description=("시각 조건 키(return_by, arrive_by, hours)에서만 뜻이 있다. value는 말한 그대로의 시각(\"3:00\", 24시간 표기면 \"15:00\")이고, "
                      "am/pm = 사용자가 오전·오후를 말함(또는 24시간 표기로 확정), none = 말하지 않음. "
-                     "오전·오후를 말하지 않으면 none; 서버 core가 지금 시각 기준으로 정한다. 비우면 시각 조건이 아니다."),
+                     "오전·오후를 말하지 않으면 none; 서버 core가 지금 시각 기준으로 정한다. 비우면 시각 조건이 아니다. "
+                     "return_by·arrive_by는 core(app/times.py)가 두 자리 24시간 \"HH:MM\"으로 바꿔 저장하고 meridiem은 "
+                     "저장하지 않는다. 시각 키인데 비어 있으면 받지 않는다. hours는 아직 바꾸지 않는다."),
     )
 
 

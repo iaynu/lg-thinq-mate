@@ -332,7 +332,7 @@ def test_typed_answers_do_nothing_without_their_question(text):
 
 def test_render_returns_nonempty_str_for_all_templates():
     for template_id in TEMPLATE_IDS:
-        text = render(template_id, {"rank": 2, "first": "A", "second": "B"})
+        text = render(template_id, {"rank": 2, "first": "A", "second": "B", "readback": "도착은 오후 3시까지"})
         assert isinstance(text, str) and text and "{" not in text
 
 

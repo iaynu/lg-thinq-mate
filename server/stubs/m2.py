@@ -68,6 +68,13 @@ for _reason, _why in {"provider_unavailable": "바깥 정보를 지금 가져올
     TEMPLATES["rec.engine_failed." + _reason] = _why + " 잠시 뒤 다시 요청해 주세요."
     TEMPLATES["cond.engine_failed." + _reason] = "조건은 반영했어요. " + _why + " 추천은 잠시 뒤 다시 요청해 주세요."
     TEMPLATES["cond.engine_failed." + _reason + ".closed"] = _CLOSED + TEMPLATES["cond.engine_failed." + _reason]
+# 시각 조건(LLM PR 3b). stub은 값을 끼우지 않는다.
+TEMPLATES["ask.time_choice"] = "오전이에요, 오후예요?"
+TEMPLATES["clarify.time_choice"] = "오전인지 오후인지 붙여서 다시 말씀해 주세요."
+TEMPLATES["cond.time_order"] = "도착 시각보다 이른 귀가 시각이에요. 다시 말씀해 주세요."
+for _id in [t for t in list(TEMPLATES) if t.startswith(("rec.many", "rec.one", "rec.none", "cond.applied",
+                                                       "cond.kept_itinerary", "cond.engine_failed"))]:
+    TEMPLATES[_id + ".time"] = "시각을 정했어요. " + TEMPLATES[_id]
 
 
 def understand(text: str, ctx: UnderstandContext) -> Intent:

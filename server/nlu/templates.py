@@ -77,6 +77,16 @@ _TEMPLATES["rec.many.closed"] = CLOSED_NOTICE + _TEMPLATES["rec.many.noq"]
 for _base in ("rec.none", "rec.one", "cond.applied", "cond.kept_itinerary", "cond.engine_failed"):
     _TEMPLATES[_base + ".closed"] = CLOSED_NOTICE + _TEMPLATES[_base]
 
+# 시각 조건(LLM PR 3b). 시각 말({first}·{second}·{readback})은 서버 core(app.times)가 만든 값이다.
+_TEMPLATES["ask.time_choice"] = "{first}요, {second}요?"
+_TEMPLATES["clarify.time_choice"] = "오전인지 오후인지 붙여서 다시 말씀해 주세요."
+_TEMPLATES["cond.time_order"] = "도착 시각보다 이른 귀가 시각이에요. 다시 말씀해 주세요."
+# 시각을 바꾼 조건 문장: 앞에 되읽기("도착은 오후 3시까지로 할게요.")를 붙인다. "조건을 반영했어요."는 되읽기로 갈음한다.
+for _id in [t for t in list(_TEMPLATES) if t.startswith(("rec.many", "rec.one", "rec.none", "cond.applied",
+                                                        "cond.kept_itinerary", "cond.engine_failed"))]:
+    _rest = _TEMPLATES[_id].replace("조건을 반영했어요.", "").replace("  ", " ").strip()
+    _TEMPLATES[_id + ".time"] = ("{readback}로 할게요. " + _rest).strip()
+
 TEMPLATE_IDS = tuple(_TEMPLATES)
 
 

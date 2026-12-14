@@ -55,6 +55,13 @@ def world_trip() -> Core:
     return core
 
 
+def world_trip_fresh() -> Core:
+    """여행 모드, 후보 목록 없음(조건만 반영되는 세계: 음성도 다시 추천하지 않는다)."""
+    core = new_core()
+    core.create_trip(s.TripCreate(request_id=rid("trip"), session_id=SESSION))
+    return core
+
+
 def world_left_travel() -> Core:
     """여행 모드에서 버튼으로 일상 모드로 나갔다: mode_switch 질문("진행 중인 여행은 그대로 둘까요?")이 걸려 있다."""
     core = world_trip()
@@ -102,6 +109,22 @@ def button_patch_conditions(core: Core) -> None:
     core.patch_conditions(record.trip.id, s.ConditionPatch(
         request_id=rid("btn"), base_version=record.ledger.version,
         set=[s.TripConditionInput(key="parking", value=True, scope="trip", source="utterance")]))
+
+
+def button_time(*conditions) -> Callable[[Core], None]:
+    """화면은 시각을 두 자리 24시간 "HH:MM"으로 보낸다."""
+    def run(core: Core) -> None:
+        record = active_trip(core)
+        core.patch_conditions(record.trip.id, s.ConditionPatch(
+            request_id=rid("btn"), base_version=record.ledger.version,
+            set=[s.TripConditionInput(key=k, value=v, scope="trip", source="touch") for k, v in conditions]))
+    return run
+
+
+def speak_time(*items) -> Callable[[Core], None]:
+    """말한 그대로의 시각 슬롯(value "H:MM" + meridiem). 오전·오후를 말한 시각이라 시계와 상관없다."""
+    return speak_intent(s.Intent(type=s.IntentType.SET_CONDITION, confidence=1.0, source="rule", slots={
+        "conditions": [{"key": k, "value": v, "meridiem": m} for k, v, m in items]}))
 
 
 def button_recommend(core: Core) -> None:
@@ -193,6 +216,7 @@ def snapshot(core: Core) -> dict:
                          r.kept_on_leave, r.asked_on_leave) for r in trips),
         "question": (lambda q: q.question.kind if q else None)(core.store.get_session(SESSION).question),
         "proposals": sorted(p.status for r in trips for p in core.proposals(r.trip.id)),
+        "conditions": sorted((c.key, str(c.value)) for r in trips for c in r.ledger.conditions),
         "events": [e.type for e in core.bus.history(SESSION) if e.type != "turn.state"],
     }
 
@@ -242,6 +266,13 @@ ROWS = [
         speak_intent(s.Intent(type=s.IntentType.ANSWER, confidence=1.0, source="llm", slots={"value": "maybe"}))),
     Row("끼어들기 종료는 재확인(여행 유지)", world_trip, nothing, speak("여행 끝내줘", barge_in=True),
         same_question=False),
+    # LLM PR 3b: 시각 조건. 말한 시각(H:MM + meridiem)과 화면의 24시간 값이 같은 원장이 된다.
+    Row("시각 조건 arrive_by(15:00·'오후 3시')", world_trip_fresh, button_time(("arrive_by", "15:00")),
+        speak_time(("arrive_by", "3:00", "pm"))),
+    Row("시각 조건 return_by 자정(00:00·'오전 12시')", world_trip_fresh, button_time(("return_by", "00:00")),
+        speak_time(("return_by", "12:00", "am"))),
+    Row("시각 조건 도착·귀가 함께(15:00·19:00)", world_trip_fresh, button_time(("arrive_by", "15:00"), ("return_by", "19:00")),
+        speak_time(("arrive_by", "3:00", "pm"), ("return_by", "7:00", "pm"))),
 ]
 
 
