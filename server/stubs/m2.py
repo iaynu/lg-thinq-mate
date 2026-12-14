@@ -29,6 +29,8 @@ TEMPLATES = {
     "error.invalid_state": "지금은 그 요청을 할 수 없어요.",
     "ack.start_travel": "여행 모드를 시작할게요. 어디로 가세요?",
     "ack.end_trip": "여행을 마칠게요.",
+    "ack.screen": "알겠어요.",  # ⑥ 화면 동작
+    "error.screen_unavailable": "지금 화면에서는 할 수 없어요.",
     "ack.depart": "다음 목적지로 출발할게요.",  # ⑧ 주행
     "ack.mode_daily": "일상 모드로 바꿀게요.",
     "ack.mode_care": "케어 모드로 바꿀게요. 안의 기능은 아직 준비 중이에요.",

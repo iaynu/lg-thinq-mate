@@ -138,7 +138,7 @@ def test_controls_ignore_pending_question(text, type_, slots):
 
 RULE_TYPES = {
     "start_travel", "stop_suggestions", "revert", "more_details", "end_trip", "set_mode",
-    "approve", "reject", "hold", "select_candidate", "answer",
+    "approve", "reject", "hold", "select_candidate", "answer", "ui_action",
 }
 
 
@@ -189,6 +189,11 @@ def test_golden_context_fixed_items_match_by_rule():
 
 # 규칙이 처리하지 않는 규칙 의도의 말(항목 id: 이유). 이유가 바뀌면 이 표를 같이 고친다.
 UNCOVERED_RULE_TEXT = {
+    "U-239": "화면 동작(ui_action): 풀어 쓴 말('지금 어디야 지도에서 보여줘'). 닫힌 문구가 아니라 LLM 몫",
+    "U-249": "화면 동작(ui_action): '공원 찾아봐'는 추천과 구분되지 않는다. 닫힌 문구가 아니라 LLM 몫",
+    "U-297": "화면 동작(ui_action): 정정형 발화('잠깐, 아니 안내 계속해'). 닫힌 문구가 아니라 LLM 몫",
+    "U-318": "화면 동작(ui_action): 풀어 쓴 말('길 안내 일단 멈춰봐'). 닫힌 문구가 아니라 LLM 몫",
+    "U-319": "화면 동작(ui_action): 풀어 쓴 말('장소 목록 다 펼쳐줘'). 닫힌 문구가 아니라 LLM 몫",
     "U-037": "정정형 발화(남는 말이 있다): 닫힌 목록 대상이 아니라 LLM 몫",
     "U-115": "answer의 자유 값('카페요'): other 질문의 값은 LLM이 뽑는다",
     "U-116": "answer의 자유 값('주차는 상관없어요'): LLM 몫",
