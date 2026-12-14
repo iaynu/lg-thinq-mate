@@ -11,6 +11,7 @@
 import asyncio
 import itertools
 import json
+import math
 import threading
 import time
 
@@ -108,7 +109,7 @@ def test_end_trip_with_extra_slot_is_not_used(source):
     assert record.reply.template_id == CLARIFY_UNKNOWN and trip_state(core, trip) == before
     payload = metric(core).payload
     assert payload["fallback_reason"] == source + "_invalid_slots" and payload["outcome"] == "fallback"
-    assert payload["invalid_slots"] == {"intent": "end_trip", "fields": ["confirm"]}
+    assert payload["invalid_slots"] == {"intent": "end_trip", "fields": ["extra"]}  # 모델에 없는 칸 이름은 싣지 않는다
 
 
 def test_unknown_mode_is_not_used():
@@ -153,9 +154,10 @@ def test_certainty_table_and_conversion():
         assert (intent.confidence, intent.source) == (confidence, "llm")
 
 
-def test_cap_only_touches_llm_source():
+def test_cap_touches_every_non_rule_source():
     high = s.Intent(type=I.APPROVE, confidence=0.95, source="llm")
     assert cap_llm_confidence(high).confidence == 0.8
+    assert cap_llm_confidence(high.model_copy(update={"source": "fallback"})).confidence == 0.8
     assert cap_llm_confidence(high.model_copy(update={"source": "rule"})).confidence == 0.95
     assert cap_llm_confidence(s.Intent(type=I.APPROVE, confidence=0.6, source="llm")).confidence == 0.6
 
@@ -166,6 +168,80 @@ def test_llm_end_trip_at_095_asks_instead_of_ending():
     assert record.reply.template_id == "ask.end_again"
     assert record.reply.pending_question.question_id == "end_confirm:" + trip.id
     assert trip_state(core, trip)[0] == "active"
+
+
+def test_fallback_end_trip_at_095_asks_and_records_cap():
+    core, trip, _ = world()
+    record = run(core, M2(s.Intent(type=I.END_TRIP, confidence=0.95, source="fallback")))
+    assert record.reply.template_id == "ask.end_again" and trip_state(core, trip)[0] == "active"
+    assert metric(core).payload["llm"] == {"confidence_capped": True}
+
+
+def test_rule_end_trip_at_095_ends():
+    core, trip, _ = world()
+    record = run(core, M2(s.Intent(type=I.END_TRIP, confidence=0.95, source="rule")))
+    assert record.reply.template_id == "ack.end_trip" and trip_state(core, trip)[0] == "ended"
+    assert metric(core).payload["llm"] is None
+
+
+def test_llm_cap_is_recorded_with_usage():
+    core, trip, _ = world()
+    run(core, M2(Understood(s.Intent(type=I.END_TRIP, confidence=0.95, source="llm"), {"model": "claude-haiku-5-5"})))
+    assert metric(core).payload["llm"] == {"model": "claude-haiku-5-5", "confidence_capped": True}
+
+
+# --- A. 규칙이 아닌 출처의 되묻기 문장은 정해진 clarify.* 목록만 -----------------------------------------------
+
+
+@pytest.mark.parametrize("type_,confidence,slots", [
+    (I.UNKNOWN, 0.0, {}), (I.UNKNOWN, 0.8, {}), (I.SET_CONDITION, 0.6, condition())])
+@pytest.mark.parametrize("bad_id", ["ack.end_trip", "ack.approved"])
+def test_non_rule_clarify_id_outside_list_becomes_unknown(type_, confidence, slots, bad_id):
+    core, trip, [p] = world()
+    ask(core, p.id)
+    before = trip_state(core, trip)
+    intent = s.Intent(type=type_, slots=slots, confidence=confidence, needs_clarification=True,
+                      clarify_question_id=bad_id, source="llm")
+    record = run(core, M2(intent), observed=s.Observed(proposal_id=p.id))
+    assert record.reply.template_id == CLARIFY_UNKNOWN and record.reply.text == nlu.render(CLARIFY_UNKNOWN, {})
+    assert "마칠게요" not in record.reply.text
+    assert trip_state(core, trip) == before and core.store.get_proposal(p.id).status == "open"
+
+
+def test_listed_clarify_id_from_llm_is_kept():
+    core, trip, _ = world(0)
+    intent = s.Intent(type=I.UNKNOWN, confidence=0.0, needs_clarification=True,
+                      clarify_question_id="clarify.repeat", source="llm")
+    assert run(core, M2(intent)).reply.template_id == "clarify.repeat"
+
+
+def test_llm_intent_has_no_clarify_fields():
+    assert set(LlmIntent.model_fields) == {"type", "slots", "certainty"}
+    with pytest.raises(ValueError):
+        LlmIntent(type=I.UNKNOWN, certainty="clear", clarify_question_id="ack.end_trip")
+    intent = to_intent(llm(I.UNKNOWN, "clear"))
+    assert intent.clarify_question_id == CLARIFY_UNKNOWN and intent.needs_clarification
+
+
+# --- E. 확신도가 너무 낮은 답 ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("value", ["keep", "end"])
+def test_unsure_answer_changes_nothing(value):
+    core, trip, _ = world()
+    question = core.change_mode("s", s.ModeChange(request_id="m-%d" % next(_ids), mode="daily")).question
+    record = run(core, M2(llm(I.ANSWER, "unsure", {"value": value})))
+    assert record.reply.template_id == CLARIFY_UNKNOWN
+    stored = core.store.get_trip(trip.id)
+    assert stored.trip.status == "active" and not stored.kept_on_leave
+    assert core.store.get_session("s").question.question == question  # 질문은 그대로
+
+
+def test_likely_keep_answer_still_keeps():
+    core, trip, _ = world()
+    core.change_mode("s", s.ModeChange(request_id="m-%d" % next(_ids), mode="daily"))
+    assert run(core, M2(llm(I.ANSWER, "likely", {"value": "keep"}))).reply.template_id == "ack.trip_kept"
+    assert core.store.get_trip(trip.id).kept_on_leave
 
 
 def test_llm_approve_at_095_asks_instead_of_approving():
@@ -249,7 +325,7 @@ def test_llm_usage_goes_to_turn_metric_without_utterance():
 
 def test_llm_failure_reason_is_kept():
     core, trip, _ = world(0)
-    usage = {"model": "claude-haiku-5-5", "failure": "rate_limited", "latency_ms": 12}
+    usage = {"model": "claude-haiku-5-5", "failure": "llm_rate_limited", "latency_ms": 12}
     unknown = s.Intent(type=I.UNKNOWN, confidence=0.0, needs_clarification=True,
                        clarify_question_id=CLARIFY_UNKNOWN, source="fallback")
     run(core, M2(Understood(unknown, usage)))
@@ -265,6 +341,28 @@ def test_llm_metric_is_none_without_llm():
 def test_llm_metrics_filter():
     assert llm_metrics(None) is None and llm_metrics({"prompt": "x"}) is None
     assert llm_metrics({"model": "m" * 65, "input_tokens": True, "latency_ms": 3}) == {"latency_ms": 3}
+    bad_numbers = {"latency_ms": math.nan, "input_tokens": math.inf, "output_tokens": -1, "cost_usd": "0.1"}
+    assert llm_metrics(bad_numbers) is None
+    assert llm_metrics({"failure": "llm_timeout", "confidence_capped": True, "cache_read_tokens": 0}) == {
+        "failure": "llm_timeout", "confidence_capped": True, "cache_read_tokens": 0}
+
+
+def test_utterance_text_cannot_leak_through_field_names_failure_or_model():
+    """칸 이름·failure·model에 발화 글자를 넣어도 지표에 남지 않는다."""
+    core, trip, _ = world()
+    usage = {"model": SECRET, "failure": SECRET, "latency_ms": 5}
+    intent = s.Intent(type=I.END_TRIP, slots={SECRET: 1}, confidence=0.8, source="llm")
+    run(core, M2(Understood(intent, usage)))
+    payload = metric(core).payload
+    assert payload["invalid_slots"] == {"intent": "end_trip", "fields": ["extra"]}
+    assert payload["llm"] == {"failure": "other", "latency_ms": 5}
+    assert SECRET not in json.dumps(metric(core).model_dump(mode="json"), ensure_ascii=False)
+
+
+def test_known_slot_field_name_is_kept():
+    core, trip, _ = world()
+    run(core, M2(s.Intent(type=I.SET_MODE, slots={"mode": "sleep", "x": 1}, confidence=0.8, source="llm")))
+    assert metric(core).payload["invalid_slots"] == {"intent": "set_mode", "fields": ["extra", "mode"]}
 
 
 # --- 5. 느린 동기 M2: 이벤트 루프를 멈추지 않고 제한 시간에 끊긴다 ------------------------------------------
@@ -343,6 +441,38 @@ def test_async_m2_is_awaited_on_the_loop_not_in_pool():
         return "ok"
     assert asyncio.run(call_llm(understand, "말", None, timeout_s=1.0)) == "ok"
     assert not names[0].startswith(LLM_THREAD_PREFIX)
+
+
+class AsyncUnderstandSyncRender:
+    """이해는 async(규칙 계층), 문장은 동기(nlu.render 그대로)."""
+
+    async def understand(self, text, ctx):
+        return await nlu.understand(text, ctx)
+
+    def render(self, template_id, values):
+        return nlu.render(template_id, values)
+
+
+def test_render_does_not_wait_for_full_llm_pool():
+    """버린 동기 호출 4개가 LLM 풀을 모두 차지해도 문장(동기 render)은 풀을 거치지 않아 정상으로 말한다."""
+    core, trip, _ = world()
+    blocker = SyncSlowM2(1.5)
+
+    async def scenario():
+        for _ in range(LLM_POOL_SIZE):
+            with pytest.raises(asyncio.TimeoutError):
+                await call_llm(blocker.understand, "말", None, timeout_s=0.01)
+        busy = llm_stats()["abandoned_running"]
+        turn_id = "l-%d" % next(_ids)
+        core.create_turn(s.TurnCreate(id=turn_id, session_id="s", request_id="req-" + turn_id, input_mode="voice",
+                                      text="여행 끝내줘", barge_in=False))
+        await Pipeline(core, m2=lambda: AsyncUnderstandSyncRender()).run(turn_id)
+        return turn_id, busy
+    turn_id, busy = asyncio.run(scenario())
+    assert busy >= LLM_POOL_SIZE  # 풀이 모두 찬 상태에서 턴을 돌렸다
+    record = core.turn_record(turn_id)
+    assert record.reply.template_id == "ack.end_trip" and trip_state(core, trip)[0] == "ended"
+    assert metric(core).payload["fallback_reason"] is None
 
 
 def test_m2_limit_uses_remaining_time():

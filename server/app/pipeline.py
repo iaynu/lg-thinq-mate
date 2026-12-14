@@ -43,7 +43,7 @@ from app.fixtures import load
 from schemas import (
     AnswerSlots, Candidate, ConditionLedger, ErrorCode, Intent, IntentType, MetricEvent, PendingQuestion, SetModeSlots,
     Trip,
-    TripConditionInput, TripSummary, TurnReply, validate_slots,
+    SLOT_MODELS, TripConditionInput, TripSummary, TurnReply, validate_slots,
 )
 
 log = logging.getLogger(__name__)
@@ -125,6 +125,10 @@ TEMPLATE_IDS = (CLARIFY_UNKNOWN, NEED_TRIP, NOT_READY, SORRY_RETRY, CLARIFY_REPE
                 *ACK.values(), *CONDITION_TEMPLATE_IDS, ASK_MODE_SWITCH, ACK_TRIP_KEPT, *RESUME_IDS,
                 *LEAVE_ASK.values(), *LEAVE_KEPT.values(), ASK_END_AGAIN, CLARIFY_UNSUPPORTED,
                 QUESTION_GONE)  # 파이프라인이 쓰는 모든 템플릿 ID
+
+# 규칙이 아닌 출처(LLM·폴백)의 의도가 고를 수 있는 되묻기 문장. 이 밖의 ID(ack.end_trip 등)는 clarify.unknown으로 바꾼다
+# (되묻기 자리에 "여행을 마칠게요" 같은 문장이 나가지 않게).
+ALLOWED_CLARIFY_IDS = frozenset(t for t in TEMPLATE_IDS if t.startswith("clarify."))
 
 # 신뢰도 기준. 미달이면 되묻고 상태를 바꾸지 않는다. 규칙(source=rule)은 M2가 confidence 1.0으로 낸다.
 MIN_CONFIDENCE_APPROVE = 0.9  # 승인
@@ -327,6 +331,9 @@ def _answer(intent: Intent, ctx: TurnContext) -> Plan:
         value = AnswerSlots.model_validate(intent.slots).value
     except ValueError:
         return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
+    if intent.confidence < MIN_CONFIDENCE_END_ASK:
+        # 확신도가 너무 낮은 답(LLM unsure): 유지·종료 어느 쪽도 하지 않고 되묻는다(질문은 그대로).
+        return Plan(CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
     question = ctx.pending_question
     touch = ctx.choice is not None
     if question is None or (touch and ctx.observed.question_id != question.question_id):
@@ -825,6 +832,8 @@ class Pipeline:
         """M2 호출 하나. 예외·시간 초과를 _M2Failed로 바꾼다(작업 취소는 그대로 올린다).
         async 함수는 그대로 기다리고, 동기 함수는 LLM 전용 풀에서 돌린다(core.call_llm: 이벤트 루프를 멈추지 않는다)."""
         try:
+            if name == "render":  # 문장은 템플릿 순수 함수다: LLM 풀을 거치지 않고 바로 부른다(풀이 차도 말할 수 있게)
+                return await asyncio.wait_for(_call(fn, *args), self._m2_limit())
             return await call_llm(fn, *args, timeout_s=self._m2_limit())
         except asyncio.TimeoutError:
             raise _M2Failed(name + "_timeout")
@@ -847,13 +856,20 @@ class Pipeline:
             intent = to_intent(raw) if isinstance(raw, LlmIntent) else Intent.model_validate(raw)
         except Exception:
             raise _M2Failed("understand_invalid")
-        intent = cap_llm_confidence(intent)
+        capped = cap_llm_confidence(intent)
+        if capped is not intent:  # 묶였다는 표시를 지표에 남긴다
+            run.llm = {**(run.llm or {}), "confidence_capped": True}
+            intent = capped
+        if intent.source != "rule" and intent.clarify_question_id not in (None, *ALLOWED_CLARIFY_IDS):
+            intent = intent.model_copy(update={"clarify_question_id": CLARIFY_UNKNOWN})
         try:
             validate_slots(intent)
         except ValueError as error:  # pydantic ValidationError
-            fields = sorted({str(e["loc"][0]) for e in error.errors() if e.get("loc")}) \
-                if hasattr(error, "errors") else []
-            run.invalid_slots = {"intent": intent.type.value, "fields": fields}
+            known = SLOT_MODELS[intent.type].model_fields
+            names = {str(e["loc"][0]) for e in error.errors() if e.get("loc")} if hasattr(error, "errors") else set()
+            # 슬롯 모델에 있는 칸 이름만 싣는다. 모르는 이름(발화 글자일 수 있다)은 "extra" 한 단어로.
+            run.invalid_slots = {"intent": intent.type.value,
+                                 "fields": sorted({n if n in known else "extra" for n in names})}
             raise _M2Failed(intent.source + "_invalid_slots")
         return intent
 

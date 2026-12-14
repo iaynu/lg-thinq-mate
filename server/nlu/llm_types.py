@@ -7,6 +7,8 @@
   파이프라인(_understand)이 한 곳에서 풀어 Intent로 바꾸고, 슬롯 검사와 확신도 방어선을 건다.
 """
 
+import math
+import re
 from dataclasses import dataclass
 from typing import Any, Dict, Literal, Optional, Union
 
@@ -23,47 +25,65 @@ LLM_MAX_CONFIDENCE = CERTAINTY_CONFIDENCE["clear"]
 
 
 class LlmIntent(BaseModel):
-    """LLM이 내는 의도(서버 내부). 확신도 숫자 대신 certainty 3단계."""
+    """LLM이 내는 의도(서버 내부). 확신도 숫자 대신 certainty 3단계.
+    되묻기 문장(clarify_question_id)은 LLM이 고르지 않는다: 모르면 type=unknown이고 문장은 서버가 정한다."""
 
     model_config = ConfigDict(extra="forbid")
 
     type: IntentType
     slots: Dict[str, Any] = Field(default_factory=dict)
     certainty: Certainty
-    needs_clarification: bool = False
-    clarify_question_id: Optional[str] = None
 
 
 def to_intent(llm: LlmIntent) -> Intent:
-    """LlmIntent → Intent. 확신도는 서버 표로 매기고 source는 llm."""
+    """LlmIntent → Intent. 확신도는 서버 표로 매기고 source는 llm. unknown이면 되묻기(clarify.unknown)."""
+    unknown = llm.type == IntentType.UNKNOWN
     return Intent(type=llm.type, slots=dict(llm.slots), confidence=CERTAINTY_CONFIDENCE[llm.certainty],
-                  needs_clarification=llm.needs_clarification, clarify_question_id=llm.clarify_question_id,
+                  needs_clarification=unknown, clarify_question_id="clarify.unknown" if unknown else None,
                   source="llm")
 
 
 def cap_llm_confidence(intent: Intent) -> Intent:
-    """source="llm"인 의도의 확신도를 LLM_MAX_CONFIDENCE 이하로 묶는다(규칙·폴백은 그대로)."""
-    if intent.source == "llm" and intent.confidence > LLM_MAX_CONFIDENCE:
+    """규칙(source="rule")이 아닌 의도(llm·fallback)의 확신도를 LLM_MAX_CONFIDENCE 이하로 묶는다."""
+    if intent.source != "rule" and intent.confidence > LLM_MAX_CONFIDENCE:
         return intent.model_copy(update={"confidence": LLM_MAX_CONFIDENCE})
     return intent
 
 
 # 턴 지표 payload["llm"]에 싣는 칸. 이 밖의 칸(발화 원문·지시문·응답 글 등)은 버린다.
-LLM_METRIC_KEYS = ("model", "latency_ms", "input_tokens", "output_tokens", "cache_read_tokens",
-                   "cache_write_tokens", "failure", "cost_usd")
+LLM_NUMBER_KEYS = ("latency_ms", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens",
+                   "cost_usd")
+LLM_METRIC_KEYS = ("model", "failure", "confidence_capped") + LLM_NUMBER_KEYS
+# 실패 이유(설계서 3절). 이 밖의 값은 "other"로 싣는다(글자를 그대로 싣지 않는다).
+LLM_FAILURES = frozenset({
+    "llm_disabled", "understand_timeout", "llm_timeout", "llm_rate_limited", "llm_overloaded", "llm_server_error",
+    "llm_connection", "llm_auth", "llm_bad_request", "llm_refusal", "llm_truncated", "llm_invalid_json",
+    "llm_invalid_slots", "llm_missing_required", "llm_budget", "llm_paused",
+})
+_MODEL_NAME = re.compile(r"[A-Za-z0-9.\-]{1,64}")
 
 
 def llm_metrics(usage: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """LLM 사용량을 지표에 실을 모양으로 거른다. 정해진 칸만, 값은 숫자·짧은 글자(64자)·None만 남긴다."""
+    """LLM 사용량을 지표에 실을 모양으로 거른다(발화 글자가 섞여 나가지 않게 칸마다 모양을 고정한다).
+    - model: 모델 이름 모양(영문·숫자·하이픈·점, 64자 이하)만
+    - failure: LLM_FAILURES 안이면 그대로, 밖이면 "other"
+    - 숫자 칸: 0 이상의 유한한 숫자만(NaN·inf·음수·글자·참거짓은 버림)
+    - confidence_capped: True일 때만(서버가 확신도를 0.8로 묶었다)"""
     if not usage:
         return None
     kept: Dict[str, Any] = {}
-    for key in LLM_METRIC_KEYS:
+    model = usage.get("model")
+    if isinstance(model, str) and _MODEL_NAME.fullmatch(model):
+        kept["model"] = model
+    failure = usage.get("failure")
+    if failure is not None:
+        kept["failure"] = failure if isinstance(failure, str) and failure in LLM_FAILURES else "other"
+    for key in LLM_NUMBER_KEYS:
         value = usage.get(key)
-        if value is None or isinstance(value, bool):
-            continue
-        if isinstance(value, (int, float)) or (isinstance(value, str) and len(value) <= 64):
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0:
             kept[key] = value
+    if usage.get("confidence_capped") is True:
+        kept["confidence_capped"] = True
     return kept or None
 
 
