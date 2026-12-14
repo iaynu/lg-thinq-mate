@@ -33,10 +33,21 @@ _NATIVE_HOURS = {
 }
 _SINO_DIGITS = {"일": 1, "이": 2, "삼": 3, "사": 4, "오": 5, "육": 6, "칠": 7, "팔": 8, "구": 9}
 
-_DAYPARTS = {
-    "오전": "am", "새벽": "am", "아침": "am",
-    "오후": "pm", "낮": "pm", "점심": "pm", "저녁": "pm", "밤": "pm",
+_DAYPARTS = ("오전", "오후", "새벽", "아침", "낮", "점심", "저녁", "밤")
+
+# 때를 나타내는 말마다 맞는 시(말한 1~12시)와 그때의 오전·오후. 표에 없는 시는 어긋난 말이라 None이다
+# ("낮 열한 시"는 오전 11시, "밤 한 시"는 오전 1시, "저녁 열두 시"·"아침 열두 시"는 없다).
+_DAYPART_HOURS = {
+    "오전": {h: "am" for h in range(1, 13)},
+    "오후": {h: "pm" for h in range(1, 13)},
+    "새벽": {**{h: "am" for h in range(1, 7)}, 12: "am"},
+    "아침": {h: "am" for h in range(4, 12)},
+    "낮": {**{11: "am", 12: "pm"}, **{h: "pm" for h in range(1, 6)}},
+    "점심": {**{11: "am", 12: "pm"}, **{h: "pm" for h in range(1, 6)}},
+    "저녁": {h: "pm" for h in range(5, 12)},
+    "밤": {**{h: "pm" for h in range(6, 12)}, **{12: "am"}, **{h: "am" for h in range(1, 5)}},  # 밤 12시 = 자정
 }
+MAX_TEXT_LEN = 40  # 이보다 긴 입력은 시각 표현이 아니다(정규식에 긴 입력을 넣지 않는다)
 _TAILS = ("전에", "이전", "까지", "정도", "쯤", "에")  # 끝에서 떼는 말(긴 것부터)
 
 
@@ -74,6 +85,8 @@ _CLOCK = re.compile(
 
 
 def parse_time(text: str) -> Optional[TimeOfDay]:
+    if len(text) > MAX_TEXT_LEN:
+        return None
     norm = normalize(text)
     if norm.endswith("요"):
         norm = norm[:-1]
@@ -86,10 +99,9 @@ def parse_time(text: str) -> Optional[TimeOfDay]:
                 stripped = True
                 break
     daypart = None
-    night = False
     for word in _DAYPARTS:
         if norm.startswith(word) and len(norm) > len(word):
-            daypart, norm, night = _DAYPARTS[word], norm[len(word):], word == "밤"
+            daypart, norm = word, norm[len(word):]
             break
     if norm == "정오":
         return TimeOfDay(12, 0, "pm")
@@ -109,19 +121,17 @@ def parse_time(text: str) -> Optional[TimeOfDay]:
             return None
     else:
         minute = 0
-    if hour == 24:  # "24시"는 하루의 끝 = 0시
-        hour = 0
-        if daypart is not None:
+    if hour == 24:  # "24시"는 하루의 끝 = 0시. "24시 30분"은 없는 시각이다
+        if daypart is not None or minute != 0:
             return None
-        return TimeOfDay(0, minute, "am")
+        return TimeOfDay(0, 0, "am")
     if daypart is None:
         if hour >= 13:
             return TimeOfDay(hour, minute, "pm")
         if hour == 0:
             return TimeOfDay(0, minute, "am")
         return TimeOfDay(hour, minute, "none")
-    if hour == 0 or hour > 12:  # 오전·오후와 24시간 표기를 섞을 수 없다
+    meridiem = _DAYPART_HOURS[daypart].get(hour)  # 0시·13시 이상, 때와 어긋난 시는 표에 없다
+    if meridiem is None:
         return None
-    if hour == 12 and night:  # "밤 열두 시"는 자정이다(0시, 오전)
-        return TimeOfDay(12, minute, "am")
-    return TimeOfDay(hour, minute, daypart)
+    return TimeOfDay(hour, minute, meridiem)

@@ -61,3 +61,40 @@ def test_condition_slot_meridiem_field():
         "conditions": [{"key": "arrive_by", "value": "3:00", "meridiem": "noon"}]})
     with pytest.raises(Exception):
         s.validate_slots(bad)
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("낮 열한 시", (11, 0, "am")), ("낮 11시", (11, 0, "am")), ("점심 11시 반", (11, 30, "am")),
+    ("낮 열두 시", (12, 0, "pm")), ("낮 한 시", (1, 0, "pm")), ("점심 열두 시", (12, 0, "pm")), ("낮 다섯 시", (5, 0, "pm")),
+    ("밤 한 시", (1, 0, "am")), ("밤 2시 반", (2, 30, "am")), ("밤 네 시", (4, 0, "am")), ("밤 여섯 시", (6, 0, "pm")),
+    ("밤 열한 시", (11, 0, "pm")), ("밤 열두 시", (12, 0, "am")),
+    ("새벽 열두 시", (12, 0, "am")), ("새벽 한 시", (1, 0, "am")), ("새벽 여섯 시", (6, 0, "am")),
+    ("아침 네 시", (4, 0, "am")), ("아침 열한 시", (11, 0, "am")),
+    ("저녁 다섯 시", (5, 0, "pm")), ("저녁 열한 시", (11, 0, "pm")),
+])
+def test_daypart_hour_table_accepts(text, expected):
+    assert parse_time(text) == TimeOfDay(*expected)
+
+
+@pytest.mark.parametrize("text", [
+    "저녁 12시", "저녁 열두 시", "아침 12시", "아침 열두 시", "아침 세 시", "저녁 네 시", "저녁 한 시", "새벽 일곱 시",
+    "새벽 열한 시", "밤 다섯 시", "밤 열두 시 반 반", "낮 여섯 시", "낮 열 시", "점심 열 시", "낮 0시", "밤 13시", "새벽 0시",
+    "24시 30분", "24시 1분", "오전 24시",
+])
+def test_daypart_hour_table_rejects(text):
+    assert parse_time(text) is None
+
+
+def test_24_oclock_stays_midnight():
+    assert parse_time("24시") == TimeOfDay(0, 0, "am") and parse_time("스물네 시") == TimeOfDay(0, 0, "am")
+
+
+def test_long_input_is_not_a_time_and_is_fast():
+    import time
+
+    start = time.perf_counter()
+    for text in ("세 시" * 250_000, "1" * 1_000_000, "세 " * 500_000 + "시", "오후" * 500_000):
+        assert parse_time(text) is None
+    assert time.perf_counter() - start < 0.1
+    assert parse_time("오후 세 시 " + "반" * 5) is None
+    assert parse_time("세 시") == TimeOfDay(3, 0, "none")  # 40자 이하는 그대로
