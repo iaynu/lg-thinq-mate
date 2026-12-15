@@ -132,6 +132,30 @@ def time_key(text: str, pending: Optional[PendingQuestion], with_destination: bo
     return key if key in TIME_CONDITION_KEYS else None
 
 
+def _clause_key(time: SpokenTime, text: str, mark: Optional[str]) -> Optional[str]:
+    """시각이 든 절에서 말한 조건 키. mark는 목적지 자리를 바꿔 둔 글자다. 귀가를 먼저 본다."""
+    at, start, end = text.find(time.text), 0, len(text)
+    for m in _CLAUSE.finditer(text):
+        if m.end() <= at:
+            start = m.end()
+        elif m.start() >= at + len(time.text):
+            end = m.start()
+            break
+    clause = text[start:end]
+    if says_return(clause):
+        return "return_by"
+    return "arrive_by" if says_arrival(clause) or (mark is not None and mark in clause) else None
+
+
+def key_near(time: SpokenTime, text: str, place: Optional[str]) -> Optional[str]:
+    """시각을 둘 이상 말했을 때 이 시각의 조건 키. 한 절에 귀가와 도착이 함께 있거나 아무것도 없으면 None(모름)."""
+    text = text.replace(place, "○") if place else text
+    key = _clause_key(time, text, "○" if place else None)
+    if len(spoken_times(text)) < 2 or (key == "return_by" and _clause_key(time, _RETURN_CUE.sub(" ", text), None)):
+        return None
+    return key
+
+
 def keys_of_times(times: List[SpokenTime], text: str, pending: Optional[PendingQuestion],
                   place: Optional[str]) -> Tuple[str, ...]:
     """이 발화의 시각이 들어갈 수 있는 조건 키. place는 함께 말한 목적지("할머니 집"처럼 "집"이 들어도 귀가가 아니다).
@@ -143,18 +167,9 @@ def keys_of_times(times: List[SpokenTime], text: str, pending: Optional[PendingQ
     if len(times) > 1:
         return cues(text, place is not None)
     if times and says_return(text) and (place or says_arrival(text)):
-        at, start, end = text.find(times[0].text), 0, len(text)
-        for m in _CLAUSE.finditer(text):
-            if m.end() <= at:
-                start = m.end()
-            elif m.start() >= at + len(times[0].text):
-                end = m.start()
-                break
-        clause = text[start:end]
-        if says_return(clause):
-            return ("return_by",)
-        if says_arrival(clause) or mark in clause:
-            return ("arrive_by",)
+        near = _clause_key(times[0], text, mark)
+        if near is not None:
+            return (near,)
     key = time_key(text, pending, place is not None)
     return (key,) if key else ()
 

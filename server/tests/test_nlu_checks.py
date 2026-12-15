@@ -111,7 +111,8 @@ INVENTED = {
     "mood": (I.SET_CONDITION, conds(cond("mood", "휴식")), "아무거나 좋은데", {}),
     "saved_places": (I.RECOMMEND, conds(cond("saved_places", "exclude")), "주말에 갈 만한 데", {}),
     "destination_key": (I.SET_CONDITION, conds(cond("destination", "양평")), "양평 갈래", {}),
-    "twice": (I.SET_CONDITION, conds(cond("place_type", "전시"), cond("place_type", "공원")), "전시나 공원으로", {}),
+    "twice": (I.SET_CONDITION, conds(cond("crowd", "한적하고"), cond("crowd", "조용한")), "한적하고 조용한 데", {}),
+    "one_of_two_times": (I.SET_CONDITION, conds(cond("return_by", "밤 아홉 시")), "오전 아홉 시나 밤 아홉 시까지 돌아올 거야", {}),
     "remove_unknown": (I.SET_CONDITION, conds(cond("parking", remove=True)), "사람 적은 곳으로", {}),
     "remove_other_word": (I.SET_CONDITION, conds(cond("parking", "주차", remove=True)), "그 조건은 빼 줘", {}),
     # 판정할 수 없는 조건: 담을 키가 없거나, 말했는데 알리지 않고 뺐다
@@ -177,8 +178,9 @@ def test_set_condition_without_conditions_is_missing_required(mode):
     # 말하지 않은 오전·오후는 버린다(정하는 일은 core). 말한 것은 그대로다
     (I.SET_DESTINATION, {"place": "양평", **conds(cond("arrive_by", "오후 세 시"))}, "양평 세 시까지 갈래", {},
      {"place": "양평", **conds(cond("arrive_by", "3:00", meridiem="none"))}),
-    (I.SET_CONDITION, conds(cond("return_by", "밤 아홉 시")), "오전 아홉 시나 밤 아홉 시까지 돌아올 거야", {},
-     conds(cond("return_by", "9:00", meridiem="pm"))),
+    (I.SET_CONDITION, conds(cond("arrive_by", "밤 아홉 시"), cond("return_by", "아홉 시")),  # 오전·오후는 그 시각이 든 절에서
+     "오전 아홉 시까지 도착하고 밤 아홉 시까지 돌아올 거야", {},
+     conds(cond("arrive_by", "9:00", meridiem="am"), cond("return_by", "9:00", meridiem="pm"))),
     # 여유의 대상은 발화에서 읽는다
     (I.SET_MARGIN, {"margin": "less", "key": "return_by"}, "도착 여유는 필요 없어", {}, {"margin": "none", "key": "arrive_by"}),
     (I.SET_MARGIN, {"margin": "more", "amount": 20, "key": "return_by"}, "이십 분 여유 있게", {}, {"margin": "more", "amount": 20}),

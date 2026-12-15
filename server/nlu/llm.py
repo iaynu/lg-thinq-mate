@@ -514,17 +514,23 @@ async def understand_llm(text: str, ctx: UnderstandContext,
                       dropped=tuple(dropped))
 
 
-_PARKING_OK = re.compile(r"주차(?:장)?(?:이|가)?(?:가능|필요|있음|있는곳|되는곳|편한곳)")
+# 지시문의 예가 "주차되는"을 "주차 가능"으로 옮긴다. 이렇게 다듬은 긍정은 발화에 없는 글자라도 "주차가 되는 곳"(true)으로 본다
+_PARKING_OK = re.compile(r"주차(?:장|하기|할수)?(?:이|가|도)?(?:가능|필요|있|되는|돼|편|쉬운|넓은)(?:한|함|음|해|리한|는)?(?:곳|데|장소)?")
 
 
 def _ground(type_: IntentType, slots: Dict[str, Any], text: str, ctx: UnderstandContext, times: List[SpokenTime]) -> None:
     """Anthropic 갈래의 해석 결과(parse_llm_output)를 발화와 맞춰 본다(nlu.checks). 어긋나면 Rejected.
     후보가 없거나 번호가 범위를 넘는 선택은 여기서 막지 않는다: 파이프라인이 목록을 다시 보게 한다."""
-    for c in slots.get("conditions") or []:
-        # 지시문 예가 "주차되는"을 "주차 가능"으로 옮긴다. 발화에 없는 표현은 저장하지 않고 "주차가 되는 곳"(true)으로 둔다
+    conditions = slots.get("conditions") or []
+    for c in conditions:
         if c["key"] == "parking" and isinstance(c.get("value"), str) and not (c.get("remove") or c.get("unlimited")) \
                 and not quoted(c["value"], text) and _PARKING_OK.fullmatch(normalize(c["value"])):
             c["value"] = True
+    kinds = [c for c in conditions if c["key"] == "place_type"]
+    if len(kinds) > 1 and not any(c.get("remove") or c.get("unlimited") for c in kinds):
+        # 이 갈래의 value에는 목록을 쓸 수 없어 종류마다 한 줄씩 낼 수 있다. 한 조건의 목록으로 합친다
+        kinds[0]["value"] = [c.get("value") for c in kinds]
+        slots["conditions"] = [c for c in conditions if c["key"] != "place_type" or c is kinds[0]]
     fit_slots(type_, slots, text, ctx)
     check_slots(type_, slots, text, ctx, times)
 

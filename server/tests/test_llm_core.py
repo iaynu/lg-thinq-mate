@@ -392,7 +392,8 @@ def test_each_intent_branch(intent):
         I.EDIT_PLAN: {"op": "add_stop", "rank": 2},
     }
     spoken = {I.REMEMBER: "창가 자리 좋아하는 거 기억해", I.SELECT_CANDIDATE: "1번이 좋겠는데", I.EDIT_PLAN: "두 번째 곳도 넣을래",
-              I.SET_CONDITION: "오늘은 걷기 싫어", I.SET_DESTINATION: "강릉 쪽으로 가 보자"}  # 값은 발화에 있어야 한다
+              I.SET_CONDITION: "오늘은 걷기 싫어", I.SET_DESTINATION: "강릉 쪽으로 가 보자",
+              I.SET_MODE: "케어 모드로 바꿔 주라"}  # 값은 발화에 있어야 한다
     slots = samples.get(intent, {})
     fake = FakeClient(ok(intent, slots))
     install(fake)
@@ -974,13 +975,13 @@ def outcome(core, trip, record):
             core.store.get_trip(trip.id).trip.status)
 
 
-@pytest.mark.parametrize("make_question, ordinal, value", [
-    (time_question, "2", "15:00"),
-    (time_question, "1", "03:00"),
-    (mode_question, "1", "keep"),
-    (mode_question, "2", "end"),
+@pytest.mark.parametrize("make_question, ordinal, value, text", [
+    (time_question, "2", "15:00", "오후 쪽이 낫지 싶은데"),  # 고른 보기의 근거가 발화에 있어야 한다(nlu/checks.py)
+    (time_question, "1", "03:00", "오전 쪽이 낫지 싶은데"),
+    (mode_question, "1", "keep", "그냥 이어서 갈까 싶어"),
+    (mode_question, "2", "end", "이쯤에서 마무리하지 싶은데"),
 ])
-def test_ordinal_answer_matches_direct_answer(make_question, ordinal, value):
+def test_ordinal_answer_matches_direct_answer(make_question, ordinal, value, text):
     """LLM이 순번으로 답한 결과가, 같은 보기 value를 바로 받은 LLM 답(기존 보기 검사 경로)과 같다."""
     results = []
     for mode in ("ordinal", "direct"):
@@ -988,7 +989,7 @@ def test_ordinal_answer_matches_direct_answer(make_question, ordinal, value):
         asked(core, make_question(trip.id))
         if mode == "ordinal":
             install(FakeClient(response(llm_out(I.ANSWER, {"value": ordinal}))))
-            record = run_turn(core)
+            record = run_turn(core, text)
             assert last_metric(core).payload["understand_source"] == "llm"
         else:
             L.install()
@@ -1235,7 +1236,7 @@ def test_dropped_fields_are_counted_in_llm_metrics():
 ])
 def test_understood_dropped_has_llm_field_names_per_intent(intent, base, stray, names):
     install(FakeClient(response(llm_out(intent, {**base, **stray}))))
-    out = call(PARKING_TEXT)
+    out = call("케어 모드로 바꿔 주라" if intent == I.SET_MODE else PARKING_TEXT)
     assert out.intent.type == intent and "failure" not in out.llm
     assert sorted(out.dropped) == sorted(names) and out.llm["dropped_fields"] == len(names)
 

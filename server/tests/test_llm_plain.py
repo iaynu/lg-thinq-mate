@@ -320,7 +320,7 @@ FULL = json.dumps(LS.to_llm_output(I.SET_MODE, {"mode": "daily"}), ensure_ascii=
 ])
 def test_plain_variants_parse(text):
     install_plain(text)
-    result = call()
+    result = call("일상 모드로 바꿔 주라")
     assert "failure" not in result.llm, result.llm
     assert (result.intent.type, result.intent.slots, result.intent.certainty) == (I.SET_MODE, {"mode": "daily"}, "clear")
 

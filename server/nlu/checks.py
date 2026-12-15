@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional, Set, Union
 
 from nlu import grounding
 from nlu.normalize import normalize
-from nlu.times import SpokenTime, corrected_keys, keys_of_times, says_arrival, says_return, sino_number, time_key
+from nlu.times import SpokenTime, corrected_keys, key_near, keys_of_times, says_arrival, says_return, sino_number, time_key
 from schemas import TIME_CONDITION_KEYS, IntentType, UnderstandContext
 
 WITH_CONDITIONS = (IntentType.RECOMMEND, IntentType.SET_CONDITION, IntentType.SET_DESTINATION, IntentType.START_TRAVEL)
@@ -25,9 +25,27 @@ class Rejected(Exception):
 # --- 발화에 있는 값인지 확인 ----------------------------------------------------------
 
 
+_NATIVE = {"한": 1, "두": 2, "세": 3, "네": 4, "다섯": 5, "여섯": 6, "일곱": 7, "여덟": 8, "아홉": 9, "열": 10, "열한": 11, "열두": 12}
+_COUNTED = re.compile(r"(?:(?<![가-힣])|(?<=오전)|(?<=오후)|(?<=새벽)|(?<=아침)|(?<=점심)|(?<=저녁)|(?<=[낮밤]))"
+                      r"(열\s?한|열\s?두|다섯|여섯|일곱|여덟|아홉|열|한|두|세|네)\s*(?=시|명)")
+_SINO = re.compile(r"(?<![가-힣])((?:[일이삼사오육칠팔구십]\s*){1,4})(?=분|킬로|명|시간)")
+
+
+def _digits(text: str) -> str:
+    """한글 숫자를 아라비아 숫자로 바꾸고 정규화한다("밤 열 시" → "밤10시", "삼십 분" → "30분")."""
+    text = _COUNTED.sub(lambda m: str(_NATIVE[re.sub(r"\s", "", m.group(1))]), text)
+    text = _SINO.sub(lambda m: str(sino_number(m.group(1)) or m.group(1)), text)
+    return normalize(text)
+
+
 def quoted(value: str, text: str) -> bool:
-    norm = normalize(value)
-    return bool(norm) and norm in normalize(text)
+    """value가 발화에 그대로 있는가. 숫자 표기만 다른 것은 같은 값이고, 숫자의 일부("30분"의 "0분")는 아니다."""
+    norm, number = normalize(value), _digits(value)
+    if not norm:
+        return False
+    if norm == number and not norm[0].isdigit() and not norm[-1].isdigit() and norm in normalize(text):
+        return True
+    return bool(re.search(r"(?<!\d)" * number[0].isdigit() + re.escape(number) + r"(?!\d)" * number[-1].isdigit(), _digits(text)))
 
 
 _MINUTES = re.compile(r"(?<!\d)(\d{1,3}|(?:[일이삼사오육칠팔구십]\s*){1,4})\s*분")
@@ -99,7 +117,7 @@ def fit_slots(type_: IntentType, slots: Dict[str, Any], text: str, ctx: Understa
 
 def _check_start(slots: Dict[str, Any], text: str) -> None:
     place = slots.get("place")
-    going_home = says_return(text.replace(place, " ") if place else text) and not slots.get("conditions") and not grounding.is_round_trip(text)
+    going_home = grounding.says_going_home(text, place) and not slots.get("conditions") and not grounding.is_round_trip(text)
     if going_home or grounding.refuses_to_start(text, place):
         raise Rejected("not_start")
 
@@ -118,8 +136,8 @@ def _place_type(value: Any, text: str) -> Union[str, List[str]]:
     return kinds[0] if len(kinds) == 1 else kinds
 
 
-def _check_flag(c: Dict[str, Any], text: str, ctx: UnderstandContext) -> None:
-    """제한 없음(unlimited)·빼기(remove). 무엇을 가리키는지 value로 옮겼으면 그 말이 발화에 있어야 한다."""
+def _check_flag(c: Dict[str, Any], destination: Optional[str], text: str, ctx: UnderstandContext) -> None:
+    """제한 없음(unlimited)·빼기(remove). 발화가 그 조건을 가리키며 풀거나 빼겠다고 했어야 한다."""
     value = c.get("value")
     if c.get("remove") and c.get("unlimited"):
         raise Rejected("value_with_flag")
@@ -128,6 +146,8 @@ def _check_flag(c: Dict[str, Any], text: str, ctx: UnderstandContext) -> None:
             raise Rejected("value_not_spoken")
     elif c.get("remove") and c["key"] not in {known.key for known in ctx.conditions}:
         raise Rejected("remove_missing_key")
+    if not grounding.releases(c["key"], text, ctx, destination):
+        raise Rejected("flag_not_spoken")
 
 
 def _check_conditions(conditions: List[Dict[str, Any]], destination: Optional[str], text: str, ctx: UnderstandContext,
@@ -141,9 +161,9 @@ def _check_conditions(conditions: List[Dict[str, Any]], destination: Optional[st
         if key == "other":
             raise Rejected("unsupported_condition")  # 담을 조건 키가 없다: 판정하지 못한 채 진행하지 않는다
         if c.get("remove") or c.get("unlimited"):
-            _check_flag(c, text, ctx)
+            _check_flag(c, destination, text, ctx)
         elif key in TIME_CONDITION_KEYS:
-            said = {t.meridiem for t in times if t.value == value}
+            said = {t.meridiem for t in times if t.value == value and key_near(t, text, destination) in (None, key)}
             if not said or key not in allowed:
                 raise Rejected("time_not_spoken")
             if c.get("meridiem") not in said:  # 오전·오후는 규칙이 읽은 것만 쓴다(LLM이 붙인 것은 버린다)
@@ -158,15 +178,18 @@ def _check_conditions(conditions: List[Dict[str, Any]], destination: Optional[st
         elif key == "parking":
             if not grounding.says_parking(text) or not (value is True or isinstance(value, str) and quoted(value, text)):
                 raise Rejected("value_not_spoken")
+            if grounding.releases(key, text, ctx, destination):
+                raise Rejected("value_denied")  # "주차는 안 돼도 괜찮아"
         elif key == "place_type":
             c["value"] = _place_type(value, text)
         elif not isinstance(value, str) or not quoted(value, text):
             raise Rejected("value_not_spoken")
 
 
-def _already_known(times: List[SpokenTime], text: str, ctx: UnderstandContext, destination: Optional[str]) -> bool:
-    """말한 시각이 모두 이미 저장된 조건 그대로인가("여섯 시 귀가인데 여유 없어도 돼"). 시각이 없으면 True."""
-    keys = keys_of_times(times, text, ctx.pending_question, destination) or TIME_CONDITION_KEYS
+def _already_known(times: List[SpokenTime], every: List[SpokenTime], text: str, ctx: UnderstandContext,
+                   destination: Optional[str]) -> bool:
+    """남은 시각(times)이 모두 이미 저장된 조건 그대로인가("여섯 시 귀가인데 여유 없어도 돼"). 시각이 없으면 True."""
+    keys = keys_of_times(every, text, ctx.pending_question, destination) or TIME_CONDITION_KEYS
     known = [c.value for c in ctx.conditions if c.key in keys and isinstance(c.value, str)]
     return all(any(t.matches(value) for value in known) for t in times)
 
@@ -185,24 +208,44 @@ def _check_answer(value: str, text: str, ctx: UnderstandContext, times: List[Spo
     numbers = grounding.spoken_ranks(text, len(choices))
     if numbers and not any(choices[n - 1] == value for n in numbers if n <= len(choices)):
         raise Rejected("number_not_spoken")
-    if not times or not _HHMM.fullmatch(value):
+    if value == "end" and not grounding.says_end(text):
+        raise Rejected("value_not_spoken")  # "여행 계속할 거야"로 진행 중인 여행을 끝내지 않는다
+    if not _HHMM.fullmatch(value):
         return False
-    if not any(t.matches(value) for t in times):
+    # 오전·오후 질문: 발화로 보기 하나가 정해지고 그것이 고른 보기여야 한다
+    if grounding.time_choices_said(text, [c for c in choices if _HHMM.fullmatch(c)] if not numbers else choices, numbers) != [value]:
         raise Rejected("time_not_spoken")
     return True
 
 
+# 시각 바로 뒤에서 영업을 말하는가("밤 열 시까지 하는 데", "저녁 여덟 시에도 문 여는 데")
+_OPEN_AT = re.compile(r"(?:까지|에도|에|도|쯤|정도)*\s*(?:(?:문|계속|안)\s?)?(?:여는|여나|여는지|열(?:어|려|었|린|고)|연|영업|운영|닫|장사|하는\s?(?:데|곳|[가-힣]{2,}))")
+_FROM_TO = re.compile(r"\s?에서(?=.*(?:시|반|분|정오|자정)\s?(?:까지)?(?:으로|로))")
+
+
+def _moved_from(time: SpokenTime, text: str) -> bool:
+    """"여섯 시에서 일곱 시로 늦춰 줘"의 여섯 시인가. 담을 시각이 아니다."""
+    return bool(_FROM_TO.match(text, text.find(time.text) + len(time.text)))
+
+
 def _check_times_kept(slots: Dict[str, Any], conditions: List[Dict[str, Any]], text: str, ctx: UnderstandContext,
                       times: List[SpokenTime], destination: Optional[str]) -> None:
-    """시각을 말했는데 어디에도 담지 않았으면 조용히 빼고 진행하지 않는다."""
+    """말한 시각 가운데 어디에도 담지 않은 것이 하나라도 있으면 조용히 빼고 진행하지 않는다."""
     holders = [slots.get("content"), slots.get("text"), slots.get("value")]  # 말한 그대로 옮기는 글 칸
-    holders += [c.get("value") for c in conditions if c["key"] == "hours"]   # "밤 10시까지 여는 곳"
-    held = [normalize(h) for h in holders if isinstance(h, str)]
-    left = [t for t in times if not any(normalize(t.text) in h for h in held)]
+    for c in conditions:
+        if c["key"] == "hours" and isinstance(c.get("value"), str):  # "밤 10시까지 여는 곳"
+            if any(quoted(t.text, c["value"]) and not _OPEN_AT.match(text, text.find(t.text) + len(t.text)) for t in times):
+                raise Rejected("time_not_spoken")  # 귀가·도착 시각을 영업시간으로 넣었다
+            holders.append(c["value"])
+    held = [h for h in holders if isinstance(h, str)]
+    put = {(c.get("value"), c.get("meridiem")) for c in conditions if c["key"] in TIME_CONDITION_KEYS}
+    old = {(t.value, t.meridiem) for t in times if _moved_from(t, text)}
+    if old & put:
+        raise Rejected("time_not_spoken")  # 바꾸기 전 시각을 새 값으로 넣었다
+    left = [t for t in times if (t.value, t.meridiem) not in put | old and not any(quoted(t.text, h) for h in held)]
     if any(t.value is None for t in left):
         raise Rejected("unclear_time")  # 정할 수 없는 시각을 LLM이 추측하게 두지 않는다
-    if (not any(c["key"] in TIME_CONDITION_KEYS and "value" in c for c in conditions)
-            and not _already_known(left, text, ctx, destination)):
+    if left and not _already_known(left, times, text, ctx, destination):
         raise Rejected("time_ignored")
 
 
@@ -216,6 +259,10 @@ def check_slots(type_: IntentType, slots: Dict[str, Any], text: str, ctx: Unders
         raise Rejected("in_or_out")  # LLM이 알리지 않고 뺐더라도 모른 척 진행하지 않는다
     conditions = slots.get("conditions") or []
     destination = slots.get("place") if type_ in (IntentType.SET_DESTINATION, IntentType.START_TRAVEL) else None
+    if destination is not None and (grounding.is_refused_place(destination, text) or "말고" in destination):
+        raise Rejected("excluded_value")  # "양평 말고 가평으로"의 양평
+    if type_ == IntentType.SET_MODE and not grounding.asks_mode(slots["mode"], text):
+        raise Rejected("mode_not_spoken")
     _check_conditions(conditions, destination, text, ctx, times)
     if type_ == IntentType.START_TRAVEL:
         _check_start(slots, text)

@@ -7,6 +7,9 @@ import re
 from typing import List, Optional, Set, Tuple
 
 from nlu.normalize import normalize
+from nlu.timeparse import _DAYPART_HOURS
+from nlu.times import says_arrival, says_return, spoken_times
+from schemas import TIME_CONDITION_KEYS, UnderstandContext
 
 # --- 조사 ---------------------------------------------------------------------------
 
@@ -151,24 +154,70 @@ def says_no_margin(text: str) -> bool:
 
 # --- 여행 시작 -------------------------------------------------------------------------
 
-# 여행을 시작하자는 말에 있을 수 없는 말. 하나라도 있으면 LLM이 start_travel을 골라도 버린다(반대로 알아듣지 않게).
-_NOT_START = re.compile(r"꺼|끄|끝|끊|종료|그만|마치|마칠|중단|중지|멈추|멈춰|취소|해제|나가|나갈|나와|됐|싫|"
-                        r"않(?!은\s?곳|은\s(?:데|동네|장소|거리))|(?<![가-힣])못|말고|말자|지\s*마|나중|다음에|"
-                        r"일상(?:\s?모드|으로)|케어|(?<![가-힣])안\s")
-# 놀러 나가는 말. "-러"(놀러, 바람 쐬러)나 나들이·밖으로가 바로 앞에 있다. "여행 모드 나갈래", "이제 나가자"는 맞지 않는다.
-_GOING_OUT = (r"(?:[가-힣]+러|(?:나들이|소풍|드라이브|외출|산책|피크닉|캠핑)(?:를|을|나|이나|도)?|(?:밖|바깥|교외|야외)(?:에|으로|로)%s)"
-              r"\s*(?:(?:좀|한번|한\s번|같이|함께|잠깐|잠시|슬슬|오늘|지금)\s*)*나(?:가|갈|와)")
+# 여행을 시작하자는 말에 있을 수 없는 말. 다른 말을 꾸미거나 딸린 절에 든 것은 refuses_to_start가 먼저 뺀다.
+_NOT_START = re.compile(r"꺼|(?<!시)끄|끝|끊|종료|그만|마치|마칠|중단|중지|멈추|멈춰|취소|해제|나가|나갈|나와|됐|싫|"
+                        r"않|(?<![가-힣])못|말고|말자|말까|지\s*마|나중|다음에|"
+                        r"일상(?:\s?모드|으로)|케어|(?<![가-힣])안(?:\s|가|갈|떠)|"
+                        r"[이가은는]\s?아니(?:야|다|네|지|거든|에요|라서)|없던\s?(?:걸|일)|가긴\s?(?:어딜|뭘|무슨)")
+# 놀러 나가는 말. "-러"(놀러, 바람 쐬러), 나들이·밖으로·어디가 앞에 있다. "여행 모드 나갈래", "이제 나가자"는 맞지 않는다.
+_GOING_OUT = (r"(?:[가-힣]+러|(?:나들이|소풍|드라이브|외출|산책|피크닉|캠핑)(?:를|을|나|이나|도)?|(?:밖|바깥|교외|야외)(?:에|으로|로)|"
+              r"어디(?:든지|든|라도|론가|로|에)?%s)"
+              r"\s*(?:(?:좀|한번|한\s번|같이|함께|잠깐|잠시|슬슬|오늘|지금|어디|어디든|어디라도)\s*)*나(?:가|갈|와)")
 _READY = re.compile(r"(?:준비|시간|때)(?:가|는|도)?\s?(?:다\s?)?됐")
 _ROUND_TRIP = re.compile(r"(?:갔다|다녀|들렀다|놀다)(?!\s?(?:왔|온))")
+# 떠나자는 말. "나가자", "돌아가자", "들어가자"의 "가자"는 아니다.
+_DEPARTING = re.compile(r"(?<![나아어])(?:가자|갈래|갈까|갑시다|가요|가고\s?싶|갈\s?거|갈\s?건|가\s?(?:볼|보자|보고|봅시다))|"
+                        r"떠나자|떠나고\s?싶|떠날|떠나\s?(?:볼|보자)|출발(?:하|할|해)|시작(?:하|할|해)|켜")
+_SIDE_END = re.compile(r"(?:니까|으니|는데|은데|한데|건데|인데|말고|고|(?<!에)서|[.,!?~])\s+|(?<=[가-힣])[.,!?~]")
+_TRIP = r"여행|나들이|소풍|드라이브|외출|모드"
+# 떠나는 것 자체를 부정하는 절("여행 가기 싫은데", "오늘은 못 가니까")과 아직 하지 않은 일("회의 끝나고")은 빼지 않는다.
+_ABOUT_GOING = re.compile(_TRIP + r"|(?<![가-힣])(?:안|못)\s?(?:가|갈|떠나|떠날)|(?<![가-힣])가기\s?싫|(?:끝나|끝내|마치)고")
+_BOUND_NOUN = ("거", "것", "건", "게", "걸", "줄", "지", "뿐")  # "안 갈 거야", "안 가는 게"의 앞말은 꾸미는 말이 아니다
+
+
+def _is_modifier(word: str) -> bool:
+    """뒤의 말을 꾸미는 꼴인가("막히는", "않은", "돌아올")."""
+    return bool(word) and _batchim(word[-1]) in (4, 8)
+
+
+def _drop_side_remarks(text: str) -> str:
+    """떠나자는 말 앞에서, 그 말을 부정하지 않는 것을 뺀다: 딸린 절("집에만 있기 싫은데 …"), 꾸미는 말("안 막히는 데로"),
+    "…기 전에". 떠나자는 말이 없으면 그대로 둔다(부정이 문장의 뜻이다)."""
+    going = list(_DEPARTING.finditer(text))
+    if not going:
+        return text
+    head, tail = text[:going[-1].start()], text[going[-1].start():]
+    kept, start = [], 0  # type: List[str], int
+    for m in _SIDE_END.finditer(head):
+        clause = head[start:m.end()]
+        if _ABOUT_GOING.search(clause):
+            kept.append(clause)
+        start = m.end()
+    head = re.sub(r"(?:집에\s?)?\S{1,12}기\s?전에", " ", "".join(kept) + head[start:])
+    words = head.split()
+    for i, word in enumerate(words[:-1]):
+        if not _is_modifier(word) or words[i + 1].startswith(_BOUND_NOUN):
+            continue
+        for k in range(max(0, i - 2), i):
+            if words[k] in ("안", "못") or (k == i - 1 and (word.startswith("않") or words[k] in ("집에", "집으로"))):
+                words[k] = ""
+        words[i] = ""
+    return " ".join(w for w in words if w) + " " + tail
 
 
 def refuses_to_start(text: str, place: Optional[str]) -> bool:
-    """여행을 끝내거나 모드를 나가거나 가지 않겠다는 말이 있는가."""
+    """여행을 끝내거나 모드를 나가거나 가지 않겠다는 말이 있는가. 부정이 떠나는 것을 부정할 때만이다."""
     going_out = _GOING_OUT % ("|" + re.escape(place) + r"(?:에|으로|로)" if place else "")
-    text = re.sub(going_out, " ", _READY.sub(" ", text))
+    text = re.sub(r"끝내\s?주(?:는|게|던|네)", " ", _READY.sub(" ", text))  # "끝내주는 바다"
     if place:
-        text = re.sub(r"\S+\s?말고\s*(?=%s)" % re.escape(place), "", text).replace(place, " ")  # "속초 말고 강릉으로"
-    return bool(_NOT_START.search(text))
+        text = re.sub(r"\S{1,12}\s?말고\s*(?=%s)" % re.escape(place), "", text)  # "속초 말고 강릉으로"
+    text = _drop_side_remarks(re.sub(going_out, " 떠나자 ", text))
+    return bool(_NOT_START.search(text.replace(place, " ") if place else text))
+
+
+def says_going_home(text: str, place: Optional[str]) -> bool:
+    """이제 돌아가자는 말인가. "오늘 안에 돌아올 수 있는 데로 여행 가자"처럼 꾸미는 말에 든 귀가는 아니다."""
+    return says_return(_drop_side_remarks(text.replace(place, " ") if place else text))
 
 
 def is_round_trip(text: str) -> bool:
@@ -264,7 +313,7 @@ def stop_numbers(text: str) -> Set[int]:
     return _numbers_in(text, 0) | {_MORE_ORDINALS[word] for word in _MORE_RANK.findall(text)}
 
 
-_SAVED = re.compile(r"찜|저장|담아")
+_SAVED = re.compile(r"(?<![가-힣])찜(?!질|닭|통|요리)|저장|담아|즐겨\s?찾|북마크|스크랩|좋아요\s?(?:눌|누|한|해|표시)|하트\s?(?:눌|누)")
 
 
 def says_saved(text: str) -> bool:
@@ -272,8 +321,178 @@ def says_saved(text: str) -> bool:
     return bool(_SAVED.search(text))
 
 
-_PARKING = re.compile(r"주차|파킹|(?<![가-힣])차\s?(?:를\s?)?(?:좀\s?)?(?:댈|대기|세울|세우기)")
+_PARKING = re.compile(
+    r"주차|파킹|발렛|발레\s?(?:되|돼|맡)|(?<![가-힣])차\s?(?:를\s?|도\s?)?(?:좀\s?)?(?:(?:댈|대기|대\s?놓|대\s?둘|세울|세우기|세워|놓을|놔둘)|"
+    r"둘\s?(?:데|곳|자리|공간|만한)|(?:가지고|가져|끌고|몰고)\s?가기)")
 
 
 def says_parking(text: str) -> bool:
     return bool(_PARKING.search(text))
+
+
+# --- 버린 장소 -----------------------------------------------------------------------
+
+
+def is_refused_place(place: str, text: str) -> bool:
+    """"양평 말고 가평으로"의 양평처럼 거절하기만 한 장소인가. 다시 말했으면("양평 말고… 아니다 양평") 아니다."""
+    norm, name = normalize(text), re.escape(normalize(place))
+    refused = (r"(?:" + name + r"(?:쪽|근처)?(?:으로|로|에|까지)?(?:는|은|가|이|을|를|도)?"
+               r"(?:말고(?!는)|가지(?:는)?말고|안가고|빼고|대신|아니고|아니라|아닌|싫|별로(?!안)|취소|됐고)"
+               r"|" + name + r"(?:쪽|근처)?(?:은|는)[가-힣]{1,14}?(?:서|니까)(?:싫|빼고|됐고|별로(?!안)))")  # "여수는 멀어서 싫고"
+    return bool(re.search(refused, norm)) and len(re.findall(refused, norm)) >= len(re.findall(name, norm))
+
+
+# --- 조건을 풀거나 빼는 말 ---------------------------------------------------------------
+
+_CUES = {
+    "max_distance": r"거리|멀|가까|이동\s?시간|운전|오래\s?걸|얼마나\s?걸",
+    "companions": r"동행|일행|같이|함께|누구|누가|혼자|인원",
+    "crowd": r"붐|혼잡|복잡|사람|북적|시끄|시끌|조용|한적|인파",
+    "place_type": r"종류|업종|장소|아무\s?(?:데|곳)|어디든|어디라도",
+    "weather": r"날씨|(?<![가-힣])(?:비|눈)(?:가|는|도|를)?\s?(?:오|와|올|온|내리|맞|예보)|우천|더위|추위",
+    "walking": r"걷|걸어|걸을|도보|계단",
+    "hours": r"영업|운영|문\s?(?:여|연|열|닫)|여는",
+    "mood": r"분위기|취향|기분|테마",
+    "destination": r"목적지|행선지|갈\s?(?:데|곳)|어디|정해진\s?(?:데|곳)|가려는",
+}
+_WANDER = re.compile(r"돌아다니|돌아다닐|정처\s?없|발길\s?닿")  # 목적지를 두지 않겠다는 말
+_RELEASE = re.compile(
+    r"(?:상관|관계|필요)(?:은|는|도|이|가)?\s?(?:없|안\s?(?:해|하))|무관|신경\s?(?:을\s?)?(?:안|끄|꺼|쓰지|쓸\s?필요)|"
+    r"아무(?:렇게나|래도|튼\s?괜찮|\s?(?:때|데|곳|거|것)(?:서)?나?)|(?:언제|어디|누구|뭐|얼마)(?:든지|든|라도)|자유|"
+    r"괜찮(?=아|습|을|겠|네|다|지)(?!아\s?보)|"
+    r"(?:제한|조건)(?:은|이|도)?\s?(?:없(?!는)|안)|(?:정해진|정한|딱히|따로|특별히)[^,.]{0,12}없(?!는)|"
+    r"(?:해야|와야|가야)\s?(?:하는|되는|할|될)?\s?(?:건|것|거|게|것은)\s?없|없어도|없이도|없으면\s?없는|"
+    r"(?<![가-힣])(?:안|못)\s?(?:해도|돼도|되어도|봐도|써도|따져도|가려도|할\s?거|할래|해(?=$|[\s.,!?]))|지\s?않아도|"
+    r"(?<![가-힣])안\s?정|정하지\s?않|안\s?중요|중요하지\s?않|든\s?(?:말든|안)|거나\s?말거나|"
+    r"(?:은|는|도)\s?됐(?:어|고|다|네)|"
+    r"빼|뺄|지워|지우|지울|없애|없앨|취소|해제|삭제|제외|풀어|풀자|풀래")
+_NOT_RELEASE = re.compile(r"[가-힣]{0,2}\s?(?:지는?\s?(?:마|말|않)|진\s?(?:마|말|않)|면\s?(?:절대\s?)?안|(?:는|은)\s?(?:건|게|것은?|거)\s?아니)")
+# "주차 빼고 다 상관없어", "주차 말고는 상관없어": 앞의 것은 풀지 않는다
+_EXCEPT = re.compile(r"\S{1,12}\s?(?:조건\s?)?(?:(?:빼고|말고|제외하고)(?:는|은)|(?:빼고|말고|제외하고)(?=\s?(?:다|전부|모두|나머지|다른|뭐든|아무)))")
+# "주차 안 되는 데는 빼 줘": 빼는 것은 조건이 아니라 조건에 맞지 않는 곳이다
+_DROPS_PLACES = re.compile(r"(?:(?<![가-힣])(?:안|못)\s?(?:되|하)는|없는|힘든|어려운)\s?(?:데|곳|거|건|집)\S*\s?(?:빼|뺄|제외|말고|걸러)\S*")
+_END_OF_CLAUSE = re.compile(r"[.,!?~]+\s*|(?:고|(?:는|은|건|한|인|던)데|니까|지만|면|며|어서|아서|라서|거든)(?:요)?\s+")
+_FILLER = re.compile(
+    r"(?:난|나는|나|저는|전|우리는|우리|오늘은|지금은|이제|이젠|그냥|뭐|좀|다|전혀|별로|크게|진짜|정말|그건|그거|그런건|그런|그|음|응|근데|사실|"
+    r"는|은|도|이|가|을|를|건|거|것|돼|되|될|줘|줄래|주세요|주라|해|할게|하자|해도|해줘|어|아|요|네|야|지|고|데|봐|둬|놔|버려|버리자|같아|같은데|"
+    r"습니다|으니|니|까|는대로|대로)*")
+_TIME_WORD = re.compile(r"제한\s?시간|(?<![한두세네반\d])(?<![한두세네반\d]\s)시간|시각|몇\s?시|언제|때")
+_OTHER_TIME_WORD = re.compile(r"(?:영업|운영|이동|운전|여유|쉬는|걸리는)\s?시간")
+
+
+def _points_to(key: str, clause: str, ctx: UnderstandContext, destination: Optional[str]) -> bool:
+    """이 절이 그 조건을 가리키는가. 저장된 값을 그대로 말한 것("카페 조건은 지워 줘")도 가리킨 것이다."""
+    stored = [c.value for c in ctx.conditions if c.key == key]
+    if key in TIME_CONDITION_KEYS:
+        said = spoken_times(clause)
+        if said:
+            return any(isinstance(v, str) and t.matches(v) for v in stored for t in said)
+        bare = clause.replace(destination, " ") if destination else clause
+        if says_return(bare) or says_arrival(bare):
+            return key == ("return_by" if says_return(bare) else "arrive_by")
+        if not _TIME_WORD.search(_OTHER_TIME_WORD.sub(" ", clause)):
+            return False
+        if ctx.pending_question is not None and ctx.pending_question.condition_key in TIME_CONDITION_KEYS:
+            return key == ctx.pending_question.condition_key
+        if destination:
+            return key == "arrive_by"
+        return {c.key for c in ctx.conditions if c.key in TIME_CONDITION_KEYS} == {key} or bool(re.search(r"전부|모두|다\s", clause))
+    if key == "parking" and says_parking(clause) or key == "saved_places" and says_saved(clause):
+        return True
+    words = [w for v in stored for w in (v if isinstance(v, list) else [v]) if isinstance(w, str)]
+    return bool(key in _CUES and re.search(_CUES[key], clause)) or any(normalize(w) in normalize(clause) for w in words if normalize(w))
+
+
+def _is_released(clause: str) -> bool:
+    return any(not _NOT_RELEASE.match(clause, m.end()) for m in _RELEASE.finditer(clause))
+
+
+def releases(key: str, text: str, ctx: UnderstandContext, destination: Optional[str] = None) -> bool:
+    """발화가 이 조건을 가리키며 풀거나 빼겠다고 했는가("주차는 상관없어", "카페 조건은 지워 줘"). 같은 절에서 본다.
+    푸는 말만 있는 절("상관없어")은 걸린 질문이나 바로 앞 절이 가리키는 조건을 푼다."""
+    if key == "destination" and _WANDER.search(text):
+        return True
+    text, clauses, start = _EXCEPT.sub(" ", _DROPS_PLACES.sub(" ", text)), [], 0  # type: str, List[str], int
+    for m in _END_OF_CLAUSE.finditer(text):
+        clauses.append(text[start:m.end()])
+        start = m.end()
+    clauses = [c for c in clauses + [text[start:]] if c.strip()]
+    pending = ctx.pending_question
+    asked = pending is not None and (pending.condition_key == key or (key == "destination" and pending.kind == "destination"))
+    for i, clause in enumerate(clauses):
+        if not _is_released(clause):
+            continue
+        if _points_to(key, clause, ctx, destination):
+            return True
+        if any(_points_to(k, clause, ctx, destination) for k in tuple(_CUES) + ("parking", "saved_places") if k != key):
+            continue
+        if _FILLER.fullmatch(normalize(_RELEASE.sub(" ", clause))):
+            if asked:
+                return True
+            near = clauses[i - 1] if i else clauses[1] if len(clauses) > 1 else ""
+            if not re.search(r"(?<!으)면(?:요)?\s*$", near) and _points_to(key, near, ctx, destination):
+                return True
+        if "조건" in clause and ({c.key for c in ctx.conditions} == {key} or re.search(r"전부|모두|싹|다\s", clause)):
+            return True  # "그 조건은 빼 줘"(하나뿐), "조건 다 지워 줘"
+    return False
+
+
+# --- 모드 ----------------------------------------------------------------------------
+
+_MODE_NAMES = {"travel": r"여행|나들이", "care": r"케어|돌봄", "daily": r"일상|(?<![가-힣])홈(?=으로|\s|모드|화면|$)|기본", "content": r"콘텐츠|컨텐츠|영상(?!\s?통화)",
+               "thinq": r"씽큐|싱큐|thinq"}
+_SWITCH = re.compile(r"바꿔|바꾸|바꿀|전환|변경|돌아가|돌아갈|돌려|가자|가\s?줘|갈래|갈게|켜(?!져|졌|진)|켤|시작|들어가|들어갈|넘어가|넘어갈|"
+                     r"해\s?(?:줘|주|줄)|하자|할래|할게|부탁|설정|열어|(?:으로|로)(?:요)?\s*$|모드(?:요)?\s*$")
+_WATCH = re.compile(r"보고\s?싶|보여|볼래|보자|틀어")
+_LEAVE = re.compile(r"여행\s?모드(?:는|를|에서|도)?\s?(?:(?:이제|그만|좀|잠깐)\s?)*(?:꺼(?!져|졌|진)|끄|끌|끝내|나가|나갈|나와|해제|종료|중단|그만)")
+_NOT_SWITCH = re.compile(r"지(?:는|도)?\s?(?:마|말|않)|말고|아니|싫|면\s?안|(?<![가-힣])안\s?[가-힣]|까(?:요)?\s*[?？]?\s*$|뭐|무슨|어때|됐")
+
+
+def asks_mode(mode: str, text: str) -> bool:
+    """그 모드로 바꾸자는 말인가. 모드 이름과 바꾸자는 말이 함께 있고, 그 뒤에 부정이나 물음이 없어야 한다.
+    일상(홈)은 "여행 모드 꺼 줘"처럼 여행 모드를 나가자는 말도 받는다."""
+    spots = [(m.end(), _SWITCH) for m in re.finditer(_MODE_NAMES[mode], text.lower())]
+    if mode == "content":
+        spots += [(end, _WATCH) for end, _ in spots]
+    if mode == "daily":
+        spots += [(m.start(), _LEAVE) for m in _LEAVE.finditer(text)]
+    return any(verb.search(text, at) and not _NOT_SWITCH.search(text, at) for at, verb in spots)
+
+
+_ENDING = re.compile(r"(?:끝|종료|그만|마치|마칠|마무리|정리|중단|취소|접자|접을|접어|필요\s?없|됐어|됐고)(?!\S{0,3}\s?(?:마|말|않))|아니(?!면)|아뇨")
+
+
+def says_end(text: str) -> bool:
+    """"진행 중인 여행은 그대로 둘까요?"에 끝내자고 답한 말인가."""
+    return bool(_ENDING.search(text))
+
+
+# --- 오전·오후 질문의 답 -----------------------------------------------------------------
+
+_HALF_DAY = re.compile(r"오전|오후|새벽|아침|낮|점심|저녁|밤|정오|자정")
+_HALF_REFUSED = re.compile(r"중?\s?(?:에|쪽|시간)?(?:은|는|이|가|을|를|도)?\s?(?:말고|빼|아니(?!면)|아닌|싫|별로|안\s?(?:돼|되)|"
+                           r"말(?:이|도)\s?안|곤란|힘들|무리|못)")
+
+
+def _half_day_fits(word: str, hhmm: str) -> bool:
+    if word in ("정오", "자정"):
+        return hhmm == ("12:00" if word == "정오" else "00:00")
+    hour = int(hhmm[:2])
+    half = _DAYPART_HOURS[word].get(hour % 12 or 12) or ("am" if word in ("오전", "새벽", "아침") else "pm")
+    return (half == "am") == (hour < 12)
+
+
+def time_choices_said(text: str, values: List[str], numbers: Set[int]) -> List[str]:
+    """시각 보기("03:00", "15:00") 가운데 발화가 말한 것. 번호, 시각, 오전·오후 말로 좁힌다. 근거가 없으면 빈 목록."""
+    left, said = list(values), bool(numbers)
+    if numbers:
+        left = [v for n, v in enumerate(values, 1) if n in numbers]
+    for t in spoken_times(text):
+        if t.meridiem != "none":
+            said = True
+        left = [v for v in left if t.matches(v)]
+    for m in _HALF_DAY.finditer(text):
+        said = True
+        refused = bool(_HALF_REFUSED.match(text, m.end()))
+        left = [v for v in left if _half_day_fits(m.group(0), v) != refused]
+    return left if said else []
