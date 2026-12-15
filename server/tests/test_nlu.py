@@ -159,19 +159,19 @@ def test_golden_rule_matches_agree_with_expected_type():
     wrong = []
     for item in golden():
         intent = rule_result(item)
-        if intent is not None and intent.type.value != item["expected"]["type"]:
+        accepted = {item["expected"]["type"]} | {a["type"] for a in item["expected"].get("also") or []}
+        if intent is not None and intent.type.value not in accepted:
             wrong.append((item["id"], item["text"], item["expected"]["type"], intent.type.value))
     assert [(i, got) for i, _text, _exp, got in wrong] == KNOWN_RULE_MISMATCHES
 
 
 # 규칙이 틀린 의도를 낸 골든셋 항목(항목 id, 규칙이 낸 의도). 숨기지 않고 보고 대상으로 남긴다. 서버를 고치면 줄어든다.
-# 걸린 질문이 other인데 "응"·"아니요"를 answer로 기대한 항목: 규칙은 clarify.unsupported_answer로 되묻는다
-# (answer는 mode_switch만 규칙으로 받는다). 서버가 LLM 몫으로 넘겨야 하는 자리일 수 있다.
+# 기대 의도 또는 대안 정답(expected.also)과 같으면 맞다(docs/iaynu/llm-eval-errors.md).
+# 전에 있던 U-119·U-139(other 질문의 "아니요"·"응": 규칙은 clarify.unsupported_answer로 되묻는다)는 되묻기를 대안 정답으로,
+# U-274·275(동행 질문의 "혼자 가요"·"가족이랑 같이")는 기대값을 보기 값 answer(solo·family)로 고쳤다(app/prep.answer와 같은 길).
 # (전에 있던 U-038·U-041~047·U-049~053은 골든셋 문맥(승인 질문·열린 변경안 1개, 후보 5개)을 채운 뒤 규칙이
 #  기대 의도(select_candidate·approve·reject·hold)를 그대로 낸다. 아래 테스트가 확인한다.)
-# U-274·275(동행 질문에 "혼자 가요"·"가족이랑 같이"): 골든 라벨은 set_condition(말한 그대로)이지만 규칙은 보기 값(solo·family)으로
-# answer를 낸다. 버튼 보기와 같은 값·같은 길을 쓰려는 것이다(app/prep.answer, 서버 준비 질문 음성 답).
-KNOWN_RULE_MISMATCHES = [("U-119", "unknown"), ("U-139", "unknown"), ("U-274", "answer"), ("U-275", "answer")]
+KNOWN_RULE_MISMATCHES = []
 
 # 골든셋 문맥을 채워 규칙이 기대 의도와 같게 처리하게 된 항목. 예외 목록으로 되돌아가지 않게 따로 본다.
 CONTEXT_FIXED = {"U-038": "select_candidate", **{"U-%03d" % n: "approve" for n in (41, 42, 43)},
@@ -234,6 +234,12 @@ UNCOVERED_RULE_TEXT = {
     "U-312": "승인 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보) ('그걸로 확정할게')",
     "U-314": "후보 이름으로 고르기('공원 쪽으로 정할게'): LLM은 이름만, 번호 풀이는 서버",
     "U-315": "새 모드(thinq) 전환 말('씽큐로 전환해줘'): 규칙의 모드 표에 없다. LLM 몫",
+    # 준비 질문 분위기·동행의 풀어 쓴 답(기대값을 보기 값 answer로 고친 항목): 닫힌 목록(nlu/prep_answers)에 없어 LLM이 보기 순번으로 고른다
+    "U-276": "동행 질문의 풀어 쓴 답('친구 둘이서'): 닫힌 목록에 없다. LLM이 보기(friends)를 고른다",
+    "U-277": "동행 질문의 풀어 쓴 답('부모님이랑 가요'): 닫힌 목록에 없다. LLM이 보기(family)를 고른다",
+    "U-278": "분위기 질문의 풀어 쓴 답('휴식 위주로요'): 닫힌 목록에 없다. LLM이 보기(relaxed)를 고른다",
+    "U-279": "분위기 질문의 풀어 쓴 답('맛집 투어로'): 닫힌 목록에 없다. LLM이 보기(food)를 고른다",
+    "U-280": "분위기 질문의 풀어 쓴 답('문화 산책이 좋아'): 닫힌 목록에 없다. LLM이 보기(culture)를 고른다",
 }
 
 
@@ -262,8 +268,7 @@ def test_golden_non_rule_types_are_not_rule_matched():
 # ⑧ 주행: "다음 목적지로 …" 말은 규칙(nlu/drive.py)이 출발로 처리한다. 골든 라벨도 depart라 같다. 나머지 depart 말("출발해줘" 등)은 LLM 몫.
 KNOWN_NON_RULE_HANDLED = [
     ("U-017", "주차 되는 데로 짜줘", "set_condition"), ("U-022", "주차 조건 빼줘", "set_condition"),  # rules-more(common_rules)
-    ("U-263", "다음 목적지로 출발하자", "depart"), ("U-274", "혼자 가요", "answer"),
-    ("U-275", "가족이랑 같이", "answer"), ("U-294", "이제 출발해", "depart"), ("U-295", "출발해줘", "depart"),
+    ("U-263", "다음 목적지로 출발하자", "depart"), ("U-294", "이제 출발해", "depart"), ("U-295", "출발해줘", "depart"),
 ]
 
 # 시각 질문(condition_value, arrive_by·return_by)이 걸렸고 발화 전체가 시각인 골든셋 항목: 규칙이 set_condition으로 처리한다.
