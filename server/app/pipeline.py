@@ -58,7 +58,9 @@ from schemas import (
 log = logging.getLogger(__name__)
 
 TURN_TIMEOUT_S = 6.0  # 초기값. 발화 끝 → 응답 시작 목표(중앙값 3초)의 두 배
-M2_TIMEOUT_S = 2.0    # understand·render 한 번의 제한 시간. 넘기면 되묻기로 폴백한다
+# understand·render 한 번의 제한 시간. 넘기면 되묻기로 폴백한다. 환경 변수 M2_TIMEOUT_S로 바꾼다(범위 0.5~4초, 기본 2초).
+# 4초 상한: 턴 6초에서 이해 뒤 엔진(engine_limit, 여유 0.5초)이 돌 시간을 남긴다. LLM 제한(nlu.llm)은 이 값에 맞춰 줄어든다.
+M2_TIMEOUT_S = env_seconds("M2_TIMEOUT_S", 2.0, 0.5, 4.0)
 # M2 호출 뒤에 남겨 둘 시간(템플릿 문장·반영). M2 제한 시간은 M2_TIMEOUT_S와 (턴에 남은 시간 − M2_RESERVE_S) 중 작은
 # 값이다. 그 값이 M2_MIN_S보다 작으면 따로 끊지 않고 턴 제한 시간이 끊는다(되묻기로 끝낼 시간이 없다).
 # 동기 M2는 LLM 전용 스레드 풀(core.call_llm)에서 돌아 이벤트 루프를 멈추지 않고, 제한 시간에 끊긴다.

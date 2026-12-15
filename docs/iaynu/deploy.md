@@ -49,6 +49,8 @@ LLM 연결용 이름(`ANTHROPIC_API_KEY`, `LLM_ENABLED`, `LLM_MODEL`, `LLM_DAILY
 
 연결 유지 설정 `LLM_KEEPALIVE_S`(쉬는 연결을 닫기까지, 기본 120초)·`LLM_KEEPWARM`(데우기, 기본 꺼짐)·`LLM_KEEPWARM_S`(데우기 간격, 기본 20초)도 `.env.example`에 있다. 시작 로그 두 번째 줄("LLM 연결 유지 120초, 데우기 꺼짐" 또는 "데우기 20초마다")에 나온다. 시연 서버에서는 `LLM_KEEPWARM=true`를 권한다(비용 0). 동작과 재측정 방법은 `docs/iaynu/llm-eval.md` "연결 유지".
 
+LLM 시간 제한은 `LLM_SDK_TIMEOUT_S`(기본 1.5초)·`LLM_CONNECT_TIMEOUT_S`(0.5초)·`LLM_CALL_TIMEOUT_S`(SDK + 0.2초)·`M2_TIMEOUT_S`(2초)로 바꾼다(`.env.example`). 비워 두면 기본값 그대로다. LLM 제한은 M2 한도를 넘을 수 없어(SDK는 M2 − 0.1초, 호출 전체는 M2 − 0.05초로 줄인다) 늘릴 때는 `M2_TIMEOUT_S`도 같이 늘린다. 실제로 쓰는 값은 시작 로그 "LLM 제한 시간: SDK …초, 연결 …초, 호출 전체 …초, M2 한도 …초"에 나온다. `LLM_LOG_LEVEL=info`면 호출마다 걸린 시간·캐시 읽은 토큰 줄도 보인다. 원인 조사와 다시 시험하는 방법은 `docs/iaynu/llm-timeout.md`.
+
 엔진(M4·M5 계산) 한 번의 제한 시간은 `ENGINE_TIMEOUT_S`(음성, 기본 2초)와 `REST_ENGINE_TIMEOUT_S`(REST 추천·코스 초안·되돌리기, 기본 3초)로 바꾼다(계약 1.5.1, `.env.example`). 서버가 켜질 때 한 번 읽는다. 범위는 음성 0.5~5.5초, REST 0.5~10초다. 범위 밖이거나 수가 아니면 기본값을 쓰고 시작 로그에 경고 한 줄("ENGINE_TIMEOUT_S 값이 0.5~5.5초 밖이라 기본값 2.0초를 쓴다")을 남긴다. 음성 턴 전체 6초와 안전장치(엔진 한 번 = min(제한, 턴에 남은 시간 − 0.5초))는 그대로다.
 
 - **`OPENAI_API_KEY`는 음성 인식(STT) 전용이며 말 이해 코드는 읽지 않는다.** 말 이해(LLM)는 Claude API(`ANTHROPIC_API_KEY`)로 간다. 개발 C의 OpenAI 말 이해 갈래는 `NLU_PROVIDER=openai`를 명시했을 때만, 그리고 Anthropic LLM이 꺼져 있을 때만 쓴다. 이 갈래는 병합 뒤 지울 임시 갈래다. 배포에서는 `NLU_PROVIDER`를 비워 둔다. 비어 있으면 `OPENAI_API_KEY`가 있어도 발화가 OpenAI로 나가지 않는다.

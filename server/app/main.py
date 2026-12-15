@@ -8,6 +8,7 @@
 """
 
 import asyncio
+import logging
 import os
 import time
 import uuid
@@ -106,6 +107,9 @@ async def lifespan(_app: FastAPI):
     # 클라이언트는 이것 하나를 꺼질 때까지 쓴다. LLM_KEEPWARM이 참이면 쉬는 동안 연결을 데운다(실패는 버린다).
     from nlu import llm as nlu_llm
     nlu_llm.start()
+    if nlu_llm.state().enabled:  # 실제로 쓰는 제한 시간 한 줄(환경 변수로 바꿨으면 그 값, M2 한도에 맞춰 줄인 값)
+        from app.pipeline import M2_TIMEOUT_S
+        logging.getLogger("nlu.llm").warning(nlu_llm.limits_text(M2_TIMEOUT_S))
     nlu_llm.start_warm_up()
     nlu_llm.start_keep_warm()
     yield

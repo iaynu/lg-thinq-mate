@@ -14,6 +14,11 @@ understand_llm(text, ctx)는 예외를 던지지 않는다. 켜져 있으면 늘
 - 제한 시간: sdk_timeout_s()가 서버 M2 제한보다 조금 짧게 정한다(연결 0.5초). SDK 제한은 읽기 사이의 멈춤만 재므로
   본문이 느리게 계속 오면 끊기지 않는다: 호출 전체를 call_timeout_s()로 한 번 더 끊는다(llm_timeout).
   서버 M2 제한이 마지막 안전망이다. 평가 스크립트만 LlmState.timeout_override_s로 넉넉한 제한을 넣는다(call_limits).
+  기본값은 환경 변수 LLM_SDK_TIMEOUT_S·LLM_CONNECT_TIMEOUT_S·LLM_CALL_TIMEOUT_S(와 app.pipeline의 M2_TIMEOUT_S)로
+  바꾼다. 비우면 그대로다(docs/iaynu/llm-timeout.md).
+- 계측(docs/iaynu/llm-timeout.md 4절): 턴 호출마다 단계(연결·보내기·응답 대기·본문 받기)별 ms, 새 연결 여부, 입력 글자 수,
+  usage의 토큰·캐시 읽음, 호출 중 이벤트 루프 지연 최대를 한 줄로 남긴다(실패 WARNING, 성공 INFO. LLM_LOG_LEVEL=info면
+  INFO도 보인다). 최근 턴 호출 지연의 중앙값·최댓값은 status()(metrics.llm)에 싣는다.
 - 재시도 0번. 연속 5번 실패하거나 429면 30초 동안 부르지 않고 바로 되묻는다(llm_paused). 401·403이거나
   llm_bad_request가 연속 3번이면 이후 호출을 멈추고 로그 한 줄(llm_auth·llm_bad_request).
 - 일일 상한 LLM_DAILY_BUDGET_USD(기본 2달러, 0이면 켜지 않는다): 호출마다 사용량으로 비용을 추정해 더한다(실패·끊긴
@@ -53,10 +58,13 @@ import logging
 import math
 import os
 import re
+import statistics
+import sys
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Callable, Dict, List, Literal, Optional, Set, Tuple, Union
+from typing import Any, Callable, Deque, Dict, List, Literal, Optional, Set, Tuple, Union
 
 from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt, StrictStr
 
@@ -108,6 +116,18 @@ KEEPWARM_MIN_S = 1.0
 KEEPWARM_TIMEOUT_S = 5.0   # 데우기 한 번의 제한(턴 제한과 따로. 실패는 버린다)
 KEEPWARM_CONNECT_S = 3.0
 CALL_KINDS = ("turn", "warm_up", "keepwarm")
+# 시간 제한 환경 변수(docs/iaynu/llm-timeout.md). 없으면 위 기본값 그대로다(SDK 1.5초·연결 0.5초·호출 전체 SDK + 0.2초).
+# 수가 아니거나 범위 밖이면 기본값을 쓰고 경고 한 줄. 서버 M2 한도(app.pipeline.M2_TIMEOUT_S, 최대 4초)보다 길게 줄 수 없다:
+# sdk_timeout_s·call_timeout_s가 M2 한도에 맞춰 줄인다.
+LIMIT_ENVS = {  # 이름: (최소, 최대)
+    "LLM_SDK_TIMEOUT_S": (0.2, 3.9),
+    "LLM_CONNECT_TIMEOUT_S": (0.1, 3.9),
+    "LLM_CALL_TIMEOUT_S": (0.2, 3.95),
+}
+LATENCY_WINDOW = 50        # metrics.llm의 지연 통계: 최근 턴 호출 이만큼
+LAG_PROBE_S = 0.05         # 호출 중 이벤트 루프가 막혔는지 이 간격의 타이머가 늦는 정도로 잰다
+LOG_LEVELS = {"info": logging.INFO, "warning": logging.WARNING}
+TIMEOUT_HEADERS = ("x-stainless-timeout", "x-stainless-read-timeout")  # SDK가 제한 시간을 API에 알리는 머리
 
 
 def _truthy(value: Optional[str]) -> bool:
@@ -115,18 +135,22 @@ def _truthy(value: Optional[str]) -> bool:
 
 
 def sdk_timeout_s(m2_limit_s: Optional[float]) -> float:
-    """SDK 제한 시간: SDK_TIMEOUT_S와 (서버 M2 제한 − SDK_MARGIN_S) 중 작은 값(SDK_MIN_S 이상).
-    서버 M2 제한은 파이프라인이 nlu.llm_types.M2_LIMIT_S로 알려 준다(없으면 SDK_TIMEOUT_S)."""
+    """SDK 제한 시간: SDK 제한(기본 SDK_TIMEOUT_S, LLM_SDK_TIMEOUT_S)과 (서버 M2 제한 − SDK_MARGIN_S) 중 작은 값
+    (SDK_MIN_S 이상). 서버 M2 제한은 파이프라인이 nlu.llm_types.M2_LIMIT_S로 알려 준다(없으면 SDK 제한 그대로).
+    SDK(httpx) 제한은 한 번 읽을 때의 멈춤에 걸린다: 스트리밍이 아닌 호출은 모델이 답을 다 만든 뒤에야 응답 머리가
+    오므로 "응답 대기"(보낸 뒤 첫 바이트까지)가 이 값을 넘으면 끊긴다."""
+    base = _state.sdk_limit_s
     if m2_limit_s is None:
-        return SDK_TIMEOUT_S
-    return max(SDK_MIN_S, min(SDK_TIMEOUT_S, m2_limit_s - SDK_MARGIN_S))
+        return base
+    return max(SDK_MIN_S, min(base, m2_limit_s - SDK_MARGIN_S))
 
 
 def call_timeout_s(m2_limit_s: Optional[float]) -> float:
-    """호출 전체(본문을 다 받을 때까지)의 제한 시간: SDK 제한 + CALL_MARGIN_S, 서버 M2 제한 − CALL_BEFORE_M2_S 이하.
-    서버 M2 제한보다 먼저 끊어야 llm_timeout으로 세고 사용량이 지표에 남는다."""
+    """호출 전체(본문을 다 받을 때까지)의 제한 시간: LLM_CALL_TIMEOUT_S(없으면 SDK 제한 + CALL_MARGIN_S),
+    서버 M2 제한 − CALL_BEFORE_M2_S 이하, SDK 제한 이상. 서버 M2 제한보다 먼저 끊어야 llm_timeout으로 세고 사용량이
+    지표에 남는다. understand_llm이 asyncio.wait_for로 건다(연결·보내기·응답 대기·본문 받기를 모두 합친 시간)."""
     sdk = sdk_timeout_s(m2_limit_s)
-    total = sdk + CALL_MARGIN_S
+    total = _state.call_limit_s if _state.call_limit_s is not None else sdk + CALL_MARGIN_S
     if m2_limit_s is not None:
         total = min(total, m2_limit_s - CALL_BEFORE_M2_S)
     return max(sdk, total)
@@ -140,7 +164,30 @@ def call_limits(m2_limit_s: Optional[float], override_s: Optional[float] = None)
     if override_s is not None:
         return override_s, override_s, override_s + CALL_MARGIN_S
     sdk = sdk_timeout_s(m2_limit_s)
-    return sdk, min(SDK_CONNECT_S, sdk), call_timeout_s(m2_limit_s)
+    return sdk, min(_state.connect_limit_s, sdk), call_timeout_s(m2_limit_s)
+
+
+def limits_text(m2_limit_s: Optional[float]) -> str:
+    """서버가 켜질 때 남기는 한 줄: 실제로 쓰는 제한(M2 한도에 맞춰 줄인 값)."""
+    sdk, connect, total = call_limits(m2_limit_s)
+    m2 = "없음" if m2_limit_s is None else "%.2f초" % m2_limit_s
+    return "LLM 제한 시간: SDK %.2f초, 연결 %.2f초, 호출 전체 %.2f초, M2 한도 %s" % (sdk, connect, total, m2)
+
+
+def _limit_s(env: Dict[str, str], name: str, default: Optional[float]) -> Optional[float]:
+    """시간 제한 환경 변수(LIMIT_ENVS). 비었으면 default. 수가 아니거나 범위 밖이면 default와 경고 한 줄."""
+    raw = env.get(name)
+    if raw is None or not raw.strip():
+        return default
+    low, high = LIMIT_ENVS[name]
+    try:
+        value = float(raw)
+    except ValueError:
+        value = math.nan
+    if not (math.isfinite(value) and low <= value <= high):
+        log.warning("%s 값이 %s~%s초 밖이라 기본값을 쓴다", name, low, high)
+        return default
+    return value
 
 
 def _by_prefix(table: Dict[str, Any], model: str) -> Any:
@@ -285,6 +332,16 @@ class LlmState:
     last_used: Optional[float] = None     # 마지막 호출이 끝난 때(monotonic). 데우기가 쉬는 시간을 잰다
     keepwarm_failing: bool = False        # 데우기 실패 로그를 한 번만 남긴다(다시 되면 한 줄)
     tasks: List["asyncio.Task[Any]"] = field(default_factory=list)  # 예열·데우기(stop()이 멈춘다)
+    # 시간 제한(start()가 LLM_SDK_TIMEOUT_S·LLM_CONNECT_TIMEOUT_S·LLM_CALL_TIMEOUT_S로 채운다. 없으면 기본값)
+    sdk_limit_s: float = SDK_TIMEOUT_S
+    connect_limit_s: float = SDK_CONNECT_S
+    call_limit_s: Optional[float] = None  # None: SDK 제한 + CALL_MARGIN_S
+    # 계측: 최근 턴 호출의 걸린 시간(ms, 실패 포함, 취소 제외)과 직전 성공 호출의 캐시 읽은 토큰
+    latencies: Deque[int] = field(default_factory=lambda: deque(maxlen=LATENCY_WINDOW))
+    last_cache_read: Optional[int] = None
+    # 실험 스위치 LLM_TIMEOUT_HEADERS=omit(기본 보냄): SDK가 요청 머리에 싣는 제한 시간(x-stainless-timeout·
+    # x-stainless-read-timeout)을 빼고 보낸다. 서버(1.5)와 평가(10)의 요청이 다른 곳은 이 머리뿐이라 A/B로 본다
+    extra_headers: Optional[Dict[str, Any]] = None
 
 
 _state = LlmState()
@@ -319,7 +376,11 @@ def start(env: Optional[Dict[str, str]] = None) -> LlmState:
     setting = (env.get("LLM_OUTPUT_MODE") or "").strip().lower() or "auto"
     if setting not in OUTPUT_SETTINGS:
         setting = "auto"
-    output = dict(output_setting=setting, output_mode="plain" if setting == "plain" else "structured")
+    output = dict(output_setting=setting, output_mode="plain" if setting == "plain" else "structured",
+                  sdk_limit_s=_limit_s(env, "LLM_SDK_TIMEOUT_S", SDK_TIMEOUT_S),
+                  connect_limit_s=_limit_s(env, "LLM_CONNECT_TIMEOUT_S", SDK_CONNECT_S),
+                  call_limit_s=_limit_s(env, "LLM_CALL_TIMEOUT_S", None))
+    _log_level(env.get("LLM_LOG_LEVEL"))
     keepalive = _seconds(env, "LLM_KEEPALIVE_S", KEEPALIVE_S)
     keepwarm = _seconds(env, "LLM_KEEPWARM_S", KEEPWARM_S) if _truthy(env.get("LLM_KEEPWARM")) else None
     if keepwarm is not None:
@@ -340,14 +401,37 @@ def start(env: Optional[Dict[str, str]] = None) -> LlmState:
     http_client = _http_client(anthropic, keepalive)
     # 키는 SDK가 ANTHROPIC_API_KEY에서 읽는다. 클라이언트는 이것 하나다(with_options 복사본도 같은 연결 풀을 쓴다)
     client = anthropic.AsyncAnthropic(http_client=http_client) if http_client is not None else anthropic.AsyncAnthropic()
+    omit = (env.get("LLM_TIMEOUT_HEADERS") or "").strip().lower() == "omit" and hasattr(anthropic, "Omit")
     install(enabled=True, client=client, model=model, budget_usd=budget, thinking_mode=thinking, **output,
             make_timeout=lambda total, connect: anthropic.Timeout(total, connect=connect),
+            extra_headers={name: anthropic.Omit() for name in TIMEOUT_HEADERS} if omit else None,
             keepalive_s=keepalive if http_client is not None else None, keepwarm_s=keepwarm)
     log.warning("LLM 켜짐, %s, 출력 %s", model, setting)
+    if omit:
+        log.warning("LLM 실험: 요청 머리의 제한 시간(%s)을 빼고 보낸다", "·".join(TIMEOUT_HEADERS))
     log.warning("LLM 연결 유지 %s, 데우기 %s",
                 "%.0f초" % keepalive if http_client is not None else "SDK 기본",
                 "%.0f초마다" % keepwarm if keepwarm is not None else "꺼짐")
     return _state
+
+
+_LOG_HANDLER: Optional[logging.Handler] = None
+
+
+def _log_level(raw: Optional[str]) -> None:
+    """LLM_LOG_LEVEL=info면 이 로거(nlu.llm)의 INFO 줄(호출 성공·연결 재사용·예열 끝)도 보이게 한다. 이 로거만 바꾼다:
+    다른 로거와 SDK 로거(anthropic·httpx·httpcore, 요청 본문이 실린다)는 그대로 WARNING 이상이다.
+    서버 기본 로그 설정에는 처리기가 없어 WARNING만 보이므로, 그때만 이 로거에 표준 오류 처리기를 하나 붙인다(시각 포함)."""
+    global _LOG_HANDLER
+    level = LOG_LEVELS.get((raw or "").strip().lower())
+    if level is None:
+        return
+    log.setLevel(level)
+    if _LOG_HANDLER is None and not logging.getLogger().handlers and not log.handlers:
+        _LOG_HANDLER = logging.StreamHandler(sys.stderr)
+        _LOG_HANDLER.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        log.addHandler(_LOG_HANDLER)
+        log.propagate = False
 
 
 def _seconds(env: Dict[str, str], name: str, default: float) -> float:
@@ -370,8 +454,12 @@ async def _on_request(request: Any) -> None:
         return
     record["seen"] = True
     clock = record["clock"]
+    marks = record.setdefault("marks", {})
 
     async def trace(name: str, _info: Any) -> None:
+        # 단계별 처음 시각("connect_tcp.started", "receive_response_headers.complete" 등). call_timing이 나눈다
+        step, _, event = name.rpartition(".")
+        marks.setdefault(step.rpartition(".")[2] + "." + event, clock())
         if name.endswith("connect_tcp.started"):
             record["new"], record["connect_started"] = True, clock()
         elif name.endswith("start_tls.complete") or (name.endswith("connect_tcp.complete")
@@ -417,6 +505,14 @@ def status() -> Dict[str, Any]:
         "calls": sum(st.calls.values()),
         "new_connections": st.new_connections,
         "keepwarm": st.keepwarm_s is not None,
+        # 최근 턴 호출(최대 LATENCY_WINDOW번, 실패 포함·취소 제외)의 걸린 시간. 아직 없으면 None
+        "latency_recent": len(st.latencies),
+        "latency_median_ms": int(statistics.median(st.latencies)) if st.latencies else None,
+        "latency_max_ms": max(st.latencies) if st.latencies else None,
+        # 지금 쓰는 시간 제한(환경 변수로 바꾼 값. M2 한도에 맞춰 줄이기 전)
+        "sdk_timeout_s": st.sdk_limit_s,
+        "connect_timeout_s": st.connect_limit_s,
+        "call_timeout_s": st.call_limit_s if st.call_limit_s is not None else st.sdk_limit_s + CALL_MARGIN_S,
     }
 
 
@@ -524,6 +620,38 @@ def _text(response: Any) -> Optional[str]:
     return None
 
 
+def _input_sizes(system: Any, messages: Any, schema: Any) -> Tuple[int, int, int]:
+    """(지시문 글자 수, 문맥 메시지 글자 수, 출력 스키마 JSON 글자 수). 로그에는 이 수만 싣는다(글은 싣지 않는다)."""
+    prompt = sum(len(block.get("text", "")) for block in system) if isinstance(system, list) else len(str(system))
+    context = sum(len(m.get("content", "")) if isinstance(m.get("content"), str) else 0 for m in messages)
+    return prompt, context, len(json.dumps(schema, ensure_ascii=False)) if schema is not None else 0
+
+
+def _call_text(st: LlmState, record: Dict[str, Any], started: float, sizes: Tuple[int, int, int],
+               limits: Tuple[float, float, float], tokens: Optional[Dict[str, int]] = None) -> str:
+    """호출 한 번의 계측 줄(성공·실패·중단 공통). 키·발화·주소·응답 글은 싣지 않는다. 숫자와 단계 이름뿐이다.
+    예: 호출 #7(turn #5), 단계 응답 대기, 걸린 1503 ms(보내기 1·응답 대기 1501 ms), 연결 재사용,
+    입력 지시문 4301자·문맥 230자·스키마 9100자, 입력 토큰 모름·캐시 모름(직전 성공 호출 캐시 읽음 3120),
+    루프 지연 최대 4 ms, 제한 SDK 1.50·연결 0.50·전체 1.70초"""
+    end = st.monotonic()
+    phase, parts = call_timing(record, end)
+    who = "호출 #%d(%s #%d)" % (record["number"], record["kind"], record["nth"]) if "number" in record else "호출 전"
+    took = "걸린 %d ms" % round((end - started) * 1000)
+    if parts:
+        took += "(%s ms)" % "·".join("%s %d" % (PHASE_NAMES[p], ms) for p, ms in parts.items())
+    connection = ("새 연결" if record.get("new") else "연결 재사용") if record.get("seen") else "연결 모름"
+    if tokens is not None:
+        usage = "입력 토큰 %d·캐시 읽음 %d·캐시 씀 %d·출력 %d" % (
+            tokens["input_tokens"], tokens["cache_read_tokens"], tokens["cache_write_tokens"], tokens["output_tokens"])
+    else:
+        usage = "입력 토큰 모름·캐시 모름(직전 성공 호출 캐시 읽음 %s)" % (
+            "없음" if st.last_cache_read is None else st.last_cache_read)
+    return ("%s, 단계 %s, %s, %s, 입력 지시문 %d자·문맥 %d자·스키마 %d자, %s, 루프 지연 최대 %d ms, "
+            "제한 SDK %.2f·연결 %.2f·전체 %.2f초") % (
+        who, PHASE_NAMES.get(phase, phase), took, connection, sizes[0], sizes[1], sizes[2], usage,
+        record.get("lag_ms", 0), limits[0], limits[1], limits[2])
+
+
 async def understand_llm(text: str, ctx: UnderstandContext,
                          times: Optional[List["SpokenTime"]] = None) -> Union[Intent, Understood]:
     """꺼져 있으면(llm_disabled) 예전과 같은 되묻기 의도(Intent, source="fallback")를 그대로 돌려준다: LLM 없이 도는
@@ -541,24 +669,33 @@ async def understand_llm(text: str, ctx: UnderstandContext,
     mode = st.output_mode  # 호출을 시작할 때의 방식(지표 mode·해석 방식. 호출 중에 바뀌어도 이것을 쓴다)
     plain = mode == "plain"
     system, messages = build_prompt(text, ctx, mode)
-    timeout, connect, total = call_limits(M2_LIMIT_S.get(), st.timeout_override_s)
+    limits = call_limits(M2_LIMIT_S.get(), st.timeout_override_s)
+    timeout, connect, total = limits
     started = st.monotonic()
     schema = None if plain else llm_schema()
     guess = estimate_cost(st.model, input_tokens=estimate_tokens(system, messages, schema))
+    record = new_record(st)
+    sizes = _input_sizes(system, messages, schema)
     try:
-        response = await asyncio.wait_for(_create(st, system, messages, schema, timeout, connect), total)
+        response = await asyncio.wait_for(_create(st, system, messages, schema, timeout, connect, record=record),
+                                          total)
     except asyncio.CancelledError:  # 서버 M2 제한·턴 취소: 결과는 버리지만 비용은 추정해 센다
         _spend(st, guess)
+        log.info("LLM 호출 중단(턴 취소 또는 M2 한도): %s", _call_text(st, record, started, sizes, limits))
         raise
     except Exception as error:  # noqa: BLE001 - SDK 예외는 종류로 나눈다(글자는 싣지 않는다)
         failure = classify_error(error)
-        log.warning("LLM 호출 실패: %s (%s)", failure, type(error).__name__)
+        cut = cut_by(error)
+        log.warning("LLM 호출 실패: %s (%s), %s%s", failure, type(error).__name__,
+                    "끊은 제한 %s, " % cut if cut else "", _call_text(st, record, started, sizes, limits))
         _spend(st, guess)
+        st.latencies.append(round((st.monotonic() - started) * 1000))
         if not _switch_to_plain(st, error, mode):  # 바꾼 400은 연속 400에 세지 않는다(그 턴은 되묻는다)
             _after_call(st, failure)
         return _failed(st, started, failure, mode, cost_usd=guess)
     tokens, cost = _read_usage(st, response)
     _spend(st, cost)
+    st.latencies.append(round((st.monotonic() - started) * 1000))
     stop = getattr(response, "stop_reason", None)
     failure: Optional[str] = None
     intent: LlmIntent = _unknown()
@@ -582,6 +719,9 @@ async def understand_llm(text: str, ctx: UnderstandContext,
             else:
                 failure = "llm_invalid_json"
     _after_call(st, failure)
+    log.info("LLM 호출 성공%s: %s", "(해석 실패 %s)" % failure if failure else "",
+             _call_text(st, record, started, sizes, limits, tokens))
+    st.last_cache_read = tokens["cache_read_tokens"]
     if failure is not None:
         dropped = []  # 거절한 출력에서 세던 것은 버린다
     return Understood(intent=intent, llm=_usage(st, started, failure, mode, cost_usd=cost,
@@ -590,8 +730,8 @@ async def understand_llm(text: str, ctx: UnderstandContext,
 
 
 async def _create(st: LlmState, system: Any, messages: Any, schema: Any, timeout: float, connect: float,
-                  kind: str = "turn") -> Any:
-    """schema가 None이면 일반 JSON 방식(format 없음, max_tokens PLAIN_MAX_TOKENS)."""
+                  kind: str = "turn", record: Optional[Dict[str, Any]] = None) -> Any:
+    """schema가 None이면 일반 JSON 방식(format 없음, max_tokens PLAIN_MAX_TOKENS). record는 _track의 호출 기록."""
     client = st.client.with_options(timeout=st.make_timeout(timeout, connect), max_retries=0)
     output_config: Dict[str, Any] = {"effort": EFFORT}
     if schema is not None:
@@ -603,20 +743,121 @@ async def _create(st: LlmState, system: Any, messages: Any, schema: Any, timeout
     thinking = thinking_param(st.model, st.thinking_mode)
     if thinking is not None:
         params["thinking"] = thinking
-    return await _track(st, kind, client.messages.create(**params))
+    if st.extra_headers:
+        params["extra_headers"] = dict(st.extra_headers)
+    return await _track(st, kind, client.messages.create(**params), record)
 
 
-async def _track(st: LlmState, kind: str, call: Any) -> Any:
+# 호출 한 번의 단계(httpcore trace 이름 → 계측 단계). 단계 안의 마지막으로 시작한 일이 끝나지 않았으면 그 단계에서 멈췄다.
+_PARTS = (("connect", ("connect_tcp", "start_tls")),
+          ("send", ("send_request_headers", "send_request_body")),
+          ("wait", ("receive_response_headers",)),
+          ("body", ("receive_response_body",)))
+PHASE_NAMES = {"connect": "연결", "send": "보내기", "wait": "응답 대기", "body": "본문 받기",
+               "pool": "연결 기다림", "done": "응답 받은 뒤", None: "모름"}
+
+
+def call_timing(record: Dict[str, Any], end: float) -> Tuple[Optional[str], Dict[str, int]]:
+    """(멈춘 단계, 단계별 걸린 ms). 단계: connect(새 연결 맺기·TLS)·send(요청 보내기)·wait(보낸 뒤 응답 머리가 올 때까지:
+    모델이 답을 만드는 시간 + 망)·body(본문 받기). 모든 단계가 끝났으면 done, 요청이 나갔는데 아무 단계도 시작하지
+    않았으면 pool(연결 풀에서 연결을 기다림), 실제 HTTP 요청이 없었으면(가짜 클라이언트) None. end는 끝난(끊긴) 시각."""
+    marks: Dict[str, float] = record.get("marks") or {}
+    parts: Dict[str, int] = {}
+    stuck: Optional[str] = None
+    for part, steps in _PARTS:
+        started = [step for step in steps if step + ".started" in marks]
+        if not started:
+            continue
+        finish = marks.get(started[-1] + ".complete")
+        if finish is None and stuck is None:
+            stuck, finish = part, end
+        parts[part] = max(0, round(((finish if finish is not None else end) - marks[started[0] + ".started"]) * 1000))
+    if stuck is not None:
+        return stuck, parts
+    if parts:
+        return "done", parts
+    return ("pool" if record.get("seen") else None), parts
+
+
+def cut_by(error: BaseException) -> str:
+    """시간 초과를 낸 제한: 호출 전체(asyncio.wait_for)·SDK 연결·SDK 읽기·SDK 쓰기·SDK 풀. 원인 사슬의 httpx 예외 이름으로 본다.
+    시간 초과가 아니면 ""."""
+    if isinstance(error, asyncio.TimeoutError):
+        return "호출 전체"
+    if "Timeout" not in type(error).__name__:
+        return ""
+    seen = set()
+    node: Optional[BaseException] = error
+    while node is not None and id(node) not in seen:
+        seen.add(id(node))
+        for name, label in (("ConnectTimeout", "SDK 연결"), ("ReadTimeout", "SDK 읽기"),
+                            ("WriteTimeout", "SDK 쓰기"), ("PoolTimeout", "SDK 풀")):
+            if type(node).__name__ == name:
+                return label
+        node = node.__cause__ or node.__context__
+    return "SDK"
+
+
+class _LagProbe:
+    """호출하는 동안 이벤트 루프가 막혔는지 잰다: LAG_PROBE_S마다 타이머를 걸고 늦게 불린 만큼의 최댓값(ms).
+    루프가 다른 동기 작업에 막히면 응답이 와 있어도 읽지 못해 SDK 읽기 제한에 걸린다. Windows 타이머 해상도(약 16 ms)
+    안팎은 정상이다."""
+
+    def __init__(self) -> None:
+        self.max_ms = 0
+        self._handle: Any = None
+        self._due: Optional[float] = None
+        self._loop: Any = None
+
+    def start(self) -> "_LagProbe":
+        try:
+            self._loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return self
+        self._arm()
+        return self
+
+    def _arm(self) -> None:
+        self._due = time.perf_counter() + LAG_PROBE_S
+        self._handle = self._loop.call_later(LAG_PROBE_S, self._tick)
+
+    def _late(self) -> None:
+        if self._due is not None:
+            self.max_ms = max(self.max_ms, int((time.perf_counter() - self._due) * 1000))
+
+    def _tick(self) -> None:
+        self._late()
+        self._arm()
+
+    def stop(self) -> int:
+        if self._handle is not None:
+            self._handle.cancel()
+            self._handle = None
+            self._late()  # 끝날 때까지 불리지 못한 타이머도 센다
+        return self.max_ms
+
+
+def new_record(st: LlmState) -> Dict[str, Any]:
+    """호출 한 번의 기록(연결·단계 시각·루프 지연). _track이 채우고 부른 쪽이 로그에 쓴다."""
+    return {"new": False, "clock": st.monotonic}
+
+
+async def _track(st: LlmState, kind: str, call: Any, record: Optional[Dict[str, Any]] = None) -> Any:
     """호출 하나를 세고, 새 연결을 맺었으면 WARNING 한 줄을 남긴다(끊기거나 실패해도). 키·발화·주소는 싣지 않는다.
     "LLM 새 연결: 호출 #N(종류 #K), 연결 맺기 M ms"(연결을 다 맺기 전에 끊겼으면 "맺는 중 끝남").
-    연결을 다시 쓴 호출은 INFO("LLM 연결 재사용: 호출 #N(종류 #K)")."""
+    연결을 다시 쓴 호출은 INFO("LLM 연결 재사용: 호출 #N(종류 #K)").
+    record를 주면 그 dict에 기록한다(호출 번호·단계 시각·루프 지연 lag_ms). 부른 쪽이 성공·실패 로그에 쓴다."""
     st.calls[kind] = st.calls.get(kind, 0) + 1
     number, nth = sum(st.calls.values()), st.calls[kind]
-    record: Dict[str, Any] = {"new": False, "clock": st.monotonic}
+    if record is None:
+        record = new_record(st)
+    record.update(number=number, kind=kind, nth=nth)
     token = _CALL_RECORD.set(record)
+    probe = _LagProbe().start()
     try:
         return await call
     finally:
+        record["lag_ms"] = probe.stop()
         _CALL_RECORD.reset(token)
         st.last_used = st.monotonic()
         if record["new"]:
@@ -644,9 +885,11 @@ async def warm_up() -> Optional[str]:
     system, messages = build_prompt(WARMUP_TEXT, UnderstandContext(session_id="warm-up", mode="daily"), st.output_mode)
     schema = None if plain else llm_schema()
     guess = estimate_cost(st.model, input_tokens=estimate_tokens(system, messages, schema))
+    record, started = new_record(st), st.monotonic()
     try:
         response = await asyncio.wait_for(
-            _create(st, system, messages, schema, WARMUP_TIMEOUT_S, WARMUP_CONNECT_S, "warm_up"), WARMUP_TIMEOUT_S)
+            _create(st, system, messages, schema, WARMUP_TIMEOUT_S, WARMUP_CONNECT_S, "warm_up", record),
+            WARMUP_TIMEOUT_S)
     except asyncio.CancelledError:
         _spend(st, guess)
         raise
@@ -660,8 +903,12 @@ async def warm_up() -> Optional[str]:
         if _switch_to_plain(st, error, "plain" if plain else "structured") and st.output_mode == "plain":
             return await warm_up()
         return failure
-    _spend(st, _read_usage(st, response)[1])
+    tokens, cost = _read_usage(st, response)
+    _spend(st, cost)
     log.info("LLM 예열 끝, 출력 %s", st.output_mode)
+    # 예열이 프롬프트 캐시를 썼는지(캐시 씀)·이미 있었는지(캐시 읽음). 턴의 지시문·스키마와 같아야 턴이 캐시를 읽는다
+    log.info("LLM 예열 호출: %s", _call_text(st, record, started, _input_sizes(system, messages, schema),
+                                              (WARMUP_TIMEOUT_S, WARMUP_CONNECT_S, WARMUP_TIMEOUT_S), tokens))
     return None
 
 
