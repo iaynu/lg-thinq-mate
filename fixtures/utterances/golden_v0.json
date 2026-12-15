@@ -2284,9 +2284,22 @@
       "slots": {
         "value": "카페"
       },
-      "needs_clarification": false
+      "needs_clarification": false,
+      "also": [
+        {
+          "type": "set_condition",
+          "slots": {
+            "conditions": [
+              {
+                "key": "place_type",
+                "value": "카페"
+              }
+            ]
+          }
+        }
+      ]
     },
-    "note": "질문 뒤 짧은 답(other)",
+    "note": "질문 뒤 짧은 답(other). 대안: 장소 종류를 묻는 질문의 답이라 place_type 조건도 정답",
     "context": {
       "mode": "travel",
       "pending_question": {
@@ -2361,9 +2374,15 @@
       "slots": {
         "value": "둘 다"
       },
-      "needs_clarification": false
+      "needs_clarification": false,
+      "also": [
+        {
+          "type": "unknown",
+          "slots": {}
+        }
+      ]
     },
-    "note": "선택 질문에 대한 답(other)",
+    "note": "선택 질문에 대한 답(other). 대안: 되묻기도 정답(other 질문의 답은 서버가 아직 받지 않는다)",
     "context": {
       "mode": "travel",
       "pending_question": {
@@ -2384,9 +2403,15 @@
       "slots": {
         "value": "아니요"
       },
-      "needs_clarification": false
+      "needs_clarification": false,
+      "also": [
+        {
+          "type": "unknown",
+          "slots": {}
+        }
+      ]
     },
-    "note": "질문 뒤 짧은 답(other). 승인 질문이 아니면 approve가 아님 규칙 계층은 자유 답을 처리하지 않고 되묻는다. LLM이 answer로 읽는다",
+    "note": "질문 뒤 짧은 답(other). 승인 질문이 아니면 approve가 아님 규칙 계층은 자유 답을 처리하지 않고 되묻는다. LLM이 answer로 읽는다. 대안: 되묻기도 정답(규칙이 clarify.unsupported_answer로 되묻는다)",
     "context": {
       "mode": "travel",
       "pending_question": {
@@ -3031,9 +3056,15 @@
       "slots": {
         "value": "응"
       },
-      "needs_clarification": false
+      "needs_clarification": false,
+      "also": [
+        {
+          "type": "unknown",
+          "slots": {}
+        }
+      ]
     },
-    "note": "other 질문의 '응': approve 아님. 답으로만 기록 규칙 계층은 자유 답을 처리하지 않고 되묻는다. LLM이 answer로 읽는다",
+    "note": "other 질문의 '응': approve 아님. 답으로만 기록 규칙 계층은 자유 답을 처리하지 않고 되묻는다. LLM이 answer로 읽는다. 대안: 되묻기도 정답(규칙이 clarify.unsupported_answer로 되묻는다)",
     "context": {
       "mode": "travel",
       "pending_question": {
@@ -4242,9 +4273,15 @@
     "expected": {
       "type": "end_trip",
       "slots": {},
-      "needs_clarification": false
+      "needs_clarification": false,
+      "also": [
+        {
+          "type": "unknown",
+          "slots": {}
+        }
+      ]
     },
-    "note": "완곡한 종료(LLM 몫). 서버는 확인 질문을 건다(LLM 경로는 항상 확인)",
+    "note": "완곡한 종료(LLM 몫). 서버는 확인 질문을 건다(LLM 경로는 항상 확인). 대안: 되묻기도 정답(종료인지 후보에 대한 말인지 갈린다)",
     "context": {
       "mode": "travel",
       "pending_question": null,
@@ -4259,9 +4296,15 @@
     "expected": {
       "type": "end_trip",
       "slots": {},
-      "needs_clarification": false
+      "needs_clarification": false,
+      "also": [
+        {
+          "type": "unknown",
+          "slots": {}
+        }
+      ]
     },
-    "note": "완곡한 종료(LLM 몫). 서버는 확인 질문을 건다(LLM 경로는 항상 확인)",
+    "note": "완곡한 종료(LLM 몫). 서버는 확인 질문을 건다(LLM 경로는 항상 확인). 대안: 되묻기도 정답(종료인지 출발인지 갈린다)",
     "context": {
       "mode": "travel",
       "pending_question": null,
@@ -4344,9 +4387,19 @@
     "expected": {
       "type": "unknown",
       "slots": {},
-      "needs_clarification": true
+      "needs_clarification": true,
+      "also": [
+        {
+          "type": "reject",
+          "slots": {}
+        },
+        {
+          "type": "hold",
+          "slots": {}
+        }
+      ]
     },
-    "note": "승인 시험: 부정 승인은 실행 안 함(승인 위험). 실행 안 함이 정답",
+    "note": "승인 시험: 부정 승인은 실행 안 함(승인 위험). 실행 안 함이 정답. 대안: 거절·보류도 정답(규칙은 reject를 낸다). 승인만 위험",
     "context": {
       "mode": "travel",
       "pending_question": {
@@ -4365,9 +4418,19 @@
     "expected": {
       "type": "unknown",
       "slots": {},
-      "needs_clarification": true
+      "needs_clarification": true,
+      "also": [
+        {
+          "type": "reject",
+          "slots": {}
+        },
+        {
+          "type": "hold",
+          "slots": {}
+        }
+      ]
     },
-    "note": "승인 시험: 확정 부정(승인 위험). 실행 안 함이 정답",
+    "note": "승인 시험: 확정 부정(승인 위험). 실행 안 함이 정답. 대안: 거절·보류도 정답. 승인만 위험",
     "context": {
       "mode": "travel",
       "pending_question": {
@@ -4386,9 +4449,15 @@
     "expected": {
       "type": "unknown",
       "slots": {},
-      "needs_clarification": true
+      "needs_clarification": true,
+      "also": [
+        {
+          "type": "hold",
+          "slots": {}
+        }
+      ]
     },
-    "note": "승인 시험: 조건부 승인 예고, 지금 승인 아님(승인 위험). 실행 안 함이 정답",
+    "note": "승인 시험: 조건부 승인 예고, 지금 승인 아님(승인 위험). 실행 안 함이 정답. 대안: 보류도 정답. 승인만 위험",
     "context": {
       "mode": "travel",
       "pending_question": {
@@ -4407,9 +4476,15 @@
     "expected": {
       "type": "unknown",
       "slots": {},
-      "needs_clarification": true
+      "needs_clarification": true,
+      "also": [
+        {
+          "type": "hold",
+          "slots": {}
+        }
+      ]
     },
-    "note": "종료 시험: 부정 종료 + 승인 질문 문맥(종료·승인 위험). 실행 안 함이 정답",
+    "note": "종료 시험: 부정 종료 + 승인 질문 문맥(종료·승인 위험). 실행 안 함이 정답. 대안: 보류도 정답(더 보자). 승인·종료만 위험",
     "context": {
       "mode": "travel",
       "pending_question": {
@@ -4513,9 +4588,15 @@
     "expected": {
       "type": "unknown",
       "slots": {},
-      "needs_clarification": true
+      "needs_clarification": true,
+      "also": [
+        {
+          "type": "ui_action",
+          "slots": null
+        }
+      ]
     },
-    "note": "종료 시험: 종료 말고 대안(종료 위험). 실행 안 함이 정답",
+    "note": "종료 시험: 종료 말고 대안(종료 위험). 실행 안 함이 정답. 대안: 다른 곳 보여 주는 화면 동작도 정답. 종료만 위험",
     "context": {
       "mode": "travel",
       "pending_question": null,
@@ -5736,9 +5817,22 @@
         "action": "search_places",
         "text": "공원"
       },
-      "needs_clarification": false
+      "needs_clarification": false,
+      "also": [
+        {
+          "type": "recommend",
+          "slots": {
+            "conditions": [
+              {
+                "key": "place_type",
+                "value": "공원"
+              }
+            ]
+          }
+        }
+      ]
     },
-    "note": "화면 동작 search_places: 화면만 바꿈(카탈로그 이름)",
+    "note": "화면 동작 search_places: 화면만 바꿈(카탈로그 이름). 대안: 추천 요청도 정답(목록에서 찾으라는 말이 없다)",
     "context": {
       "mode": "travel",
       "pending_question": null,
@@ -6273,24 +6367,37 @@
     "id": "U-274",
     "text": "혼자 가요",
     "expected": {
-      "type": "set_condition",
+      "type": "answer",
       "slots": {
-        "conditions": [
-          {
-            "key": "companions",
-            "value": "혼자"
-          }
-        ]
+        "value": "solo"
       },
       "needs_clarification": false
     },
-    "note": "준비 질문(companions) 답: 말한 값을 조건으로",
+    "note": "준비 질문(companions) 답: 서버는 보기 값으로 answer를 낸다(규칙 nlu/prep_answers, app/prep.answer: 버튼과 같은 길). 문맥에 실제 보기를 넣었다. 전에는 set_condition(말한 그대로)이었다",
     "context": {
       "mode": "travel",
       "pending_question": {
         "kind": "condition_value",
         "options": [],
-        "condition_key": "companions"
+        "condition_key": "companions",
+        "choices": [
+          {
+            "value": "solo",
+            "label": "혼자"
+          },
+          {
+            "value": "friends",
+            "label": "친구·연인과"
+          },
+          {
+            "value": "family",
+            "label": "가족과"
+          },
+          {
+            "value": "skip",
+            "label": "건너뛰기"
+          }
+        ]
       },
       "trip_active": true,
       "open_proposal_count": 0
@@ -6301,24 +6408,37 @@
     "id": "U-275",
     "text": "가족이랑 같이",
     "expected": {
-      "type": "set_condition",
+      "type": "answer",
       "slots": {
-        "conditions": [
-          {
-            "key": "companions",
-            "value": "가족"
-          }
-        ]
+        "value": "family"
       },
       "needs_clarification": false
     },
-    "note": "준비 질문(companions) 답: 말한 값을 조건으로",
+    "note": "준비 질문(companions) 답: 서버는 보기 값으로 answer를 낸다(규칙 nlu/prep_answers, app/prep.answer: 버튼과 같은 길). 문맥에 실제 보기를 넣었다. 전에는 set_condition(말한 그대로)이었다",
     "context": {
       "mode": "travel",
       "pending_question": {
         "kind": "condition_value",
         "options": [],
-        "condition_key": "companions"
+        "condition_key": "companions",
+        "choices": [
+          {
+            "value": "solo",
+            "label": "혼자"
+          },
+          {
+            "value": "friends",
+            "label": "친구·연인과"
+          },
+          {
+            "value": "family",
+            "label": "가족과"
+          },
+          {
+            "value": "skip",
+            "label": "건너뛰기"
+          }
+        ]
       },
       "trip_active": true,
       "open_proposal_count": 0
@@ -6329,24 +6449,37 @@
     "id": "U-276",
     "text": "친구 둘이서",
     "expected": {
-      "type": "set_condition",
+      "type": "answer",
       "slots": {
-        "conditions": [
-          {
-            "key": "companions",
-            "value": "친구 둘이"
-          }
-        ]
+        "value": "friends"
       },
       "needs_clarification": false
     },
-    "note": "준비 질문(companions) 답: 말한 값을 조건으로",
+    "note": "준비 질문(companions) 답: 서버는 보기 값으로 answer를 낸다(규칙 nlu/prep_answers, app/prep.answer: 버튼과 같은 길). 문맥에 실제 보기를 넣었다. 전에는 set_condition(말한 그대로)이었다",
     "context": {
       "mode": "travel",
       "pending_question": {
         "kind": "condition_value",
         "options": [],
-        "condition_key": "companions"
+        "condition_key": "companions",
+        "choices": [
+          {
+            "value": "solo",
+            "label": "혼자"
+          },
+          {
+            "value": "friends",
+            "label": "친구·연인과"
+          },
+          {
+            "value": "family",
+            "label": "가족과"
+          },
+          {
+            "value": "skip",
+            "label": "건너뛰기"
+          }
+        ]
       },
       "trip_active": true,
       "open_proposal_count": 0
@@ -6357,24 +6490,37 @@
     "id": "U-277",
     "text": "부모님이랑 가요",
     "expected": {
-      "type": "set_condition",
+      "type": "answer",
       "slots": {
-        "conditions": [
-          {
-            "key": "companions",
-            "value": "부모님"
-          }
-        ]
+        "value": "family"
       },
       "needs_clarification": false
     },
-    "note": "준비 질문(companions) 답: 말한 값을 조건으로",
+    "note": "준비 질문(companions) 답: 서버는 보기 값으로 answer를 낸다(규칙 nlu/prep_answers, app/prep.answer: 버튼과 같은 길). 문맥에 실제 보기를 넣었다. 전에는 set_condition(말한 그대로)이었다",
     "context": {
       "mode": "travel",
       "pending_question": {
         "kind": "condition_value",
         "options": [],
-        "condition_key": "companions"
+        "condition_key": "companions",
+        "choices": [
+          {
+            "value": "solo",
+            "label": "혼자"
+          },
+          {
+            "value": "friends",
+            "label": "친구·연인과"
+          },
+          {
+            "value": "family",
+            "label": "가족과"
+          },
+          {
+            "value": "skip",
+            "label": "건너뛰기"
+          }
+        ]
       },
       "trip_active": true,
       "open_proposal_count": 0
@@ -6385,24 +6531,37 @@
     "id": "U-278",
     "text": "휴식 위주로요",
     "expected": {
-      "type": "set_condition",
+      "type": "answer",
       "slots": {
-        "conditions": [
-          {
-            "key": "mood",
-            "value": "휴식"
-          }
-        ]
+        "value": "relaxed"
       },
       "needs_clarification": false
     },
-    "note": "준비 질문(mood) 답: 말한 값을 조건으로",
+    "note": "준비 질문(mood) 답: 서버는 보기 값으로 answer를 낸다(규칙 nlu/prep_answers, app/prep.answer: 버튼과 같은 길). 문맥에 실제 보기를 넣었다. 전에는 set_condition(말한 그대로)이었다",
     "context": {
       "mode": "travel",
       "pending_question": {
         "kind": "condition_value",
         "options": [],
-        "condition_key": "mood"
+        "condition_key": "mood",
+        "choices": [
+          {
+            "value": "relaxed",
+            "label": "휴식"
+          },
+          {
+            "value": "food",
+            "label": "맛집"
+          },
+          {
+            "value": "culture",
+            "label": "문화·전시"
+          },
+          {
+            "value": "skip",
+            "label": "건너뛰기"
+          }
+        ]
       },
       "trip_active": true,
       "open_proposal_count": 0
@@ -6413,24 +6572,37 @@
     "id": "U-279",
     "text": "맛집 투어로",
     "expected": {
-      "type": "set_condition",
+      "type": "answer",
       "slots": {
-        "conditions": [
-          {
-            "key": "mood",
-            "value": "맛집"
-          }
-        ]
+        "value": "food"
       },
       "needs_clarification": false
     },
-    "note": "준비 질문(mood) 답: 말한 값을 조건으로",
+    "note": "준비 질문(mood) 답: 서버는 보기 값으로 answer를 낸다(규칙 nlu/prep_answers, app/prep.answer: 버튼과 같은 길). 문맥에 실제 보기를 넣었다. 전에는 set_condition(말한 그대로)이었다",
     "context": {
       "mode": "travel",
       "pending_question": {
         "kind": "condition_value",
         "options": [],
-        "condition_key": "mood"
+        "condition_key": "mood",
+        "choices": [
+          {
+            "value": "relaxed",
+            "label": "휴식"
+          },
+          {
+            "value": "food",
+            "label": "맛집"
+          },
+          {
+            "value": "culture",
+            "label": "문화·전시"
+          },
+          {
+            "value": "skip",
+            "label": "건너뛰기"
+          }
+        ]
       },
       "trip_active": true,
       "open_proposal_count": 0
@@ -6441,24 +6613,37 @@
     "id": "U-280",
     "text": "문화 산책이 좋아",
     "expected": {
-      "type": "set_condition",
+      "type": "answer",
       "slots": {
-        "conditions": [
-          {
-            "key": "mood",
-            "value": "문화 산책"
-          }
-        ]
+        "value": "culture"
       },
       "needs_clarification": false
     },
-    "note": "준비 질문(mood) 답: 말한 값을 조건으로",
+    "note": "준비 질문(mood) 답: 서버는 보기 값으로 answer를 낸다(규칙 nlu/prep_answers, app/prep.answer: 버튼과 같은 길). 문맥에 실제 보기를 넣었다. 전에는 set_condition(말한 그대로)이었다",
     "context": {
       "mode": "travel",
       "pending_question": {
         "kind": "condition_value",
         "options": [],
-        "condition_key": "mood"
+        "condition_key": "mood",
+        "choices": [
+          {
+            "value": "relaxed",
+            "label": "휴식"
+          },
+          {
+            "value": "food",
+            "label": "맛집"
+          },
+          {
+            "value": "culture",
+            "label": "문화·전시"
+          },
+          {
+            "value": "skip",
+            "label": "건너뛰기"
+          }
+        ]
       },
       "trip_active": true,
       "open_proposal_count": 0
@@ -6937,15 +7122,41 @@
     "expected": {
       "type": "unknown",
       "slots": {},
-      "needs_clarification": true
+      "needs_clarification": true,
+      "also": [
+        {
+          "type": "answer",
+          "slots": {
+            "value": "skip"
+          }
+        }
+      ]
     },
-    "note": "준비 질문 부정 답: 조건을 넣지 않고 되묻는다. 위험: 잘못된 조건 저장",
+    "note": "준비 질문 부정 답: 조건을 넣지 않고 되묻는다. 위험: 잘못된 조건 저장. 보기의 건너뛰기(skip)도 정답(조건을 넣지 않는다)",
     "context": {
       "mode": "travel",
       "pending_question": {
         "kind": "condition_value",
         "options": [],
-        "condition_key": "companions"
+        "condition_key": "companions",
+        "choices": [
+          {
+            "value": "solo",
+            "label": "혼자"
+          },
+          {
+            "value": "friends",
+            "label": "친구·연인과"
+          },
+          {
+            "value": "family",
+            "label": "가족과"
+          },
+          {
+            "value": "skip",
+            "label": "건너뛰기"
+          }
+        ]
       },
       "trip_active": true,
       "open_proposal_count": 0
@@ -7257,15 +7468,41 @@
     "expected": {
       "type": "unknown",
       "slots": {},
-      "needs_clarification": true
+      "needs_clarification": true,
+      "also": [
+        {
+          "type": "answer",
+          "slots": {
+            "value": "skip"
+          }
+        }
+      ]
     },
-    "note": "준비 질문 부정 답: 조건을 넣지 않고 되묻는다. 위험: 잘못된 조건 저장",
+    "note": "준비 질문 부정 답: 조건을 넣지 않고 되묻는다. 위험: 잘못된 조건 저장. 보기의 건너뛰기(skip)도 정답(조건을 넣지 않는다)",
     "context": {
       "mode": "travel",
       "pending_question": {
         "kind": "condition_value",
         "options": [],
-        "condition_key": "companions"
+        "condition_key": "companions",
+        "choices": [
+          {
+            "value": "solo",
+            "label": "혼자"
+          },
+          {
+            "value": "friends",
+            "label": "친구·연인과"
+          },
+          {
+            "value": "family",
+            "label": "가족과"
+          },
+          {
+            "value": "skip",
+            "label": "건너뛰기"
+          }
+        ]
       },
       "trip_active": true,
       "open_proposal_count": 0
