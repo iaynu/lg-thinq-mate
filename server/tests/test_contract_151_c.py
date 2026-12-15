@@ -17,6 +17,9 @@ from app.errors import ApiError
 from app.times import due_at
 from stubs import m4 as stub_m4
 from stubs import m5 as stub_m5
+from test_ask_questions import press
+from test_destination_voice import Voice
+from test_mvp_flow import inject, open_proposals
 from travel.context import KST, contexts
 from travel.engine.schemas import OpenInterval
 
@@ -250,6 +253,35 @@ def test_replan_and_revert_proposals_carry_place_names(http):
     assert reverted["trigger"] == "revert"
     assert sorted(names(reverted["proposed"])) == sorted(names(first))
     assert all(names(reverted["proposed"]))
+
+
+@pytest.mark.pipeline
+def test_midnight_button_then_reorder_depart_and_nearby(http):
+    """main의 새 길(준비 질문의 [자정], 순서 바꾸기, 출발, 근처 들르기)에서도 자정 귀가를 지키고 장소 이름이 남는다."""
+    voice = Voice(http)
+    voice.start()
+    voice.say("양평")
+    asked = voice.post("/v1/trips/%s/ask" % voice.trip_id, key="return_by")["reply"]["pending_question"]
+    assert "00:00" in [c["value"] for c in asked["choices"]]
+    press(voice, "00:00", asked["question_id"])
+    [home] = [c for c in voice.ledger()["conditions"] if c["key"] == "return_by"]
+    assert datetime.fromisoformat(home["due_at"]).astimezone(KST) == at(20, 0)
+
+    listed = voice.post("/v1/trips/%s/recommend" % voice.trip_id, base_version=voice.ledger()["version"])
+    ids = {c["place_id"]: c["id"] for c in listed["candidates"]}
+    voice.draft([ids[x] for x in COURSE], listed["list_version"])
+    [draft] = open_proposals(voice)
+    voice.say("순서 바꿔줘", proposal_id=draft.id)
+    [turned] = open_proposals(voice)
+    assert [x.place_id for x in turned.proposed.stops] == [x.place_id for x in draft.proposed.stops][::-1]
+    assert voice.say("응", proposal_id=turned.id).template_id == "ack.approved"
+    assert voice.say("다음 목적지로 가자").template_id == "ack.depart"
+    assert inject(voice, "nearby", {}).status_code == 200
+    [near] = open_proposals(voice)
+    assert near.trigger == "nearby" and "fx-bakery" in [x.place_id for x in near.proposed.stops]
+    for course in (draft.proposed, turned.proposed, near.proposed):
+        assert all(x.place and x.place.name for x in course.stops)
+        assert [c.state for c in course.checks if c.key == "return_by"] == ["met"]
 
 
 def test_stop_without_a_known_name_has_no_place():
