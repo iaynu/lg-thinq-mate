@@ -8,8 +8,9 @@
 """
 
 import re
+from bisect import bisect_right
 from dataclasses import dataclass
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from nlu.normalize import normalize
 from nlu.timeparse import TimeOfDay, _sino, parse_time
@@ -104,6 +105,14 @@ def spoken_times(text: str) -> List[SpokenTime]:
     return out
 
 
+def corrected_keys(text: str, ctx: UnderstandContext) -> Tuple[str, ...]:
+    """"여섯 시 말고 여섯 시 반까지": 버린 시각이 지금 걸린 시각 조건 하나와만 같으면 그 조건을 고치는 말이다."""
+    dropped = [_read(m) for m in _TIME.finditer(text) if _NOT_WANTED.match(text, m.end())]
+    keys = tuple(c.key for c in ctx.conditions if c.key in TIME_CONDITION_KEYS and isinstance(c.value, str)
+                 and any(d is not None and SpokenTime("", d.value, d.meridiem).matches(c.value) for d in dropped))
+    return keys if len(keys) == 1 else ()
+
+
 def says_return(text: str) -> bool:
     """집으로 돌아가는 것을 말했는가."""
     return bool(_RETURN_CUE.search(text))
@@ -124,6 +133,44 @@ def time_key(text: str, pending: Optional[PendingQuestion], with_destination: bo
     return key if key in TIME_CONDITION_KEYS else None
 
 
+def _clause_bounds(text: str) -> Tuple[List[int], List[int]]:
+    """절의 시작과 끝 자리."""
+    cuts = [m.span() for m in _CLAUSE.finditer(text)]
+    return [0] + [end for _, end in cuts], [start for start, _ in cuts] + [len(text)]
+
+
+def _key_said(clause: str, mark: Optional[str]) -> Optional[str]:
+    """절이 말하는 조건 키. mark는 목적지 자리를 바꿔 둔 글자다. 귀가를 먼저 본다."""
+    if says_return(clause):
+        return "return_by"
+    return "arrive_by" if says_arrival(clause) or (mark is not None and mark in clause) else None
+
+
+def _clause_at(at: int, text: str, bounds: Tuple[List[int], List[int]]) -> str:
+    i = bisect_right(bounds[0], at) - 1
+    return text[bounds[0][i]:bounds[1][i]]
+
+
+def keys_near(times: List[SpokenTime], text: str, place: Optional[str]) -> Dict[str, Optional[str]]:
+    """시각을 둘 이상 말했을 때, 말한 글자마다 그 시각이 든 절의 조건 키. 시각이 하나면 비어 있다.
+    한 절에 귀가와 도착이 함께 있거나 아무것도 없으면 None(모름). 글은 한 번만 나눈다(긴 발화에서 느려지지 않게)."""
+    if len(times) < 2:
+        return {}
+    mark = "○" if place else None
+    text = text.replace(place, "○") if place else text
+    bounds = _clause_bounds(text)
+    said = {}  # type: Dict[str, Optional[str]]
+    out = {}  # type: Dict[str, Optional[str]]
+    for word in {t.text for t in times}:
+        clause = _clause_at(max(text.find(word), 0), text, bounds)
+        if clause not in said:
+            key = _key_said(clause, mark)
+            both = key == "return_by" and _key_said(_RETURN_CUE.sub(" ", clause), None)
+            said[clause] = None if both else key
+        out[word] = said[clause]
+    return out
+
+
 def keys_of_times(times: List[SpokenTime], text: str, pending: Optional[PendingQuestion],
                   place: Optional[str]) -> Tuple[str, ...]:
     """이 발화의 시각이 들어갈 수 있는 조건 키. place는 함께 말한 목적지("할머니 집"처럼 "집"이 들어도 귀가가 아니다).
@@ -135,18 +182,9 @@ def keys_of_times(times: List[SpokenTime], text: str, pending: Optional[PendingQ
     if len(times) > 1:
         return cues(text, place is not None)
     if times and says_return(text) and (place or says_arrival(text)):
-        at, start, end = text.find(times[0].text), 0, len(text)
-        for m in _CLAUSE.finditer(text):
-            if m.end() <= at:
-                start = m.end()
-            elif m.start() >= at + len(times[0].text):
-                end = m.start()
-                break
-        clause = text[start:end]
-        if says_return(clause):
-            return ("return_by",)
-        if says_arrival(clause) or mark in clause:
-            return ("arrive_by",)
+        near = _key_said(_clause_at(max(text.find(times[0].text), 0), text, _clause_bounds(text)), mark)
+        if near is not None:
+            return (near,)
     key = time_key(text, pending, place is not None)
     return (key,) if key else ()
 

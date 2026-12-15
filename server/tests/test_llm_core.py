@@ -383,6 +383,7 @@ def test_each_intent_branch(intent):
         I.REMEMBER: {"content": "창가 자리"},
         I.ANSWER: {"value": "1"},
         I.SELECT_CANDIDATE: {"ranks": [1]},
+        I.SET_CONDITION: {"conditions": [cond("walking", "걷기 싫어")]},
         I.SET_DESTINATION: {"place": "강릉"},
         I.SET_MARGIN: {"margin": "more"},
         I.SET_MODE: {"mode": "care"},
@@ -390,10 +391,13 @@ def test_each_intent_branch(intent):
         I.UI_ACTION: {"action": "show_overview"},
         I.EDIT_PLAN: {"op": "add_stop", "rank": 2},
     }
+    spoken = {I.REMEMBER: "창가 자리 좋아하는 거 기억해", I.SELECT_CANDIDATE: "1번이 좋겠는데", I.EDIT_PLAN: "두 번째 곳도 넣을래",
+              I.SET_CONDITION: "오늘은 걷기 싫어", I.SET_DESTINATION: "강릉 쪽으로 가 보자",
+              I.SET_MODE: "케어 모드로 바꿔 주라"}  # 값은 발화에 있어야 한다
     slots = samples.get(intent, {})
     fake = FakeClient(ok(intent, slots))
     install(fake)
-    result = call(context=ctx(choice_question()) if intent == I.ANSWER else ctx())
+    result = call(spoken.get(intent, SECRET), ctx(choice_question()) if intent == I.ANSWER else ctx())
     assert isinstance(result, Understood)
     assert result.intent.type == intent and result.intent.certainty == "clear"
     assert "failure" not in result.llm
@@ -971,13 +975,13 @@ def outcome(core, trip, record):
             core.store.get_trip(trip.id).trip.status)
 
 
-@pytest.mark.parametrize("make_question, ordinal, value", [
-    (time_question, "2", "15:00"),
-    (time_question, "1", "03:00"),
-    (mode_question, "1", "keep"),
-    (mode_question, "2", "end"),
+@pytest.mark.parametrize("make_question, ordinal, value, text", [
+    (time_question, "2", "15:00", "오후 쪽이 낫지 싶은데"),  # 고른 보기의 근거가 발화에 있어야 한다(nlu/checks.py)
+    (time_question, "1", "03:00", "오전 쪽이 낫지 싶은데"),
+    (mode_question, "1", "keep", "그냥 이어서 갈까 싶어"),
+    (mode_question, "2", "end", "이쯤에서 마무리하지 싶은데"),
 ])
-def test_ordinal_answer_matches_direct_answer(make_question, ordinal, value):
+def test_ordinal_answer_matches_direct_answer(make_question, ordinal, value, text):
     """LLM이 순번으로 답한 결과가, 같은 보기 value를 바로 받은 LLM 답(기존 보기 검사 경로)과 같다."""
     results = []
     for mode in ("ordinal", "direct"):
@@ -985,7 +989,7 @@ def test_ordinal_answer_matches_direct_answer(make_question, ordinal, value):
         asked(core, make_question(trip.id))
         if mode == "ordinal":
             install(FakeClient(response(llm_out(I.ANSWER, {"value": ordinal}))))
-            record = run_turn(core)
+            record = run_turn(core, text)
             assert last_metric(core).payload["understand_source"] == "llm"
         else:
             L.install()
@@ -1208,17 +1212,20 @@ def test_zero_budget_means_off(caplog):
 # --- ③″: 합친 갈래에서 버린 칸의 지표 ------------------------------------------------------------
 
 
+PARKING_TEXT = "창가 자리 있고 주차 자리도 있어 보이는 데"
+
+
 def test_dropped_fields_are_counted_in_llm_metrics():
     data = llm_out(I.RECOMMEND, {"conditions": [cond("parking", "있어")], "place": "양평", "area": "on_route"})
     install(FakeClient(response(data)))
-    out = call()
+    out = call(PARKING_TEXT)
     assert out.intent.type == I.RECOMMEND and out.intent.slots == {"conditions": [{"key": "parking", "value": "있어"}]}
     assert out.llm["dropped_fields"] == 2 and "failure" not in out.llm
     from nlu.llm_types import llm_metrics
     kept = llm_metrics(out.llm)
     assert kept["dropped_fields"] == 2 and "양평" not in json.dumps(kept, ensure_ascii=False)
     install(FakeClient(response(llm_out(I.RECOMMEND, {"conditions": [cond("parking", "있어")]}))))
-    clean = call()
+    clean = call(PARKING_TEXT)
     assert "dropped_fields" not in clean.llm and clean.dropped == ()  # 버린 칸이 없으면 싣지 않는다
 
 
@@ -1229,7 +1236,7 @@ def test_dropped_fields_are_counted_in_llm_metrics():
 ])
 def test_understood_dropped_has_llm_field_names_per_intent(intent, base, stray, names):
     install(FakeClient(response(llm_out(intent, {**base, **stray}))))
-    out = call()
+    out = call("케어 모드로 바꿔 주라" if intent == I.SET_MODE else PARKING_TEXT)
     assert out.intent.type == intent and "failure" not in out.llm
     assert sorted(out.dropped) == sorted(names) and out.llm["dropped_fields"] == len(names)
 
@@ -1240,7 +1247,7 @@ def test_dropped_names_never_reach_metrics_or_logs(caplog):
     data = llm_out(I.RECOMMEND, {"conditions": [cond("parking", "있어")], "place": "비밀장소XYZ", "area": "both"})
     install(FakeClient(response(data)))
     with caplog.at_level(logging.DEBUG):
-        out = call()
+        out = call(PARKING_TEXT)
     assert out.dropped == ("place", "area")
     kept = json.dumps(llm_metrics(out.llm), ensure_ascii=False)
     assert '"dropped_fields": 2' in kept
