@@ -19,6 +19,12 @@ understand_llm(text, ctx)는 예외를 던지지 않는다. 켜져 있으면 늘
 - 일일 상한 LLM_DAILY_BUDGET_USD(기본 2달러, 0이면 켜지 않는다): 호출마다 사용량으로 비용을 추정해 더한다(실패·끊긴
   호출은 입력 글자 수로 추정). 넘으면 그날은 부르지 않는다(llm_budget). 누적 50·80달러에 경고 로그.
 - 예열: 서버가 켜지면 뒤에서 한 번 부른다(warm_up. 시작을 막지 않고, 연속 실패에 세지 않고, 비용은 센다).
+- 연결 유지(docs/iaynu/llm-eval.md "연결 유지"): start()가 만든 클라이언트 하나를 서버가 꺼질 때까지 쓰고(with_options
+  복사본도 같은 연결 풀을 쓴다), 쉬는 연결을 LLM_KEEPALIVE_S(기본 120초) 동안 닫지 않는다(httpx 기본은 5초).
+  LLM_KEEPWARM이 참이면(기본 꺼짐) LLM_KEEPWARM_S(기본 20초) 동안 호출이 없을 때마다 모델 정보 조회
+  (GET /v1/models/{모델}, 토큰을 쓰지 않아 비용 0, 발화 없음)로 연결을 데운다. 데우기는 결과·실패를 버린다:
+  연속 실패·멈춤·쉬기·예산에 세지 않는다. 새 연결을 맺은 호출마다 WARNING 한 줄("LLM 새 연결: 호출 #N(종류 #K)").
+  서버가 꺼질 때 stop()이 뒤의 작업을 멈추고 연결을 닫는다.
 - 발화 원문은 로그에 남기지 않는다(예외는 종류 이름만). anthropic·httpx·httpcore 로거는 WARNING 이상으로 묶는다
   (SDK 디버그 로그에 요청 본문이 실린다. ANTHROPIC_LOG는 쓰지 않는다).
 - 출력 방식 LLM_OUTPUT_MODE = auto(기본) | structured | plain.
@@ -41,6 +47,7 @@ understand_llm(text, ctx)는 예외를 던지지 않는다. 켜져 있으면 늘
 """
 
 import asyncio
+import contextvars
 import json
 import logging
 import math
@@ -94,6 +101,13 @@ KST = timezone(timedelta(hours=9))
 # 연속 실패로 세는 실패(호출 자체가 안 된 것). 형식·슬롯 문제는 세지 않는다(모델이 답은 했다).
 _CALL_FAILURES = {"llm_timeout", "llm_rate_limited", "llm_overloaded", "llm_server_error", "llm_connection"}
 _SDK_LOGGERS = ("anthropic", "httpx", "httpcore")
+# 연결 유지. 시간 제한(SDK·연결·호출 전체)은 바꾸지 않는다. 쉬는 연결을 언제까지 들고 있을지와 데우기만 정한다.
+KEEPALIVE_S = 120.0        # 쉬는 연결을 닫기까지(httpx 기본 5초). 데우기 간격보다 길어야 데운 연결이 남는다
+KEEPWARM_S = 20.0          # 이만큼 호출이 없으면 데운다(LLM_KEEPWARM이 참일 때만)
+KEEPWARM_MIN_S = 1.0
+KEEPWARM_TIMEOUT_S = 5.0   # 데우기 한 번의 제한(턴 제한과 따로. 실패는 버린다)
+KEEPWARM_CONNECT_S = 3.0
+CALL_KINDS = ("turn", "warm_up", "keepwarm")
 
 
 def _truthy(value: Optional[str]) -> bool:
@@ -263,6 +277,14 @@ class LlmState:
     spent_today: float = 0.0
     spent_total: float = 0.0
     warned: set = field(default_factory=set)
+    # 연결 유지(start()가 채운다. install()의 기본은 데우기 꺼짐)
+    keepalive_s: Optional[float] = None   # 쉬는 연결 유지 시간(None: SDK 기본 클라이언트를 그대로 쓴다)
+    keepwarm_s: Optional[float] = None    # 데우기 간격(None: 데우기 꺼짐)
+    calls: Dict[str, int] = field(default_factory=lambda: {kind: 0 for kind in CALL_KINDS})
+    new_connections: int = 0
+    last_used: Optional[float] = None     # 마지막 호출이 끝난 때(monotonic). 데우기가 쉬는 시간을 잰다
+    keepwarm_failing: bool = False        # 데우기 실패 로그를 한 번만 남긴다(다시 되면 한 줄)
+    tasks: List["asyncio.Task[Any]"] = field(default_factory=list)  # 예열·데우기(stop()이 멈춘다)
 
 
 _state = LlmState()
@@ -298,6 +320,10 @@ def start(env: Optional[Dict[str, str]] = None) -> LlmState:
     if setting not in OUTPUT_SETTINGS:
         setting = "auto"
     output = dict(output_setting=setting, output_mode="plain" if setting == "plain" else "structured")
+    keepalive = _seconds(env, "LLM_KEEPALIVE_S", KEEPALIVE_S)
+    keepwarm = _seconds(env, "LLM_KEEPWARM_S", KEEPWARM_S) if _truthy(env.get("LLM_KEEPWARM")) else None
+    if keepwarm is not None:
+        keepwarm = max(KEEPWARM_MIN_S, min(keepwarm, keepalive / 2))  # 연결이 닫히기 전에 데운다
     on = (_truthy(env.get("LLM_ENABLED")) and bool((env.get("ANTHROPIC_API_KEY") or "").strip())
           and budget > 0)
     anthropic = None
@@ -311,11 +337,63 @@ def start(env: Optional[Dict[str, str]] = None) -> LlmState:
         install(budget_usd=budget, model=model, thinking_mode=thinking, **output)
         log.warning("LLM 꺼짐")
         return _state
-    client = anthropic.AsyncAnthropic()  # 키는 SDK가 ANTHROPIC_API_KEY에서 읽는다
+    http_client = _http_client(anthropic, keepalive)
+    # 키는 SDK가 ANTHROPIC_API_KEY에서 읽는다. 클라이언트는 이것 하나다(with_options 복사본도 같은 연결 풀을 쓴다)
+    client = anthropic.AsyncAnthropic(http_client=http_client) if http_client is not None else anthropic.AsyncAnthropic()
     install(enabled=True, client=client, model=model, budget_usd=budget, thinking_mode=thinking, **output,
-            make_timeout=lambda total, connect: anthropic.Timeout(total, connect=connect))
+            make_timeout=lambda total, connect: anthropic.Timeout(total, connect=connect),
+            keepalive_s=keepalive if http_client is not None else None, keepwarm_s=keepwarm)
     log.warning("LLM 켜짐, %s, 출력 %s", model, setting)
+    log.warning("LLM 연결 유지 %s, 데우기 %s",
+                "%.0f초" % keepalive if http_client is not None else "SDK 기본",
+                "%.0f초마다" % keepwarm if keepwarm is not None else "꺼짐")
     return _state
+
+
+def _seconds(env: Dict[str, str], name: str, default: float) -> float:
+    """양수 초. 비었거나 숫자가 아니거나 0 이하·무한이면 기본값."""
+    try:
+        value = float(env.get(name) or default)
+    except ValueError:
+        return default
+    return value if math.isfinite(value) and value > 0 else default
+
+
+# 지금 호출의 연결 기록(_track이 넣고 httpx 요청 훅이 채운다). 호출마다 새 dict다.
+_CALL_RECORD: "contextvars.ContextVar[Optional[Dict[str, Any]]]" = contextvars.ContextVar("llm_call", default=None)
+
+
+async def _on_request(request: Any) -> None:
+    """httpx 요청 훅: 이 요청이 TCP 연결을 새로 맺는지 httpcore trace로 본다(요청 본문·주소·헤더는 보지 않는다)."""
+    record = _CALL_RECORD.get()
+    if record is None:
+        return
+    record["seen"] = True
+    clock = record["clock"]
+
+    async def trace(name: str, _info: Any) -> None:
+        if name.endswith("connect_tcp.started"):
+            record["new"], record["connect_started"] = True, clock()
+        elif name.endswith("start_tls.complete") or (name.endswith("connect_tcp.complete")
+                                                     and request.url.scheme != "https"):
+            record["connect_ms"] = int((clock() - record["connect_started"]) * 1000)
+    request.extensions["trace"] = trace
+
+
+def _http_client(anthropic: Any, keepalive_s: float) -> Any:
+    """SDK 기본 httpx 클라이언트(프록시·TCP keepalive 설정 그대로)에 쉬는 연결 유지 시간과 연결 기록 훅만 더한다.
+    SDK가 그 모양을 주지 않으면 None(SDK가 스스로 만든 클라이언트를 쓴다)."""
+    maker = getattr(anthropic, "DefaultAsyncHttpxClient", None)
+    if maker is None:
+        return None
+    try:
+        import httpx2  # anthropic 2.x가 쓰는 httpx(SDK는 httpx 1의 객체를 받지 않는다)
+    except ImportError:
+        return None
+    # 연결 수 상한은 SDK 기본값(anthropic._constants.DEFAULT_CONNECTION_LIMITS)과 같게 둔다
+    return maker(limits=httpx2.Limits(max_connections=1000, max_keepalive_connections=100,
+                                      keepalive_expiry=keepalive_s),
+                 event_hooks={"request": [_on_request]})
 
 
 def _quiet_sdk_loggers() -> None:
@@ -335,6 +413,10 @@ def status() -> Dict[str, Any]:
         "paused": st.monotonic() < st.paused_until,
         "spent_today_usd": round(spent, 6),
         "budget_usd": st.budget_usd,
+        # 연결 유지: 호출 수(턴·예열·데우기 합)와 그중 연결을 새로 맺은 수. 데우기 켜짐 여부
+        "calls": sum(st.calls.values()),
+        "new_connections": st.new_connections,
+        "keepwarm": st.keepwarm_s is not None,
     }
 
 
@@ -507,7 +589,8 @@ async def understand_llm(text: str, ctx: UnderstandContext,
                       dropped=tuple(dropped))
 
 
-async def _create(st: LlmState, system: Any, messages: Any, schema: Any, timeout: float, connect: float) -> Any:
+async def _create(st: LlmState, system: Any, messages: Any, schema: Any, timeout: float, connect: float,
+                  kind: str = "turn") -> Any:
     """schema가 None이면 일반 JSON 방식(format 없음, max_tokens PLAIN_MAX_TOKENS)."""
     client = st.client.with_options(timeout=st.make_timeout(timeout, connect), max_retries=0)
     output_config: Dict[str, Any] = {"effort": EFFORT}
@@ -520,7 +603,29 @@ async def _create(st: LlmState, system: Any, messages: Any, schema: Any, timeout
     thinking = thinking_param(st.model, st.thinking_mode)
     if thinking is not None:
         params["thinking"] = thinking
-    return await client.messages.create(**params)
+    return await _track(st, kind, client.messages.create(**params))
+
+
+async def _track(st: LlmState, kind: str, call: Any) -> Any:
+    """호출 하나를 세고, 새 연결을 맺었으면 WARNING 한 줄을 남긴다(끊기거나 실패해도). 키·발화·주소는 싣지 않는다.
+    "LLM 새 연결: 호출 #N(종류 #K), 연결 맺기 M ms"(연결을 다 맺기 전에 끊겼으면 "맺는 중 끝남").
+    연결을 다시 쓴 호출은 INFO("LLM 연결 재사용: 호출 #N(종류 #K)")."""
+    st.calls[kind] = st.calls.get(kind, 0) + 1
+    number, nth = sum(st.calls.values()), st.calls[kind]
+    record: Dict[str, Any] = {"new": False, "clock": st.monotonic}
+    token = _CALL_RECORD.set(record)
+    try:
+        return await call
+    finally:
+        _CALL_RECORD.reset(token)
+        st.last_used = st.monotonic()
+        if record["new"]:
+            st.new_connections += 1
+            took = record.get("connect_ms")
+            log.warning("LLM 새 연결: 호출 #%d(%s #%d), 연결 맺기 %s", number, kind, nth,
+                        "%d ms" % took if took is not None else "맺는 중 끝남")
+        elif record.get("seen"):  # 실제 httpx 요청이 나갔다(가짜 클라이언트는 남기지 않는다)
+            log.info("LLM 연결 재사용: 호출 #%d(%s #%d)", number, kind, nth)
 
 
 WARMUP_TEXT = "여행 모드 켜 줘"
@@ -541,7 +646,7 @@ async def warm_up() -> Optional[str]:
     guess = estimate_cost(st.model, input_tokens=estimate_tokens(system, messages, schema))
     try:
         response = await asyncio.wait_for(
-            _create(st, system, messages, schema, WARMUP_TIMEOUT_S, WARMUP_CONNECT_S), WARMUP_TIMEOUT_S)
+            _create(st, system, messages, schema, WARMUP_TIMEOUT_S, WARMUP_CONNECT_S, "warm_up"), WARMUP_TIMEOUT_S)
     except asyncio.CancelledError:
         _spend(st, guess)
         raise
@@ -561,10 +666,89 @@ async def warm_up() -> Optional[str]:
 
 
 def start_warm_up() -> Optional["asyncio.Task[Optional[str]]"]:
-    """켜져 있으면 예열을 뒤에서 시작하고 그 작업을 돌려준다(서버 종료 때 취소한다). 꺼져 있으면 None."""
+    """켜져 있으면 예열을 뒤에서 시작하고 그 작업을 돌려준다(서버 종료 때 stop()이 취소한다). 꺼져 있으면 None."""
     if not _state.enabled or _state.client is None:
         return None
-    return asyncio.get_running_loop().create_task(warm_up())
+    task = asyncio.get_running_loop().create_task(warm_up())
+    _state.tasks.append(task)
+    return task
+
+
+async def keep_warm_once() -> Optional[str]:
+    """데우기 한 번: 모델 정보 조회(GET /v1/models/{모델}). 토큰을 쓰지 않아 비용이 0이고(예산에 더하지 않는다)
+    발화·문맥을 보내지 않는다. 결과는 버린다. 실패해도 연속 실패·연속 400·멈춤·쉬기에 세지 않는다(401·403이어도
+    턴 호출은 멈추지 않는다: 턴 호출이 스스로 판단한다). 실패 로그는 실패가 시작될 때 한 줄, 다시 되면 한 줄.
+    막혀 있으면(꺼짐·멈춤·예산·쉬는 중) 부르지 않고 그 이유를, 실패면 그 이유를, 성공이면 None. 예외를 던지지 않는다
+    (취소만 다시 던진다)."""
+    st = _state
+    blocked = _blocked(st)
+    if blocked is not None:
+        return blocked
+    try:
+        client = st.client.with_options(timeout=st.make_timeout(KEEPWARM_TIMEOUT_S, KEEPWARM_CONNECT_S),
+                                        max_retries=0)
+        await asyncio.wait_for(_track(st, "keepwarm", client.models.retrieve(st.model)),
+                               KEEPWARM_TIMEOUT_S + CALL_MARGIN_S)
+    except asyncio.CancelledError:
+        raise
+    except Exception as error:  # noqa: BLE001 - 데우기 실패는 버린다(종류 이름만 남긴다)
+        failure = classify_error(error)
+        if not st.keepwarm_failing:
+            st.keepwarm_failing = True
+            log.warning("LLM 데우기 실패: %s (%s). 턴 호출과는 상관없다", failure, type(error).__name__)
+        return failure
+    if st.keepwarm_failing:
+        st.keepwarm_failing = False
+        log.warning("LLM 데우기 다시 됨")
+    return None
+
+
+async def _keep_warm_loop(st: LlmState, interval: float) -> None:
+    """마지막 호출(턴·예열·데우기)이 끝난 뒤 interval 동안 호출이 없으면 데운다. 턴이 이어지는 동안은 데우지 않는다."""
+    quiet_since = st.monotonic()
+    while True:
+        last = st.last_used if st.last_used is not None else quiet_since
+        idle = st.monotonic() - last
+        if idle < interval:
+            await asyncio.sleep(interval - idle)
+            continue
+        await keep_warm_once()
+        await asyncio.sleep(interval)
+
+
+def start_keep_warm() -> Optional["asyncio.Task[None]"]:
+    """켜져 있고 데우기가 켜져 있으면(LLM_KEEPWARM) 데우기를 뒤에서 시작하고 그 작업을 돌려준다. 아니면 None."""
+    st = _state
+    if not st.enabled or st.client is None or st.keepwarm_s is None:
+        return None
+    task = asyncio.get_running_loop().create_task(_keep_warm_loop(st, st.keepwarm_s))
+    st.tasks.append(task)
+    return task
+
+
+async def stop() -> None:
+    """서버가 꺼질 때 한 번: 예열·데우기 작업을 멈추고 클라이언트의 연결을 닫는다. 그 뒤로는 부르지 않는다
+    (llm_disabled, 다시 켜려면 start()). 예외를 던지지 않는다."""
+    st = _state
+    tasks, st.tasks = st.tasks, []
+    loop = asyncio.get_running_loop()
+    mine = [task for task in tasks if task.get_loop() is loop]  # 다른(이미 끝난) 루프의 작업은 기다릴 수 없다
+    for task in mine:
+        task.cancel()
+    if mine:
+        await asyncio.gather(*mine, return_exceptions=True)
+    client, st.client, st.enabled = st.client, None, False
+    close = getattr(client, "close", None)
+    if close is None:
+        return
+    try:
+        result = close()
+        if asyncio.iscoroutine(result) or isinstance(result, asyncio.Future):
+            await result
+    except Exception as error:  # noqa: BLE001 - 종료는 막지 않는다
+        log.warning("LLM 연결 정리 실패(%s)", type(error).__name__)
+        return
+    log.info("LLM 연결 정리 끝")
 
 
 def fallback_intent() -> Intent:

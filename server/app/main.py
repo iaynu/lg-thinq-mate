@@ -103,12 +103,13 @@ async def lifespan(_app: FastAPI):
         check_fixture()
     # LLM(nlu.llm): LLM_ENABLED이고 ANTHROPIC_API_KEY가 있을 때만 클라이언트를 하나 만든다. 로그는 "LLM 꺼짐"/"LLM 켜짐, 모델, 출력 설정"(LLM_OUTPUT_MODE).
     # 켜졌으면 뒤에서 예열 호출을 한 번 한다(시작을 막지 않는다. 실패해도 서버는 그대로 뜬다).
+    # 클라이언트는 이것 하나를 꺼질 때까지 쓴다. LLM_KEEPWARM이 참이면 쉬는 동안 연결을 데운다(실패는 버린다).
     from nlu import llm as nlu_llm
     nlu_llm.start()
-    warm_up = nlu_llm.start_warm_up()
+    nlu_llm.start_warm_up()
+    nlu_llm.start_keep_warm()
     yield
-    if warm_up is not None and not warm_up.done():
-        warm_up.cancel()
+    await nlu_llm.stop()  # 예열·데우기를 멈추고 연결을 닫는다
     # 서버 종료 때 엔진 전용 스레드 풀을 정리한다(줄 선 계산은 취소, 도는 스레드는 기다리지 않는다).
     shutdown_engine_pool()
     stt_engine.close_idle()
