@@ -1,0 +1,119 @@
+[
+  {
+    "request": {
+      "query": "양평군 카페",
+      "area": {
+        "lat": 37.492,
+        "lng": 127.488,
+        "radius_m": 5000
+      }
+    },
+    "response": [
+      {
+        "place_id": "fx-101",
+        "name": "물안개카페 강변점",
+        "category": "카페",
+        "address": "경기 양평군 예시로 12",
+        "lat": 37.4951,
+        "lng": 127.4902,
+        "provider": "fixture",
+        "fetched_at": "2026-12-10T00:00:00Z"
+      },
+      {
+        "place_id": "fx-102",
+        "name": "물안개카페 읍내점",
+        "category": "카페",
+        "address": "경기 양평군 예시로 88",
+        "lat": 37.4893,
+        "lng": 127.4841,
+        "provider": "fixture",
+        "fetched_at": "2026-12-10T00:00:00Z"
+      }
+    ]
+  },
+  {
+    "request": {
+      "query": "경기 양평군 길목제빵소",
+      "area": null
+    },
+    "response": [
+      {
+        "place_id": "fx-201",
+        "name": "길목제빵소",
+        "category": "베이커리",
+        "address": "경기 양평군 예시길 3",
+        "lat": 37.5012,
+        "lng": 127.4777,
+        "provider": "fixture",
+        "fetched_at": "2026-12-10T00:00:00Z"
+      }
+    ]
+  },
+  {
+    "request": {
+      "query": "경기 양평군 물안개카페",
+      "area": null
+    },
+    "response": [
+      {
+        "place_id": "fx-101",
+        "name": "물안개카페 강변점",
+        "category": "카페",
+        "address": "경기 양평군 예시로 12",
+        "lat": 37.4951,
+        "lng": 127.4902,
+        "provider": "fixture",
+        "fetched_at": "2026-12-10T00:00:00Z"
+      },
+      {
+        "place_id": "fx-102",
+        "name": "물안개카페 읍내점",
+        "category": "카페",
+        "address": "경기 양평군 예시로 88",
+        "lat": 37.4893,
+        "lng": 127.4841,
+        "provider": "fixture",
+        "fetched_at": "2026-12-10T00:00:00Z"
+      }
+    ]
+  },
+  {
+    "request": {
+      "query": "경기 양평군 없는가게",
+      "area": null
+    },
+    "response": []
+  },
+  {
+    "request": {
+      "query": "없는가게",
+      "area": null
+    },
+    "response": []
+  },
+  {
+    "request": {
+      "query": "강원 춘천시 길목제빵소",
+      "area": null
+    },
+    "response": []
+  },
+  {
+    "request": {
+      "query": "길목제빵소",
+      "area": null
+    },
+    "response": [
+      {
+        "place_id": "fx-201",
+        "name": "길목제빵소",
+        "category": "베이커리",
+        "address": "경기 양평군 예시길 3",
+        "lat": 37.5012,
+        "lng": 127.4777,
+        "provider": "fixture",
+        "fetched_at": "2026-12-10T00:00:00Z"
+      }
+    ]
+  }
+]

@@ -1,0 +1,219 @@
+{
+  "1d0575392e37c1feb8f0ad46": {
+    "video_id": "O-pHcoyYUcM",
+    "at": "2026-12-13T07:50:39+00:00",
+    "usage": {
+      "model": "gemini-3.5-flash-lite",
+      "policy": "localize-v1",
+      "calls": 3,
+      "input_tokens": 74681,
+      "output_tokens": 969,
+      "cost_usd": 0.024827,
+      "elapsed_sec": 9.9,
+      "parts": 3,
+      "failed_parts": 0,
+      "duration_sec": 803.0,
+      "covered_sec": 803.0
+    },
+    "scenes": [
+      [
+        {
+          "place_name": "세미원",
+          "found": true,
+          "start_sec": 68.0,
+          "end_sec": 77.0,
+          "thumbnail_sec": 72.0,
+          "visible_sec": 9.0,
+          "mention_sec": 4.0,
+          "visual_evidence": "연꽃박물관 문구와 세미원 한자가 적힌 돌담 입구 간판이 화면에 명확하게 보인다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        },
+        {
+          "place_name": "세미원",
+          "found": true,
+          "start_sec": 600.0,
+          "end_sec": 602.0,
+          "thumbnail_sec": 600.0,
+          "visible_sec": 2.0,
+          "mention_sec": 748.0,
+          "visual_evidence": "세미원 입구 표지판과 상춘원 한옥 건축물이 화면에 뚜렷하게 보인다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        },
+        {
+          "place_name": "세미원",
+          "found": true,
+          "start_sec": 300.0,
+          "end_sec": 315.0,
+          "thumbnail_sec": 301.0,
+          "visible_sec": 22.0,
+          "mention_sec": 403.0,
+          "visual_evidence": "연꽃 정원과 산책로가 펼쳐진 세미원 풍경이 연속해서 보인다.",
+          "confidence_level": "medium",
+          "needs_review": true,
+          "problem": ""
+        }
+      ],
+      [
+        {
+          "place_name": "두물머리",
+          "found": true,
+          "start_sec": 544.5,
+          "end_sec": 559.5,
+          "thumbnail_sec": 552.0,
+          "visible_sec": 40.0,
+          "mention_sec": 553.0,
+          "visual_evidence": "두물머리와 연결되는 세미원 배다리의 붉은 문과 다리 구조물이 화면에 명확히 나타난다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        },
+        {
+          "place_name": "두물머리",
+          "found": true,
+          "start_sec": 691.5,
+          "end_sec": 706.5,
+          "thumbnail_sec": 699.0,
+          "visible_sec": 117.0,
+          "mention_sec": 637.0,
+          "visual_evidence": "양수리 두물머리 세계관광마을 인증 조형물 및 연꽃밭, 액자 포토존이 연속해서 보인다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        },
+        {
+          "place_name": "두물머리",
+          "found": true,
+          "start_sec": 39.0,
+          "end_sec": 45.0,
+          "thumbnail_sec": 41.0,
+          "visible_sec": 6.0,
+          "mention_sec": 5.0,
+          "visual_evidence": "두물머리로 이어지는 깃발이 장식된 배다리 전경이 보인다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        }
+      ],
+      [
+        {
+          "place_name": "남산서울타워",
+          "found": false,
+          "start_sec": null,
+          "end_sec": null,
+          "thumbnail_sec": null,
+          "visible_sec": null,
+          "mention_sec": null,
+          "visual_evidence": "",
+          "confidence_level": "low",
+          "needs_review": true,
+          "problem": ""
+        }
+      ]
+    ]
+  },
+  "7db63c15c130ca085c0b1cda": {
+    "video_id": "O-pHcoyYUcM",
+    "at": "2026-12-13T07:50:48+00:00",
+    "usage": {
+      "model": "gemini-3.5-flash-lite",
+      "policy": "localize-v1",
+      "calls": 3,
+      "input_tokens": 74594,
+      "output_tokens": 758,
+      "cost_usd": 0.024273,
+      "elapsed_sec": 7.3,
+      "parts": 3,
+      "failed_parts": 0,
+      "duration_sec": 803.0,
+      "covered_sec": 803.0
+    },
+    "scenes": [
+      [
+        {
+          "place_name": "세미원",
+          "found": true,
+          "start_sec": 21.5,
+          "end_sec": 36.5,
+          "thumbnail_sec": 29.0,
+          "visible_sec": 20.0,
+          "mention_sec": 4.0,
+          "visual_evidence": "홍련지와 세미원의 장독대 분수 등 세미원 내부의 대표적인 시설들이 선명하게 화면에 담겨 있다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        },
+        {
+          "place_name": "세미원",
+          "found": true,
+          "start_sec": 300.0,
+          "end_sec": 315.0,
+          "thumbnail_sec": 303.0,
+          "visible_sec": 22.0,
+          "mention_sec": 300.0,
+          "visual_evidence": "영상 초반부터 세미원 내 연꽃 정원과 산책로가 연속적으로 등장한다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        },
+        {
+          "place_name": "세미원",
+          "found": true,
+          "start_sec": 600.0,
+          "end_sec": 602.0,
+          "thumbnail_sec": 600.0,
+          "visible_sec": 2.0,
+          "mention_sec": 748.0,
+          "visual_evidence": "세미원 상춘원 입구 간판과 한옥 담벼락이 화면에 명확하게 보인다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        }
+      ],
+      [
+        {
+          "place_name": "두물머리",
+          "found": true,
+          "start_sec": 544.0,
+          "end_sec": 559.0,
+          "thumbnail_sec": 550.0,
+          "visible_sec": 40.0,
+          "mention_sec": 554.0,
+          "visual_evidence": "배다리를 건너며 두물머리 방향의 풍경이 넓게 펼쳐지고 안내문과 표지판이 확인된다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        },
+        {
+          "place_name": "두물머리",
+          "found": true,
+          "start_sec": 628.0,
+          "end_sec": 643.0,
+          "thumbnail_sec": 635.0,
+          "visible_sec": 18.0,
+          "mention_sec": 629.0,
+          "visual_evidence": "양수리 두물머리 UN관광기구 베스트 관광마을 선정 기념 조형물과 연꽃밭, 강가 풍경이 보인다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        },
+        {
+          "place_name": "두물머리",
+          "found": true,
+          "start_sec": 39.0,
+          "end_sec": 52.0,
+          "thumbnail_sec": 46.0,
+          "visible_sec": 13.0,
+          "mention_sec": 5.0,
+          "visual_evidence": "두물머리로 가는 배다리와 강변의 두물머리 풍경이 명확하게 보인다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        }
+      ]
+    ]
+  }
+}

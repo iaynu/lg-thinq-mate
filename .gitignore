@@ -1,22 +1,19 @@
-# 환경변수 / 비밀키
 .env
 .env.*
 !.env.example
-
-# 의존성 / 캐시
-node_modules/
-__pycache__/
 .venv/
-
-# OS / 에디터
-.DS_Store
-.vscode/
-.idea/
-
-# CX 보고서 원본 (README.md만 포함)
-docs/00_source/*
-!docs/00_source/README.md
-
-# LLM 평가 결과(기본은 저장소 밖 임시 폴더에 쓴다. --out으로 저장소 안을 고르면 올리지 않는다)
-llm-eval-results/
-travel-mate-llm-eval/
+.runtime/
+__pycache__/
+.pytest_cache/
+node_modules/
+dist/
+*.log
+# 영상 정답셋용 영상 파일(저장소에 올리지 않음)
+backend/eval/videos/
+# 콘텐츠 DB의 영상·이미지 파일(CSV와 JSON은 저장소에 둠)
+content_db/clips/
+content_db/thumbnails/
+content_db/raw/*.mp4
+content_db/raw/*.mov
+content_db/raw/*.mkv
+content_db/raw/*.webm

@@ -1,0 +1,15 @@
+[
+  {
+    "request": {"kind": "attraction", "area": {"lat": 37.492, "lng": 127.488, "radius_m": 10000}},
+    "response": [
+      {"place_id": "fx-301", "name": "예시 강변 전망대", "category": "관광명소", "address": "경기 양평군 예시로 200", "lat": 37.5301, "lng": 127.3102, "provider": "fixture", "fetched_at": "2026-12-10T00:00:00Z"},
+      {"place_id": "fx-302", "name": "예시 숲길", "category": "관광명소", "address": "경기 양평군 예시길 45", "lat": 37.4705, "lng": 127.5203, "provider": "fixture", "fetched_at": "2026-12-10T00:00:00Z"}
+    ]
+  },
+  {
+    "request": {"kind": "culture", "area": {"lat": 37.492, "lng": 127.488, "radius_m": 10000}},
+    "response": [
+      {"place_id": "fx-401", "name": "예시 미술관", "category": "문화시설", "address": "경기 양평군 예시로 7", "lat": 37.4887, "lng": 127.4921, "provider": "fixture", "fetched_at": "2026-12-10T00:00:00Z"}
+    ]
+  }
+]

@@ -1,0 +1,671 @@
+{
+  "O-pHcoyYUcM|gemini-3.5-flash-lite|live-v2|localize-v2|1.0|300|1800": {
+    "video_id": "O-pHcoyYUcM",
+    "at": "2026-12-13T08:42:09+00:00",
+    "title": "지금이 절정! 양평 세미원 연꽃축제 & 두물머리 당일치기 여행 브이로그",
+    "duration_sec": 803.0,
+    "usage": {
+      "model": "gemini-3.5-flash-lite",
+      "calls": 9,
+      "input_tokens": 109224,
+      "output_tokens": 1876,
+      "cost_usd": 0.037457,
+      "elapsed_sec": 22.3,
+      "parts": 3,
+      "failed_parts": 0,
+      "duration_sec": 803.0,
+      "covered_sec": 803.0
+    },
+    "scenes": {
+      "세미원": [
+        {
+          "place_name": "세미원",
+          "found": true,
+          "start_sec": 547.5,
+          "end_sec": 562.5,
+          "thumbnail_sec": 555.0,
+          "visible_sec": 57.0,
+          "mention_sec": 538.0,
+          "visual_evidence": "세미원 배다리 안내판과 배다리 위를 건너는 관광객들의 모습이 명확히 보인다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        },
+        {
+          "place_name": "세미원",
+          "found": true,
+          "start_sec": 68.0,
+          "end_sec": 77.0,
+          "thumbnail_sec": 73.0,
+          "visible_sec": 9.0,
+          "mention_sec": 4.0,
+          "visual_evidence": "'세미원'과 '연꽃박물관'이 적힌 기와 담장 입구가 화면에 선명하게 보인다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        },
+        {
+          "place_name": "세미원",
+          "found": true,
+          "start_sec": 339.0,
+          "end_sec": 342.0,
+          "thumbnail_sec": 340.0,
+          "visible_sec": 3.0,
+          "mention_sec": 339.0,
+          "visual_evidence": "화면에 세미원 코스 안내 지도와 안내판이 명확하게 나타납니다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        }
+      ],
+      "두물머리": [
+        {
+          "place_name": "두물머리",
+          "found": true,
+          "start_sec": 786.0,
+          "end_sec": 801.0,
+          "thumbnail_sec": 790.0,
+          "visible_sec": 16.0,
+          "mention_sec": 790.0,
+          "visual_evidence": "영상 후반부에서 세미원 연꽃 군락지와 두물머리 일대의 연못 풍경이 지속적으로 노출된다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        },
+        {
+          "place_name": "두물머리",
+          "found": true,
+          "start_sec": 46.0,
+          "end_sec": 52.0,
+          "thumbnail_sec": 48.0,
+          "visible_sec": 6.0,
+          "mention_sec": 5.0,
+          "visual_evidence": "탁 트인 강가와 커다란 나무, 산 배경이 보이는 두물머리 풍경이 화면에 나온다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        }
+      ],
+      "양수역": []
+    },
+    "candidates": [
+      {
+        "name": "세미원",
+        "region": "경기 양평군",
+        "category": "관광지",
+        "visit": "stayed",
+        "clues": [
+          {
+            "kind": "caption",
+            "t_start": 0.0,
+            "t_end": 7.0,
+            "text": "양평 세미원 두물머리에 왔습니다"
+          },
+          {
+            "kind": "ocr",
+            "t_start": 68.0,
+            "t_end": 77.0,
+            "text": "물과 꽃의 정원 세미원"
+          },
+          {
+            "kind": "ocr",
+            "t_start": 339.0,
+            "t_end": 342.0,
+            "text": "세미원 코스안내 Semicwon Tour Guide"
+          },
+          {
+            "kind": "caption",
+            "t_start": 403.0,
+            "t_end": 412.0,
+            "text": "세미원에는 다양한 위치에 포토존이 형성되어 있어 인생샷 찍기 좋고 연인들 데이트 코스로 인기가 많습니다"
+          },
+          {
+            "kind": "caption",
+            "t_start": 423.0,
+            "t_end": 432.0,
+            "text": "물을보며 마음을 씻고 꽃을보며 마음을 아름답게 하라는 세미원의 뜻이 담긴 길입니다"
+          },
+          {
+            "kind": "ocr",
+            "t_start": 537.0,
+            "t_end": 543.0,
+            "text": "세미원 배다리"
+          },
+          {
+            "kind": "caption",
+            "t_start": 786.0,
+            "t_end": 792.0,
+            "text": "서울근교에서 대중교통이나 자동차로 부담없이 찾아올 수 있는 양평 세미원 두물머리 시청 감사합니다"
+          }
+        ],
+        "confidence": 1.0
+      },
+      {
+        "name": "두물머리",
+        "region": "경기 양평군",
+        "category": "관광지",
+        "visit": "stayed",
+        "clues": [
+          {
+            "kind": "caption",
+            "t_start": 0.0,
+            "t_end": 7.0,
+            "text": "양평 세미원 두물머리에 왔습니다"
+          },
+          {
+            "kind": "caption",
+            "t_start": 46.0,
+            "t_end": 52.0,
+            "text": "두물머리"
+          },
+          {
+            "kind": "caption",
+            "t_start": 786.0,
+            "t_end": 792.0,
+            "text": "서울근교에서 대중교통이나 자동차로 부담없이 찾아올 수 있는 양평 세미원 두물머리 시청 감사합니다"
+          }
+        ],
+        "confidence": 0.95
+      },
+      {
+        "name": "양수역",
+        "region": "경기 양평군",
+        "category": "역",
+        "visit": "transit",
+        "clues": [
+          {
+            "kind": "caption",
+            "t_start": 53.0,
+            "t_end": 63.0,
+            "text": "전철 양수역 1번 출구로 나와 도보로 약10분정도 걸리면 세미원 입구에 도착합니다"
+          }
+        ],
+        "confidence": 0.95
+      }
+    ]
+  },
+  "8UcatfmTnnk|gemini-3.5-flash-lite|live-v2|localize-v2|1.0|300|1800": {
+    "video_id": "8UcatfmTnnk",
+    "at": "2026-12-13T08:46:02+00:00",
+    "title": "지도 안 보고 성심당 찾아가는 대전여행 브이로그",
+    "duration_sec": 1891.441,
+    "usage": {
+      "model": "gemini-3.5-flash-lite",
+      "calls": 20,
+      "input_tokens": 246055,
+      "output_tokens": 4034,
+      "cost_usd": 0.083902,
+      "elapsed_sec": 84.2,
+      "parts": 6,
+      "failed_parts": 0,
+      "duration_sec": 1891.441,
+      "covered_sec": 1800.0
+    },
+    "scenes": {
+      "쌍문역": [
+        {
+          "place_name": "쌍문역",
+          "found": true,
+          "start_sec": 149.0,
+          "end_sec": 154.0,
+          "thumbnail_sec": 150.0,
+          "visible_sec": 5.0,
+          "mention_sec": 130.0,
+          "visual_evidence": "스크린도어 상단에 '쌍문'이라는 역명이 명확하게 표기되어 있다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        }
+      ],
+      "금정역": [
+        {
+          "place_name": "금정역",
+          "found": true,
+          "start_sec": 185.0,
+          "end_sec": 187.0,
+          "thumbnail_sec": 186.0,
+          "visible_sec": 2.0,
+          "mention_sec": 174.0,
+          "visual_evidence": "승강장 스크린도어에 '금정'이라는 역명과 주변 노선 정보가 선명하게 보인다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        }
+      ],
+      "천안역": [
+        {
+          "place_name": "천안역",
+          "found": true,
+          "start_sec": 252.0,
+          "end_sec": 254.0,
+          "thumbnail_sec": 253.0,
+          "visible_sec": 2.0,
+          "mention_sec": 202.0,
+          "visual_evidence": "역사 외부의 거대한 '천안역' 대형 폴사인과 역명판이 화면에 나타난다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        }
+      ],
+      "소정육교": [
+        {
+          "place_name": "소정육교",
+          "found": true,
+          "start_sec": 370.0,
+          "end_sec": 376.0,
+          "thumbnail_sec": 370.0,
+          "visible_sec": 6.0,
+          "mention_sec": 358.0,
+          "visual_evidence": "버스정류장 표지판에 '소정육교 Sojeong Overpass'라는 명칭이 명확하게 적혀 있다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        }
+      ],
+      "세종시외버스터미널": [
+        {
+          "place_name": "세종시외버스터미널",
+          "found": true,
+          "start_sec": 538.0,
+          "end_sec": 542.0,
+          "thumbnail_sec": 540.0,
+          "visible_sec": 4.0,
+          "mention_sec": 538.0,
+          "visual_evidence": "화면에 '세종고속시외버스터미널' 안내 전광판과 터미널 주변 야외 버스 정류장 풍경이 보인다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        }
+      ],
+      "반석역": [
+        {
+          "place_name": "반석역",
+          "found": true,
+          "start_sec": 589.0,
+          "end_sec": 593.0,
+          "thumbnail_sec": 591.0,
+          "visible_sec": 4.0,
+          "mention_sec": 589.0,
+          "visual_evidence": "화면에 '반석역' 폴사인 간판이 명확하게 보인다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        }
+      ],
+      "성심당 케익부띠끄": [
+        {
+          "place_name": "성심당 케익부띠끄",
+          "found": true,
+          "start_sec": 932.0,
+          "end_sec": 934.0,
+          "thumbnail_sec": 932.0,
+          "visible_sec": 2.0,
+          "mention_sec": 923.0,
+          "visual_evidence": "건물 외관에 '성심당 케익부띠끄' 간판이 선명하게 보이며 사람들이 입장하는 모습이 촬영되었다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        }
+      ],
+      "유성온천역": [
+        {
+          "place_name": "유성온천역",
+          "found": true,
+          "start_sec": 1292.0,
+          "end_sec": 1297.0,
+          "thumbnail_sec": 1296.0,
+          "visible_sec": 5.0,
+          "mention_sec": 1291.0,
+          "visual_evidence": "유성온천역 지하철 개찰구와 내부 대합실이 선명하게 보인다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        }
+      ],
+      "유성온천공원 족욕체험장": [
+        {
+          "place_name": "유성온천공원 족욕체험장",
+          "found": true,
+          "start_sec": 1317.0,
+          "end_sec": 1321.0,
+          "thumbnail_sec": 1318.0,
+          "visible_sec": 4.0,
+          "mention_sec": 1299.0,
+          "visual_evidence": "유성온천공원 족욕체험장 안내판과 족욕 시설이 보인다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        }
+      ],
+      "성심당": [
+        {
+          "place_name": "성심당",
+          "found": true,
+          "start_sec": 1628.0,
+          "end_sec": 1631.0,
+          "thumbnail_sec": 1629.0,
+          "visible_sec": 3.0,
+          "mention_sec": 1628.0,
+          "visual_evidence": "화면에 '성심당' 간판과 베이커리 내부 진열대가 선명하게 보인다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        }
+      ],
+      "시민칼국수": [
+        {
+          "place_name": "시민칼국수",
+          "found": true,
+          "start_sec": 1746.0,
+          "end_sec": 1753.0,
+          "thumbnail_sec": 1751.0,
+          "visible_sec": 7.0,
+          "mention_sec": 1746.0,
+          "visual_evidence": "영상에서 시민칼국수 간판과 건물 외관이 선명하게 보인다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        }
+      ]
+    },
+    "candidates": [
+      {
+        "name": "쌍문역",
+        "region": "서울 도봉구",
+        "category": "역",
+        "visit": "transit",
+        "clues": [
+          {
+            "kind": "caption",
+            "t_start": 130.0,
+            "t_end": 131.0,
+            "text": "쌍문역"
+          },
+          {
+            "kind": "frame",
+            "t_start": 149.0,
+            "t_end": 150.0,
+            "text": "쌍문역 스크린도어"
+          }
+        ],
+        "confidence": 1.0
+      },
+      {
+        "name": "금정역",
+        "region": "경기 군포시",
+        "category": "역",
+        "visit": "transit",
+        "clues": [
+          {
+            "kind": "caption",
+            "t_start": 174.0,
+            "t_end": 175.0,
+            "text": "(오후 3시, 금정역 도착)"
+          },
+          {
+            "kind": "frame",
+            "t_start": 185.0,
+            "t_end": 187.0,
+            "text": "금정역 승강장"
+          }
+        ],
+        "confidence": 1.0
+      },
+      {
+        "name": "천안역",
+        "region": "충남 천안시 동남구",
+        "category": "역",
+        "visit": "transit",
+        "clues": [
+          {
+            "kind": "frame",
+            "t_start": 252.0,
+            "t_end": 253.0,
+            "text": "천안역 폴사인"
+          }
+        ],
+        "confidence": 1.0
+      },
+      {
+        "name": "소정육교",
+        "region": "세종",
+        "category": "버스정류장",
+        "visit": "transit",
+        "clues": [
+          {
+            "kind": "ocr",
+            "t_start": 370.0,
+            "t_end": 370.0,
+            "text": "소정육교 Sojeong Overpass"
+          },
+          {
+            "kind": "caption",
+            "t_start": 371.0,
+            "t_end": 371.0,
+            "text": "소정육교"
+          }
+        ],
+        "confidence": 0.95
+      },
+      {
+        "name": "세종시외버스터미널",
+        "region": "세종",
+        "category": "버스터미널",
+        "visit": "transit",
+        "clues": [
+          {
+            "kind": "caption",
+            "t_start": 538.0,
+            "t_end": 538.0,
+            "text": "세종시외버스터미널, 세종"
+          },
+          {
+            "kind": "ocr",
+            "t_start": 540.0,
+            "t_end": 540.0,
+            "text": "세종고속시외버스터미널"
+          }
+        ],
+        "confidence": 0.95
+      },
+      {
+        "name": "반석역",
+        "region": "대전",
+        "category": "지하철역",
+        "visit": "transit",
+        "clues": [
+          {
+            "kind": "ocr",
+            "t_start": 589.0,
+            "t_end": 590.0,
+            "text": "반석 Banseok 盘石"
+          },
+          {
+            "kind": "caption",
+            "t_start": 589.0,
+            "t_end": 590.0,
+            "text": "반석역(대전 지하철 시종착역)"
+          }
+        ],
+        "confidence": 0.95
+      },
+      {
+        "name": "서대제네거리역",
+        "region": "대전",
+        "category": "역",
+        "visit": "transit",
+        "clues": [
+          {
+            "kind": "ocr",
+            "t_start": 619.0,
+            "t_end": 620.0,
+            "text": "서대제네거리"
+          },
+          {
+            "kind": "caption",
+            "t_start": 620.0,
+            "t_end": 620.0,
+            "text": "(추리끝에 서대제네거리 하차)"
+          }
+        ],
+        "confidence": 1.0
+      },
+      {
+        "name": "성심당 본점",
+        "region": "대전 중구",
+        "category": "빵집",
+        "visit": "stayed",
+        "clues": [
+          {
+            "kind": "ocr",
+            "t_start": 937.0,
+            "t_end": 939.0,
+            "text": "성심당, 대전"
+          }
+        ],
+        "confidence": 0.99
+      },
+      {
+        "name": "성심당 케익부띠끄",
+        "region": "대전 중구",
+        "category": "제과점",
+        "visit": "stayed",
+        "clues": [
+          {
+            "kind": "caption",
+            "t_start": 933.0,
+            "t_end": 934.0,
+            "text": "성심당 케익부띠끄"
+          }
+        ],
+        "confidence": 0.99
+      },
+      {
+        "name": "하늘정원게스트하우스",
+        "region": "대전",
+        "category": "게스트하우스",
+        "visit": "stayed",
+        "clues": [
+          {
+            "kind": "caption",
+            "t_start": 1202.0,
+            "t_end": 1203.0,
+            "text": "<게스트 하우스 하늘정원>"
+          }
+        ],
+        "confidence": 0.95
+      },
+      {
+        "name": "유성온천역",
+        "region": "대전",
+        "category": "지하철역",
+        "visit": "transit",
+        "clues": [
+          {
+            "kind": "caption",
+            "t_start": 1295.0,
+            "t_end": 1297.0,
+            "text": "<유성온천 역>"
+          }
+        ],
+        "confidence": 0.95
+      },
+      {
+        "name": "유성온천공원 족욕체험장",
+        "region": "대전",
+        "category": "공원",
+        "visit": "stayed",
+        "clues": [
+          {
+            "kind": "caption",
+            "t_start": 1299.0,
+            "t_end": 1300.0,
+            "text": "유성온천공원 족욕체험장"
+          },
+          {
+            "kind": "caption",
+            "t_start": 1316.0,
+            "t_end": 1318.0,
+            "text": "<족욕체험장>"
+          }
+        ],
+        "confidence": 0.95
+      },
+      {
+        "name": "원조태평소국밥 우성점",
+        "region": "대전",
+        "category": "식당",
+        "visit": "stayed",
+        "clues": [
+          {
+            "kind": "caption",
+            "t_start": 1347.0,
+            "t_end": 1349.0,
+            "text": "원조태평소국밥, 우성점"
+          }
+        ],
+        "confidence": 0.95
+      },
+      {
+        "name": "엑스포타워",
+        "region": "대전 서구",
+        "category": "전망대",
+        "visit": "stayed",
+        "clues": [
+          {
+            "kind": "ocr",
+            "t_start": 1547.0,
+            "t_end": 1548.0,
+            "text": "EXPO TOWER"
+          }
+        ],
+        "confidence": 0.95
+      },
+      {
+        "name": "스타벅스 대전엑스포스카이점",
+        "region": "대전 서구",
+        "category": "카페",
+        "visit": "stayed",
+        "clues": [
+          {
+            "kind": "caption",
+            "t_start": 1553.0,
+            "t_end": 1556.0,
+            "text": "<38F, 스타벅스>"
+          }
+        ],
+        "confidence": 0.95
+      },
+      {
+        "name": "성심당",
+        "region": "대전 중구",
+        "category": "제과점",
+        "visit": "stayed",
+        "clues": [
+          {
+            "kind": "caption",
+            "t_start": 1628.0,
+            "t_end": 1630.0,
+            "text": "<성심당>"
+          }
+        ],
+        "confidence": 0.95
+      },
+      {
+        "name": "시민칼국수",
+        "region": "대전 중구",
+        "category": "식당",
+        "visit": "stayed",
+        "clues": [
+          {
+            "kind": "ocr",
+            "t_start": 1751.0,
+            "t_end": 1754.0,
+            "text": "시민칼국수"
+          }
+        ],
+        "confidence": 0.95
+      }
+    ]
+  }
+}

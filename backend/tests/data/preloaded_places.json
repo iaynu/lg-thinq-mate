@@ -1,0 +1,6 @@
+[
+  {"video_id": "demo_fail", "name": "길목제빵소", "lat": 37.5012, "lng": 127.4777, "t_start": 12, "t_end": 30,
+   "registered_by": "테스트", "verified_on": "2026-12-10", "place_id": "fx-201", "category": "베이커리"},
+  {"video_id": "demo_fail", "name": "물안개카페 강변점", "lat": 37.4951, "lng": 127.4902, "t_start": 95, "t_end": 120,
+   "registered_by": "테스트", "verified_on": "2026-12-10", "place_id": "fx-101", "category": "카페"}
+]

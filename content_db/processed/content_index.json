@@ -1,0 +1,135 @@
+{
+  "schema_version": 1,
+  "dataset": {
+    "kind": "sample",
+    "source": "content_db/sample/yangpyeong_sample.csv",
+    "sha256": "ca551761ce9aa10e07860a57e1d052290984a7f65cd49bc51228b883be662b68",
+    "built_at": "2026-12-13T07:50:41+00:00"
+  },
+  "videos": [
+    {
+      "content_id": "content_O-pHcoyYUcM",
+      "video_id": "O-pHcoyYUcM",
+      "video_url": "https://www.youtube.com/watch?v=O-pHcoyYUcM",
+      "video_title": "지금이 절정! 양평 세미원 연꽃축제 & 두물머리 당일치기 여행 브이로그",
+      "duration_sec": 803.0,
+      "source_type": "youtube",
+      "file_path": null,
+      "rights": ""
+    }
+  ],
+  "places": [
+    {
+      "place_id": "place_29908fd26a",
+      "place_name": "세미원",
+      "region": "양평",
+      "category": "관광지",
+      "address": null,
+      "latitude": null,
+      "longitude": null,
+      "kakao_place_id": "7949686",
+      "description": "",
+      "photo_url": null,
+      "photo_credit": ""
+    },
+    {
+      "place_id": "place_258b6570d9",
+      "place_name": "두물머리",
+      "region": "양평",
+      "category": "관광지",
+      "address": null,
+      "latitude": null,
+      "longitude": null,
+      "kakao_place_id": "7845373",
+      "description": "",
+      "photo_url": null,
+      "photo_credit": ""
+    }
+  ],
+  "scenes": [
+    {
+      "scene_id": "scene_O-pHcoyYUcM_29908fd26a_21",
+      "video_id": "O-pHcoyYUcM",
+      "place_id": "place_29908fd26a",
+      "start_sec": 21.5,
+      "end_sec": 36.5,
+      "thumbnail_sec": 29.0,
+      "thumbnail_path": null,
+      "clip_path": null,
+      "visual_evidence": "홍련지와 세미원의 장독대 분수 등 세미원 내부의 대표적인 시설들이 선명하게 화면에 담겨 있다.",
+      "confidence_level": "high",
+      "status": "pending",
+      "localized_by": "gemini-3.5-flash-lite"
+    },
+    {
+      "scene_id": "scene_O-pHcoyYUcM_29908fd26a_300",
+      "video_id": "O-pHcoyYUcM",
+      "place_id": "place_29908fd26a",
+      "start_sec": 300.0,
+      "end_sec": 315.0,
+      "thumbnail_sec": 303.0,
+      "thumbnail_path": null,
+      "clip_path": null,
+      "visual_evidence": "영상 초반부터 세미원 내 연꽃 정원과 산책로가 연속적으로 등장한다.",
+      "confidence_level": "high",
+      "status": "pending",
+      "localized_by": "gemini-3.5-flash-lite"
+    },
+    {
+      "scene_id": "scene_O-pHcoyYUcM_29908fd26a_600",
+      "video_id": "O-pHcoyYUcM",
+      "place_id": "place_29908fd26a",
+      "start_sec": 600.0,
+      "end_sec": 602.0,
+      "thumbnail_sec": 600.0,
+      "thumbnail_path": null,
+      "clip_path": null,
+      "visual_evidence": "세미원 상춘원 입구 간판과 한옥 담벼락이 화면에 명확하게 보인다.",
+      "confidence_level": "high",
+      "status": "pending",
+      "localized_by": "gemini-3.5-flash-lite"
+    },
+    {
+      "scene_id": "scene_O-pHcoyYUcM_258b6570d9_544",
+      "video_id": "O-pHcoyYUcM",
+      "place_id": "place_258b6570d9",
+      "start_sec": 544.0,
+      "end_sec": 559.0,
+      "thumbnail_sec": 550.0,
+      "thumbnail_path": null,
+      "clip_path": null,
+      "visual_evidence": "배다리를 건너며 두물머리 방향의 풍경이 넓게 펼쳐지고 안내문과 표지판이 확인된다.",
+      "confidence_level": "high",
+      "status": "pending",
+      "localized_by": "gemini-3.5-flash-lite"
+    },
+    {
+      "scene_id": "scene_O-pHcoyYUcM_258b6570d9_628",
+      "video_id": "O-pHcoyYUcM",
+      "place_id": "place_258b6570d9",
+      "start_sec": 628.0,
+      "end_sec": 643.0,
+      "thumbnail_sec": 635.0,
+      "thumbnail_path": null,
+      "clip_path": null,
+      "visual_evidence": "양수리 두물머리 UN관광기구 베스트 관광마을 선정 기념 조형물과 연꽃밭, 강가 풍경이 보인다.",
+      "confidence_level": "high",
+      "status": "pending",
+      "localized_by": "gemini-3.5-flash-lite"
+    },
+    {
+      "scene_id": "scene_O-pHcoyYUcM_258b6570d9_39",
+      "video_id": "O-pHcoyYUcM",
+      "place_id": "place_258b6570d9",
+      "start_sec": 39.0,
+      "end_sec": 52.0,
+      "thumbnail_sec": 46.0,
+      "thumbnail_path": null,
+      "clip_path": null,
+      "visual_evidence": "두물머리로 가는 배다리와 강변의 두물머리 풍경이 명확하게 보인다.",
+      "confidence_level": "high",
+      "status": "pending",
+      "localized_by": "gemini-3.5-flash-lite"
+    }
+  ]
+}

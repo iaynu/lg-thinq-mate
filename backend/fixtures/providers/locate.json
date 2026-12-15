@@ -1,0 +1,19 @@
+[
+  {
+    "request": {"text": "양평"},
+    "response": [
+      {"kind": "region", "name": "경기 양평군", "address": "경기 양평군", "lat": 37.492, "lng": 127.488, "place_id": null, "provider": "fixture", "fetched_at": "2026-12-10T00:00:00Z"}
+    ]
+  },
+  {
+    "request": {"text": "광주"},
+    "response": [
+      {"kind": "region", "name": "광주광역시", "address": "광주광역시", "lat": 35.16, "lng": 126.851, "place_id": null, "provider": "fixture", "fetched_at": "2026-12-10T00:00:00Z"},
+      {"kind": "region", "name": "경기 광주시", "address": "경기 광주시", "lat": 37.429, "lng": 127.255, "place_id": null, "provider": "fixture", "fetched_at": "2026-12-10T00:00:00Z"}
+    ]
+  },
+  {
+    "request": {"text": "없는목적지"},
+    "response": []
+  }
+]

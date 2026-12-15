@@ -1,0 +1,739 @@
+{
+ "policy": "filming-v2",
+ "video_id": "54ABYAxNnrc",
+ "video_title": "아이돌을 구하러 2008년으로 회귀한김에 아이돌되기 전에 남친으로 만드려는 흑심쩌는 30대 언니가 여고생으로 돌아가 바로 남고로 달려가서 플러팅하는 드라마 [선재 업고 튀어]",
+ "work_title": "선재 업고 튀어 촬영지",
+ "at": "2026-12-15T01:19:26+00:00",
+ "scenes": [
+  {
+   "index": 0,
+   "start_sec": 0.0,
+   "end_sec": 3.0,
+   "setting": "bridge",
+   "looks": "밤 배경으로 조명이 켜진 철제 난간이 있는 다리와 어두운 강변의 풍경",
+   "visible_text": "스토리가 있는 모든 것 GOMONG REVIEW"
+  },
+  {
+   "index": 1,
+   "start_sec": 19.0,
+   "end_sec": 22.0,
+   "setting": "street",
+   "looks": "밤거리 건물들 사이에 붉은 간판(De Y2)이 걸려 있고 언덕으로 이어지는 골목과 철교 아래 도로",
+   "visible_text": "De Y2"
+  },
+  {
+   "index": 2,
+   "start_sec": 46.0,
+   "end_sec": 47.0,
+   "setting": "street",
+   "looks": "밤에 아파트 단지 배경으로 'NEWS 24 속보'라는 화면이 송출되는 대형 전광판이 설치된 거리",
+   "visible_text": "NEWS 24 속보"
+  },
+  {
+   "index": 3,
+   "start_sec": 160.0,
+   "end_sec": 162.0,
+   "setting": "school",
+   "looks": "실내 수영장 복도에 '2008년 베이징대회 모의 경기 훈련' 현수막이 걸려 있는 모습",
+   "visible_text": "2008년 베이징대회 모의 경기 훈련"
+  },
+  {
+   "index": 4,
+   "start_sec": 388.0,
+   "end_sec": 389.0,
+   "setting": "home",
+   "looks": "흰색 아파트 건물이 보이고 2022년 12월 31일이라는 자막이 뜸",
+   "visible_text": "2022년 12월 31일"
+  },
+  {
+   "index": 5,
+   "start_sec": 423.0,
+   "end_sec": 429.0,
+   "setting": "street",
+   "looks": "길거리에 콘서트 팬들이 모여 있고 커피차와 공연 관련 배너가 세워져 있음",
+   "visible_text": ""
+  },
+  {
+   "index": 6,
+   "start_sec": 450.0,
+   "end_sec": 455.0,
+   "setting": "office",
+   "looks": "현대적인 인테리어의 넓은 사무실 내부와 계단이 보이고 장애인 주차 구역 안내 표지가 있음",
+   "visible_text": "BON CINEMA"
+  },
+  {
+   "index": 7,
+   "start_sec": 528.0,
+   "end_sec": 530.0,
+   "setting": "bridge",
+   "looks": "밤에 조명이 켜진 철제 교량 위를 휠체어가 건너고 있음",
+   "visible_text": ""
+  },
+  {
+   "index": 8,
+   "start_sec": 600.0,
+   "end_sec": 604.0,
+   "setting": "bridge",
+   "looks": "밤 배경에 철제 난간이 설치되어 있는 다리 위에서 눈이 내리는 모습",
+   "visible_text": "선재업고튀어"
+  },
+  {
+   "index": 9,
+   "start_sec": 633.0,
+   "end_sec": 647.0,
+   "setting": "school",
+   "looks": "교문 앞에서 파란색 제복을 입은 경비원들과 교복을 입은 학생들이 있는 학교 입구",
+   "visible_text": ""
+  },
+  {
+   "index": 10,
+   "start_sec": 659.0,
+   "end_sec": 666.0,
+   "setting": "bridge",
+   "looks": "강 위로 아치형의 철제 다리가 놓여 있고 분홍빛 안개가 깔린 풍경",
+   "visible_text": ""
+  },
+  {
+   "index": 11,
+   "start_sec": 730.0,
+   "end_sec": 733.0,
+   "setting": "home",
+   "looks": "밤에 식물이 덩굴처럼 자라 있는 아치형 문과 벽돌로 된 주택 골목길",
+   "visible_text": "24-1"
+  },
+  {
+   "index": 12,
+   "start_sec": 911.0,
+   "end_sec": 915.0,
+   "setting": "street",
+   "looks": "회색 타일 벽과 회색 벽돌 담장이 있는 좁은 골목길",
+   "visible_text": "AVIREX-L"
+  },
+  {
+   "index": 13,
+   "start_sec": 935.0,
+   "end_sec": 937.0,
+   "setting": "street",
+   "looks": "전통 한옥 기와 담장과 허름한 상점 건물이 있는 골목길",
+   "visible_text": "아화 골"
+  },
+  {
+   "index": 14,
+   "start_sec": 1060.0,
+   "end_sec": 1065.0,
+   "setting": "street",
+   "looks": "가로수가 줄지어 서 있고 푸른색 버스가 지나가는 인도",
+   "visible_text": ""
+  },
+  {
+   "index": 15,
+   "start_sec": 1107.0,
+   "end_sec": 1112.0,
+   "setting": "school",
+   "looks": "붉은 벽돌 건물 외벽에 초록색 게시판이 설치된 학교 내부 통로",
+   "visible_text": "자감고등학교 알림판"
+  },
+  {
+   "index": 16,
+   "start_sec": 1385.0,
+   "end_sec": 1389.0,
+   "setting": "home",
+   "looks": "brick walls, blue gate with flower decoration, and a white number plate on the blue wall.",
+   "visible_text": "35-1 누리동"
+  },
+  {
+   "index": 17,
+   "start_sec": 1466.0,
+   "end_sec": 1468.0,
+   "setting": "street",
+   "looks": "outdoor street scene with buildings, an orange and cream colored storefront with a sign, and people walking on the sidewalk.",
+   "visible_text": "OMAG"
+  },
+  {
+   "index": 18,
+   "start_sec": 1474.0,
+   "end_sec": 1476.0,
+   "setting": "street",
+   "looks": "street with traditional style grey tile roof building in the background and a person riding a scooter.",
+   "visible_text": ""
+  },
+  {
+   "index": 19,
+   "start_sec": 1487.0,
+   "end_sec": 1490.0,
+   "setting": "home",
+   "looks": "night scene in front of a blue gate with brick walls, an umbrella hanging near the entrance, and snow falling.",
+   "visible_text": "34-1"
+  }
+ ],
+ "reading": {
+  "model": "gemini-3.5-flash-lite",
+  "calls": 5,
+  "input_tokens": 137446,
+  "output_tokens": 1687,
+  "cost_usd": 0.045451,
+  "elapsed_sec": 10.4,
+  "parts": 5,
+  "failed_parts": 0,
+  "duration_sec": 1494.0,
+  "covered_sec": 1494.0,
+  "cached": true
+ },
+ "search": {
+  "model": "gpt-5.4-mini",
+  "input_tokens": 27501,
+  "output_tokens": 3533,
+  "web_searches": 5,
+  "found": 5,
+  "added": 1,
+  "elapsed_sec": 30.0
+ },
+ "locations": [
+  {
+   "name": "성북천다리",
+   "region": "서울 성북구",
+   "role": "타임 슬립의 계기가 되는 성북천다리",
+   "setting": "bridge",
+   "private": false,
+   "source_url": "https://love.seoul.go.kr/articles/10096",
+   "source_title": "love.seoul.go.kr",
+   "quote": "타임 슬립의 계기가 되는 성북천다리",
+   "found_on": "2026-12-15",
+   "scenes": [
+    {
+     "scene_index": 8,
+     "reason": "눈 오는 밤의 철제 난간 다리 장면은 타임 슬립의 계기가 되는 성북천다리의 분위기와 일치합니다."
+    }
+   ],
+   "map": null
+  },
+  {
+   "name": "춘천대교",
+   "region": "강원 춘천시",
+   "role": "극 중 한강 다리",
+   "setting": "bridge",
+   "private": false,
+   "source_url": "https://kwnews.co.kr/article/202405230134253?site_preference=normal",
+   "source_title": "kwnews.co.kr",
+   "quote": "해당 장소는 한강이 아닌 춘천대교에서 촬영됐다.",
+   "found_on": "2026-12-15",
+   "scenes": [
+    {
+     "scene_index": 7,
+     "reason": "밤에 철제 교량 위를 휠체어가 건너는 모습이 극 중 한강 다리로 쓰인 춘천대교와 맞습니다."
+    },
+    {
+     "scene_index": 10,
+     "reason": "강 위의 아치형 철제 다리 풍경이 한강 다리 역할로 나온 춘천대교의 모습과 가장 가깝습니다."
+    }
+   ],
+   "map": {
+    "place_id": "1631578634"
+   }
+  },
+  {
+   "name": "중앙고등학교",
+   "region": "서울 종로구",
+   "role": "극 중 자감고등학교",
+   "setting": "school",
+   "private": false,
+   "source_url": "https://love.seoul.go.kr/articles/10096",
+   "source_title": "love.seoul.go.kr",
+   "quote": "성북천다리, 중앙고등학교 등",
+   "found_on": "2026-12-15",
+   "scenes": [
+    {
+     "scene_index": 3,
+     "reason": "실내 수영장 복도와 훈련 현수막이 학교 시설로 보이며, 극 중 자감고등학교 역할과도 부합합니다."
+    },
+    {
+     "scene_index": 9,
+     "reason": "교문 앞에 학생과 경비원이 있는 학교 입구라서 극 중 자감고등학교로 쓰인 학교 촬영지와 맞습니다."
+    },
+    {
+     "scene_index": 15,
+     "reason": "벽면에 자감고등학교 알림판이 보여 극 중 자감고등학교 촬영지임이 분명합니다."
+    }
+   ],
+   "map": {
+    "place_id": "12447901"
+   }
+  },
+  {
+   "name": "진광중학교",
+   "region": "강원 원주시",
+   "role": "극 중 자감고등학교",
+   "setting": "school",
+   "private": false,
+   "source_url": "https://kwnews.co.kr/article/202405230134253?site_preference=normal",
+   "source_title": "kwnews.co.kr",
+   "quote": "자감고등학교는 원주에 있는 진광중과 진광고 등을 배경으로 촬영된 사실이 알려지며",
+   "found_on": "2026-12-15",
+   "scenes": [
+    {
+     "scene_index": 3,
+     "reason": "실내 수영장 복도와 훈련 현수막이 학교 시설로 보이며, 극 중 자감고등학교 역할과도 부합합니다."
+    },
+    {
+     "scene_index": 9,
+     "reason": "교문 앞에 학생과 경비원이 있는 학교 입구라서 극 중 자감고등학교로 쓰인 학교 촬영지와 맞습니다."
+    },
+    {
+     "scene_index": 15,
+     "reason": "벽면에 자감고등학교 알림판이 보여 극 중 자감고등학교 촬영지임이 분명합니다."
+    }
+   ],
+   "map": {
+    "place_id": "8074776"
+   }
+  },
+  {
+   "name": "진광고등학교",
+   "region": "강원 원주시",
+   "role": "극 중 자감고등학교",
+   "setting": "school",
+   "private": false,
+   "source_url": "https://kwnews.co.kr/article/202405230134253?site_preference=normal",
+   "source_title": "kwnews.co.kr",
+   "quote": "자감고등학교는 원주에 있는 진광중과 진광고 등을 배경으로 촬영된 사실이 알려지며",
+   "found_on": "2026-12-15",
+   "scenes": [
+    {
+     "scene_index": 3,
+     "reason": "실내 수영장 복도와 훈련 현수막이 학교 시설로 보이며, 극 중 자감고등학교 역할과도 부합합니다."
+    },
+    {
+     "scene_index": 9,
+     "reason": "교문 앞에 학생과 경비원이 있는 학교 입구라서 극 중 자감고등학교로 쓰인 학교 촬영지와 맞습니다."
+    },
+    {
+     "scene_index": 15,
+     "reason": "벽면에 자감고등학교 알림판이 보여 극 중 자감고등학교 촬영지임이 분명합니다."
+    }
+   ],
+   "map": {
+    "place_id": "8096406"
+   }
+  },
+  {
+   "name": "금비디오 가게",
+   "region": "경기 수원시 팔달구",
+   "role": "여주인공이 살았던 금비디오 가게",
+   "setting": "shop",
+   "private": false,
+   "source_url": "https://www.swcf.or.kr/_File/pdf/2024_webzine_39.pdf#page=13",
+   "source_title": "www.swcf.or.kr",
+   "quote": "행리단길에서는 <선재 업고 튀어> 속에서 여주인공이 살았던 금비디오 가게를 만날 수 있다.",
+   "found_on": "2026-12-15",
+   "scenes": [],
+   "map": null
+  },
+  {
+   "name": "성북천 여울다리",
+   "region": "서울 성북구",
+   "role": "타임슬립의 계기가 되는 다리",
+   "setting": "bridge",
+   "private": false,
+   "source_url": "https://tip-ing-point.tistory.com/entry/%EC%84%A0%EC%9E%AC-%EC%97%85%EA%B3%A0-%ED%8A%80%EC%96%B4-%EB%93%9C%EB%9D%BC%EB%A7%88-%EC%B4%AC%EC%98%81%EC%A7%80-%EC%96%B4%EB%94%94",
+   "source_title": "tip-ing-point.tistory.com",
+   "quote": "촬영한 곳은 서울 3교와 하늘다리 사이 성북천 여울다리 입니다.",
+   "found_on": "2026-12-15",
+   "scenes": [
+    {
+     "scene_index": 0,
+     "reason": "밤의 철제 난간 다리와 강변 분위기가 성북천 여울다리의 다리 장면과 가장 잘 맞습니다."
+    }
+   ],
+   "map": null
+  }
+ ],
+ "results": [
+  {
+   "index": 0,
+   "start_sec": 0.0,
+   "end_sec": 3.0,
+   "setting": "bridge",
+   "looks": "밤 배경으로 조명이 켜진 철제 난간이 있는 다리와 어두운 강변의 풍경",
+   "visible_text": "스토리가 있는 모든 것 GOMONG REVIEW",
+   "status": "matched",
+   "places": [
+    {
+     "name": "성북천 여울다리",
+     "region": "서울 성북구",
+     "role": "타임슬립의 계기가 되는 다리",
+     "source_url": "https://tip-ing-point.tistory.com/entry/%EC%84%A0%EC%9E%AC-%EC%97%85%EA%B3%A0-%ED%8A%80%EC%96%B4-%EB%93%9C%EB%9D%BC%EB%A7%88-%EC%B4%AC%EC%98%81%EC%A7%80-%EC%96%B4%EB%94%94",
+     "source_title": "tip-ing-point.tistory.com",
+     "quote": "촬영한 곳은 서울 3교와 하늘다리 사이 성북천 여울다리 입니다.",
+     "found_on": "2026-12-15",
+     "map": null,
+     "reason": "밤의 철제 난간 다리와 강변 분위기가 성북천 여울다리의 다리 장면과 가장 잘 맞습니다."
+    }
+   ]
+  },
+  {
+   "index": 1,
+   "start_sec": 19.0,
+   "end_sec": 22.0,
+   "setting": "street",
+   "looks": "밤거리 건물들 사이에 붉은 간판(De Y2)이 걸려 있고 언덕으로 이어지는 골목과 철교 아래 도로",
+   "visible_text": "De Y2",
+   "status": "not_found",
+   "places": []
+  },
+  {
+   "index": 2,
+   "start_sec": 46.0,
+   "end_sec": 47.0,
+   "setting": "street",
+   "looks": "밤에 아파트 단지 배경으로 'NEWS 24 속보'라는 화면이 송출되는 대형 전광판이 설치된 거리",
+   "visible_text": "NEWS 24 속보",
+   "status": "not_found",
+   "places": []
+  },
+  {
+   "index": 3,
+   "start_sec": 160.0,
+   "end_sec": 162.0,
+   "setting": "school",
+   "looks": "실내 수영장 복도에 '2008년 베이징대회 모의 경기 훈련' 현수막이 걸려 있는 모습",
+   "visible_text": "2008년 베이징대회 모의 경기 훈련",
+   "status": "matched",
+   "places": [
+    {
+     "name": "중앙고등학교",
+     "region": "서울 종로구",
+     "role": "극 중 자감고등학교",
+     "source_url": "https://love.seoul.go.kr/articles/10096",
+     "source_title": "love.seoul.go.kr",
+     "quote": "성북천다리, 중앙고등학교 등",
+     "found_on": "2026-12-15",
+     "map": {
+      "place_id": "12447901"
+     },
+     "reason": "실내 수영장 복도와 훈련 현수막이 학교 시설로 보이며, 극 중 자감고등학교 역할과도 부합합니다."
+    },
+    {
+     "name": "진광중학교",
+     "region": "강원 원주시",
+     "role": "극 중 자감고등학교",
+     "source_url": "https://kwnews.co.kr/article/202405230134253?site_preference=normal",
+     "source_title": "kwnews.co.kr",
+     "quote": "자감고등학교는 원주에 있는 진광중과 진광고 등을 배경으로 촬영된 사실이 알려지며",
+     "found_on": "2026-12-15",
+     "map": {
+      "place_id": "8074776"
+     },
+     "reason": "실내 수영장 복도와 훈련 현수막이 학교 시설로 보이며, 극 중 자감고등학교 역할과도 부합합니다."
+    },
+    {
+     "name": "진광고등학교",
+     "region": "강원 원주시",
+     "role": "극 중 자감고등학교",
+     "source_url": "https://kwnews.co.kr/article/202405230134253?site_preference=normal",
+     "source_title": "kwnews.co.kr",
+     "quote": "자감고등학교는 원주에 있는 진광중과 진광고 등을 배경으로 촬영된 사실이 알려지며",
+     "found_on": "2026-12-15",
+     "map": {
+      "place_id": "8096406"
+     },
+     "reason": "실내 수영장 복도와 훈련 현수막이 학교 시설로 보이며, 극 중 자감고등학교 역할과도 부합합니다."
+    }
+   ]
+  },
+  {
+   "index": 4,
+   "start_sec": 388.0,
+   "end_sec": 389.0,
+   "setting": "home",
+   "looks": "흰색 아파트 건물이 보이고 2022년 12월 31일이라는 자막이 뜸",
+   "visible_text": "2022년 12월 31일",
+   "status": "private",
+   "places": []
+  },
+  {
+   "index": 5,
+   "start_sec": 423.0,
+   "end_sec": 429.0,
+   "setting": "street",
+   "looks": "길거리에 콘서트 팬들이 모여 있고 커피차와 공연 관련 배너가 세워져 있음",
+   "visible_text": "",
+   "status": "not_found",
+   "places": []
+  },
+  {
+   "index": 6,
+   "start_sec": 450.0,
+   "end_sec": 455.0,
+   "setting": "office",
+   "looks": "현대적인 인테리어의 넓은 사무실 내부와 계단이 보이고 장애인 주차 구역 안내 표지가 있음",
+   "visible_text": "BON CINEMA",
+   "status": "not_found",
+   "places": []
+  },
+  {
+   "index": 7,
+   "start_sec": 528.0,
+   "end_sec": 530.0,
+   "setting": "bridge",
+   "looks": "밤에 조명이 켜진 철제 교량 위를 휠체어가 건너고 있음",
+   "visible_text": "",
+   "status": "matched",
+   "places": [
+    {
+     "name": "춘천대교",
+     "region": "강원 춘천시",
+     "role": "극 중 한강 다리",
+     "source_url": "https://kwnews.co.kr/article/202405230134253?site_preference=normal",
+     "source_title": "kwnews.co.kr",
+     "quote": "해당 장소는 한강이 아닌 춘천대교에서 촬영됐다.",
+     "found_on": "2026-12-15",
+     "map": {
+      "place_id": "1631578634"
+     },
+     "reason": "밤에 철제 교량 위를 휠체어가 건너는 모습이 극 중 한강 다리로 쓰인 춘천대교와 맞습니다."
+    }
+   ]
+  },
+  {
+   "index": 8,
+   "start_sec": 600.0,
+   "end_sec": 604.0,
+   "setting": "bridge",
+   "looks": "밤 배경에 철제 난간이 설치되어 있는 다리 위에서 눈이 내리는 모습",
+   "visible_text": "선재업고튀어",
+   "status": "matched",
+   "places": [
+    {
+     "name": "성북천다리",
+     "region": "서울 성북구",
+     "role": "타임 슬립의 계기가 되는 성북천다리",
+     "source_url": "https://love.seoul.go.kr/articles/10096",
+     "source_title": "love.seoul.go.kr",
+     "quote": "타임 슬립의 계기가 되는 성북천다리",
+     "found_on": "2026-12-15",
+     "map": null,
+     "reason": "눈 오는 밤의 철제 난간 다리 장면은 타임 슬립의 계기가 되는 성북천다리의 분위기와 일치합니다."
+    }
+   ]
+  },
+  {
+   "index": 9,
+   "start_sec": 633.0,
+   "end_sec": 647.0,
+   "setting": "school",
+   "looks": "교문 앞에서 파란색 제복을 입은 경비원들과 교복을 입은 학생들이 있는 학교 입구",
+   "visible_text": "",
+   "status": "matched",
+   "places": [
+    {
+     "name": "중앙고등학교",
+     "region": "서울 종로구",
+     "role": "극 중 자감고등학교",
+     "source_url": "https://love.seoul.go.kr/articles/10096",
+     "source_title": "love.seoul.go.kr",
+     "quote": "성북천다리, 중앙고등학교 등",
+     "found_on": "2026-12-15",
+     "map": {
+      "place_id": "12447901"
+     },
+     "reason": "교문 앞에 학생과 경비원이 있는 학교 입구라서 극 중 자감고등학교로 쓰인 학교 촬영지와 맞습니다."
+    },
+    {
+     "name": "진광중학교",
+     "region": "강원 원주시",
+     "role": "극 중 자감고등학교",
+     "source_url": "https://kwnews.co.kr/article/202405230134253?site_preference=normal",
+     "source_title": "kwnews.co.kr",
+     "quote": "자감고등학교는 원주에 있는 진광중과 진광고 등을 배경으로 촬영된 사실이 알려지며",
+     "found_on": "2026-12-15",
+     "map": {
+      "place_id": "8074776"
+     },
+     "reason": "교문 앞에 학생과 경비원이 있는 학교 입구라서 극 중 자감고등학교로 쓰인 학교 촬영지와 맞습니다."
+    },
+    {
+     "name": "진광고등학교",
+     "region": "강원 원주시",
+     "role": "극 중 자감고등학교",
+     "source_url": "https://kwnews.co.kr/article/202405230134253?site_preference=normal",
+     "source_title": "kwnews.co.kr",
+     "quote": "자감고등학교는 원주에 있는 진광중과 진광고 등을 배경으로 촬영된 사실이 알려지며",
+     "found_on": "2026-12-15",
+     "map": {
+      "place_id": "8096406"
+     },
+     "reason": "교문 앞에 학생과 경비원이 있는 학교 입구라서 극 중 자감고등학교로 쓰인 학교 촬영지와 맞습니다."
+    }
+   ]
+  },
+  {
+   "index": 10,
+   "start_sec": 659.0,
+   "end_sec": 666.0,
+   "setting": "bridge",
+   "looks": "강 위로 아치형의 철제 다리가 놓여 있고 분홍빛 안개가 깔린 풍경",
+   "visible_text": "",
+   "status": "matched",
+   "places": [
+    {
+     "name": "춘천대교",
+     "region": "강원 춘천시",
+     "role": "극 중 한강 다리",
+     "source_url": "https://kwnews.co.kr/article/202405230134253?site_preference=normal",
+     "source_title": "kwnews.co.kr",
+     "quote": "해당 장소는 한강이 아닌 춘천대교에서 촬영됐다.",
+     "found_on": "2026-12-15",
+     "map": {
+      "place_id": "1631578634"
+     },
+     "reason": "강 위의 아치형 철제 다리 풍경이 한강 다리 역할로 나온 춘천대교의 모습과 가장 가깝습니다."
+    }
+   ]
+  },
+  {
+   "index": 11,
+   "start_sec": 730.0,
+   "end_sec": 733.0,
+   "setting": "home",
+   "looks": "밤에 식물이 덩굴처럼 자라 있는 아치형 문과 벽돌로 된 주택 골목길",
+   "visible_text": "24-1",
+   "status": "private",
+   "places": []
+  },
+  {
+   "index": 12,
+   "start_sec": 911.0,
+   "end_sec": 915.0,
+   "setting": "street",
+   "looks": "회색 타일 벽과 회색 벽돌 담장이 있는 좁은 골목길",
+   "visible_text": "AVIREX-L",
+   "status": "not_found",
+   "places": []
+  },
+  {
+   "index": 13,
+   "start_sec": 935.0,
+   "end_sec": 937.0,
+   "setting": "street",
+   "looks": "전통 한옥 기와 담장과 허름한 상점 건물이 있는 골목길",
+   "visible_text": "아화 골",
+   "status": "not_found",
+   "places": []
+  },
+  {
+   "index": 14,
+   "start_sec": 1060.0,
+   "end_sec": 1065.0,
+   "setting": "street",
+   "looks": "가로수가 줄지어 서 있고 푸른색 버스가 지나가는 인도",
+   "visible_text": "",
+   "status": "not_found",
+   "places": []
+  },
+  {
+   "index": 15,
+   "start_sec": 1107.0,
+   "end_sec": 1112.0,
+   "setting": "school",
+   "looks": "붉은 벽돌 건물 외벽에 초록색 게시판이 설치된 학교 내부 통로",
+   "visible_text": "자감고등학교 알림판",
+   "status": "matched",
+   "places": [
+    {
+     "name": "중앙고등학교",
+     "region": "서울 종로구",
+     "role": "극 중 자감고등학교",
+     "source_url": "https://love.seoul.go.kr/articles/10096",
+     "source_title": "love.seoul.go.kr",
+     "quote": "성북천다리, 중앙고등학교 등",
+     "found_on": "2026-12-15",
+     "map": {
+      "place_id": "12447901"
+     },
+     "reason": "벽면에 자감고등학교 알림판이 보여 극 중 자감고등학교 촬영지임이 분명합니다."
+    },
+    {
+     "name": "진광중학교",
+     "region": "강원 원주시",
+     "role": "극 중 자감고등학교",
+     "source_url": "https://kwnews.co.kr/article/202405230134253?site_preference=normal",
+     "source_title": "kwnews.co.kr",
+     "quote": "자감고등학교는 원주에 있는 진광중과 진광고 등을 배경으로 촬영된 사실이 알려지며",
+     "found_on": "2026-12-15",
+     "map": {
+      "place_id": "8074776"
+     },
+     "reason": "벽면에 자감고등학교 알림판이 보여 극 중 자감고등학교 촬영지임이 분명합니다."
+    },
+    {
+     "name": "진광고등학교",
+     "region": "강원 원주시",
+     "role": "극 중 자감고등학교",
+     "source_url": "https://kwnews.co.kr/article/202405230134253?site_preference=normal",
+     "source_title": "kwnews.co.kr",
+     "quote": "자감고등학교는 원주에 있는 진광중과 진광고 등을 배경으로 촬영된 사실이 알려지며",
+     "found_on": "2026-12-15",
+     "map": {
+      "place_id": "8096406"
+     },
+     "reason": "벽면에 자감고등학교 알림판이 보여 극 중 자감고등학교 촬영지임이 분명합니다."
+    }
+   ]
+  },
+  {
+   "index": 16,
+   "start_sec": 1385.0,
+   "end_sec": 1389.0,
+   "setting": "home",
+   "looks": "brick walls, blue gate with flower decoration, and a white number plate on the blue wall.",
+   "visible_text": "35-1 누리동",
+   "status": "private",
+   "places": []
+  },
+  {
+   "index": 17,
+   "start_sec": 1466.0,
+   "end_sec": 1468.0,
+   "setting": "street",
+   "looks": "outdoor street scene with buildings, an orange and cream colored storefront with a sign, and people walking on the sidewalk.",
+   "visible_text": "OMAG",
+   "status": "not_found",
+   "places": []
+  },
+  {
+   "index": 18,
+   "start_sec": 1474.0,
+   "end_sec": 1476.0,
+   "setting": "street",
+   "looks": "street with traditional style grey tile roof building in the background and a person riding a scooter.",
+   "visible_text": "",
+   "status": "not_found",
+   "places": []
+  },
+  {
+   "index": 19,
+   "start_sec": 1487.0,
+   "end_sec": 1490.0,
+   "setting": "home",
+   "looks": "night scene in front of a blue gate with brick walls, an umbrella hanging near the entrance, and snow falling.",
+   "visible_text": "34-1",
+   "status": "private",
+   "places": []
+  }
+ ],
+ "dropped": [
+  {
+   "name": "행리단길",
+   "reason": "출처를 확인하지 못함"
+  },
+  {
+   "name": "행궁동 벽화마을",
+   "reason": "출처를 확인하지 못함"
+  },
+  {
+   "name": "카페 몽테드",
+   "reason": "출처를 확인하지 못함"
+  }
+ ],
+ "price_note": null
+}

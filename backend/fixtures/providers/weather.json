@@ -1,0 +1,10 @@
+[
+  {
+    "request": {"area": {"lat": 37.492, "lng": 127.488, "radius_m": 5000}, "t": "2026-12-12T05:00:00+00:00"},
+    "response": {
+      "area": {"lat": 37.4917, "lng": 127.4875, "radius_m": 5000, "label": "양평군"},
+      "t": "2026-12-12T05:00:00Z", "condition": "rain", "precip_prob": 0.7, "temp_c": 3.0,
+      "provider": "fixture", "fetched_at": "2026-12-10T00:00:00Z"
+    }
+  }
+]

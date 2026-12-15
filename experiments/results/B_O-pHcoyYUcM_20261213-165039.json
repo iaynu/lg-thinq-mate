@@ -1,0 +1,143 @@
+{
+  "at": "2026-12-13T07:50:39+00:00",
+  "mode": "live_ai(실제 호출)",
+  "video_id": "O-pHcoyYUcM",
+  "dataset": {
+    "kind": "sample",
+    "source": "content_db/sample/yangpyeong_sample.csv",
+    "sha256": "ca551761ce9aa10e07860a57e1d052290984a7f65cd49bc51228b883be662b68",
+    "built_at": "2026-12-13T07:50:29+00:00"
+  },
+  "experiment": "B_targeted_localization",
+  "input": "영상 주소 + CSV 장소명",
+  "usage": {
+    "model": "gemini-3.5-flash-lite",
+    "policy": "localize-v1",
+    "calls": 3,
+    "input_tokens": 74681,
+    "output_tokens": 969,
+    "cost_usd": 0.024827,
+    "elapsed_sec": 9.9,
+    "parts": 3,
+    "failed_parts": 0,
+    "duration_sec": 803.0,
+    "covered_sec": 803.0
+  },
+  "found": 2,
+  "asked": 2,
+  "absent_rejected": 1,
+  "absent_asked": 1,
+  "timestamp_accuracy": "측정 안 함(검수된 정답 구간 없음)",
+  "results": [
+    {
+      "place_name": "세미원",
+      "expected_absent": false,
+      "scenes": [
+        {
+          "place_name": "세미원",
+          "found": true,
+          "start_sec": 68.0,
+          "end_sec": 77.0,
+          "thumbnail_sec": 72.0,
+          "visible_sec": 9.0,
+          "mention_sec": 4.0,
+          "visual_evidence": "연꽃박물관 문구와 세미원 한자가 적힌 돌담 입구 간판이 화면에 명확하게 보인다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        },
+        {
+          "place_name": "세미원",
+          "found": true,
+          "start_sec": 600.0,
+          "end_sec": 602.0,
+          "thumbnail_sec": 600.0,
+          "visible_sec": 2.0,
+          "mention_sec": 748.0,
+          "visual_evidence": "세미원 입구 표지판과 상춘원 한옥 건축물이 화면에 뚜렷하게 보인다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        },
+        {
+          "place_name": "세미원",
+          "found": true,
+          "start_sec": 300.0,
+          "end_sec": 315.0,
+          "thumbnail_sec": 301.0,
+          "visible_sec": 22.0,
+          "mention_sec": 403.0,
+          "visual_evidence": "연꽃 정원과 산책로가 펼쳐진 세미원 풍경이 연속해서 보인다.",
+          "confidence_level": "medium",
+          "needs_review": true,
+          "problem": ""
+        }
+      ]
+    },
+    {
+      "place_name": "두물머리",
+      "expected_absent": false,
+      "scenes": [
+        {
+          "place_name": "두물머리",
+          "found": true,
+          "start_sec": 544.5,
+          "end_sec": 559.5,
+          "thumbnail_sec": 552.0,
+          "visible_sec": 40.0,
+          "mention_sec": 553.0,
+          "visual_evidence": "두물머리와 연결되는 세미원 배다리의 붉은 문과 다리 구조물이 화면에 명확히 나타난다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        },
+        {
+          "place_name": "두물머리",
+          "found": true,
+          "start_sec": 691.5,
+          "end_sec": 706.5,
+          "thumbnail_sec": 699.0,
+          "visible_sec": 117.0,
+          "mention_sec": 637.0,
+          "visual_evidence": "양수리 두물머리 세계관광마을 인증 조형물 및 연꽃밭, 액자 포토존이 연속해서 보인다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        },
+        {
+          "place_name": "두물머리",
+          "found": true,
+          "start_sec": 39.0,
+          "end_sec": 45.0,
+          "thumbnail_sec": 41.0,
+          "visible_sec": 6.0,
+          "mention_sec": 5.0,
+          "visual_evidence": "두물머리로 이어지는 깃발이 장식된 배다리 전경이 보인다.",
+          "confidence_level": "high",
+          "needs_review": true,
+          "problem": ""
+        }
+      ]
+    },
+    {
+      "place_name": "남산서울타워",
+      "expected_absent": true,
+      "scenes": [
+        {
+          "place_name": "남산서울타워",
+          "found": false,
+          "start_sec": null,
+          "end_sec": null,
+          "thumbnail_sec": null,
+          "visible_sec": null,
+          "mention_sec": null,
+          "visual_evidence": "",
+          "confidence_level": "low",
+          "needs_review": true,
+          "problem": ""
+        }
+      ]
+    }
+  ],
+  "note": "장소명을 알려 준 실험입니다. AI가 장소를 스스로 찾은 정확도로 쓰지 마세요."
+}
