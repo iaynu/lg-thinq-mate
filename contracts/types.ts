@@ -21,7 +21,7 @@ export interface BridgeErrorEvent {
   turn_id?: string | null;
   name: "error";
   error_code: string;
-  /** 서버 STT가 보낸 안내 문장(SttResult.say 그대로, 1.5.2). 화면은 있으면 이 문장을, 없으면(셸 자체 실패) 화면의 기본 문장 하나를 보이거나 읽는다. */
+  /** 서버 STT가 보낸 안내 문장(SttResult.say 그대로, 1.5.2). 화면은 있으면 이 문장을, 없으면(셸 자체 실패, 셸 쪽 STT_FAILED: 네트워크·200 아닌 응답·4초 시간 초과·깨진 응답) 화면의 기본 문장 하나를 보이거나 읽는다. */
   say?: string | null;
 }
 
@@ -504,7 +504,8 @@ export interface SttPartialEvent {
   text: string;
 }
 
-/** POST /v1/sessions/{session_id}/stt 응답(1.5.2). 본문은 audio/wav 그대로 올린다(16kHz 모노, 버튼을 누르는 동안만 녹음).
+/** POST /v1/sessions/{session_id}/stt 응답(1.5.2). 본문은 audio/wav 그대로 올린다(PCM 16bit, 16kHz 모노).
+ * 녹음은 startListening부터 stopListening까지이고, 15초가 되면 셸이 스스로 끝내고 올린다.
  * 
  * 화면 순서: status가 ok면 text로 POST /v1/turns(input_mode "voice", stt_id 포함)를 보낸다. ok가 아니면 턴을
  * 만들지 않고 say를 보이거나 읽는다. 서버는 오디오와 받아쓴 글을 저장하거나 로그에 남기지 않는다. */
@@ -516,7 +517,7 @@ export interface SttResult {
   stt_id: string;
   /** status가 ok가 아닐 때의 코드(닫힌 목록). noisy → STT_NOISY, empty → STT_EMPTY(처음) 또는 STT_USE_TOUCH(연속 두 번째부터), failed → STT_FAILED. 셸은 브리지 error로 그대로 낸다. */
   error_code?: "STT_NOISY" | "STT_EMPTY" | "STT_USE_TOUCH" | "STT_FAILED" | null;
-  /** status가 ok가 아닐 때 화면이 보이거나 읽을 짧은 안내(서버가 만든다). 예: "다시 말씀해 주세요", "주변이 시끄러워요, 화면으로 눌러 주세요". */
+  /** status가 ok가 아닐 때 화면이 보이거나 읽을 짧은 안내(서버가 만든다). 셸은 브리지 error의 say로 그대로 낸다. 예: "다시 말씀해 주세요", "주변이 시끄러워요, 화면으로 눌러 주세요". */
   say?: string | null;
 }
 
@@ -650,7 +651,7 @@ export interface TurnCreate {
   barge_in: boolean;
   /** 질문 보기 버튼으로 고른 값(PendingQuestion.choices[].value, 1.4). input_mode가 touch이고 observed.question_id가 있을 때만 넣을 수 있다. 서버는 M2를 거치지 않고 answer 의도로 처리한다. */
   choice?: string | null;
-  /** 서버 STT 결과(SttResult.stt_id, 1.5.2)로 만든 턴이면 그 값. 서버가 받아쓰기 결과와 턴을 잇는다(지표). input_mode가 voice일 때만 넣을 수 있다(아니면 422). 단말 STT·터치·텍스트 턴과 옛 화면은 비운다. 없거나 모르는 값이어도 턴은 예전처럼 text로 처리한다. */
+  /** 서버 STT 결과(SttResult.stt_id, 1.5.2)로 만든 턴이면 그 값. 그 세션의 것이고 60초 안에 처음 쓰이면 서버가 받아쓰기 결과와 턴을 잇고 서버가 받아쓴 글로 턴을 처리한다(text는 비교만 하고 지표로 남긴다). input_mode가 voice일 때만 넣을 수 있다(아니면 422). 단말 STT·터치·텍스트 턴과 옛 화면은 비운다. 없거나 모르는·만료된·이미 쓴 값이어도 턴은 예전처럼 text로 처리한다. */
   stt_id?: string | null;
 }
 
@@ -665,7 +666,7 @@ export interface TurnReply {
   ui_action?: UiActionSlots | null;
   /** 지금 할 수 있는 말 예시(1.5). 화면은 버튼으로 보이고, 누르면 그 글을 텍스트 턴으로 보낸다(음성과 같은 길). */
   suggestions?: string[] | null;
-  /** 서버가 만든 이 응답의 소리(1.5.2, 칸만). 있으면 화면이 speech_url을 만들어 speak(text, turn_id, {speech_url})로 넘긴다(speech_url = GET /v1/speech/{speech_id}). M1이 그 주소로 받아 재생한다. 아직 서버가 채우지 않는다(늘 null). 없으면 지금처럼 단말 TTS로 text를 읽는다. */
+  /** 서버가 만든 이 응답의 소리(1.5.2). 있으면 화면이 speech_url을 만들어 speak(text, turn_id, {speech_url})로 넘긴다(speech_url = GET /v1/speech/{speech_id}). M1이 그 주소로 받아 재생하고, 404거나 받지 못하면 단말 TTS로 text를 읽는다. 서버 TTS가 켜졌고(TTS_ENGINE) 소리를 만들었을 때만 채운다(꺼져 있으면 늘 null). 없으면 지금처럼 단말 TTS로 text를 읽는다. */
   speech_id?: string | null;
 }
 
