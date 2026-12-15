@@ -241,6 +241,13 @@ def test_golden_answers_pass_the_checks(mode, caplog):
                 asked[item["id"]] = caplog.records[-1].getMessage().rsplit(":", 1)[1]
             elif (out.intent.type, out.intent.slots) != (intent, want["slots"]):
                 changed.append(item["id"])
+            for alt in want.get("also") or []:  # 대안 정답(#79)도 같은 값으로 통과해야 한다. slots가 null이면 의도만 정한 것이다
+                if alt["type"] == "unknown" or alt["slots"] is None:
+                    continue
+                other = I(alt["type"])
+                out = await ask(mode, other, slots_for(mode, other, alt["slots"], ctx), item["text"], ctx)
+                if "failure" in out.llm or (out.intent.type, out.intent.slots) != (other, alt["slots"]):
+                    changed.append(item["id"] + " also")
 
     asyncio.run(every())
     assert asked == GOLDEN_ASKED and changed == []
