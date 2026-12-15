@@ -10,7 +10,7 @@
 
 | 모듈 | 내용 | 공개 인터페이스 | 하지 않는 것 |
 |---|---|---|---|
-| M1 음성 입출력 | Android 셸(WebView), 호출어, 마이크·STT 스트림, TTS, 반향 제거, 발화 시작 시 TTS 즉시 중단, 영상 파일 선택기·업로드, 단말 타임스탬프 로그, C-4 대체 모드 스위치 | JS 브리지 `startListening / stopListening / speak(text, turn_id) / cancelSpeech / pickVideo()`, 이벤트 `mate:wake, stt_partial, stt_final, speech_start, tts_done, tts_stopped, error` | 의도 해석, 서버 호출 |
+| M1 음성 입출력 | Android 셸(WebView), 호출어, 마이크·STT 스트림, TTS, 반향 제거, 발화 시작 시 TTS 즉시 중단, 영상 파일 선택기·업로드, 단말 타임스탬프 로그, C-4 대체 모드 스위치 | JS 브리지 `startListening / stopListening / speak(text, turn_id) / cancelSpeech / pickVideo()`, 이벤트 `mate:wake, stt_partial, stt_final, speech_start, tts_done, tts_stopped, error` | 의도 해석, 서버 호출(예외: 계약 1.5.2의 STT 녹음 올리기 `POST /v1/sessions/{id}/stt`와 응답 소리 받기 `GET /v1/speech/{speech_id}` 두 가지만 서버를 부른다. 결과는 브리지 이벤트로만 화면에 넘기고, 턴·승인 같은 다른 API는 화면이 부른다) |
 | M2 대화 이해 | 발화 → 의도·슬롯, 정정에서 **바뀐 조건만** 추출, 여유 변경(C-2), 목적지 슬롯·모호 시 되묻기(C-12), 응답 문장 템플릿(음성은 상위 2개 요약, 나머지는 요청 시) | `understand(text, ctx) -> Intent`(동기·비동기 모두 가능, 파이프라인이 둘 다 받음), `render(template_id, values) -> str`(TurnReply는 파이프라인이 조립) | 숫자 계산, 상태 변경, 승인 확정 |
 | M6 코어 백엔드 | REST·WS, 세션·턴(request_id·취소), 조건 원장·찜·일정 버전·변경안·기억 저장, 승인 게이트·멱등, 공통 오류 코드, 시뮬레이션 런타임 호스팅, 이벤트 기록, 사전 적재 장소 테이블, 배포 설정, **스키마 원본** | 4-4 API 전체, WS 이벤트, 오류 코드 | AI 판단, 경로 계산 |
 

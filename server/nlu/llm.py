@@ -13,7 +13,7 @@ understand_llm(text, ctx)는 예외를 던지지 않는다. 켜져 있으면 늘
   LLM_THINKING=default면 어느 모델에도 보내지 않는다(평가에서 "끔"과 "생략"을 둘 다 잰다).
 - 제한 시간: sdk_timeout_s()가 서버 M2 제한보다 조금 짧게 정한다(연결 0.5초). SDK 제한은 읽기 사이의 멈춤만 재므로
   본문이 느리게 계속 오면 끊기지 않는다: 호출 전체를 call_timeout_s()로 한 번 더 끊는다(llm_timeout).
-  서버 M2 제한이 마지막 안전망이다.
+  서버 M2 제한이 마지막 안전망이다. 평가 스크립트만 LlmState.timeout_override_s로 넉넉한 제한을 넣는다(call_limits).
 - 재시도 0번. 연속 5번 실패하거나 429면 30초 동안 부르지 않고 바로 되묻는다(llm_paused). 401·403이거나
   llm_bad_request가 연속 3번이면 이후 호출을 멈추고 로그 한 줄(llm_auth·llm_bad_request).
 - 일일 상한 LLM_DAILY_BUDGET_USD(기본 2달러, 0이면 켜지 않는다): 호출마다 사용량으로 비용을 추정해 더한다(실패·끊긴
@@ -116,6 +116,17 @@ def call_timeout_s(m2_limit_s: Optional[float]) -> float:
     if m2_limit_s is not None:
         total = min(total, m2_limit_s - CALL_BEFORE_M2_S)
     return max(sdk, total)
+
+
+def call_limits(m2_limit_s: Optional[float], override_s: Optional[float] = None) -> Tuple[float, float, float]:
+    """한 번의 호출에 쓸 (SDK 제한, 연결 제한, 호출 전체 제한).
+    override_s가 없으면(서버) 시연 제한: sdk_timeout_s·min(SDK_CONNECT_S, SDK 제한)·call_timeout_s(서버 M2 제한을 따른다).
+    override_s가 있으면(평가 스크립트만 LlmState.timeout_override_s로 넣는다) SDK·연결 제한 모두 그 값, 호출 전체는
+    그 값 + CALL_MARGIN_S. 서버 M2 제한은 보지 않는다(평가에는 파이프라인이 없다)."""
+    if override_s is not None:
+        return override_s, override_s, override_s + CALL_MARGIN_S
+    sdk = sdk_timeout_s(m2_limit_s)
+    return sdk, min(SDK_CONNECT_S, sdk), call_timeout_s(m2_limit_s)
 
 
 def _by_prefix(table: Dict[str, Any], model: str) -> Any:
@@ -239,6 +250,9 @@ class LlmState:
     output_setting: str = "structured"  # LLM_OUTPUT_MODE(start()의 기본은 auto. install()의 기본은 예전과 같은 structured)
     output_mode: str = "structured"     # 지금 쓰는 방식(structured | plain). auto는 문법 크기 400으로 plain이 될 수 있다
     make_timeout: Callable[[float, float], Any] = lambda total, connect: total
+    # 평가 스크립트 전용(scripts.eval_llm --timeout-s): 시연 제한 대신 이 값을 SDK·연결 제한으로 쓴다(call_limits).
+    # 서버(start())는 넣지 않는다: None이면 지금 시연 제한 그대로다.
+    timeout_override_s: Optional[float] = None
     monotonic: Callable[[], float] = time.monotonic
     today: Callable[[], date] = lambda: datetime.now(KST).date()
     failures_in_row: int = 0
@@ -445,14 +459,12 @@ async def understand_llm(text: str, ctx: UnderstandContext,
     mode = st.output_mode  # 호출을 시작할 때의 방식(지표 mode·해석 방식. 호출 중에 바뀌어도 이것을 쓴다)
     plain = mode == "plain"
     system, messages = build_prompt(text, ctx, mode)
-    m2_limit = M2_LIMIT_S.get()
-    timeout = sdk_timeout_s(m2_limit)
+    timeout, connect, total = call_limits(M2_LIMIT_S.get(), st.timeout_override_s)
     started = st.monotonic()
     schema = None if plain else llm_schema()
     guess = estimate_cost(st.model, input_tokens=estimate_tokens(system, messages, schema))
     try:
-        response = await asyncio.wait_for(
-            _create(st, system, messages, schema, timeout, min(SDK_CONNECT_S, timeout)), call_timeout_s(m2_limit))
+        response = await asyncio.wait_for(_create(st, system, messages, schema, timeout, connect), total)
     except asyncio.CancelledError:  # 서버 M2 제한·턴 취소: 결과는 버리지만 비용은 추정해 센다
         _spend(st, guess)
         raise

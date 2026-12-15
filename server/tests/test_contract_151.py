@@ -12,7 +12,8 @@ import pytest
 import schemas as s
 from app import core as core_module, main, pipeline, times
 from app.errors import ApiError
-from app.main import PREP_QUESTIONS, ask_prep_question
+from app import prep
+from app.main import PREP_QUESTIONS
 from app.times import due_at, ledger_order_violation
 from gate_helpers import fresh_core, plan
 from stubs import m4, m5
@@ -218,8 +219,7 @@ def test_prep_question_values_are_fixed():
     assert values("companions") == ["solo", "friends", "family", "skip"]
     assert values("mood") == ["relaxed", "food", "culture", "skip"]  # UI 기준본 3개. view는 말로만
     for key in ("companions", "mood"):
-        result = asyncio.run(ask_prep_question("tr-1", s.AskRequest(request_id="a-" + key, key=key)))
-        assert [c.value for c in result.reply.pending_question.choices] == values(key)
+        assert [c.value for c in prep.question("tr-1", key).choices] == values(key)  # POST /ask가 거는 질문
     assert "alone" not in json.dumps(PREP_QUESTIONS, ensure_ascii=False)
     assert '"rest"' not in json.dumps(PREP_QUESTIONS["mood"], ensure_ascii=False)
 
@@ -236,7 +236,7 @@ def test_schema_documents_the_values():
 
 
 def test_contract_version_and_descriptions():
-    assert s.CONTRACT_VERSION == "1.5.1-draft"
+    assert s.CONTRACT_VERSION >= "1.5.1-draft"  # 1.5.2부터는 test_contract_152
     detour = s.Candidate.model_fields["detour_min"].description
     assert "늘어나는 주행 시간(분, 올림)" in detour and "머무는 시간은 넣지 않는다" in detour
     assert "다음 지점이 목적지가 아니면 비운다" in detour
@@ -257,7 +257,7 @@ def test_stop_place_is_optional():
 def test_generated_contracts_have_new_fields():
     root = core_module.__file__.replace("\\", "/").rsplit("/server/", 1)[0]
     types = open(root + "/contracts/types.ts", encoding="utf-8").read()
-    assert "due_at?:" in types and "1.5.1-draft" in types
+    assert "due_at?:" in types and s.CONTRACT_VERSION in types
     openapi = json.load(open(root + "/contracts/openapi.json", encoding="utf-8"))
     schemas_ = openapi["components"]["schemas"]
     assert "due_at" in schemas_["TripCondition"]["properties"] and "place" in schemas_["Stop"]["properties"]

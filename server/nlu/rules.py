@@ -8,6 +8,8 @@ approve/reject/hold{proposal_id?}.
 import re
 from typing import Dict, Optional, Tuple
 
+from nlu import mode_phrases
+from nlu import common_rules
 from nlu.normalize import normalize
 from schemas import IntentType
 
@@ -143,6 +145,11 @@ CONTROLS = _table({
     "여행 끝낼게": (IntentType.END_TRIP, {}),
     "나들이 종료해": (IntentType.END_TRIP, {}),
 })
+for _phrase, _rule in mode_phrases.PHRASES.items():  # 서버 ⑤: 모드 전환 닫힌 문구(기존 항목이 먼저)
+    CONTROLS.setdefault(_phrase, _rule)
+for _phrase, _rule in common_rules.PHRASES.items():  # 흔한 문장의 닫힌 규칙(rules-more)
+    CONTROLS.setdefault(_phrase, _rule)
+HOLD.update(normalize(p) for p in common_rules.HOLD_EXTRA)
 
 # --- 번호 선택 ---------------------------------------------------------------------
 

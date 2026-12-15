@@ -1,4 +1,4 @@
-"""Travel 모드 스키마 원본 (contract v1.5.1 초안).
+"""Travel 모드 스키마 원본 (contract v1.5.2 초안).
 
 - 이 파일이 팀 전체 데이터 계약의 유일한 원본이다. openapi.json과 types.ts / events.ts는
   여기서 자동 생성한다. 손으로 고치지 않는다.
@@ -17,7 +17,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "1.5.1-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
+CONTRACT_VERSION = "1.5.2-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
 
 ID = str
 
@@ -746,6 +746,9 @@ class SttFinalEvent(BridgeEventBase):
     name: Literal["stt_final"]
     text: str
     t_speech_end: int
+    stt_id: Optional[ID] = Field(
+        default=None, description=("서버 STT로 받아쓴 결과면 SttResult.stt_id(1.5.2). 단말 STT 결과면 비운다. "
+                                   "화면은 이 값을 TurnCreate.stt_id에 그대로 넣는다."))
 
 
 class SpeechStartEvent(BridgeEventBase):
@@ -766,7 +769,11 @@ class TtsStoppedEvent(BridgeEventBase):
 
 class BridgeErrorEvent(BridgeEventBase):
     name: Literal["error"]
-    error_code: str  # TBD(0일차): 값 목록
+    error_code: str  # 서버 STT 코드는 SttErrorCode(1.5.2). 셸 자체 코드는 TBD(0일차)
+    say: Optional[str] = Field(
+        default=None, description=("서버 STT가 보낸 안내 문장(SttResult.say 그대로, 1.5.2). 화면은 있으면 이 문장을, "
+                                   "없으면(셸 자체 실패, 셸 쪽 STT_FAILED: 네트워크·200 아닌 응답·4초 시간 초과·깨진 응답) "
+                                   "화면의 기본 문장 하나를 보이거나 읽는다."))
 
 
 BridgeEvent = Annotated[
@@ -847,10 +854,22 @@ class TurnCreate(Contract):
         ),
     )
 
+    stt_id: Optional[ID] = Field(
+        default=None,
+        description=(
+            "서버 STT 결과(SttResult.stt_id, 1.5.2)로 만든 턴이면 그 값. 그 세션의 것이고 60초 안에 처음 쓰이면 "
+            "서버가 받아쓰기 결과와 턴을 잇고 서버가 받아쓴 글로 턴을 처리한다(text는 비교만 하고 지표로 남긴다). "
+            "input_mode가 voice일 때만 넣을 수 있다(아니면 422). 단말 STT·터치·텍스트 턴과 옛 화면은 비운다. "
+            "없거나 모르는·만료된·이미 쓴 값이어도 턴은 예전처럼 text로 처리한다."
+        ),
+    )
+
     @model_validator(mode="after")
     def _choice_needs_touch_and_question(self) -> TurnCreate:
         if self.choice is not None and (self.input_mode != "touch" or not self.observed.question_id):
             raise ValueError("choice는 input_mode가 touch이고 observed.question_id가 있을 때만 넣는다")
+        if self.stt_id is not None and self.input_mode != "voice":
+            raise ValueError("stt_id는 input_mode가 voice일 때만 넣는다")
         return self
 
 
@@ -991,6 +1010,53 @@ class TurnReply(Contract):
     suggestions: Optional[List[str]] = Field(
         default=None, description=("지금 할 수 있는 말 예시(1.5). 화면은 버튼으로 보이고, 누르면 그 글을 텍스트 턴으로 보낸다"
                                    "(음성과 같은 길)."))
+    speech_id: Optional[ID] = Field(
+        default=None, description=("서버가 만든 이 응답의 소리(1.5.2). 있으면 화면이 speech_url을 만들어 "
+                                   "speak(text, turn_id, {speech_url})로 넘긴다(speech_url = GET /v1/speech/{speech_id}). "
+                                   "M1이 그 주소로 받아 재생하고, 404거나 받지 못하면 단말 TTS로 text를 읽는다. "
+                                   "서버 TTS가 켜졌고(TTS_ENGINE) 소리를 만들었을 때만 채운다(꺼져 있으면 늘 null). "
+                                   "없으면 지금처럼 단말 TTS로 text를 읽는다."))
+
+
+SttStatus = Literal["ok", "noisy", "empty", "failed"]
+"""서버 STT 결과(1.5.2). ok: 받아썼다(text 있음). noisy: 주변이 시끄러워 음성으로 판정하지 않았다(터치 안내).
+empty: 말을 알아듣지 못했다(처음은 다시 말해 달라, 연속 두 번째부터 터치 안내). failed: 받아쓰기를 하지 못했다
+(꺼짐·시간 초과·외부 오류·하루 한도. 터치 안내)."""
+
+
+SttErrorCode = Literal["STT_NOISY", "STT_EMPTY", "STT_USE_TOUCH", "STT_FAILED"]
+"""SttResult.error_code(1.5.2, 닫힌 목록). 셸(M1)은 이 값을 브리지 error 이벤트의 error_code로 그대로 내보낸다.
+STT_NOISY: 시끄러워 터치로. STT_EMPTY: 다시 말해 달라(처음 빈 결과). STT_USE_TOUCH: 연속 빈 결과라 터치로.
+STT_FAILED: 서버 받아쓰기를 하지 못했다(셸이 단말 인식으로 돌아갈지 판단하는 신호)."""
+
+
+class SttResult(Contract):
+    """POST /v1/sessions/{session_id}/stt 응답(1.5.2). 본문은 audio/wav 그대로 올린다(PCM 16bit, 16kHz 모노).
+    녹음은 startListening부터 stopListening까지이고, 15초가 되면 셸이 스스로 끝내고 올린다.
+
+    화면 순서: status가 ok면 text로 POST /v1/turns(input_mode "voice", stt_id 포함)를 보낸다. ok가 아니면 턴을
+    만들지 않고 say를 보이거나 읽는다. 서버는 오디오와 받아쓴 글을 저장하거나 로그에 남기지 않는다."""
+
+    status: SttStatus
+    text: Optional[str] = Field(default=None, description="받아쓴 글. status가 ok일 때만 있다.")
+    stt_id: ID = Field(description="이 받아쓰기의 ID(서버가 만든다). 턴과 잇기 위해 TurnCreate.stt_id에 넣는다.")
+    error_code: Optional[SttErrorCode] = Field(
+        default=None, description=("status가 ok가 아닐 때의 코드(닫힌 목록). noisy → STT_NOISY, empty → STT_EMPTY(처음) 또는 "
+                                   "STT_USE_TOUCH(연속 두 번째부터), failed → STT_FAILED. 셸은 브리지 error로 그대로 낸다."))
+    say: Optional[str] = Field(
+        default=None, description=("status가 ok가 아닐 때 화면이 보이거나 읽을 짧은 안내(서버가 만든다). "
+                                   "셸은 브리지 error의 say로 그대로 낸다. "
+                                   "예: \"다시 말씀해 주세요\", \"주변이 시끄러워요, 화면으로 눌러 주세요\"."))
+
+    @model_validator(mode="after")
+    def _status_pairs(self) -> SttResult:
+        if self.status == "ok" and not self.text:
+            raise ValueError("status가 ok면 text가 있어야 한다")
+        if self.status == "ok" and self.error_code is not None:
+            raise ValueError("status가 ok면 error_code를 넣지 않는다")
+        if self.status == "failed" and self.error_code is None:
+            raise ValueError("status가 failed면 error_code가 있어야 한다")
+        return self
 
 
 class TurnResult(Contract):

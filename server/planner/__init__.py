@@ -62,8 +62,12 @@ class _Hours(_Params):
     close: str = Field(pattern=_HHMM)
 
 
+class _Nearby(_Params):
+    place_id: Optional[str] = None  # 없으면 코스에 없고 다녀오지 않은 찜한 곳 중 첫 번째
+
+
 MIN_QUERY_CHARS = 2  # 한 글자("집", "가")가 아무 이름에나 맞지 않게
-PARAMS = {"rain": _Rain, "delay": _Delay, "hours": _Hours, "rest": _Params}
+PARAMS = {"rain": _Rain, "delay": _Delay, "hours": _Hours, "rest": _Params, "nearby": _Nearby}
 
 
 class NoProposal(ApiError):
@@ -117,6 +121,8 @@ def replan(
         reason = "이전 코스로 되돌리기"
     elif kind in ("rain", "delay", "hours", "rest"):
         draft, reason = _situation(call, kind, course)
+    elif kind == "nearby":
+        draft, reason = _nearby(call, course, event.get("params") or {})
     else:
         raise ApiError(ErrorCode.VALIDATION_ERROR, "모르는 상황입니다: " + str(kind))
     diff = {} if current is None else draft.diff.model_dump(mode="json")
@@ -214,6 +220,29 @@ def _situation(call: Call, kind: str, course: Any) -> Any:
     raise NoProposal("no_solution", "조건에 맞는 변경안을 찾지 못했습니다")
 
 
+def _nearby(call: Call, course: Any, raw: Dict[str, Any]) -> Any:
+    """(변경안, reason). 근처 장소 하나를 다음 방문 앞에 끼운다. 장소는 params.place_id, 없으면 코스에 없고 다녀오지 않은
+    찜한 곳 중 첫 번째다. 고를 곳이 없거나 끼울 수 없으면 NoProposal이다. 엔진에는 trigger를 user로 넘기고
+    계약의 trigger는 nearby다(core가 DemoInject.kind로 정한다)."""
+    place_id = raw.get("place_id")
+    taken = {s.place_id for s in course.stops}
+    if place_id is None:
+        place_id = next((i for i in call.ctx.saved_ids if i not in taken and i not in call.ctx.visited_ids
+                         and i in call.places), None)
+    elif place_id in taken or place_id in call.ctx.visited_ids:
+        place_id = None
+    else:
+        call.find([place_id])
+    if place_id is None:
+        raise NoProposal("no_solution", "근처에 들를 만한 곳이 없습니다")
+    place = call.places[place_id]
+    with call.errors():
+        draft = call.engine.propose_insert(place, course, call.places, call.position, call.ctx.home, call.snapshot, "user")
+    if draft is None:
+        raise NoProposal("no_solution", "근처 장소를 끼운 코스를 만들지 못했습니다")
+    return draft, "근처 {}에 들르기".format(place.name or "장소")
+
+
 def _reason(broken: Any, left: Any) -> str:
     """지금 코스의 위반(broken) 중 이 안에서 줄어든 것. 줄어든 것이 없으면 지금 위반 전부."""
     now, after = Counter(c.key for c in broken or ()), Counter(c.key for c in left)
@@ -256,3 +285,6 @@ async def vehicle_stream() -> AsyncIterator[VehicleState]:
 def discard_trip(trip_id: str) -> None:
     """끝난 여행의 문맥을 버린다."""
     contexts.discard(trip_id)
+
+
+from planner.revise import revise_draft, via_options  # noqa: E402  코스 초안 고치기(서버 ⑦). 계산은 planner/revise.py

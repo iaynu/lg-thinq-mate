@@ -138,7 +138,7 @@ def test_controls_ignore_pending_question(text, type_, slots):
 
 RULE_TYPES = {
     "start_travel", "stop_suggestions", "revert", "more_details", "end_trip", "set_mode",
-    "approve", "reject", "hold", "select_candidate", "answer",
+    "approve", "reject", "hold", "select_candidate", "answer", "ui_action",
 }
 
 
@@ -169,7 +169,9 @@ def test_golden_rule_matches_agree_with_expected_type():
 # (answer는 mode_switch만 규칙으로 받는다). 서버가 LLM 몫으로 넘겨야 하는 자리일 수 있다.
 # (전에 있던 U-038·U-041~047·U-049~053은 골든셋 문맥(승인 질문·열린 변경안 1개, 후보 5개)을 채운 뒤 규칙이
 #  기대 의도(select_candidate·approve·reject·hold)를 그대로 낸다. 아래 테스트가 확인한다.)
-KNOWN_RULE_MISMATCHES = [("U-119", "unknown"), ("U-139", "unknown")]
+# U-274·275(동행 질문에 "혼자 가요"·"가족이랑 같이"): 골든 라벨은 set_condition(말한 그대로)이지만 규칙은 보기 값(solo·family)으로
+# answer를 낸다. 버튼 보기와 같은 값·같은 길을 쓰려는 것이다(app/prep.answer, 서버 준비 질문 음성 답).
+KNOWN_RULE_MISMATCHES = [("U-119", "unknown"), ("U-139", "unknown"), ("U-274", "answer"), ("U-275", "answer")]
 
 # 골든셋 문맥을 채워 규칙이 기대 의도와 같게 처리하게 된 항목. 예외 목록으로 되돌아가지 않게 따로 본다.
 CONTEXT_FIXED = {"U-038": "select_candidate", **{"U-%03d" % n: "approve" for n in (41, 42, 43)},
@@ -189,6 +191,11 @@ def test_golden_context_fixed_items_match_by_rule():
 
 # 규칙이 처리하지 않는 규칙 의도의 말(항목 id: 이유). 이유가 바뀌면 이 표를 같이 고친다.
 UNCOVERED_RULE_TEXT = {
+    "U-239": "화면 동작(ui_action): 풀어 쓴 말('지금 어디야 지도에서 보여줘'). 닫힌 문구가 아니라 LLM 몫",
+    "U-249": "화면 동작(ui_action): '공원 찾아봐'는 추천과 구분되지 않는다. 닫힌 문구가 아니라 LLM 몫",
+    "U-297": "화면 동작(ui_action): 정정형 발화('잠깐, 아니 안내 계속해'). 닫힌 문구가 아니라 LLM 몫",
+    "U-318": "화면 동작(ui_action): 풀어 쓴 말('길 안내 일단 멈춰봐'). 닫힌 문구가 아니라 LLM 몫",
+    "U-319": "화면 동작(ui_action): 풀어 쓴 말('장소 목록 다 펼쳐줘'). 닫힌 문구가 아니라 LLM 몫",
     "U-037": "정정형 발화(남는 말이 있다): 닫힌 목록 대상이 아니라 LLM 몫",
     "U-115": "answer의 자유 값('카페요'): other 질문의 값은 LLM이 뽑는다",
     "U-116": "answer의 자유 값('주차는 상관없어요'): LLM 몫",
@@ -196,8 +203,6 @@ UNCOVERED_RULE_TEXT = {
     "U-177": "승인 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보). 승인 질문이 걸린 닫힌 말 ('진행해')",
     "U-179": "승인 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보) ('응 해줘')",
     "U-182": "거절 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보) ('그건 아니야')",
-    "U-183": "보류 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보) ('잠깐 보류해')",
-    "U-184": "보류 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보) ('나중에 볼게')",
     "U-220": "띄어쓰기 없는 번호 선택: '할게' 꼬리를 번호 규칙이 받지 않는다(서버 쪽 확인) ('두번째로할게')",
     "U-221": "띄어쓰기 없는 승인: '응 그걸로 해' 문구가 목록에 없다(서버 쪽 확인) ('응그걸로해')",
     "U-188": "완곡한 종료('슬슬 마무리하자'): 일부러 규칙에 두지 않는다. LLM이 읽고 종료 확인 질문으로 처리한다(되돌릴 수 없는 종료)",
@@ -214,13 +219,9 @@ UNCOVERED_RULE_TEXT = {
     "U-285": "승인 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보) ('좋아 그걸로')",
     "U-286": "승인 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보) ('그 코스로 가줘')",
     "U-293": "승인 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보) ('그걸로 좋아')",
-    "U-266": "새 모드(thinq) 전환 말: 규칙의 모드 표에 없다. LLM 몫('씽큐 모드로 바꿔줘')",
-    "U-267": "새 모드(thinq) 전환 말: 규칙의 모드 표에 없다. LLM 몫('씽큐 모드 켜줘')",
-    "U-268": "새 모드(content) 전환 말: 규칙의 모드 표에 없다. LLM 몫('콘텐츠 모드로 바꿔줘')",
     "U-269": "새 모드(content) 전환 말 + 여행 중 맥락: 규칙의 모드 표에 없다. LLM 몫",
     "U-270": "모드 전환의 다른 말투('홈으로 가줘'): 규칙의 모드 표에 없다. LLM 몫",
     "U-271": "모드 전환의 다른 말투('일상으로 바꿔줘'): 규칙의 모드 표에 없다. LLM 몫",
-    "U-273": "모드 전환의 다른 말투('돌봄으로 바꿔줘'): 규칙의 모드 표에 없다. LLM 몫",
     "U-289": "후보 이름으로 고르기('카페로 할게'): LLM은 이름만 내고 번호 풀이는 서버가 한다(candidate_names는 골든 전용 문맥)",
     "U-290": "후보 이름으로 고르기('전시관으로 골라줘'): LLM 몫",
     "U-291": "후보 이름으로 고르기('공원으로 고를게'): LLM 몫",
@@ -258,7 +259,12 @@ def test_golden_non_rule_types_are_not_rule_matched():
     assert handled == KNOWN_NON_RULE_HANDLED
 
 
-KNOWN_NON_RULE_HANDLED = []
+# ⑧ 주행: "다음 목적지로 …" 말은 규칙(nlu/drive.py)이 출발로 처리한다. 골든 라벨도 depart라 같다. 나머지 depart 말("출발해줘" 등)은 LLM 몫.
+KNOWN_NON_RULE_HANDLED = [
+    ("U-017", "주차 되는 데로 짜줘", "set_condition"), ("U-022", "주차 조건 빼줘", "set_condition"),  # rules-more(common_rules)
+    ("U-263", "다음 목적지로 출발하자", "depart"), ("U-274", "혼자 가요", "answer"),
+    ("U-275", "가족이랑 같이", "answer"), ("U-294", "이제 출발해", "depart"), ("U-295", "출발해줘", "depart"),
+]
 
 # 시각 질문(condition_value, arrive_by·return_by)이 걸렸고 발화 전체가 시각인 골든셋 항목: 규칙이 set_condition으로 처리한다.
 # U-103("여섯 시까지", return_by)은 걸린 질문이 condition_value로 고쳐져 이제 규칙이 처리한다.
@@ -279,7 +285,7 @@ def test_golden_time_answers_are_handled_by_rule_with_the_expected_key():
         if item["expected"]["type"] != "set_condition" or not pq or pq["kind"] != "condition_value":
             continue
         intent = rule_result(item)
-        if intent is not None and item["id"] not in FREE_TIME_IDS:
+        if intent is not None and item["id"] not in FREE_TIME_IDS and intent.type != s.IntentType.ANSWER:
             [cond] = intent.slots["conditions"]
             assert intent.type == s.IntentType.SET_CONDITION and cond["key"] == pq["condition_key"], item["id"]
             # 규칙이 낸 값(말한 그대로 "H:MM" + meridiem)이 골든 기대값과 같다

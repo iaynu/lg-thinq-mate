@@ -10,7 +10,9 @@
 
 from typing import Any, Dict, Optional
 
-from nlu import rules
+from nlu import drive, prep_answers, rules, screen_actions
+from nlu.destinations import destination_answer
+from nlu.edits import edit_op
 from nlu.llm import understand_llm
 from nlu.modes import asks_daily_mode
 from nlu.normalize import variants
@@ -122,6 +124,10 @@ def _typed_answer(norms, text: str, pending: Optional[PendingQuestion]) -> Optio
             return None
         return _rule(IntentType.SET_CONDITION, {"conditions": [
             {"key": pending.condition_key, "value": found.value, "meridiem": found.meridiem}]})
+    if pending.kind == "condition_value" and pending.condition_key in prep_answers.KEYS:  # 준비 질문 분위기·동행
+        picked = prep_answers.match(norms, pending.condition_key)
+        if picked is not None:
+            return _rule(IntentType.ANSWER, {"value": picked})
     if pending.kind == "place_confirm":
         if any(n in rules.PLACE_YES for n in norms):
             return _rule(IntentType.ANSWER, {"value": "yes"})
@@ -147,6 +153,12 @@ def understand_rules(text: str, ctx: UnderstandContext) -> Optional[Intent]:
         if n in rules.CONTROLS:
             type_, slots = rules.CONTROLS[n]
             return _rule(type_, dict(slots))
+    screen = screen_actions.match(text, norms)  # ⑥ 화면 동작(닫힌 문구)
+    if screen is not None:
+        return _rule(IntentType.UI_ACTION, screen[1])
+    driving = drive.match(norms, ctx)  # ⑧ 주행: 다음 목적지로 가자·들렀다 가자·다음에 갈게
+    if driving is not None:
+        return driving
     pending = ctx.pending_question
     if pending is not None and pending.kind == "mode_switch":
         for n in norms:
@@ -170,6 +182,8 @@ def _combined_reply(text: str, ctx: UnderstandContext) -> Optional[str]:
 async def understand(text: str, ctx: UnderstandContext) -> Intent:
     if len(text) > MAX_RULE_TEXT_LEN:  # 긴 발화는 아래 규칙도 모두 건너뛴다(understand_rules와 같다)
         return await understand_llm(text, ctx)
+    if edit_op(text):  # 코스 초안 고치기(서버 ⑦, nlu/edits.py). "순서 바꿔줘"가 승인 질문의 답으로 읽히지 않게 먼저 본다
+        return _rule(IntentType.EDIT_PLAN, {"op": edit_op(text)})
     intent = understand_rules(text, ctx) or _answer(_combined_reply(text, ctx), ctx.pending_question,
                                                     ctx.open_proposals)
     if intent is not None:
@@ -183,5 +197,8 @@ async def understand(text: str, ctx: UnderstandContext) -> Intent:
         return _rule(IntentType.SET_CONDITION, {"conditions": [rain]})
     if ctx.pending_question is None and asks_recommendation(text):  # 질문이 걸려 있으면 지금 경로 그대로
         return _rule(IntentType.RECOMMEND)
+    answered = destination_answer(text, ctx.pending_question)  # 준비 질문 "어디로 가세요?"의 답(nlu/destinations.py)
+    if answered is not None:
+        return _rule(*answered)
     times = spoken_times(text)
     return understand_time(text, ctx, times) or await understand_llm(text, ctx, times)

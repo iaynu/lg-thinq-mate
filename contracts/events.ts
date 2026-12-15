@@ -1,5 +1,5 @@
 // 자동 생성: server/ 에서 `python -m scripts.export_contracts`. 손으로 고치지 않는다.
-// contract_version: 1.5.1-draft
+// contract_version: 1.5.2-draft
 
 /** origin은 왜 추천했나, area는 어디에 있나, place.data_source는 정보가 어디서 왔나.
  * 1.4의 새 칸(place, travel_min, detour_min, area)은 모두 선택 칸이다. 숫자는 M4만 채운다(통합 규칙 4).
@@ -336,6 +336,8 @@ export interface TurnReply {
   ui_action?: UiActionSlots | null;
   /** 지금 할 수 있는 말 예시(1.5). 화면은 버튼으로 보이고, 누르면 그 글을 텍스트 턴으로 보낸다(음성과 같은 길). */
   suggestions?: string[] | null;
+  /** 서버가 만든 이 응답의 소리(1.5.2). 있으면 화면이 speech_url을 만들어 speak(text, turn_id, {speech_url})로 넘긴다(speech_url = GET /v1/speech/{speech_id}). M1이 그 주소로 받아 재생하고, 404거나 받지 못하면 단말 TTS로 text를 읽는다. 서버 TTS가 켜졌고(TTS_ENGINE) 소리를 만들었을 때만 채운다(꺼져 있으면 늘 null). 없으면 지금처럼 단말 TTS로 text를 읽는다. */
+  speech_id?: string | null;
 }
 
 /** 서버가 보내는 상태는 processing → speaking | failed | cancelled.

@@ -9,6 +9,7 @@ import asyncio
 import itertools
 import json
 import typing
+import uuid
 
 import pytest
 from fastapi.testclient import TestClient
@@ -145,18 +146,7 @@ def test_bad_new_slot_shapes_fail(type_, slots):
         s.validate_slots(s.Intent(type=type_, slots=slots, confidence=0.8))
 
 
-@pytest.mark.parametrize("intent", [
-    s.Intent(type=I.UI_ACTION, slots={"action": "show_map"}, confidence=0.8, source="llm"),
-    s.Intent(type=I.EDIT_PLAN, slots={"op": "reorder"}, confidence=0.8, source="llm"),
-    s.Intent(type=I.DEPART, slots={}, confidence=0.8, source="llm"),
-])
-def test_new_intents_do_not_break_the_current_pipeline(intent):
-    """서버 연결 전: 새 의도가 와도 턴이 실패하지 않고 "아직 준비 중"으로 답한다(상태는 그대로)."""
-    core, trip = fresh_core()
-    before = (core.get_ledger(trip.id).version, core.store.get_trip(trip.id).trip.itinerary_version)
-    record = say(core, intent)
-    assert record.turn.state == "speaking" and record.reply.template_id == NOT_READY
-    assert (core.get_ledger(trip.id).version, core.store.get_trip(trip.id).trip.itinerary_version) == before
+# ui_action은 서버 ⑥(tests/test_screen_actions.py), edit_plan은 ⑦, depart는 ⑧에서 구현했다. "아직 준비 중" 답을 받는 새 의도는 없다.
 
 
 # --- 3. 화면 동작 카탈로그 ---------------------------------------------------------------------
@@ -366,6 +356,12 @@ def test_trip_progress_is_optional():
 # --- 9. 준비 질문 --------------------------------------------------------------------------------
 
 
+def started_trip():
+    """준비 질문은 진행 중 여행의 세션 질문으로 건다(서버 ③): 여행을 먼저 만든다."""
+    session = "ask-session-" + uuid.uuid4().hex
+    return client.post("/v1/trips", json={"request_id": "ask-trip-" + session, "session_id": session}).json()["id"]
+
+
 @pytest.mark.parametrize("key,kind,reserved", [
     ("destination", "destination", "none"),
     ("arrive_by", "condition_value", "unlimited"),
@@ -374,22 +370,24 @@ def test_trip_progress_is_optional():
     ("mood", "condition_value", "skip"),
 ])
 def test_ask_route_fixed_response(key, kind, reserved):
-    response = client.post("/v1/trips/trip-x/ask", json={"request_id": "ask-" + key, "key": key})
+    trip_id = started_trip()
+    response = client.post("/v1/trips/%s/ask" % trip_id, json={"request_id": "ask-" + key + trip_id, "key": key})
     assert response.status_code == 200, response.text
     assert "question" not in response.json()
     result = s.AskResult.model_validate(response.json())
     question = result.reply.pending_question
-    assert question.kind == kind and question.question_id == "prep:trip-x:" + key
+    assert question.kind == kind and question.question_id == "prep:%s:%s" % (trip_id, key)
     assert question.condition_key == (None if key == "destination" else key)
     assert reserved in [c.value for c in question.choices]
     assert result.reply.text
 
 
 def test_ask_without_key_starts_over():
-    response = client.post("/v1/trips/trip-x/ask", json={"request_id": "ask-all"})
+    trip_id = started_trip()
+    response = client.post("/v1/trips/%s/ask" % trip_id, json={"request_id": "ask-all" + trip_id})
     assert response.status_code == 200, response.text
     question = s.AskResult.model_validate(response.json()).reply.pending_question
-    assert question.kind == "destination" and question.question_id == "prep:trip-x:destination"
+    assert question.kind == "destination" and question.question_id == "prep:%s:destination" % trip_id
     assert s.AskRequest(request_id="r").key is None
     with pytest.raises(ValidationError):
         s.AskResult(question=question, reply=s.TurnReply(template_id="t", text="x"))  # question 칸은 없다
@@ -400,15 +398,12 @@ def test_ask_rejects_unknown_key():
 
 
 def test_revise_and_depart_routes_fixed_response():
+    # 초안 고치기는 서버 ⑦에서 실제 연산이 됐다(모르는 변경안은 404, tests/test_server_revise.py).
     response = client.post("/v1/proposals/p-1/revise", json={"request_id": "rv", "base_version": 0, "op": "reorder"})
-    assert response.status_code == 200, response.text
-    assert s.ProposalResult.model_validate(response.json()).proposal.status == "open"
+    assert response.status_code == 404, response.text
     assert client.post("/v1/proposals/p-1/revise", json={"request_id": "rv", "base_version": 0,
                                                           "op": "swap"}).status_code == 422
-    response = client.post("/v1/trips/trip-x/depart", json={"request_id": "dp"})
-    assert response.status_code == 200, response.text
-    trip = s.Trip.model_validate(response.json())
-    assert trip.id == "trip-x" and trip.progress is not None
+    # 출발(depart)은 ⑧에서 코어에 연결됐다. 동작은 tests/test_drive.py가 본다.
 
 
 # --- 12. LLM 스키마 ------------------------------------------------------------------------------

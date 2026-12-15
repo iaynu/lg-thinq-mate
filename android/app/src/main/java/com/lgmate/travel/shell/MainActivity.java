@@ -184,7 +184,8 @@ public class MainActivity extends Activity {
 
         webView.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onConsoleMessage(ConsoleMessage m) {
-                Log.d(TAG, "console: " + m.message() + " (" + m.sourceId() + ":" + m.lineNumber() + ")");
+                // 화면 콘솔에는 발화·응답 글이 실릴 수 있어 릴리스 빌드에서는 남기지 않는다.
+                if (BuildConfig.DEBUG) Log.d(TAG, "console: " + m.message() + " (" + m.sourceId() + ":" + m.lineNumber() + ")");
                 return true;
             }
         });

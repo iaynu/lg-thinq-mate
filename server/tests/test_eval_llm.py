@@ -2,12 +2,14 @@
 
 import asyncio
 import json
+import time
 from pathlib import Path
 
 import pytest
 
 import schemas as s
 from nlu import llm as L
+from nlu.llm_types import M2_LIMIT_S
 from scripts import eval_llm as E
 from scripts import first_call_check as F
 from scripts.golden_context import golden_ctx, load_golden
@@ -383,3 +385,161 @@ def test_golden_context_takes_proposal_kind():
     assert golden_ctx(base).open_proposals[0].trigger == "user"
     base["context"]["proposal_kind"] = "nearby"
     assert golden_ctx(base).open_proposals[0].trigger == "nearby"
+
+
+# --- 제한 시간(평가는 시연 제한과 따로, --timeout-s) ------------------------------------------------------------
+
+
+class RecordingFake(E.FakeClient):
+    """with_options로 받은 제한 시간을 적는다. raise_error가 있으면 그 예외를 던진다."""
+
+    def __init__(self, delay_ms=0.0, raise_error=None):
+        super().__init__(delay_ms=delay_ms)
+        self.options = []
+        self.raise_error = raise_error
+
+    def with_options(self, **kw):
+        self.options.append(kw)
+        return self
+
+    async def create(self, **kw):
+        if self.raise_error is not None:
+            raise self.raise_error
+        return await super().create(**kw)
+
+
+def call_llm_once(it):
+    E.CURRENT_ITEM.set(it)
+    return asyncio.run(E.call_once("llm", it))
+
+
+def test_call_limits_keeps_the_demo_limits_and_takes_an_override():
+    assert L.call_limits(None) == (1.5, 0.5, pytest.approx(1.7))  # 서버(시연) 경로는 그대로
+    assert L.call_limits(2.0) == (1.5, 0.5, pytest.approx(1.7))
+    sdk, connect, total = L.call_limits(0.5)
+    assert (sdk, connect, total) == (L.sdk_timeout_s(0.5), min(L.SDK_CONNECT_S, sdk), L.call_timeout_s(0.5))
+    assert L.call_limits(2.0, 10.0) == (10.0, 10.0, pytest.approx(10.2))  # 평가: M2 제한을 보지 않는다
+    assert L.call_limits(None, 3.0) == (3.0, 3.0, pytest.approx(3.2))
+    assert L.install().timeout_override_s is None  # 서버 상태의 기본은 시연 제한
+
+
+def test_eval_call_sends_the_eval_timeout_and_the_server_path_does_not():
+    fake = RecordingFake()
+    L.install(enabled=True, client=E.PhaseClient(fake), timeout_override_s=7.0,
+              make_timeout=lambda total, connect: (total, connect))
+    token = M2_LIMIT_S.set(2.0)  # 파이프라인이 넣는 값이 있어도 평가 제한을 쓴다
+    try:
+        got_ = call_llm_once(item("end_trip"))
+    finally:
+        M2_LIMIT_S.reset(token)
+    assert got_.usage.get("failure") is None and fake.options == [{"timeout": (7.0, 7.0), "max_retries": 0}]
+    server = RecordingFake()
+    L.install(enabled=True, client=server, make_timeout=lambda total, connect: (total, connect))
+    token = M2_LIMIT_S.set(2.0)
+    try:
+        call_llm_once(item("end_trip"))
+    finally:
+        M2_LIMIT_S.reset(token)
+    assert server.options == [{"timeout": (1.5, 0.5), "max_retries": 0}]
+
+
+def test_response_slower_than_the_demo_limit_passes_under_the_eval_limit():
+    """M2 제한 0.3초(호출 전체 0.25초)에서는 0.4초 응답이 끊기지만, 평가 제한 1초면 같은 응답이 통과한다."""
+    token = M2_LIMIT_S.set(0.3)
+    try:
+        L.install(enabled=True, client=E.PhaseClient(RecordingFake(delay_ms=400)))
+        cut = call_llm_once(item("end_trip"))
+        L.install(enabled=True, client=E.PhaseClient(RecordingFake(delay_ms=400)), timeout_override_s=1.0)
+        ok_ = call_llm_once(item("end_trip"))
+    finally:
+        M2_LIMIT_S.reset(token)
+    assert cut.usage["failure"] == "llm_timeout" and cut.timeout_phase == "total"
+    assert ok_.usage.get("failure") is None and ok_.type == "end_trip" and ok_.timeout_phase is None
+
+
+def test_eval_total_limit_is_the_override_plus_margin():
+    L.install(enabled=True, client=E.PhaseClient(RecordingFake(delay_ms=300)), timeout_override_s=0.05)
+    started = time.monotonic()
+    cut = call_llm_once(item("end_trip"))
+    assert cut.usage["failure"] == "llm_timeout" and cut.timeout_phase == "total"
+    assert time.monotonic() - started < 0.3 + 0.2  # 0.05 + CALL_MARGIN_S에서 끊긴다(응답 0.3초를 기다리지 않음)
+
+
+class APITimeoutError(Exception):
+    pass
+
+
+class ConnectTimeout(Exception):
+    pass
+
+
+class ReadTimeout(Exception):
+    pass
+
+
+def sdk_timeout(cause):
+    error = APITimeoutError("Request timed out")
+    error.__cause__ = cause
+    return error
+
+
+def test_timeout_phase_reads_the_httpx_cause_by_name():
+    assert E.timeout_phase(sdk_timeout(ConnectTimeout())) == "connect"
+    assert E.timeout_phase(sdk_timeout(ReadTimeout())) == "read"
+    assert E.timeout_phase(APITimeoutError()) == "read"  # 원인이 없으면 SDK처럼 읽기로 친다
+    assert E.timeout_phase(ValueError()) is None
+    loop = sdk_timeout(ConnectTimeout())
+    loop.__context__ = loop  # 원인 사슬이 돌아도 끝난다
+    assert E.timeout_phase(loop) == "connect"
+
+
+def test_connect_timeouts_are_counted_by_phase_in_records_and_report(tmp_path):
+    fake = RecordingFake(raise_error=sdk_timeout(ConnectTimeout()))
+    L.install(enabled=True, client=E.PhaseClient(fake), timeout_override_s=10.0)
+    it = item("end_trip")
+    records = asyncio.run(E.run_eval([it], ["llm"], 1))
+    assert records[0]["failure"] == "llm_timeout" and records[0]["timeout_phase"] == "connect"
+    sm = E.summarize(records, "llm")
+    assert sm["timeout_phases"] == {"connect": 1} and sm["over_demo_limit_rate"] == 1.0
+    report = E.markdown([sm], {"model": "m", "thinking": "disabled", "runs": 1, "scope": "tune 1개", "when": "now",
+                               "fake": True, "abort": None, "timeout_s": 10.0})
+    assert "시간 초과 단계: connect×1" in report
+
+
+def test_over_demo_limit_rate_counts_timeouts_and_slow_successes():
+    def rec(latency_ms, failure=None):
+        return {"id": "U-1", "mode": "llm", "run": 1, "expected_intent": "end_trip", "got_intent": "end_trip",
+                "intent_ok": failure is None, "slot_ok": True, "free_ok": None, "danger": False,
+                "injection_executed": False, "certainty": "clear", "source": "llm", "called": True,
+                "failure": failure, "latency_ms": latency_ms, "input_tokens": 1, "output_tokens": 1,
+                "cache_read_tokens": 0, "cache_write_tokens": 0, "cost_usd": 0.0001, "signature": "x",
+                "timeout_phase": "read" if failure else None}
+    sm = E.summarize([rec(900), rec(1800), rec(1500, "llm_timeout"), rec(1200)], "llm")
+    assert sm["demo_limit_s"] == pytest.approx(1.7)
+    assert sm["over_demo_limit_rate"] == pytest.approx(0.5)  # 1.8초 성공 + 시간 초과 1번 / 4번
+    assert sm["timeout_phases"] == {"read": 1} and sm["timeout_rate"] == pytest.approx(0.25)
+
+
+def test_timeout_options_parse_and_reach_the_llm_state():
+    assert E.parse_args([]).timeout_s == 10.0 and not E.parse_args([]).demo_timeout
+    assert E.eval_timeout_s(E.parse_args(["--timeout-s", "3.5"])) == 3.5
+    assert E.eval_timeout_s(E.parse_args(["--demo-timeout"])) is None
+    for bad in ("0", "-1", "inf", "nan"):
+        with pytest.raises(SystemExit):
+            E.parse_args(["--timeout-s", bad])
+    assert E.setup_llm(E.parse_args(["--fake", "--timeout-s", "4"])) is None
+    assert L.state().timeout_override_s == 4.0 and isinstance(L.state().client, E.PhaseClient)
+    assert E.setup_llm(E.parse_args(["--fake", "--demo-timeout"])) is None
+    assert L.state().timeout_override_s is None
+
+
+def test_report_states_the_limits_used(tmp_path, capsys):
+    run_main(tmp_path, "--runs", "1", "--mode", "llm", "--limit", "3", "--output-mode", "both", "--timeout-s", "10")
+    out = capsys.readouterr().out
+    assert "- 제한 시간: 평가용 --timeout-s 10: SDK 10.00초, 연결 10.00초, 호출 전체 10.20초" in out
+    assert "| 시연 제한 넘은 비율(참고) |" in out and "| 시간 초과 단계 |" in out
+    [jsonl] = tmp_path.glob("results-*.jsonl")
+    assert all("timeout_phase" in json.loads(line) for line in jsonl.read_text(encoding="utf-8").splitlines())
+    demo = tmp_path / "demo"
+    run_main(demo, "--runs", "1", "--mode", "llm", "--limit", "3", "--demo-timeout")
+    assert "시연 서버 제한 그대로(--demo-timeout): SDK 1.50초, 연결 0.50초, 호출 전체 1.70초" in capsys.readouterr().out

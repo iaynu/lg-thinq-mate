@@ -23,6 +23,7 @@ def no_real_llm(monkeypatch):
         raise OSError("테스트에서 외부 연결은 막혀 있다")
 
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("STT_ENGINE", raising=False)  # 서버 STT는 테스트가 직접 켠다(기본은 꺼짐)
     monkeypatch.delenv("TRAVEL_FIXTURE", raising=False)  # 셸에서 고른 지역 파일이 테스트에 섞이지 않게
     monkeypatch.setattr(http.client.HTTPSConnection, "connect", blocked)
     yield

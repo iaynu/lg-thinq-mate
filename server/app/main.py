@@ -9,6 +9,8 @@
 
 import asyncio
 import os
+import time
+import uuid
 from contextlib import asynccontextmanager
 from typing import Annotated, Any, Dict, List, Optional, Set
 
@@ -18,7 +20,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.exceptions import HTTPException
 
 import stubs
-from app import clock, ws
+from app import clock, prep, ws
+from app.prep import PREP_QUESTIONS  # noqa: F401 (테스트가 여기서 가져온다)
 from app.core import Core, engine_stats, fingerprint, llm_stats, shutdown_engine_pool
 from nlu.llm import status as nlu_llm_status
 from app.pipeline import Pipeline
@@ -28,14 +31,17 @@ from app.fixtures import load
 from app.metrics import store
 from app.store import MemoryStore
 from app.middleware import ContractMiddleware
+from stt import config as stt_config, engine as stt_engine, wav as stt_wav
+from stt.service import SttService
+from app import core as core_module
+from tts import config as tts_config
+from tts.service import TtsService
 from schemas import (
     CONTRACT_VERSION,
     AskRequest,
     AskResult,
-    ChangeProposal,
     DepartRequest,
     ProposalRevise,
-    QuestionChoice,
     Candidate,
     ConditionLedger,
     ConditionPatch,
@@ -63,7 +69,6 @@ from schemas import (
     MetricsSummary,
     ModeChange,
     ModeChangeResult,
-    PendingQuestion,
     PlaceConfirm,
     PlaceList,
     ProposalDecision,
@@ -73,6 +78,7 @@ from schemas import (
     RevertRequest,
     SavedContent,
     SessionState,
+    SttResult,
     Trip,
     TripCreate,
     TripEnd,
@@ -105,6 +111,7 @@ async def lifespan(_app: FastAPI):
         warm_up.cancel()
     # 서버 종료 때 엔진 전용 스레드 풀을 정리한다(줄 선 계산은 취소, 도는 스레드는 기다리지 않는다).
     shutdown_engine_pool()
+    stt_engine.close_idle()
 
 
 app = FastAPI(
@@ -129,6 +136,20 @@ app.include_router(ws.router)
 state = MemoryStore()
 core = Core(state, bus, store)
 pipeline = Pipeline(core)
+stt_service = SttService(core.stt_hint_places, store.add)
+
+
+def _stt_link(session_id: str, stt_id: str):
+    """STT가 꺼져 있으면(STT_ENGINE 비움) 잇지 않는다(1.5.2와 같이 단말 글, 지표 없음)."""
+    return stt_service.link(session_id, stt_id) if stt_config.engine() else None
+
+
+core.stt_link = _stt_link
+
+# 서버 TTS(docs/iaynu/tts-server-design.md). TTS_ENGINE이 비었으면(기본) speech_id는 늘 None이고 GET /v1/speech는 404다.
+tts_service = TtsService()
+core.speech_for = tts_service.speech_for
+core_module.speech_cached = tts_service.cached
 
 
 # --- 오류 ------------------------------------------------------------------
@@ -250,8 +271,68 @@ async def get_session(session_id: str):
     return core.get_session(session_id)
 
 
+# 서버 STT(1.5.2, docs/iaynu/stt-server-design.md). 흐름과 제한은 server/stt/에 있다.
+# STT_ENGINE이 비었으면(기본) 예전처럼 본문을 읽지 않고 늘 failed + STT_FAILED + 터치 안내다.
+# STT_ENGINE=openai|fake면: 모르는 세션 404, WAV(PCM 16bit, 모노, 16kHz)가 아니거나 512KB를 넘으면 422,
+# 그 밖은 200 + status. 오디오와 받아쓴 글은 저장하거나 로그에 남기지 않는다.
+STT_NOT_READY_SAY = "음성 인식을 아직 쓸 수 없어요. 화면으로 눌러 주세요."
+STT_REQUEST_BODY = {
+    "required": True,
+    "description": "녹음 그대로(WAV, PCM 16bit, 모노, 16kHz). multipart가 아니다.",
+    "content": {"audio/wav": {"schema": {"type": "string", "format": "binary"}}},
+}
+SPEECH_RESPONSES = {
+    200: {"description": "응답 문장의 소리(1.5.2). audio/mpeg 바이트다. 셸은 응답의 Content-Type을 보고 재생한다.",
+          "content": {"audio/mpeg": {"schema": {"type": "string", "format": "binary"}}}},
+    404: {"description": "NOT_FOUND. 서버 TTS가 꺼져 있을 때(TTS_ENGINE 비움, 기본), 모르는 ID, 캐시에서 밀려났거나 서버가 다시 시작해 없어진 소리. 셸은 단말 TTS로 text를 읽는다.", "model": ErrorResponse},
+}
+
+
+async def _read_wav(request: Request) -> bytes:
+    """본문을 크기 상한까지만 읽는다. Content-Length가 넘으면 읽기 전에, 읽는 중 누적이 넘으면 그 자리에서 422."""
+    too_large = ApiError(ErrorCode.VALIDATION_ERROR, "녹음이 너무 큽니다(512KB 이하)")
+    length = request.headers.get("content-length")
+    if length is not None and length.strip().isdigit() and int(length) > stt_config.MAX_BYTES:
+        raise too_large
+    data = bytearray()
+    async for chunk in request.stream():
+        data.extend(chunk)
+        if len(data) > stt_config.MAX_BYTES:
+            raise too_large
+    return bytes(data)
+
+
+@app.post("/v1/sessions/{session_id}/stt", response_model=SttResult, openapi_extra={"requestBody": STT_REQUEST_BODY})
+async def session_stt(session_id: str, request: Request) -> SttResult:
+    received_at = time.monotonic()
+    request.state.session_id = session_id
+    engine_name = stt_config.engine()
+    if engine_name is None:
+        return SttResult(status="failed", stt_id="stt-" + uuid.uuid4().hex, error_code="STT_FAILED",
+                         say=STT_NOT_READY_SAY)
+    if not core.session_known(session_id):
+        raise ApiError(ErrorCode.NOT_FOUND, "모르는 세션입니다")
+    wav = await _read_wav(request)
+    try:
+        audio_ms = stt_wav.duration_ms(wav)
+    except stt_wav.WavError:
+        raise ApiError(ErrorCode.VALIDATION_ERROR, "WAV(PCM 16bit, 모노, 16kHz)가 아닙니다") from None
+    return await stt_service.transcribe(session_id, wav, audio_ms, engine_name, received_at)
+
+
+@app.get("/v1/speech/{speech_id}", responses=SPEECH_RESPONSES, response_class=Response)
+async def get_speech(speech_id: str):
+    # 캐시에 있는 소리를 audio/mpeg로 내준다. TTS가 꺼졌거나(기본) 캐시에 없으면(만료·재시작·모르는 ID) 404이고
+    # 셸은 내장 TTS로 text를 읽는다. 소리는 메모리 캐시에만 있다(server/tts/). 독스트링은 openapi에 실리므로 주석으로 둔다.
+    audio = tts_service.audio(speech_id)
+    if audio is None:
+        raise ApiError(ErrorCode.NOT_FOUND, "그 응답 소리가 없습니다")
+    return Response(content=audio, media_type=tts_config.MEDIA_TYPE)
+
+
 @app.put("/v1/sessions/{session_id}/mode", response_model=ModeChangeResult)
 async def change_mode(session_id: str, body: ModeChange):
+    await tts_service.warm(core_module.ANNOUNCE_TEXT.values())  # 안내 고정 문장의 소리(첫 요청 때 한 번, 꺼졌으면 아무것도 안 함)
     return core.change_mode(session_id, body)
 
 
@@ -260,47 +341,32 @@ async def set_destination(trip_id: str, body: DestinationSet):
     return core.set_destination(trip_id, body, fixed_destination)
 
 
-# --- 계약 1.5: 준비 질문·초안 고치기·출발 (고정 응답) ---------------------------------
-# 모양만 먼저 선언한다. 서버 동작(준비 질문 목록 서버 ③, 초안 고치기 서버 ⑦, 주행 서버 ⑧)은 후속 PR이다.
-# 상태를 바꾸지 않고, 여행·변경안 ID도 확인하지 않는다.
+# --- 계약 1.5: 준비 질문·초안 고치기·출발 ---------------------------------------------
+# 준비 질문은 진행 중 여행의 세션 질문으로 건다(동행·무드 답의 변환은 서버 ③ 남은 일). 초안 고치기는 서버 ⑦,
+# 출발은 서버 ⑧.
 
-# 준비 질문 키 → (질문 종류, 조건 키, 묻는 말, 보기). 보기 값 unlimited·skip·none은 약속한 값(PendingQuestion.choices).
-# 동행·무드 보기 값은 계약 1.5.1에서 확정했다(schemas.PrepQuestionKey 설명, 개발 C 엔진과 같은 값):
-# companions = solo·friends·family, mood = relaxed·food·culture·view. skip은 원장에 넣지 않는다.
-# 화면 버튼은 UI 기준본대로 분위기 3개(relaxed·food·culture)다. view(경치)는 말로만 받는다(계약 값 목록에는 있다).
-# TBD: 귀가 보기 시각은 서버 ③에서 확정한다. 말로 온 답의 변환표도 서버 ③(contract-1.5.1-notes.md 남은 일).
-PREP_QUESTIONS = {
-    "destination": ("destination", None, "어디로 가세요?", [("none", "정해진 곳 없어요")]),
-    "arrive_by": ("condition_value", "arrive_by", "몇 시까지 도착하면 될까요?", [("unlimited", "상관없어요")]),
-    "return_by": ("condition_value", "return_by", "언제까지 집에 돌아오면 될까요?",
-                  [("18:00", "오후 6시"), ("21:00", "밤 9시"), ("00:00", "자정"), ("unlimited", "내일 아무 때나")]),
-    "companions": ("condition_value", "companions", "누구와 함께 가세요?",
-                   [("solo", "혼자"), ("friends", "친구·연인과"), ("family", "가족과"), ("skip", "건너뛰기")]),
-    "mood": ("condition_value", "mood", "어떤 여행이 끌리세요?",
-             [("relaxed", "휴식"), ("food", "맛집"), ("culture", "문화·전시"), ("skip", "건너뛰기")]),
-}
+# 준비 질문 표(PREP_QUESTIONS)와 질문 모양은 app/prep.py에 있다(음성 시작·목적지 답이 같은 질문을 쓴다).
 
 
 @app.post("/v1/trips/{trip_id}/ask", response_model=AskResult)
 async def ask_prep_question(trip_id: str, body: AskRequest):
     key = body.key or "destination"  # key가 없으면 처음부터 다시(첫 질문부터, 아는 답도 다시 묻는다)
-    kind, condition_key, text, choices = PREP_QUESTIONS[key]
-    question = PendingQuestion(
-        question_id="prep:%s:%s" % (trip_id, key), kind=kind, condition_key=condition_key,
-        choices=[QuestionChoice(value=value, label=label) for value, label in choices])
-    reply = TurnReply(template_id="ask.prep." + key, text=text, pending_question=question)
-    return AskResult(reply=reply)
+    # 질문을 세션에 건다(음성 시작이 거는 질문과 같다): 보기 버튼(choice)과 말 답이 이 질문에 묶인다.
+    text = prep.text(key)
+    reply = TurnReply(template_id="ask.prep." + key, text=text, pending_question=prep.question(trip_id, key),
+                      speech_id=await tts_service.speech_for(text))  # 서버 TTS(꺼졌으면 None)
+    return core.ask_prep(trip_id, body, reply)
 
 
 @app.post("/v1/proposals/{proposal_id}/revise", response_model=ProposalResult)
 async def revise_proposal(proposal_id: str, body: ProposalRevise):
-    proposal = load("proposal", ChangeProposal, trigger="user", status="open", base_version=body.base_version)
-    return ProposalResult(proposal=proposal)
+    # 코스 초안 고치기(서버 ⑦). 음성 edit_plan(app/revise.py)과 같은 core 연산이다.
+    return await core.revise(proposal_id, body, fixed_revise, fixed_via)
 
 
 @app.post("/v1/trips/{trip_id}/depart", response_model=Trip)
 async def depart(trip_id: str, body: DepartRequest):
-    return load("trip", Trip, id=trip_id, progress={"stop_index": 1, "at_stop": False})
+    return core.depart(trip_id, body)
 
 
 # --- 계산 콜백 --------------------------------------------------------------
@@ -320,6 +386,14 @@ def fixed_replan(event: Dict[str, Any], itinerary: Itinerary, snapshot: Conditio
     return stubs.load("m5").replan(event, itinerary, snapshot)
 
 
+def fixed_revise(op: str, itinerary: Itinerary, snapshot: ConditionLedger, place_id: Optional[str]) -> Dict[str, Any]:
+    return stubs.load("m5").revise_draft(op, itinerary, snapshot, place_id)
+
+
+def fixed_via(itinerary: Itinerary, snapshot: ConditionLedger) -> List[dict]:
+    return stubs.load("m5").via_options(itinerary, snapshot)
+
+
 def fixed_destination(trip_id: str, query: Optional[str], place_id: Optional[str]) -> List[dict]:
     return stubs.load("m5").resolve_destination(trip_id, query, place_id)
 
@@ -334,7 +408,7 @@ def fixed_summary(trip: Trip) -> TripSummary:
 
 @app.post("/v1/itineraries", response_model=ProposalResult)
 async def create_itinerary(body: ItineraryCreate):
-    return await core.create_itinerary(body, fixed_plan)
+    return await core.create_itinerary(body, fixed_plan, fixed_via)
 
 
 @app.post("/v1/itineraries/{itinerary_id}/approve", response_model=DecisionResult)
