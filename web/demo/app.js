@@ -409,6 +409,7 @@
         var id = session.active_trip_id;
         return http("GET", "/v1/trips/" + encodeURIComponent(id) + "/conditions").then(function (ledger) {
           openTrip(id, ledger);
+          ui.question = L.knownQuestion(session.pending_question); // 말로 시작하면 서버가 "어디로 가세요?"를 걸어 둔다
         });
       }
       if (change !== "ended") return null;
@@ -937,7 +938,7 @@
       },
       onReply: function (reply) {
         var q = reply.pending_question;
-        ui.question = q && L.QUESTION_KINDS.indexOf(q.kind) >= 0 ? q : null;
+        ui.question = L.knownQuestion(q);
         if (q && q.kind === "approve_proposal" && q.proposal_id) {
           state.frontId = q.proposal_id;
           state.held = state.held.filter(function (id) { return id !== q.proposal_id; });
