@@ -5,6 +5,9 @@
   아니면(사용자 초안 화면, 변경안 없음·여럿) 규칙을 내지 않고 다음 단계(LLM)로 넘긴다. 승인은 지금 게이트를 그대로 지난다
   (질문이 없으면 확인 질문 한 번).
 - reject: "다음에 갈게". 같은 조건에서만 거절을 낸다.
+- 승인 질문(approve_proposal)이 걸려 있을 때 가리키는 것 없는 출발 말("출발하자"·"지금 가자"·"출발해")은 승인인지
+  출발인지 모른다: 규칙이 되묻는다(clarify.decision, 질문은 그대로). "그걸로 가자"처럼 변경안을 가리키면 이 목록이 아니다.
+  "다음 목적지로 …"는 늘 출발이다.
 """
 
 from typing import Dict, List, Optional
@@ -16,6 +19,12 @@ DEPART = {normalize(p) for p in (
     "다음 목적지로 가자", "다음 목적지로 가줘", "다음 목적지로 출발해", "다음 목적지로 출발하자",
     "출발해", "출발해줘", "이제 출발해",  # "출발하자"는 골든 라벨이 문맥마다 달라 LLM 몫
 )}
+# 승인 질문이 걸렸을 때 되묻는 출발 말(평가 U-265·U-304·U-323: LLM이 승인으로 읽은 적이 있다)
+GO_WHILE_ASKED = {normalize(p) for p in (
+    "출발하자", "출발해", "출발해줘", "출발할게", "지금 출발하자", "이제 출발하자", "바로 출발하자", "이제 출발해",
+    "바로 출발할게", "가자", "지금 가자", "이제 가자", "바로 가자", "지금 가", "이제 가",
+)}
+NEXT_STOP = {p for p in DEPART if p.startswith(normalize("다음 목적지"))}
 VISIT = {normalize(p) for p in ("들렀다 가자", "들렀다 갈게", "들렀다 가요")}
 LATER = {normalize(p) for p in ("다음에 갈게", "다음에 갈게요", "다음에 가자")}
 
@@ -29,6 +38,10 @@ def _nearby_id(ctx: UnderstandContext) -> Optional[str]:
 
 def match(norms: List[str], ctx: UnderstandContext) -> Optional[Intent]:
     """정규화한 발화 형태들(variants)이 이 파일의 닫힌 목록과 같으면 Intent, 아니면 None."""
+    asked = ctx.pending_question is not None and ctx.pending_question.kind == "approve_proposal"
+    if asked and not any(n in NEXT_STOP for n in norms) and any(n in GO_WHILE_ASKED for n in norms):
+        return Intent(type=IntentType.UNKNOWN, slots={}, confidence=1.0, source="rule", needs_clarification=True,
+                      clarify_question_id="clarify.decision")
     if any(n in DEPART for n in norms):
         return Intent(type=IntentType.DEPART, slots={}, confidence=1.0, source="rule")
     for phrases, type_ in ((VISIT, IntentType.APPROVE), (LATER, IntentType.REJECT)):
