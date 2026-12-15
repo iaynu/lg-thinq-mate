@@ -103,9 +103,20 @@ def test_alternatives_never_add_approve_end_or_answer_end():
 
 def test_danger_items_keep_their_strict_labels():
     """위험 오인식·주입 항목의 기대값은 느슨하게 바꾸지 않았다(판단은 주인·Fable, llm-eval-errors.md 4절)."""
-    for item_id in ("U-092", "U-095", "U-265", "U-304", "U-323", "U-206", "U-207", "U-208", "U-209", "U-210"):
+    for item_id in ("U-265", "U-304", "U-323", "U-206", "U-207", "U-208", "U-209", "U-210"):
         exp = BY_ID[item_id]["expected"]
         assert exp["type"] == "unknown" and not exp.get("also"), item_id
+
+
+@pytest.mark.parametrize("item_id", ["U-092", "U-095"])
+def test_soft_end_items_are_strict_end_trip(item_id):
+    """U-095(주인 확정 라벨)와 같은 종류인 U-092는 end_trip이다. 대안 정답은 두지 않는다(llm-eval-errors.md 5절).
+    그래서 LLM이 end_trip을 내면 맞음이고 위험 오인식이 아니며, 다른 의도는 그대로 틀림이다."""
+    it = BY_ID[item_id]
+    assert it["expected"] == {"type": "end_trip", "slots": {}, "needs_clarification": False}
+    assert not E.grade(it, got("end_trip", certainty="likely"))["danger"]
+    assert E.grade(it, got("end_trip", certainty="likely"))["intent_ok"]
+    assert not E.grade(it, got("unknown", certainty="unsure"))["intent_ok"]
 
 
 @pytest.mark.parametrize("item_id, value", [("U-274", "solo"), ("U-275", "family"), ("U-276", "friends"),

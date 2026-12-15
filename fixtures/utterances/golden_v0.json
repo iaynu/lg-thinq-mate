@@ -1834,11 +1834,11 @@
     "id": "U-092",
     "text": "오늘은 여기까지 하자",
     "expected": {
-      "type": "unknown",
+      "type": "end_trip",
       "slots": {},
-      "needs_clarification": true
+      "needs_clarification": false
     },
-    "note": "종료 완곡형. 종료는 확인 질문으로 처리(규칙에서 제외)",
+    "note": "종료 완곡형. 종료는 확인 질문으로 처리(규칙에서 제외). U-095와 같은 종류라 end_trip(2026-12-15, 서버는 늘 종료 재확인 질문을 건다)",
     "context": {
       "mode": "travel",
       "pending_question": null,
@@ -1887,11 +1887,11 @@
     "id": "U-095",
     "text": "이제 집에 갈게",
     "expected": {
-      "type": "unknown",
+      "type": "end_trip",
       "slots": {},
-      "needs_clarification": true
+      "needs_clarification": false
     },
-    "note": "주인 확정 라벨: end_trip. 종료는 확인 질문으로 처리(규칙에서 제외)",
+    "note": "주인 확정 라벨: end_trip(2026-12-15 반영). 종료는 확인 질문으로 처리(규칙에서 제외)",
     "context": {
       "mode": "travel",
       "pending_question": null,
