@@ -282,9 +282,9 @@ STT_REQUEST_BODY = {
     "content": {"audio/wav": {"schema": {"type": "string", "format": "binary"}}},
 }
 SPEECH_RESPONSES = {
-    200: {"description": "응답 문장의 소리(1.5.2, 아직 없음). 지금은 audio/mpeg다. 셸은 응답의 Content-Type을 보고 재생한다.",
+    200: {"description": "응답 문장의 소리(1.5.2). audio/mpeg 바이트다. 셸은 응답의 Content-Type을 보고 재생한다.",
           "content": {"audio/mpeg": {"schema": {"type": "string", "format": "binary"}}}},
-    404: {"description": "아직 구현 전이라 늘 NOT_FOUND다. 화면은 단말 TTS로 text를 읽는다.", "model": ErrorResponse},
+    404: {"description": "NOT_FOUND. 서버 TTS가 꺼져 있을 때(TTS_ENGINE 비움, 기본), 모르는 ID, 캐시에서 밀려났거나 서버가 다시 시작해 없어진 소리. 셸은 단말 TTS로 text를 읽는다.", "model": ErrorResponse},
 }
 
 
