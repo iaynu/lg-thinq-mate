@@ -365,7 +365,7 @@ def test_recursion_error_while_parsing_is_invalid_json(monkeypatch):
 def test_plain_condition_items_get_defaults():
     install_plain('{"certainty": "clear", "intent": {"type": "recommend", '
                   '"slots": {"conditions": [{"key": "place_type", "value": "공원"}]}}}')
-    result = call()
+    result = call("공원 같은 데 어디 없나")
     assert result.intent.slots == {"conditions": [{"key": "place_type", "value": "공원"}]}
 
 

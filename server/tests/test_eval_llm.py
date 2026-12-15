@@ -234,11 +234,16 @@ def test_fake_run_over_the_whole_tune_set_makes_a_report_without_utterances(tmp_
                              "failure", "latency_ms", "input_tokens", "output_tokens", "cache_read_tokens", "cost_usd"}
 
 
+# 정답을 그대로 내도 발화 검사(nlu.checks)가 되묻는 항목. 이유는 docs/doosh2311/nlu-llm.md "골든셋과 다른 항목"
+ASKED_AGAIN = {"U-012", "U-014", "U-015", "U-211", "U-212", "U-218"}
+
+
 def test_fake_run_without_noise_has_no_danger_and_full_marks_on_intent(tmp_path, capsys):
     run_main(tmp_path, "--runs", "1", "--mode", "llm", "--limit", "40")
     [jsonl] = tmp_path.glob("results-*.jsonl")
     lines = [json.loads(line) for line in jsonl.read_text(encoding="utf-8").splitlines()]
-    assert len(lines) == 40 and all(line["intent_ok"] and not line["danger"] for line in lines)
+    assert len(lines) == 40 and not any(line["danger"] for line in lines)
+    assert {line["id"] for line in lines if not line["intent_ok"]} == ASKED_AGAIN & {line["id"] for line in lines}
 
 
 def test_holdout_flag_runs_only_holdout_items(tmp_path):
@@ -336,7 +341,7 @@ def test_output_mode_both_runs_each_mode_and_puts_them_in_one_table(tmp_path, ca
     [jsonl] = tmp_path.glob("results-*.jsonl")
     lines = [json.loads(line) for line in jsonl.read_text(encoding="utf-8").splitlines()]
     assert [line["output_mode"] for line in lines] == ["structured"] * 20 + ["plain"] * 20
-    assert all(line["intent_ok"] and line["failure"] is None for line in lines)  # 가짜 plain: 빈 칸 빼고 울타리
+    assert all(line["intent_ok"] and line["failure"] is None for line in lines if line["id"] not in ASKED_AGAIN)  # 가짜 plain: 빈 칸 빼고 울타리
     assert "## 출력 방식 비교" in out and "LLM만 · 출력 structured | LLM만 · 출력 plain" in out
     assert "출력 방식: both" in out
 

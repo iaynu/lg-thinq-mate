@@ -1,4 +1,4 @@
-"""LLM이 낸 장소 종류·추천 범위·여유·번호를 발화와 맞춰 본다. llm.py의 검증에서만 쓴다.
+"""LLM이 낸 장소 종류·추천 범위·여유·번호를 발화와 맞춰 본다. nlu/checks.py와 llm.py의 검증에서만 쓴다.
 
 조사는 앞 글자의 받침과 맞을 때만 뗀다("카페로" → "카페", "산책로"는 그대로). 값은 늘 발화에 있는 글자의 일부다.
 """
@@ -252,6 +252,24 @@ def ranks_are_spoken(ranks: List[int], text: str, count: int) -> bool:
         if set(ranks) == set(range(1, count + 1)) - _numbers_in(refused, count):
             return True
     return set(ranks) <= spoken_ranks(text, count)
+
+
+_MORE_ORDINALS = {"여섯": 6, "일곱": 7, "여덟": 8, "아홉": 9, "열": 10}
+_MORE_RANK = re.compile(r"(?<![가-힣])(여섯|일곱|여덟|아홉|열)\s*번\s*째")
+
+
+def stop_numbers(text: str) -> Set[int]:
+    """코스 방문지의 번호("세 번째 곳 빼"의 3). 후보 선택과 달리 "빼"가 거절이 아니라 할 일이라 뺀 번호도 센다.
+    방문지 수를 모르므로 "마지막"은 세지 않는다."""
+    return _numbers_in(text, 0) | {_MORE_ORDINALS[word] for word in _MORE_RANK.findall(text)}
+
+
+_SAVED = re.compile(r"찜|저장|담아")
+
+
+def says_saved(text: str) -> bool:
+    """찜한 장소를 말했는가."""
+    return bool(_SAVED.search(text))
 
 
 _PARKING = re.compile(r"주차|파킹|(?<![가-힣])차\s?(?:를\s?)?(?:좀\s?)?(?:댈|대기|세울|세우기)")

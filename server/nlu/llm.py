@@ -30,13 +30,16 @@ understand_llm(text, ctx)는 예외를 던지지 않는다. 켜져 있으면 늘
   그 밖의 400·401·403은 지금 규칙 그대로다. 지금 방식은 시작 로그·예열 끝 로그·status()에, 호출을 시작할 때의 방식은
   턴 지표 llm.mode에 남는다.
   해석 뒤의 길(검사·확신도 표·확인 질문)은 두 방식이 같다.
+- 발화 검사: 해석한 슬롯을 nlu/checks.py로 발화와 맞춰 본다(_ground). 발화에 없는 값이나 판정할 수 없는 조건이면
+  llm_invalid_slots(조건 없는 set_condition은 llm_missing_required)로 되묻고, 이유 코드만 로그에 남긴다.
 
 공급자 두 갈래(개발 C 병합, 2026-12-14. 어느 쪽을 남길지는 미정 - contract-1.5.1-notes.md "개발 C 병합 결과"):
 - Anthropic(이 파일 위쪽, 계약 1.5 LLM PR): start()로 켜졌으면 이 갈래를 쓴다.
 - OpenAI(개발 C, 이 파일 아래쪽 "OpenAI 갈래" 절, nlu/openai_client.py·nlu/grounding.py): Anthropic이 꺼져 있고
   명시 스위치 NLU_PROVIDER=openai가 있을 때만 쓴다(그때 OPENAI_API_KEY도 있어야 부른다). 스위치가 없으면
   OPENAI_API_KEY가 있어도 발화를 보내지 않는다(그 키는 음성 인식 STT 전용이다). 출력은 아래쪽 절 설명의 검증을
-  통과해야 한다. 이 갈래는 지울 예정이다(검증층을 Anthropic 출력에 씌운 뒤, contract-1.5.1-notes.md).
+  통과해야 한다. 이 갈래는 지울 예정이다(골든셋으로 전후를 비교한 뒤, contract-1.5.1-notes.md). 두 갈래가 같이 쓰는
+  검사는 nlu/checks.py·nlu/grounding.py에 있어 이 갈래를 지워도 남는다.
 - 둘 다 없으면 예전과 같은 되묻기(fallback()·fallback_intent()는 같은 의도).
 """
 
@@ -49,19 +52,19 @@ import re
 import time
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Callable, Dict, List, Literal, Optional, Set, Tuple, Union
+from typing import Any, Callable, Dict, List, Literal, Optional, Tuple, Union
 
 from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt, StrictStr
 
 from nlu import grounding, llm_types, openai_client
+from nlu.checks import Rejected, check_slots, fit_slots, quoted
 from nlu.normalize import normalize
-from nlu.times import (SpokenTime, keys_of_times, says_arrival, says_return, sino_number, spoken_times,
-                       time_key)
+from nlu.times import SpokenTime, spoken_times
 
 from nlu.llm_prompt import build_prompt
 from nlu.llm_schema import LlmShapeError, LlmSlotError, extract_json_object, llm_schema, parse_llm_output
 from nlu.llm_types import M2_LIMIT_S, LlmIntent, Understood
-from schemas import SLOT_MODELS, TIME_CONDITION_KEYS, Intent, IntentType, UnderstandContext, validate_slots
+from schemas import SLOT_MODELS, Intent, IntentType, UnderstandContext, validate_slots
 
 log = logging.getLogger("nlu.llm")
 
@@ -493,7 +496,11 @@ async def understand_llm(text: str, ctx: UnderstandContext,
             # 일반 JSON 방식은 앞뒤 글·코드 울타리를 버리고 첫 객체만 읽고 빠진 칸을 채운다(그 뒤 검사는 같다)
             data = extract_json_object(body) if plain else json.loads(body)
             kind, slots, certainty = parse_llm_output(data, ctx.pending_question, dropped, lenient=plain)
+            _ground(kind, slots, text, ctx, spoken_times(text) if times is None else times)
             intent = LlmIntent(type=kind, slots=slots, certainty=certainty)
+        except Rejected as error:  # 발화와 맞지 않는 값: 통째로 버리고 되묻는다(이유 코드만 남긴다)
+            failure = "llm_missing_required" if str(error) == "no_condition" else "llm_invalid_slots"
+            log.warning("LLM 되묻기: rejected:%s", error)
         except (ValueError, LlmShapeError, RecursionError) as error:  # RecursionError: 깊게 중첩된 출력
             if isinstance(error, LlmSlotError):
                 failure = error.reason
@@ -505,6 +512,21 @@ async def understand_llm(text: str, ctx: UnderstandContext,
     return Understood(intent=intent, llm=_usage(st, started, failure, mode, cost_usd=cost,
                                                 dropped_fields=len(dropped) or None, **tokens),
                       dropped=tuple(dropped))
+
+
+_PARKING_OK = re.compile(r"주차(?:장)?(?:이|가)?(?:가능|필요|있음|있는곳|되는곳|편한곳)")
+
+
+def _ground(type_: IntentType, slots: Dict[str, Any], text: str, ctx: UnderstandContext, times: List[SpokenTime]) -> None:
+    """Anthropic 갈래의 해석 결과(parse_llm_output)를 발화와 맞춰 본다(nlu.checks). 어긋나면 Rejected.
+    후보가 없거나 번호가 범위를 넘는 선택은 여기서 막지 않는다: 파이프라인이 목록을 다시 보게 한다."""
+    for c in slots.get("conditions") or []:
+        # 지시문 예가 "주차되는"을 "주차 가능"으로 옮긴다. 발화에 없는 표현은 저장하지 않고 "주차가 되는 곳"(true)으로 둔다
+        if c["key"] == "parking" and isinstance(c.get("value"), str) and not (c.get("remove") or c.get("unlimited")) \
+                and not quoted(c["value"], text) and _PARKING_OK.fullmatch(normalize(c["value"])):
+            c["value"] = True
+    fit_slots(type_, slots, text, ctx)
+    check_slots(type_, slots, text, ctx, times)
 
 
 async def _create(st: LlmState, system: Any, messages: Any, schema: Any, timeout: float, connect: float) -> Any:
@@ -663,15 +685,8 @@ class _Output(_Strict):
     slots: _Slots
 
 
-class _Rejected(Exception):
-    """LLM 출력을 버리는 이유 코드. 발화나 값은 넣지 않는다."""
-
-
-class _ModelUnknown(_Rejected):
+class _ModelUnknown(Rejected):
     """검증에서 떨어진 것이 아니라 LLM이 unknown을 골랐다."""
-
-
-_WITH_CONDITIONS = (IntentType.RECOMMEND, IntentType.SET_CONDITION, IntentType.SET_DESTINATION, IntentType.START_TRAVEL)
 
 
 def output_schema() -> Dict[str, Any]:
@@ -702,130 +717,11 @@ def _payload(text: str, ctx: UnderstandContext, times: List[SpokenTime]) -> str:
     }, ensure_ascii=False)
 
 
-# --- 발화에 있는 값인지 확인 ----------------------------------------------------------
-
-
-def _quoted(value: str, text: str) -> bool:
-    norm = normalize(value)
-    return bool(norm) and norm in normalize(text)
-
-
-_MINUTES = re.compile(r"(?<!\d)(\d{1,3}|(?:[일이삼사오육칠팔구십]\s*){1,4})\s*분")
-_HOUR_SPANS = {"한": 60, "두": 120, "세": 180, "1": 60, "2": 120, "3": 180}
-_SPAN = re.compile(r"(?<![가-힣\d])(한|두|세|[123])\s*시간(\s*반)?")
-
-
-def spoken_minutes(text: str) -> Set[int]:
-    """발화에 나온 길이(분): "20분", "이십 분", "한 시간 반", "반 시간"."""
-    found = {n for n in (sino_number(w) for w in _MINUTES.findall(text)) if n is not None}
-    found |= {_HOUR_SPANS[h] + (30 if half else 0) for h, half in _SPAN.findall(text)}
-    if re.search(r"(?<![가-힣])반\s*시간", text):
-        found.add(30)
-    return found
-
-
-def _check_start(slots: Dict[str, Any], text: str) -> None:
-    place = slots.get("place")
-    going_home = says_return(text.replace(place, " ") if place else text) and not slots.get("conditions") and not grounding.is_round_trip(text)
-    if going_home or grounding.refuses_to_start(text, place):
-        raise _Rejected("not_start")
-
-
-def _place_type(value: Any, text: str) -> Union[str, List[str]]:
-    """장소 종류. 하나면 글자, 둘 이상이면 목록이다(엔진은 둘 다 받는다: travel/engine/conditions._place_type)."""
-    items = value if isinstance(value, list) else [value]
-    if not items or not all(isinstance(item, str) and _quoted(item, text) for item in items):
-        raise _Rejected("value_not_spoken")
-    parts = [grounding.place_kinds(item) for item in items]
-    if not all(parts):
-        raise _Rejected("not_a_place_type")
-    kinds = list(dict.fromkeys(kind for part in parts for kind in part))
-    if any(grounding.is_excluded(kind, text) for kind in kinds):
-        raise _Rejected("excluded_value")
-    return kinds[0] if len(kinds) == 1 else kinds
-
-
-def _check_conditions(conditions: List[Dict[str, Any]], destination: Optional[str], text: str, ctx: UnderstandContext,
-                      times: List[SpokenTime]) -> None:
-    keys = [c["key"] for c in conditions]
-    if len(keys) != len(set(keys)):
-        raise _Rejected("duplicate_key")
-    allowed = keys_of_times(times, text, ctx.pending_question, destination)
-    for c in conditions:
-        key, value = c["key"], c.get("value")
-        if c.get("remove") or c.get("unlimited"):
-            if value is not None or (c.get("remove") and c.get("unlimited")):
-                raise _Rejected("value_with_flag")
-            if c.get("remove") and key not in {known.key for known in ctx.conditions}:
-                raise _Rejected("remove_missing_key")
-        elif key in TIME_CONDITION_KEYS:
-            said = {t.meridiem for t in times if t.value == value}
-            if not said or key not in allowed:
-                raise _Rejected("time_not_spoken")
-            if len(said) > 1:
-                raise _Rejected("time_ambiguous")  # "오전 9시 … 오후 9시": 어느 쪽인지 LLM 값으로는 알 수 없다
-            c["meridiem"] = said.pop()
-        elif value is True and key == "parking":
-            if not grounding.says_parking(text):
-                raise _Rejected("value_not_spoken")
-        elif key == "place_type":
-            c["value"] = _place_type(value, text)
-        elif not isinstance(value, str) or not _quoted(value, text):
-            raise _Rejected("value_not_spoken")
-
-
-def _already_known(times: List[SpokenTime], text: str, ctx: UnderstandContext, destination: Optional[str]) -> bool:
-    """말한 시각이 모두 이미 저장된 조건 그대로인가("여섯 시 귀가인데 여유 없어도 돼"). 시각이 없으면 True."""
-    keys = keys_of_times(times, text, ctx.pending_question, destination) or TIME_CONDITION_KEYS
-    known = [c.value for c in ctx.conditions if c.key in keys and isinstance(c.value, str)]
-    return all(any(t.matches(value) for value in known) for t in times)
-
-
 def _compact(value: Any) -> Any:
     """null과 빈 목록을 뺀다."""
     if isinstance(value, dict):
         return {k: _compact(v) for k, v in value.items() if v is not None and v != []}
     return [_compact(v) for v in value] if isinstance(value, list) else value
-
-
-def _fit_place(type_: IntentType, slots: Dict[str, Any], text: str, ctx: UnderstandContext) -> None:
-    """목적지 이름과 추천 범위를 계약 슬롯에 맞춘다. 발화에 근거가 없는 범위는 버린다."""
-    if "area" in slots and not grounding.area_is_spoken(slots["area"], text):
-        del slots["area"]
-    if "place" in slots:
-        slots["place"], area = grounding.split_place(slots["place"])
-        if area is not None:
-            slots.setdefault("area", area)
-        elif type_ == IntentType.SET_DESTINATION and "area" not in slots:
-            area = grounding.area_after(slots["place"], text)
-            if area is not None:
-                slots["area"] = area
-    if type_ != IntentType.SET_DESTINATION:
-        slots.pop("area", None)  # 계약에서 범위 칸은 set_destination에만 있다. 나머지는 목적지의 area(기본 both)를 따른다
-    if type_ == IntentType.RECOMMEND:  # 장소 칸도 없다
-        known = next((c.value.get("name") for c in ctx.conditions
-                      if c.key == "destination" and isinstance(c.value, dict)), None)
-        if "place" in slots and (grounding.is_generic_place(slots["place"]) or slots["place"] == known):
-            del slots["place"]
-    elif type_ in (IntentType.SET_DESTINATION, IntentType.START_TRAVEL) and "place" in slots:
-        if grounding.is_generic_place(slots["place"]):
-            raise _Rejected("not_a_place")
-
-
-def _fit_margin(slots: Dict[str, Any], text: str, ctx: UnderstandContext) -> None:
-    """여유의 대상은 시각 조건과 같은 순서(말한 것 → 걸린 질문)로 정한다. 둘 다 없으면 비워 서버가 정하게 한다(계약)."""
-    slots.pop("key", None)
-    if says_return(text) and says_arrival(text):
-        raise _Rejected("margin_key_ambiguous")  # 슬롯에는 하나만 담을 수 있다
-    key = time_key(text, ctx.pending_question)
-    if key is not None:
-        slots["key"] = key
-    if grounding.says_no_margin(text):
-        if slots.get("margin") == "more":
-            raise _Rejected("margin_conflict")
-        slots["margin"] = "none"
-    if slots.get("margin") == "none" and slots.get("amount"):
-        raise _Rejected("margin_conflict")
 
 
 def _is_covered(expression: str, type_: IntentType, slots: Dict[str, Any]) -> bool:
@@ -841,45 +737,26 @@ def to_intent(raw: str, text: str, ctx: UnderstandContext, times: List[SpokenTim
     try:
         out = _Output.model_validate_json(raw)
     except ValueError:  # 메시지에 응답 내용이 들어 있어 버린다
-        raise _Rejected("invalid_output") from None
+        raise Rejected("invalid_output") from None
     if out.intent == "unknown":
         raise _ModelUnknown("model_unknown")
     type_ = IntentType(out.intent)
     slots = _compact(out.slots.model_dump())
-    if type_ == IntentType.SET_MARGIN:
-        _fit_margin(slots, text, ctx)
-    elif any(c["key"] == slots.get("key") for c in slots.get("conditions", [])):
+    if type_ != IntentType.SET_MARGIN and any(c["key"] == slots.get("key") for c in slots.get("conditions", [])):
         del slots["key"]  # conditions에 이미 있는 키를 한 번 더 적었다
-    _fit_place(type_, slots, text, ctx)
+    fit_slots(type_, slots, text, ctx)
     if not all(_is_covered(expression, type_, slots) for expression in out.unsupported):
-        raise _Rejected("unsupported_condition")
-    if type_ in _WITH_CONDITIONS and grounding.says_in_or_out(text, slots.get("place")):
-        raise _Rejected("in_or_out")  # LLM이 알리지 않고 뺐더라도 모른 척 진행하지 않는다
+        raise Rejected("unsupported_condition")
     if set(slots) - set(SLOT_MODELS[type_].model_fields):
-        raise _Rejected("slot_not_allowed")
+        raise Rejected("slot_not_allowed")
     try:
         validate_slots(Intent(type=type_, slots=slots, confidence=0.0, source="llm"))
     except ValueError:
-        raise _Rejected("invalid_output") from None
-
-    conditions = slots.get("conditions") or []
-    destination = slots.get("place") if type_ in (IntentType.SET_DESTINATION, IntentType.START_TRAVEL) else None
-    _check_conditions(conditions, destination, text, ctx, times)
-    if type_ == IntentType.START_TRAVEL:
-        _check_start(slots, text)
-    if type_ == IntentType.SET_CONDITION and not conditions:
-        raise _Rejected("no_condition")
-    if (not any(c["key"] in TIME_CONDITION_KEYS and "value" in c for c in conditions)
-            and not _already_known(times, text, ctx, destination)):
-        raise _Rejected("time_ignored")  # 시각을 말했는데 어디에도 담지 않았다. 조용히 빼고 진행하지 않는다
-    for value in [slots.get("place"), slots.get("reason"), slots.get("duration")] + slots.get("keep_attrs", []):
-        if value is not None and not _quoted(value, text):
-            raise _Rejected("value_not_spoken")
-    if "amount" in slots and slots["amount"] not in spoken_minutes(text):
-        raise _Rejected("number_not_spoken")
+        raise Rejected("invalid_output") from None
+    if any(c.get("value") is not None and (c.get("remove") or c.get("unlimited")) for c in slots.get("conditions", [])):
+        raise Rejected("value_with_flag")  # 이 갈래의 지시문은 깃발이 있으면 value를 null로 두라고 한다
+    check_slots(type_, slots, text, ctx, times)
     if type_ == IntentType.SELECT_CANDIDATE:
-        if not grounding.ranks_are_spoken(slots["ranks"], text, len(ctx.candidate_ids)):
-            raise _Rejected("number_not_spoken")
         if not ctx.candidate_ids:
             return fallback("clarify.no_candidates")
         if max(slots["ranks"]) > len(ctx.candidate_ids):
@@ -919,7 +796,7 @@ async def understand_llm_openai(text: str, ctx: UnderstandContext, times: Option
             return to_intent(raw, text, ctx, times)
         except _ModelUnknown as error:
             code = str(error)
-        except _Rejected as error:
+        except Rejected as error:
             code = "rejected:" + str(error)
         except openai_client.LLMError as error:
             code = str(error)

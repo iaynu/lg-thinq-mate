@@ -104,6 +104,14 @@ def spoken_times(text: str) -> List[SpokenTime]:
     return out
 
 
+def corrected_keys(text: str, ctx: UnderstandContext) -> Tuple[str, ...]:
+    """"여섯 시 말고 여섯 시 반까지": 버린 시각이 지금 걸린 시각 조건 하나와만 같으면 그 조건을 고치는 말이다."""
+    dropped = [_read(m) for m in _TIME.finditer(text) if _NOT_WANTED.match(text, m.end())]
+    keys = tuple(c.key for c in ctx.conditions if c.key in TIME_CONDITION_KEYS and isinstance(c.value, str)
+                 and any(d is not None and SpokenTime("", d.value, d.meridiem).matches(c.value) for d in dropped))
+    return keys if len(keys) == 1 else ()
+
+
 def says_return(text: str) -> bool:
     """집으로 돌아가는 것을 말했는가."""
     return bool(_RETURN_CUE.search(text))

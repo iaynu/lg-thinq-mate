@@ -13,7 +13,7 @@
 | NLU-05 | 처음 코스로 | `reverts.py` | "처음 짰던 일정으로 되돌려 줘"처럼 뚜렷한 말을 `revert{first}`로. NLU-06 다음, NLU-03 앞에 본다 |
 | NLU-07 | 짧은 추천 요청 | `recommends.py` | "추천해 줘", "갈 만한 데 추천해 줘"처럼 발화 전체가 정해진 추천 요청이면 LLM 없이 `recommend`. 조건·장소·분위기·부정·비교("맛집", "다른 데", "추천하지 마")가 섞였거나 질문이 걸려 있으면 넘긴다. NLU-05 다음에 본다 |
 | NLU-03 | 시각 | `times.py` | 시각 하나만 말한 문장을 `set_condition`으로. 정할 수 없으면 되묻는다 |
-| NLU-04 | LLM | `llm.py`, `grounding.py`, `openai_client.py` | 나머지 발화. 검증을 통과한 결과만 쓰고 그 밖은 모두 fallback unknown |
+| NLU-04 | LLM | `llm.py`, `checks.py`, `grounding.py`, `openai_client.py` | 나머지 발화. 검증을 통과한 결과만 쓰고 그 밖은 모두 fallback unknown |
 
 승인·거절·보류는 NLU-01·02에서만 나온다. 남는 말, 부정, 물음표, 섞인 말("응 나중에")은 승인이 아니다.
 "괜찮아", "알겠어", "이대로 가자", "그대로 하자"는 뜻이 갈려 일부러 승인으로 읽지 않는다.
@@ -56,7 +56,76 @@
 - M2가 되묻는 말: "오전 12시", "여섯 시 십 분 전", "내일 세 시", "여섯 시 이후", "저녁 먹고 아홉 시"(떨어진 "저녁"이 시각에 걸리는지 모름).
 - 정할 수 없는 시각이 있는 발화는 LLM에 보내지 않는다.
 
-## LLM 해석 (NLU-04)
+## Claude 출력의 발화 검사 (NLU-08)
+
+2026-12-14, main b9e946e 기준. 말 이해를 Claude 하나로 합치는 첫 단계다(`docs/iaynu/contract-1.5.1-notes.md` "개발 C 쪽에 남은 일" 4번). 실제 Claude 호출로는 아직 확인하지 않았다.
+
+- `nlu/checks.py`가 해석한 슬롯(`parse_llm_output` 뒤)을 발화와 맞춰 본다. OpenAI 갈래도 같은 함수를 쓴다. OpenAI 갈래를 지워도 `checks.py`와 `grounding.py`는 남는다.
+- 하나라도 어긋나면 통째로 버리고 되묻는다. 지표의 `failure`는 `llm_invalid_slots`이고, 조건이 없는 `set_condition`만 `llm_missing_required`다. 로그에는 `LLM 되묻기: rejected:<코드>`만 남긴다.
+- structured와 plain은 같은 검사를 거친다.
+
+### 의도·슬롯별 검사
+
+"글자"는 띄어쓰기와 문장부호를 뺀 값이 발화에 그대로 있는지 보는 것이다.
+
+| 의도 | 슬롯 | 검사 |
+|---|---|---|
+| `unknown` 말고 모두 | (시각) | 발화에서 읽은 시각이 결과에 없으면 되묻는다. 이미 저장된 시각을 다시 말한 것, 글 칸(`content`, `text`, 자유 답)이나 `hours`에 그대로 옮긴 것은 괜찮다. "내일 세 시"처럼 읽을 수 없는 시각을 옮기지 않았어도 되묻는다 |
+| `set_destination`, `start_travel` | `place` | 글자. 조사와 범위 말을 떼고, "볼 만한 데"처럼 이름이 아니면 되묻는다 |
+| `set_destination` | `area` | 말하지 않은 범위는 버리고, 장소 바로 뒤에 말한 범위는 채운다 |
+| `start_travel` | 의도 | 끝내거나 돌아가자는 말이 있으면 되묻는다 |
+| `recommend`, `set_condition`, `set_destination`, `start_travel` | 의도 | 실내·야외를 조건으로 말했으면 되묻는다(GAP-07) |
+| 위 4개 | `conditions[]` | 같은 키가 두 번이면 되묻는다. 키별 검사는 아래 표 |
+| `set_condition` | `conditions` | 비어 있으면 되묻는다 |
+| `set_margin` | `margin` | "여유 없어도 돼"는 `none`으로 고친다. `more`와 어긋나거나 `none`에 분이 있으면 되묻는다 |
+| `set_margin` | `amount` | 발화에서 읽은 분과 같아야 한다 |
+| `set_margin` | `key` | Claude 값은 버리고 발화 → 걸린 질문 순서로 다시 정한다. 귀가와 도착을 함께 말하면 되묻는다 |
+| `select_candidate` | `ranks` | 고르겠다고 말한 번호여야 한다. 거절한 번호는 안 된다. 후보 수를 넘는 번호는 여기서 막지 않고 파이프라인이 목록을 다시 보게 한다 |
+| `select_candidate` | `names`(Claude만) | 글자. "공원 말고"의 공원은 안 된다. 후보 목록에 있는 이름인지는 보지 않는다 |
+| `find_similar` | `place`, `reason`, `keep_attrs` | 글자 |
+| `request_rest` | `place`, `duration` | 글자 |
+| `remember`, `forget`(Claude만) | `content` | 글자 |
+| `remember`, `forget` | `scope`, `target` | 없음 |
+| `ui_action`(Claude만) | `text` | 글자 |
+| `ui_action` | `action` | 없음(정해진 목록인지만 해석 단계가 본다) |
+| `edit_plan`(Claude만) | `place` | 글자 |
+| `edit_plan` | `rank` | 말한 번호여야 한다. "마지막"은 방문지 수를 몰라 되묻는다 |
+| `edit_plan` | `op` | 없음 |
+| `answer`(Claude만) | `value`, 보기 있음 | 말한 번호나 시각이 있으면 고른 보기와 같아야 한다. 그 밖의 말("응" → 유지)이 맞는지는 보지 않는다 |
+| `answer` | `value`, 보기 없음 | 글자 |
+| `approve`, `reject`, `hold`, `end_trip`, `depart`, `stop_suggestions`(Claude만) | 슬롯 없음 | 시각 말고는 없음. 승인은 전처럼 확신도 상한 0.8 때문에 LLM 결과만으로 되지 않는다 |
+| `set_mode`, `ask_status`, `more_details`(Claude만), `revert` | `mode`, `what`, `which` | 시각 말고는 없음 |
+| `unknown` | - | 없음 |
+
+| 조건 키 | 검사 |
+|---|---|
+| `return_by`, `arrive_by` | 발화에서 읽은 시각이고 그 키로 읽을 수 있어야 한다. 말하지 않은 오전·오후는 버린다. "여섯 시 말고 여섯 시 반까지"의 여섯 시가 저장된 조건 하나와 같으면 그 키로 읽는다 |
+| `parking` | 주차를 말했고 글자가 맞아야 한다. Claude가 "주차되는"을 "주차 가능"으로 옮기면 `true`로 둔다(지시문의 예가 그렇게 옮긴다) |
+| `place_type` | 글자. 조사를 떼고 여럿이면 목록으로 나눈다. 종류가 아닌 말과 빼 달라고 한 종류는 되묻는다 |
+| `max_distance`, `companions`, `crowd`, `walking` | 글자 |
+| `weather`, `hours`, `mood`(Claude만) | 글자. 엔진이 이 글자로 판정할 수 있는지는 보지 않는다 |
+| `saved_places`(Claude만) | `include`·`exclude`이고 찜을 말했어야 한다. 둘 중 어느 쪽인지는 보지 않는다 |
+| `destination`(Claude만) | 값이 있으면 되묻는다(목적지 확정 연산만 쓰는 키다). "제한 없음"과 빼기만 받는다 |
+| `other`(Claude만) | 늘 되묻는다. 담을 키가 없는 조건이다 |
+| `remove` | 옮긴 말(`value`)이 있으면 글자, 없으면 지금 걸린 조건이어야 한다 |
+| `unlimited` | 옮긴 말이 있으면 글자. 없으면 검사 없음("상관없어"를 말했는지 보지 않는다) |
+| `scope`, `replaces` | 없음(`replaces`는 파이프라인이 쓰지 않는다) |
+
+`recommend`에 장소나 범위가 섞여 오면 Claude 갈래는 해석 단계에서 그 칸을 버리고 진행한다(지표 `dropped_fields`). OpenAI 갈래는 되묻는다. 계약 1.5 PR이 일부러 정한 동작이고 평가로 판단하기로 되어 있어 바꾸지 않았다.
+
+### 골든셋과 다른 항목
+
+골든셋 324개의 기대 정답을 Claude 출력이라고 치고 검사에 넣으면 6개를 되묻는다(tune 5개, holdout 1개. structured와 plain이 같다). 나머지 318개는 값이 바뀌지 않고 통과한다.
+
+| 항목 | 이유 | 판단 |
+|---|---|---|
+| U-012 "점심은 한식으로 해줘" | `other` 조건 | 골든 정답이 다르다. 담을 키가 없는 조건은 되묻는 것이 이 검사의 규칙이다 |
+| U-014 "여섯 시 말고 여섯 시 반까지" | 시각의 키를 알 수 없음 | 골든 문맥이 모자란다. 걸린 질문도 저장된 귀가 조건도 없다(같은 모양의 U-124는 정답이 `unknown`이다). 귀가 18:00이 저장돼 있을 때까지 막던 것은 과해서 고쳤다 |
+| U-015, U-211, U-212, U-218(실내) | 실내를 `place_type`에 담음 | 골든 정답이 다르다. 엔진은 `place_type`을 업종·태그와 비교해 실내를 거의 모든 장소의 위반으로 판정한다(GAP-07) |
+
+## LLM 해석 (NLU-04, OpenAI 갈래)
+
+이 절은 `NLU_PROVIDER=openai`일 때만 쓰는 갈래의 설명이다. 골든셋으로 전후를 비교한 뒤 지운다.
 
 - **설정:** `OPENAI_API_KEY`가 없으면 부르지 않는다(서버는 그대로 뜬다). 모델은 `OPENAI_NLU_MODEL`, 기본값은 `openai_client.DEFAULT_MODEL`(`gpt-6-luna`). 추론 강도 `none`은 기본 모델일 때만 보낸다.
 - **제한 시간:** 1.8초. 파이프라인 M2 제한 2.0초는 그대로이고, 규칙과 검증이 몇 ms라 0.2초를 남겼다. 전용 스레드 4개에서 돌고, 스레드도 같은 마감에 읽기를 멈춘다. 새 실행 의존성은 없다.
@@ -121,10 +190,14 @@
 
 ## 사람이 결정해야 할 것
 
-1. [먼저 결정] 운전자의 발화를 OpenAI로 보내는 것에 대한 안내·동의 방식 [확인 필요]
-2. [먼저 결정] 말 해석에 OpenAI와 Anthropic(`.env.example`의 `ANTHROPIC_API_KEY`, `LLM_*`) 중 무엇을 쓸지. 지금 부르는 것은 OpenAI뿐이다
+1. [먼저 결정] 운전자의 발화를 Anthropic으로 보내는 것에 대한 안내·동의 방식 [확인 필요]
+2. (정함, 2026-12-14) 말 해석은 Claude 하나로 합친다. 검사 씌우기 → 골든셋으로 전후 비교 → OpenAI 갈래 삭제 순서다
 3. "정해진 데 없어"를 어떤 의도로 받을지
 4. "괜찮아"를 계속 승인으로 읽지 않을지
 5. (정함, 2026-12-13) 앞말 없는 "바꿔 줘"는 승인으로 보지 않는다. "바꿀까요?"라고 묻는 질문이 생기면 다시 본다
 6. 실내·야외 조건을 담을 키를 계약에 넣을지(GAP-07). 넣기 전까지는 되묻는다
 7. 여유의 대상을 말하지 않고 걸린 질문도 없을 때 서버가 어느 시각에 적용할지. 지금은 비워서 넘긴다
+8. [먼저 결정] 골든셋 6개(U-012, U-014, U-015, U-211, U-212, U-218)의 정답을 되묻기로 바꿀지, 검사를 풀지. 전후 비교 점수가 이만큼 달라진다
+9. [먼저 결정] 평가의 "형식·슬롯 실패율 2% 이하"에 발화 검사로 되물은 것도 세는지. 지금은 같은 `llm_invalid_slots`라 함께 세고, 이유는 로그에서만 나뉜다
+10. `recommend`에 섞인 장소 이름을 지금처럼 버릴지, 되물을지
+11. 엔진이 읽는 값으로 바꾸는 자리(GAP-04). 글자로 온 `parking`("주차 되는 데")은 엔진이 `not_applicable`로 보아 걸러지지 않고, `weather`("비 와도"), `crowd`, `walking`은 `unknown`이 된다
