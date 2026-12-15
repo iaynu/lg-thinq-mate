@@ -120,7 +120,8 @@ def test_start_log_names_output_setting(monkeypatch, caplog):
     env = {"LLM_ENABLED": "true", "ANTHROPIC_API_KEY": "sk-ant-fake", "LLM_OUTPUT_MODE": "plain"}
     with caplog.at_level(logging.INFO, logger="nlu.llm"):
         L.start(env)
-    assert [r.getMessage() for r in caplog.records] == ["LLM 켜짐, claude-haiku-5-5, 출력 plain"]
+    assert [r.getMessage() for r in caplog.records] == ["LLM 켜짐, claude-haiku-5-5, 출력 plain",
+                                                        "LLM 연결 유지 SDK 기본, 데우기 꺼짐"]
 
 
 def test_install_default_keeps_structured():
