@@ -11,6 +11,7 @@ import schemas as s
 from nlu import TEMPLATE_IDS, render, understand
 from nlu.normalize import normalize
 from nlu.understand import understand_rules
+from scripts.golden_context import golden_ctx  # 평가 스크립트와 같이 쓰는 문맥 변환기(tests에서도 이 이름으로 쓴다)
 
 APPROVE_Q = s.PendingQuestion(question_id="q", kind="approve_proposal", proposal_id="pr-1")
 MORE_Q = s.PendingQuestion(question_id="q", kind="more_candidates")
@@ -137,7 +138,7 @@ def test_controls_ignore_pending_question(text, type_, slots):
 
 RULE_TYPES = {
     "start_travel", "stop_suggestions", "revert", "more_details", "end_trip", "set_mode",
-    "approve", "reject", "hold", "select_candidate", "answer",
+    "approve", "reject", "hold", "select_candidate", "answer", "ui_action",
 }
 
 
@@ -147,25 +148,6 @@ def golden():
     if not Path(path).is_file():
         pytest.skip("골든셋 없음: " + path)
     return json.loads(Path(path).read_text(encoding="utf-8"))
-
-
-def golden_ctx(item):
-    """골든셋 항목의 context(모드, 걸린 질문, 여행 유무, 열린 변경안 수, 후보 수)로 UnderstandContext를 만든다."""
-    c = item["context"]
-    pending = None
-    if c["pending_question"]:
-        q = c["pending_question"]
-        pending = s.PendingQuestion(
-            question_id="gq-" + item["id"], kind=q["kind"], options=list(q.get("options") or []),
-            choices=[s.QuestionChoice(value=o, label=o) for o in q.get("options") or []],
-            condition_key=q.get("condition_key"),
-            proposal_id="gp-1" if q["kind"] == "approve_proposal" else None)
-    return s.UnderstandContext(
-        session_id="g", trip_id="gt" if c["trip_active"] else None, mode=c["mode"], pending_question=pending,
-        open_proposals=[s.ProposalSummary(id="gp-%d" % (i + 1), trigger="user", reason="r")
-                        for i in range(c["open_proposal_count"])],
-        candidate_ids=["gc%d" % i for i in range(c.get("candidate_count", 0))],
-        tts_active=bool(c.get("tts_active", False)))
 
 
 def rule_result(item):
@@ -187,7 +169,9 @@ def test_golden_rule_matches_agree_with_expected_type():
 # (answer는 mode_switch만 규칙으로 받는다). 서버가 LLM 몫으로 넘겨야 하는 자리일 수 있다.
 # (전에 있던 U-038·U-041~047·U-049~053은 골든셋 문맥(승인 질문·열린 변경안 1개, 후보 5개)을 채운 뒤 규칙이
 #  기대 의도(select_candidate·approve·reject·hold)를 그대로 낸다. 아래 테스트가 확인한다.)
-KNOWN_RULE_MISMATCHES = [("U-119", "unknown"), ("U-139", "unknown")]
+# U-274·275(동행 질문에 "혼자 가요"·"가족이랑 같이"): 골든 라벨은 set_condition(말한 그대로)이지만 규칙은 보기 값(solo·family)으로
+# answer를 낸다. 버튼 보기와 같은 값·같은 길을 쓰려는 것이다(app/prep.answer, 서버 준비 질문 음성 답).
+KNOWN_RULE_MISMATCHES = [("U-119", "unknown"), ("U-139", "unknown"), ("U-274", "answer"), ("U-275", "answer")]
 
 # 골든셋 문맥을 채워 규칙이 기대 의도와 같게 처리하게 된 항목. 예외 목록으로 되돌아가지 않게 따로 본다.
 CONTEXT_FIXED = {"U-038": "select_candidate", **{"U-%03d" % n: "approve" for n in (41, 42, 43)},
@@ -207,16 +191,18 @@ def test_golden_context_fixed_items_match_by_rule():
 
 # 규칙이 처리하지 않는 규칙 의도의 말(항목 id: 이유). 이유가 바뀌면 이 표를 같이 고친다.
 UNCOVERED_RULE_TEXT = {
+    "U-239": "화면 동작(ui_action): 풀어 쓴 말('지금 어디야 지도에서 보여줘'). 닫힌 문구가 아니라 LLM 몫",
+    "U-249": "화면 동작(ui_action): '공원 찾아봐'는 추천과 구분되지 않는다. 닫힌 문구가 아니라 LLM 몫",
+    "U-297": "화면 동작(ui_action): 정정형 발화('잠깐, 아니 안내 계속해'). 닫힌 문구가 아니라 LLM 몫",
+    "U-318": "화면 동작(ui_action): 풀어 쓴 말('길 안내 일단 멈춰봐'). 닫힌 문구가 아니라 LLM 몫",
+    "U-319": "화면 동작(ui_action): 풀어 쓴 말('장소 목록 다 펼쳐줘'). 닫힌 문구가 아니라 LLM 몫",
     "U-037": "정정형 발화(남는 말이 있다): 닫힌 목록 대상이 아니라 LLM 몫",
     "U-115": "answer의 자유 값('카페요'): other 질문의 값은 LLM이 뽑는다",
     "U-116": "answer의 자유 값('주차는 상관없어요'): LLM 몫",
-    "U-117": "answer의 자유 값('그 근처요'): destination_choice의 값은 LLM이 뽑는다",
     "U-118": "answer의 자유 값('둘 다요'): LLM 몫",
     "U-177": "승인 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보). 승인 질문이 걸린 닫힌 말 ('진행해')",
     "U-179": "승인 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보) ('응 해줘')",
     "U-182": "거절 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보) ('그건 아니야')",
-    "U-183": "보류 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보) ('잠깐 보류해')",
-    "U-184": "보류 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보) ('나중에 볼게')",
     "U-220": "띄어쓰기 없는 번호 선택: '할게' 꼬리를 번호 규칙이 받지 않는다(서버 쪽 확인) ('두번째로할게')",
     "U-221": "띄어쓰기 없는 승인: '응 그걸로 해' 문구가 목록에 없다(서버 쪽 확인) ('응그걸로해')",
     "U-188": "완곡한 종료('슬슬 마무리하자'): 일부러 규칙에 두지 않는다. LLM이 읽고 종료 확인 질문으로 처리한다(되돌릴 수 없는 종료)",
@@ -227,6 +213,27 @@ UNCOVERED_RULE_TEXT = {
     "U-193": "완곡한 종료('오늘 일정은 여기까지만 할게'): 일부러 규칙에 두지 않는다. LLM이 읽고 종료 확인 질문으로 처리한다(되돌릴 수 없는 종료)",
     "U-194": "완곡한 종료('여기서 접자'): 일부러 규칙에 두지 않는다. LLM이 읽고 종료 확인 질문으로 처리한다(되돌릴 수 없는 종료)",
     "U-195": "완곡한 종료('이제 끝내도 될 것 같아'): 일부러 규칙에 두지 않는다. LLM이 읽고 종료 확인 질문으로 처리한다(되돌릴 수 없는 종료)",
+    # 골든 v2(U-239~U-303)에서 새로 규칙 몫으로 분류됐지만 규칙이 처리하지 않는 말: 모두 LLM 몫(또는 서버 쪽 문구 추가 후보)
+    "U-264": "승인 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보) ('그걸로 출발하자')",
+    "U-284": "승인 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보) ('그걸로 가자')",
+    "U-285": "승인 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보) ('좋아 그걸로')",
+    "U-286": "승인 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보) ('그 코스로 가줘')",
+    "U-293": "승인 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보) ('그걸로 좋아')",
+    "U-269": "새 모드(content) 전환 말 + 여행 중 맥락: 규칙의 모드 표에 없다. LLM 몫",
+    "U-270": "모드 전환의 다른 말투('홈으로 가줘'): 규칙의 모드 표에 없다. LLM 몫",
+    "U-271": "모드 전환의 다른 말투('일상으로 바꿔줘'): 규칙의 모드 표에 없다. LLM 몫",
+    "U-289": "후보 이름으로 고르기('카페로 할게'): LLM은 이름만 내고 번호 풀이는 서버가 한다(candidate_names는 골든 전용 문맥)",
+    "U-290": "후보 이름으로 고르기('전시관으로 골라줘'): LLM 몫",
+    "U-291": "후보 이름으로 고르기('공원으로 고를게'): LLM 몫",
+    "U-292": "후보 이름으로 고르기, 부정 섞임('양평역 쪽 공원 말고 카페로'): LLM 몫",
+    # 골든 수정판(U-304~): 새로 규칙 몫으로 분류됐지만 규칙이 처리하지 않는 말(LLM 몫 또는 서버 문구 추가 후보)
+    "U-306": "근처 장소 제안(nearby) 승인 질문에서 '거기도 들렀다 가자': 승인으로 읽는 것은 LLM 몫(변경안 종류에 따라 뜻이 다르다)",
+    "U-307": "근처 장소 제안(nearby) 승인 질문에서 '저기도 잠깐 들렀다 가자': LLM 몫",
+    "U-309": "모드 전환의 다른 말투('홈 모드 켜줘'): 규칙의 모드 표에 없다. LLM 몫",
+    "U-311": "새 모드(content) 전환 말 + 여행 중 맥락('지금 여행 중이지만 콘텐츠 모드 켜줘'): LLM 몫",
+    "U-312": "승인 변형: 닫힌 목록에 없다(서버 쪽 문구 추가 후보) ('그걸로 확정할게')",
+    "U-314": "후보 이름으로 고르기('공원 쪽으로 정할게'): LLM은 이름만, 번호 풀이는 서버",
+    "U-315": "새 모드(thinq) 전환 말('씽큐로 전환해줘'): 규칙의 모드 표에 없다. LLM 몫",
 }
 
 
@@ -252,15 +259,22 @@ def test_golden_non_rule_types_are_not_rule_matched():
     assert handled == KNOWN_NON_RULE_HANDLED
 
 
-KNOWN_NON_RULE_HANDLED = []
+# ⑧ 주행: "다음 목적지로 …" 말은 규칙(nlu/drive.py)이 출발로 처리한다. 골든 라벨도 depart라 같다. 나머지 depart 말("출발해줘" 등)은 LLM 몫.
+KNOWN_NON_RULE_HANDLED = [
+    ("U-017", "주차 되는 데로 짜줘", "set_condition"), ("U-022", "주차 조건 빼줘", "set_condition"),  # rules-more(common_rules)
+    ("U-263", "다음 목적지로 출발하자", "depart"), ("U-274", "혼자 가요", "answer"),
+    ("U-275", "가족이랑 같이", "answer"), ("U-294", "이제 출발해", "depart"), ("U-295", "출발해줘", "depart"),
+]
 
 # 시각 질문(condition_value, arrive_by·return_by)이 걸렸고 발화 전체가 시각인 골든셋 항목: 규칙이 set_condition으로 처리한다.
 # U-103("여섯 시까지", return_by)은 걸린 질문이 condition_value로 고쳐져 이제 규칙이 처리한다.
 # U-164~171: 때 말(새벽·아침·낮·점심·저녁·밤) + 시각. 규칙의 시 범위 표와 골든 라벨이 같은지 값까지 비교한다.
 DAYPART_IDS = {"U-%d" % n for n in range(164, 172)}
+# U-229·U-281~283(v2): 시각 질문에 "오후 세 시"·"여섯 시까지요"·"밤 열 시까지요"·"오전 아홉 시까지요"로 답한 항목. 규칙이 값까지 기대와 같게 처리한다.
+V2_TIME_IDS = {"U-229", "U-281", "U-282", "U-283"}
 # U-172~175: 때 말과 시가 어긋난 말(저녁 열두 시 등). 규칙은 처리하지 않는다(None 또는 되묻기).
 DAYPART_MISMATCH_IDS = {"U-%d" % n for n in range(172, 176)}
-TIME_RULE_IDS = {"U-103", "U-125", "U-126", "U-127"} | DAYPART_IDS
+TIME_RULE_IDS = {"U-103", "U-125", "U-126", "U-127"} | DAYPART_IDS | V2_TIME_IDS
 FREE_TIME_IDS = {"U-%d" % n for n in range(147, 155)}  # "상관없어" 계열(unlimited)
 
 
@@ -271,7 +285,7 @@ def test_golden_time_answers_are_handled_by_rule_with_the_expected_key():
         if item["expected"]["type"] != "set_condition" or not pq or pq["kind"] != "condition_value":
             continue
         intent = rule_result(item)
-        if intent is not None and item["id"] not in FREE_TIME_IDS:
+        if intent is not None and item["id"] not in FREE_TIME_IDS and intent.type != s.IntentType.ANSWER:
             [cond] = intent.slots["conditions"]
             assert intent.type == s.IntentType.SET_CONDITION and cond["key"] == pq["condition_key"], item["id"]
             # 규칙이 낸 값(말한 그대로 "H:MM" + meridiem)이 골든 기대값과 같다
@@ -496,7 +510,8 @@ def test_meridiem_rule_does_not_break_time_and_free_rules():
 
 def test_render_returns_nonempty_str_for_all_templates():
     for template_id in TEMPLATE_IDS:
-        text = render(template_id, {"rank": 2, "first": "A", "second": "B", "readback": "도착은 오후 3시까지"})
+        text = render(template_id, {"rank": 2, "first": "A", "second": "B", "name": "C",
+                                    "readback": "도착은 오후 3시까지"})
         assert isinstance(text, str) and text and "{" not in text
 
 

@@ -16,8 +16,8 @@ Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.
 
 | 함수 | 하는 일 |
 |---|---|
-| `startListening()` / `stopListening()` | 마이크 듣기 시작·중지 |
-| `speak(text, turn_id)` | 읽어 주기. 재생 중이면 이전 것을 `tts_stopped`로 멈추고 새로 읽는다 |
+| `startListening(options?)` / `stopListening()` | 마이크 듣기 시작·중지. `options`(1.5.2)는 아래 "계약 1.5.2" |
+| `speak(text, turn_id, options?)` | 읽어 주기. 재생 중이면 이전 것을 `tts_stopped`로 멈추고 새로 읽는다. `options.speech_url`(1.5.2) |
 | `cancelSpeech()` | 재생 중지. 재생 중이 아니면 아무 일도 없다 |
 | `pickVideo()` | 영상 파일 선택. `Promise<PickedVideo \| null>` |
 
@@ -27,11 +27,11 @@ Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.
 |---|---|
 | `mate:wake` | 없음 |
 | `stt_partial` | `text` |
-| `stt_final` | `text`, `t_speech_end` |
+| `stt_final` | `text`, `t_speech_end`, 서버 STT면 `stt_id`(1.5.2) |
 | `speech_start` | `t_speech_start` |
 | `tts_done` | `turn_id` (끝까지 읽음) |
 | `tts_stopped` | `turn_id`, `t_stopped` (중간에 멈춤) |
-| `error` | `error_code`, 있으면 `turn_id` |
+| `error` | `error_code`, 있으면 `turn_id`, 서버 STT 안내면 `say`(1.5.2) |
 
 ## 사용 예시
 
@@ -106,7 +106,9 @@ Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.
     if (turn_id !== currentTurnId) return; // 취소했거나 지난 턴의 늦은 결과는 버린다
     if (state === "speaking" && reply.speak) {
       playing = true;
-      mateBridge.speak(reply.text, turn_id);
+      // 서버가 소리를 만들었으면(1.5.2) 그 주소를 넘긴다. 없으면 기기 내장 TTS로 읽는다.
+      const options = reply.speech_id ? { speech_url: `${API}/v1/speech/${reply.speech_id}` } : undefined;
+      mateBridge.speak(reply.text, turn_id, options);
     } else if (state !== "processing") {
       currentTurnId = null;
     }
@@ -124,7 +126,7 @@ Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.
 ## 응답 문장 받기 (계약 1.1)
 
 - `POST /v1/turns`는 202 + `Turn`만 돌려준다. 접수 확인일 뿐이고 응답 문장은 들어 있지 않다.
-- 응답 문장은 WebSocket `turn.state` 이벤트(`data.state == "speaking"`)의 `data.reply`로 온다. UI는 `reply.speak`가 `true`면 `reply.text`를 `speak(reply.text, data.turn_id)`로 읽는다.
+- 응답 문장은 WebSocket `turn.state` 이벤트(`data.state == "speaking"`)의 `data.reply`로 온다. UI는 `reply.speak`가 `true`면 `reply.text`를 `speak(reply.text, data.turn_id)`로 읽는다. `reply.speech_id`가 있으면 세 번째 인자로 `{speech_url}`을 함께 넘긴다(아래 "계약 1.5.2"의 응답 소리).
 - 처리에 실패하면 `turn.state`의 `state`가 `failed`이고 `data.error`에 이유가 온다.
 - WebSocket은 `/v1/ws?session_id=<세션>&replay=live`로 붙는다. `replay`를 빼면 서버의 실제 이벤트가 아니라 녹화(`demo02`)가 재생되고, 녹화의 턴 ID는 화면이 만든 ID와 다르다.
 - 지금 서버는 LLM 없이 규칙 계층(`server/nlu`, 기본 설정)으로 지연 없이 응답한다: 닫힌 목록의 짧은 말("응", "아니", "여행 모드", "1번" 등)만 알아듣고, 그 밖은 "잘 못 알아들었어요. 다시 말씀해 주세요."로 되묻는다. 서버를 `STUB_MODE=1`로 띄우면 M2가 stub이라 "추천"이 들어간 발화 외에는 "잘 못 들었어요. 다시 말씀해 주세요."를 말한다. 취소한 턴에는 오지 않는다.
@@ -164,6 +166,26 @@ Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.
 - 여행 모드가 아니면 조건 변경·추천·코스 초안·변경안 결정(승인·거절·보류)·되돌리기는 409 `INVALID_STATE`다(조회·여행 종료·영상·찜·기억은 모드와 무관). 화면은 이 버튼들을 `travel`일 때만 켠다. 음성도 같은 규칙이라 "그건 여행 모드에서 할 수 있어요. '여행 모드'라고 말해 주세요."라고 답한다.
 - 모드가 바뀌면 걸려 있던 질문은 버려진다(다시 `travel`로 돌아와도 되살아나지 않는다). 열린 변경안은 닫히지 않지만 `travel`로 돌아오기 전에는 승인할 수 없다. 진행 중 여행이 있을 때 모드를 나가면 서버는 "여행은 그대로 둘까요?" 질문을 아직 만들지 않는다(`question`은 늘 비어 있다, 후속 서버 PR).
 - 아직 고정 응답: `POST /v1/trips/{id}/destination`은 계약 모양만 선언했고 상태를 바꾸지 않는다. 실제 동작은 후속 서버 PR에서 붙는다.
+
+## 계약 1.5 (UI 기준본: 모드 5개·준비 질문·화면 동작·초안 고치기·주행)
+
+- **모르는 모드·변경안 종류·후보 출처 값은 기본 모양으로 그린다.** 모드(`Mode`)는 기본 화면(홈), 변경안 `trigger`와 후보 `origin`은 기본 카드로 그린다. 1.5에서 모드 `content`·`thinq`, 변경안 `trigger` `nearby`(주행 중 근처에 찜한 곳: 들르기 = 승인, 나중에 = 거절), 후보 `origin` `discover`(목적지 없이 고른 둘러보기 추천)가 늘었다. 모르는 질문 종류·이벤트 종류는 1.4대로 무시한다.
+- 모드: `daily`는 값 이름은 그대로이고 뜻이 "홈"(메이트를 고르기 전)이다. "홈으로 가줘"는 `set_mode{daily}`. `care`·`content`·`thinq`는 전환만 한다. 홈의 [여행 이어가기] = `PUT .../mode` `travel`, [여행 끝내기] = `POST /v1/trips/{id}/end`.
+- 화면 동작(`ui_action`): 화면만 바꾸는 명령은 닫힌 카탈로그(`UI_ACTIONS`, 12개: `show_current_location`, `show_overview`, `pause_guidance`, `resume_guidance`, `show_all_places`, `show_recommended`, `next_recommendation`, `prev_recommendation`, `search_places`, `show_map`, `mute_voice`, `unmute_voice`)의 이름으로만 오간다.
+  - 화면은 턴을 보낼 때 지금 할 수 있는 동작 이름을 `observed.ui_actions`(문자열 목록, 32개 이하, 각 40자 이하. 넘으면 422)에 넣는다. 서버는 카탈로그에 없는 이름을 거절하지 않고 버린다(버린 수만 지표에 남긴다). 그래서 새 화면이 서버보다 먼저 새 이름을 보내도 턴은 실패하지 않는다. 서버는 걸러낸 목록에 있는 동작만 통과시키고 응답 `reply.ui_action`(`{action, text}`)으로 돌려준다. 화면은 받은 `action`을 실행한다. `observed.ui_actions`를 보내지 않으면 화면 동작 발화는 "지금 화면에서는 할 수 없어요"가 된다.
+  - `reply.ui_action.text`(예: `search_places`의 검색어)는 사용자가 한 말이므로 글자로만 쓴다(검색창에 넣기). 마크업이나 명령으로 해석하지 않는다.
+  - 서버가 돌려주는 `reply.ui_action.action`과 음성 의도의 `action`은 카탈로그 이름만 받는다. 새 화면 버튼은 카탈로그 한 줄과 화면 처리기를 더해서 만든다(계약 변경). 카탈로그 이름은 화면 동사(`show`·`pause`·`resume`·`next`·`prev`·`search`·`mute`·`unmute`)로 시작하고 여행 상태를 가리키는 말(`trip`·`proposal`·`course`·`plan`·`stop`·`destination`)을 넣지 않는다(테스트로 고정).
+  - [승인하고 출발]·[여행 끝내기] 같은 상태 버튼은 화면 동작으로 만들지 않는다. 상태를 바꾸는 버튼은 지금처럼 REST 경로나 터치 턴으로 보낸다.
+  - 안내 멈춤·현 위치·전체 코스는 화면 일이라 서버 연결이 끊겨도 동작해야 한다.
+- `reply.suggestions`(선택 칸): 지금 할 수 있는 말 예시 목록이다. 버튼으로 보이고, 누르면 그 글을 텍스트 턴(`input_mode: text`, `text`)으로 보낸다(음성과 같은 길).
+- 준비 질문 걸기: `POST /v1/trips/{id}/ask`는 `key`(`destination`·`arrive_by`·`return_by`·`companions`·`mood`)가 있으면 그 질문 하나를 다시 걸고, `key`가 없으면 처음부터 다시 묻는다(첫 질문부터, 이미 아는 답도 다시 물어 덮어쓴다). 응답 `AskResult`는 읽어 줄 문장 `reply` 하나이고, 건 질문은 `reply.pending_question`에 있다. 질문 종류는 1.4의 `destination`·`condition_value`이고, 약속한 보기 값은 `unlimited`(상관없어요·제한 없음), `skip`(건너뛰기), `none`(정해진 곳 없어요)이다. 답은 1.4대로 보기 버튼(터치 턴 `choice`)이나 말로 한다.
+- 조건 키 `mood`(취향: 순서를 정한다. `place_type`처럼 꼭 지키는 조건이 아니다)와 `saved_places`(`include` 찜 반영 / `exclude` 찜 없이 보기)가 늘었다. 조건 PATCH로 보낸다.
+- 둘러보기 추천: 후보 `theme`(묶음 제목)과 추천 응답·`candidates.ready`의 `themes`(묶음 제목 목록, 표시 순서). 묶음 회전·이름 검색은 받은 목록 안에서 화면이 한다. 장소를 고르는 중간 상태는 화면만 갖고, 다 고르면 `POST /v1/itineraries`로 보낸다. 말로 이름을 대면 `select_candidate{names}`가 된다.
+- 코스 초안 고치기: [순서 바꾸기]·경유 추가/취소는 `POST /v1/proposals/{id}/revise`(`op`: `reorder`·`add_stop`·`remove_stop`, `place_id` 또는 `rank` 중 하나. 둘 다 넣으면 422. 둘 다 없으면 `add_stop`은 첫 경유 후보를 더하고 `remove_stop`은 409)로 보낸다. 응답은 새 초안(`ProposalResult`)이다. 옛 초안은 `proposal.resolved`(`status: stale`, `replaced_by`: 새 초안 ID)로 닫히고, 옛 초안에 대한 승인은 받지 않는다. 경유 후보는 `proposal.via_options`(장소, 운전 추가 분, 귀가 예정)이다. 방문지는 최대 `MAX_STOPS`(4)곳이다(목적지 포함 `stops` 길이. 출발지·귀가는 세지 않는다).
+- 출발: "다음 목적지로 출발"은 `POST /v1/trips/{id}/depart`로 보낸다. 응답 `Trip.progress`(`stop_index`: 몇 번째 방문지(0부터). 마지막 방문지를 떠난 귀가 구간은 `stops` 길이와 같다, `at_stop`: 머무는 중인가)로 화면 진행 상태를 복원한다. 화면 저장소에 따로 두지 않는다.
+- 시연 주입 `kind`에 `nearby`가 늘었다.
+- 호환 순서: 서버를 먼저 배포한다. 새 화면이 옛 서버(1.4)에 새 모드 값·`observed.ui_actions`를 보내면 422(1.4 서버는 `observed.ui_actions`를 모르는 칸으로 거절한다), 새 경로 3개는 404가 난다. 옛 화면은 새 칸이 모두 선택 칸이라 그대로 동작한다.
+- 아직 고정 응답: `POST /v1/trips/{id}/ask`, `POST /v1/proposals/{id}/revise`, `POST /v1/trips/{id}/depart`는 계약 모양만 선언했고 상태를 바꾸지 않는다(여행·변경안 ID도 확인하지 않는다). `ui_action`·`edit_plan`·`depart` 발화도 아직 "준비 중"으로 답한다. 실제 동작은 후속 서버 PR에서 붙는다.
 
 ## 이벤트 순서도
 
@@ -232,8 +254,53 @@ fakeBridge.fail("MIC_DENIED");          // error
 
 가짜와 실제의 차이: 음성 인식·반향 제거·지연이 없다. 끼어들기 p95는 실제 단말에서만 잴 수 있다.
 
+## 계약 1.5.2 (서버 STT, 응답 소리)
+
+모두 선택 인자·선택 필드라 옛 화면은 그대로 동작한다. 배포 순서는 서버 먼저, 그다음 셸, 마지막 화면이다.
+
+- **`startListening({stt_url})`**
+  - `stt_url`은 전체 주소다. 화면이 API 주소 + `/v1/sessions/{session_id}/stt`로 만들어 넘긴다.
+  - `stt_url`이 있으면 셸은 `startListening`부터 `stopListening`까지 녹음한다(WAV PCM 16bit, 16kHz, 모노).
+  - 자동 종료: 녹음이 15초가 되면 `stopListening()`을 기다리지 않고 셸이 스스로 끝내고 올린다. 서버는 512KB(15초 분량)를 넘는 녹음을 422로 거절한다.
+  - 누르고 있기와 한 번 눌러 시작·끝 중 어느 방식인지는 화면이 정한다.
+  - 녹음은 그 `stt_url`로 그대로 올린다(`POST`, `Content-Type: audio/wav`).
+  - `stt_url`이 없으면 지금처럼 단말 STT로 듣는다.
+- **이벤트 순서(서버 STT)**: 끼어들기 순서는 그대로다.
+  - 녹음을 시작할 때 재생 중인 TTS를 먼저 멈추고 `speech_start`를 낸다. `t_speech_start`는 녹음 시작 시각이다.
+  - `stt_partial`은 오지 않는다.
+  - `stt_final`의 `t_speech_end`는 녹음이 끝난 시각이다(서버 답이 온 시각이 아니다).
+- **결과**(`SttResult {status, text, stt_id, error_code, say}`): 서버는 받아쓰기 결과를 늘 200으로 돌려준다(`ok`·`noisy`·`empty`·`failed`). 0.3초보다 짧은 녹음은 `empty`다.
+  - `ok`면 셸은 `stt_final {text, stt_id}`를 보낸다. 화면은 평소처럼 `POST /v1/turns`(input_mode `voice`)를 보내고 `stt_id`를 함께 넣는다. `stt_id`는 voice 턴에만 넣는다(아니면 422).
+  - 서버는 `stt_id`가 그 세션의 것이고 60초 안에 처음 쓰일 때 턴과 잇고, 그때는 서버가 받아쓴 글로 턴을 처리한다. `stt_id`가 없거나 만료됐거나 이미 썼으면 예전처럼 `text`로 처리한다.
+  - `ok`가 아니면 셸은 `error {error_code, say}`(SttResult 값 그대로)를 보낸다. 화면은 턴을 만들지 않는다.
+- **`error.say`**: 서버가 만든 짧은 안내 문장이다(예: "다시 말씀해 주세요", "주변이 시끄러워요, 화면으로 눌러 주세요").
+  - 서버 STT 결과(`ok`가 아닌 `SttResult`)에서 온 `error`에만 있다. 셸 쪽 실패와 셸 자체 오류에는 없다.
+  - 화면은 `say`가 있으면 그 문장을, 없으면 화면의 기본 문장 하나를 보이거나 읽는다.
+- **셸 쪽 실패**: 아래 경우 셸은 `say` 없이 `error {error_code: "STT_FAILED"}`를 낸다. 서버 결과의 `STT_FAILED`와 코드가 같고, `say`가 없는 것으로 구분한다.
+  - 네트워크 실패, 200이 아닌 응답(422 포함), 시간 초과, 깨진 응답.
+  - 시간 초과: 올리기 시작부터 응답까지 4초(셸 권장 값). 서버의 받아쓰기 호출 제한 시간 3초(`STT_TIMEOUT_S` 기본값)보다 길다.
+  - 수요일까지 단말 STT로 자동 전환하지 않는다. 화면이 다음에 `stt_url` 없이 `startListening()`을 부르면 단말 STT다.
+
+  | error_code | 뜻 | 화면 |
+  |---|---|---|
+  | `STT_NOISY` | 시끄러워 음성으로 판정하지 않음 | 터치로 안내 |
+  | `STT_EMPTY` | 처음 빈 결과 | "다시 말씀해 주세요" |
+  | `STT_USE_TOUCH` | 연속 빈 결과 | 터치로 안내 |
+  | `STT_FAILED` | 서버 받아쓰기 실패(꺼짐·시간 초과·외부 오류·하루 한도). 셸 쪽 실패도 같은 코드(`say` 없음) | 셸은 단말 STT로 돌아갈 수 있다 |
+
+  - 서버 STT 구현 전에는 늘 `failed` + `STT_FAILED`다.
+- **응답 소리: `speak(text, turn_id, {speech_url})`**
+  - `TurnReply.speech_id`는 서버가 응답 문장의 소리를 만들어 두었을 때만 있다. `TurnReply`는 `turn.state`(`speaking`)의 `reply`, `mode.changed`의 `announce`, `POST /v1/trips/{id}/ask`의 응답에 온다.
+  - **`speech_id`가 있을 때**: 화면이 API 주소 + `/v1/speech/{speech_id}`로 `speech_url`을 만들어 `speak(text, turn_id, {speech_url})`로 넘긴다. 셸은 그 주소에서 소리를 받아 응답의 Content-Type대로 재생한다(지금 선언은 `audio/mpeg`). 404거나 받지 못하면 기기 내장 TTS로 `text`를 읽는다.
+  - **`speech_id`가 없을 때(null)**: 화면은 지금처럼 `speak(text, turn_id)`를 부르고, 셸은 기기 내장 TTS로 `text`를 읽는다.
+- **`GET /v1/speech/{speech_id}`**
+  - 200: 소리 바이트, `Content-Type: audio/mpeg`.
+  - 404 `NOT_FOUND`(`ErrorResponse`): 서버 TTS가 꺼져 있을 때(`TTS_ENGINE` 비움, 기본), 모르는 ID, 캐시에서 밀려났거나 서버가 다시 시작해 없어진 소리. 소리는 서버 메모리에만 있으므로 화면은 `speech_id`를 받으면 바로 넘긴다.
+  - 서버 TTS가 꺼져 있으면 `speech_id`는 늘 null이다. 켜져 있어도 소리를 제한 시간 안에 만들지 못했거나 실패·하루 한도·글자 상한에 걸리면 null이다(설계: `docs/iaynu/tts-server-design.md`).
+- 서버는 오디오와 받아쓴 글을 저장하거나 로그에 남기지 않는다(설계: `docs/iaynu/stt-server-design.md`).
+
 ## 확인 필요
 
 - `pickVideo()`의 반환 모양과 업로드 주체·API
-- `error_code` 목록
+- `error_code` 목록(서버 STT 코드 4개는 1.5.2에서 정했다. 셸 자체 코드는 아직 임시)
 - `stt_final` 뒤에도 계속 듣는지(가짜는 `stopListening()` 전까지 계속 듣는다)

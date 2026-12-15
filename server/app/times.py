@@ -23,11 +23,17 @@ none 1~11시가 애매해 확정하지 않고 묻는 경우(보기: 가까운 �
 - 날짜를 넘김(가장 가까운 시각이 지금보다 이른 시계 시각 = 다음 날)
 오전·오후를 말한 시각은 말한 대로 정한다(날짜는 보지 않는다).
 
-날짜 없는 원장 시각 "HH:MM"의 뜻(주인 결정 2026-12-14): 지금(clock.now()) 이후 처음 오는 그 시각이다(이미 지났으면
-내일). 날짜를 말하거나 고르는 경우는 아직 다루지 않는다.
+날짜 없는 원장 시각 "HH:MM"의 뜻(주인 결정 2026-12-14): 값을 정한 때(clock.now()) 이후 처음 오는 그 시각이다(이미
+지났으면 내일). 날짜를 말하거나 고르는 경우는 아직 다루지 않는다.
 
-도착(arrive_by)과 귀가(return_by)의 순서도 이 뜻으로 본다(ahead: 지금 이후 몇 분 뒤인가):
-- 귀가는 도착 이후에 와야 한다: ahead(귀가) > ahead(도착). 도착 22:00·귀가 01:00(지금 16:00)은 자정을 넘긴 정상 순서다.
+계약 1.5.1: 서버가 값을 정할 때 날짜까지 정해(due_at) TripCondition.due_at에 함께 담는다(core.apply_patch). 도착·귀가
+순서는 due_at으로 비교한다(ledger_order_violation, 아래 순서 거르기도 원장 값은 그 due_at을 쓴다). 그래서 도착 시각이
+지난 뒤에도(도착 15:00, 지금 15:30) 귀가 시각을 바꿀 수 있다: 예전처럼 도착을 "지금 이후 처음 오는 15:00 = 내일"로
+다시 읽지 않는다. due_at이 없는 옛 원장 값만 지금 기준으로 읽는다.
+
+도착(arrive_by)과 귀가(return_by)의 순서(due: 날짜까지 정한 시각):
+- 귀가는 도착 이후에 와야 한다: due(귀가) > due(도착). 도착 22:00·귀가 01:00(지금 16:00)은 자정을 넘긴 정상 순서다.
+  자정 귀가 00:00은 다음 날로 정해져 도착보다 뒤다.
 - 도착 시각이 있으면(이번 말의 확정 값, 없으면 원장 값) none 귀가 시각은 지금이 아니라 도착 이후 처음 오는 시각으로
   정한다(12시 포함, 묻지 않는다). 도착 이후인 쪽이 없으면 순서 위반(reason "order").
 - 도착 시각의 묻는 보기는 귀가 이전에 오는 것만 낸다. 하나만 남으면 그 값으로 정하고, 하나도 없으면 묻지 않고 순서 위반.
@@ -38,8 +44,8 @@ none 1~11시가 애매해 확정하지 않고 묻는 경우(보기: 가까운 �
 
 import re
 from dataclasses import dataclass
-from datetime import datetime
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from datetime import datetime, timedelta
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from schemas import TIME_CONDITION_KEYS
 
@@ -47,7 +53,7 @@ HHMM = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")   # 원장 값(두 자리 
 _SPOKEN = re.compile(r"([0-9]{1,2}):([0-5][0-9])")      # 슬롯 값(시는 한 자리도)
 CLOSE_MIN = 30         # 지금 이후 이 분 이내면 묻는다
 NIGHT_END_HOUR = 6     # 00:00~05:59는 한밤·새벽
-PAST_FROM = "06:00"    # 이 시각 이후인데 지금보다 이르거나 같으면 "오늘은 이미 지난 시각이에요."
+PAST_FROM = "06:00"    # 이 시각 이후인데 지금보다 이르거나 같으면 "이미 지난 시각이라 다음에 오는 그 시각으로 볼게요."
 _DAY = 24 * 60
 KEY_NAMES = {"arrive_by": "도착은", "return_by": "돌아오는 시각은"}
 ORDER = "order"        # 순서(귀가 > 도착)를 지키는 값이 없다
@@ -84,6 +90,23 @@ def _minutes(hhmm: Any) -> Optional[int]:
 def _ahead(t: int, now: datetime) -> int:
     """지금 이후 몇 분 뒤에 처음 오는가(지금과 같으면 하루 뒤). 날짜 없는 시각의 뜻(모듈 설명)."""
     return (t - (now.hour * 60 + now.minute)) % _DAY or _DAY
+
+
+def due_at(hhmm: Any, now: datetime) -> Optional[datetime]:
+    """원장 값 "HH:MM" → 지금(now) 이후 처음 오는 그 시각(날짜 포함, now와 같은 시간대. 지금과 같으면 내일).
+    "HH:MM"이 아니면 None. 원장에 넣을 때 한 번 정해 TripCondition.due_at에 담는다."""
+    t = _minutes(hhmm)
+    if t is None:
+        return None
+    return now.replace(second=0, microsecond=0) + timedelta(minutes=_ahead(t, now))
+
+
+Bound = Union[str, datetime, None]
+
+
+def _bound(value: Bound, now: datetime) -> Optional[datetime]:
+    """순서 기준: 날짜까지 정한 시각이면 그대로, "HH:MM"이면 지금 이후 처음 오는 그 시각."""
+    return value if isinstance(value, datetime) else due_at(value, now)
 
 
 def label(hhmm: str) -> str:
@@ -123,11 +146,12 @@ def _pick(reason: str, options: Sequence[int], ok: Callable[[int], bool]) -> Res
 
 
 def resolve(value: Any, meridiem: Optional[str], now: datetime,
-            after: Optional[str] = None, before: Optional[str] = None) -> Resolved:
+            after: Bound = None, before: Bound = None) -> Resolved:
     """말한 시각 → 원장 값 "HH:MM"(모듈 설명의 표). now는 부르는 쪽이 준다(TurnContext.now).
 
     after: 이 시각 이후에 와야 한다(귀가 시각을 풀 때의 도착 시각). 있으면 none 시각은 그 이후 처음 오는 쪽으로 정한다.
-    before: 이 시각 이전에 와야 한다(도착 시각을 풀 때의 귀가 시각). 묻는 보기만 거른다."""
+    before: 이 시각 이전에 와야 한다(도착 시각을 풀 때의 귀가 시각). 묻는 보기만 거른다.
+    after·before는 날짜까지 정한 시각(원장의 due_at)이나 "HH:MM"(지금 이후 처음 오는 그 시각)이다."""
     if meridiem is None:
         return Resolved(reason="missing_meridiem")
     match = _SPOKEN.fullmatch(value) if isinstance(value, str) else None
@@ -146,13 +170,15 @@ def resolve(value: Any, meridiem: Optional[str], now: datetime,
         return Resolved(_fmt((hour if hour >= 12 else hour + 12) * 60 + minute))
     if hour == 0 or hour >= 13:  # none이어도 24시간 표기는 애매하지 않다
         return Resolved(_fmt(hour * 60 + minute))
-    low, high = _minutes(after), _minutes(before)
+    low, high = _bound(after, now), _bound(before, now)
+    start = now.replace(second=0, microsecond=0)
 
     def ahead(t: int) -> int:
         return _ahead(t, now)
 
-    def ok(t: int) -> bool:  # 순서: 도착(after) 이후, 귀가(before) 이전에 처음 온다
-        return ((low is None or ahead(t) > ahead(low)) and (high is None or ahead(t) < ahead(high)))
+    def ok(t: int) -> bool:  # 순서: 도착(after) 이후, 귀가(before) 이전에 처음 온다(날짜까지 정한 시각으로 비교)
+        due = start + timedelta(minutes=ahead(t))
+        return (low is None or due > low) and (high is None or due < high)
     am, pm = (hour % 12) * 60 + minute, (hour % 12 + 12) * 60 + minute
     if low is not None:  # 귀가: 도착 이후 처음 오는 시각(자정을 넘겨도 받는다)
         valid = sorted((t for t in (am, pm) if ok(t)), key=ahead)
@@ -181,11 +207,13 @@ class TimeIssue:
     choices: Tuple[TimeChoice, ...] = ()
 
 
-def resolve_items(items: Any, now: datetime, current: Optional[Dict[str, Any]] = None
+def resolve_items(items: Any, now: datetime, current: Optional[Dict[str, Any]] = None,
+                  current_due: Optional[Dict[str, Optional[datetime]]] = None
                   ) -> Tuple[Any, List[Tuple[str, str]], List[TimeIssue]]:
     """의도의 conditions 슬롯에서 시각 키 값을 원장 값으로 바꾼다(음성 경로의 유일한 시각 변환).
 
-    current는 지금 원장의 {키: 값}(도착·귀가 순서를 맞추는 데 쓴다).
+    current는 지금 원장의 {키: 값}, current_due는 {키: due_at}(도착·귀가 순서를 맞추는 데 쓴다. due_at이 없는 값은
+    지금 이후 처음 오는 그 시각으로 본다).
     돌려주는 것: (바꾼 항목, 되읽을 [(키, "HH:MM")], 문제들). 시각 키가 아닌 항목의 meridiem은 버린다(저장하지 않는다).
     - 지우기(remove)는 값을 보지 않는다. 제한 없음(unlimited)은 값을 버린다(원장에는 값 없이 stated_unlimited만).
     - 같은 시각 키가 여러 번 오면 마지막 항목만 푼다(condition_patch도 마지막만 남긴다).
@@ -194,6 +222,7 @@ def resolve_items(items: Any, now: datetime, current: Optional[Dict[str, Any]] =
     if not isinstance(items, list):
         return items, [], []
     final = {k: v for k, v in (current or {}).items() if k in TIME_CONDITION_KEYS and is_hhmm(v)}
+    due: Dict[str, Optional[datetime]] = {k: (current_due or {}).get(k) or due_at(v, now) for k, v in final.items()}
     out: List[Any] = []
     pending: Dict[str, Tuple[int, Any]] = {}  # 시각 키 → (out 안의 자리, meridiem)
     for item in items:
@@ -207,6 +236,7 @@ def resolve_items(items: Any, now: datetime, current: Optional[Dict[str, Any]] =
             pending.pop(key, None)
             if item.get("remove") or item.get("unlimited"):
                 final.pop(key, None)
+                due.pop(key, None)
                 if not item.get("remove"):
                     item["value"] = None
             else:
@@ -221,17 +251,19 @@ def resolve_items(items: Any, now: datetime, current: Optional[Dict[str, Any]] =
         results["arrive_by"] = run("arrive_by")
         if results["arrive_by"].value:
             final["arrive_by"] = results["arrive_by"].value
+            due["arrive_by"] = due_at(final["arrive_by"], now)
     arrive_asked = "arrive_by" in results and bool(results["arrive_by"].choices)
     if "return_by" in pending:
         index, meridiem = pending["return_by"]
         if arrive_asked and _hour_needs_meridiem(out[index].get("value"), meridiem):
             results["return_by"] = Resolved(reason=AFTER_ASKED)  # 도착이 정해지기 전에는 귀가 쪽을 고를 수 없다
         else:
-            results["return_by"] = run("return_by", after=final.get("arrive_by"))
+            results["return_by"] = run("return_by", after=due.get("arrive_by"))
             if results["return_by"].value:
                 final["return_by"] = results["return_by"].value
+                due["return_by"] = due_at(final["return_by"], now)
     if arrive_asked and final.get("return_by"):
-        results["arrive_by"] = run("arrive_by", before=final["return_by"])  # 도착 보기는 귀가 이전만
+        results["arrive_by"] = run("arrive_by", before=due["return_by"])  # 도착 보기는 귀가 이전만
 
     said: List[Tuple[str, str]] = []
     issues: List[TimeIssue] = []
@@ -269,8 +301,22 @@ def meridiem_of(hhmm: str) -> str:
     return "pm" if int(hhmm[:2]) >= 12 else "am"
 
 
+def ledger_order_violation(conditions: Sequence[Any], now: datetime) -> bool:
+    """원장(TripCondition 목록)의 귀가 시각이 도착 시각 이후에 오지 않는가(1.5.1). 둘 다 "HH:MM"일 때만 본다.
+    날짜까지 정한 due_at으로 비교한다(없는 옛 값만 지금 이후 처음 오는 그 시각). 도착 15:00·귀가 18:00(정한 때 14:00)은
+    지금이 15:30이어도 위반이 아니다."""
+    by_key = {c.key: c for c in conditions}
+    arrive, ret = by_key.get("arrive_by"), by_key.get("return_by")
+    if arrive is None or ret is None or not is_hhmm(arrive.value) or not is_hhmm(ret.value):
+        return False
+    arrive_due = getattr(arrive, "due_at", None) or due_at(arrive.value, now)
+    return_due = getattr(ret, "due_at", None) or due_at(ret.value, now)
+    return return_due <= arrive_due
+
+
 def time_order_violation(values: Dict[str, Any], now: datetime) -> bool:
-    """귀가 시각이 도착 시각 이후에 오지 않는가(지금 이후 처음 오는 시각으로 비교. 둘 다 원장 값일 때만 본다).
+    """날짜 없는 두 값의 순서(지금 이후 처음 오는 시각으로 비교. 둘 다 원장 값일 때만 본다). 원장은
+    ledger_order_violation(due_at으로 비교)을 쓴다.
     도착 22:00·귀가 01:00(지금 16:00)은 위반이 아니고, 도착 15:00·귀가 11:00(지금 10:00)은 위반이다."""
     arrive, ret = _minutes(values.get("arrive_by")), _minutes(values.get("return_by"))
     return arrive is not None and ret is not None and _ahead(ret, now) <= _ahead(arrive, now)

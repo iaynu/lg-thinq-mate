@@ -385,7 +385,9 @@ def test_revert_uses_replan_and_fills_violations():
         return {"proposed": proposed, "reason": "다시 계산", "diff": {"x": 1}, "violations": []}
 
     result = asyncio.run(local.revert(trip.id, s.RevertRequest(request_id="rv", base_version=2), replan))
+    current = seen["event"].pop("current")  # 1.5.1: 지금 확정본을 서버가 넣는다
     assert seen == {"event": {"kind": "revert", "target_version": 1}, "version": 1, "snapshot": 1}
+    assert isinstance(current, s.Itinerary) and (current.version, current.status) == (2, "confirmed")
     proposal = result.proposal
     assert (proposal.reason, proposal.diff, proposal.proposed.version) == ("다시 계산", {"x": 1}, 3)
     assert [v.key for v in proposal.violations] == ["return_by"]  # 계산 쪽이 빠뜨려도 M6가 채운다

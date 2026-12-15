@@ -45,7 +45,12 @@ docker run --rm -p 8000:8000 --env-file .env travel-mate-server
 
 ## LLM 키 설정
 
-LLM 연결용 이름(`ANTHROPIC_API_KEY`, `LLM_ENABLED`, `LLM_MODEL`, `LLM_DAILY_BUDGET_USD`)은 `.env.example`에 있다. 지금 서버 코드는 아직 읽지 않는다(연결은 다음 PR).
+LLM 연결용 이름(`ANTHROPIC_API_KEY`, `LLM_ENABLED`, `LLM_MODEL`, `LLM_DAILY_BUDGET_USD`, `LLM_THINKING`, `LLM_OUTPUT_MODE`)은 `.env.example`에 있다. 서버가 켜질 때 `server/nlu/llm.py`가 읽는다. `LLM_ENABLED=true`이고 키가 비어 있지 않고 일일 상한이 0보다 클 때만 켜진다. 시작 로그 한 줄("LLM 켜짐, 모델, 출력 auto" 또는 "LLM 꺼짐")과 `GET /v1/metrics/summary`의 `metrics.llm`(켜짐·지금 출력 방식·멈춤·쉬는 중·오늘 추정 지출)으로 확인한다. `LLM_OUTPUT_MODE`는 auto(기본)·structured·plain이다. auto면 구조화 출력 문법이 너무 크다는 400에 일반 JSON으로 바꾸고 경고 한 줄을 남긴다. 실제로 쓰는 방식은 예열이 끝난 줄("LLM 예열 끝, 출력 structured" 또는 "plain", INFO)에 나온다.
+
+엔진(M4·M5 계산) 한 번의 제한 시간은 `ENGINE_TIMEOUT_S`(음성, 기본 2초)와 `REST_ENGINE_TIMEOUT_S`(REST 추천·코스 초안·되돌리기, 기본 3초)로 바꾼다(계약 1.5.1, `.env.example`). 서버가 켜질 때 한 번 읽는다. 범위는 음성 0.5~5.5초, REST 0.5~10초다. 범위 밖이거나 수가 아니면 기본값을 쓰고 시작 로그에 경고 한 줄("ENGINE_TIMEOUT_S 값이 0.5~5.5초 밖이라 기본값 2.0초를 쓴다")을 남긴다. 음성 턴 전체 6초와 안전장치(엔진 한 번 = min(제한, 턴에 남은 시간 − 0.5초))는 그대로다.
+
+- **`OPENAI_API_KEY`는 음성 인식(STT) 전용이며 말 이해 코드는 읽지 않는다.** 말 이해(LLM)는 Claude API(`ANTHROPIC_API_KEY`)로 간다. 개발 C의 OpenAI 말 이해 갈래는 `NLU_PROVIDER=openai`를 명시했을 때만, 그리고 Anthropic LLM이 꺼져 있을 때만 쓴다. 이 갈래는 병합 뒤 지울 임시 갈래다. 배포에서는 `NLU_PROVIDER`를 비워 둔다. 비어 있으면 `OPENAI_API_KEY`가 있어도 발화가 OpenAI로 나가지 않는다.
+- **`ANTHROPIC_LOG`를 쓰지 않는다.** SDK 디버그 로그에는 요청 본문(운전자 발화)이 실린다. 서버는 `anthropic`·`httpx`·`httpcore` 로거를 WARNING 이상으로 묶는다.
 
 - 키는 서버 환경 변수로만 넘긴다. **`export ANTHROPIC_API_KEY=...`처럼 셸에 직접 적지 않는다**(셸 기록에 키가 남는다). 키는 `.env` 파일에 적고 다음 중 하나로 읽는다.
   - Docker: `docker run --env-file .env ...`
@@ -55,6 +60,39 @@ LLM 연결용 이름(`ANTHROPIC_API_KEY`, `LLM_ENABLED`, `LLM_MODEL`, `LLM_DAILY
 - 키가 없어도 서버와 테스트는 돈다(LLM이 꺼진 채 규칙만으로 동작). 팀원과 CI는 키가 필요 없다.
 - 채팅·코드·문서·로그에 키를 넣지 않는다. `.env.example`에는 이름만 있고 값은 비워 둔다.
 - 키가 노출되면 즉시 Console에서 폐기하고 새로 만든다.
+
+## 서버 STT 설정
+
+서버가 단말의 녹음(WAV)을 글로 바꾸는 기능이다(`POST /v1/sessions/{session_id}/stt`, 설계는 `docs/iaynu/stt-server-design.md`). 이름과 기본값은 `.env.example`에 있다. 요청마다 읽으므로 환경 변수를 바꾸면 다시 켜지 않아도 된다(`STT_ENGINE` 포함).
+
+| 이름 | 기본값 | 뜻 |
+|---|---|---|
+| `STT_ENGINE` | 비움(꺼짐) | 비움=늘 200 + `failed` + 터치 안내(예전 동작 그대로, 지표 없음). `openai`=OpenAI gpt-transcribe(`OPENAI_API_KEY` 필요, 없으면 `failed`). `fake`=키 없이 정해진 글(Android 왕복 확인용, 서버 실행에서도 고른다) |
+| `STT_MODEL` / `STT_PROMPT` / `STT_TIMEOUT_S` | `gpt-transcribe` / 기본 문구 / 3 | 모델, 받아쓰기 안내 문구, 호출 전체 제한 시간(0.5~5초, 재시도 없음) |
+| `STT_DAILY_BUDGET_USD` / `STT_DAILY_CALLS` / `STT_USD_PER_MIN` | 1 / 1000 / 0.006 | 하루 한도(비용과 호출 횟수 중 먼저 닿는 쪽, 그날은 `failed`)와 비용 추정 단가(확정 아님) |
+| `STT_NOISE_GATE` | `off` | 계산 코드를 받기 전이라 `off`만 쓴다. **꺼져 있는 동안 소음 보호가 없다(리허설 전까지 남는 위험)** |
+| `STT_FAKE_RESULT` / `STT_FAKE_TEXT` / `STT_FAKE_DELAY_MS` | `ok` / 비움(`응`) / 0 | `fake` 엔진 조절(결과 ok·noisy·empty·failed, 글, 지연) |
+
+- 키는 위 "LLM 키 설정"과 같은 방법으로 넘긴다(`OPENAI_API_KEY`, STT 전용). 키가 없어도 서버와 테스트는 돈다.
+- 녹음 형식은 16kHz 모노 PCM16 WAV, 512KB 이하다. 아니면 422다. 0.3초보다 짧으면 `empty`다.
+- 오디오와 받아쓴 글은 저장하지도 로그에 남기지도 않는다(받아쓴 글은 턴과 잇기 위해 메모리에만 60초). 지표 `stt_completed`·`stt_link`에는 상태·이유 코드·시간·개수만 남는다.
+- 재시작하면 메모리의 stt_id와 하루 셈이 사라진다. 서버를 여러 개 띄우면 한도·잇기가 서버마다 따로다(지금은 1개 전제).
+- 첫 실제 호출은 주인이 직접 확인한다: `python -m scripts.stt_first_call --wav 녹음.wav`(dry-run, 키 불필요), `--run`을 붙이면 실제로 한 번 부른다(비용 발생).
+
+## 서버 TTS 설정
+
+서버가 응답 문장을 소리(MP3)로 만들어 메모리에 두고, 단말이 `GET /v1/speech/{speech_id}`로 받아 재생하는 기능이다(설계는 `docs/iaynu/tts-server-design.md`). 이름은 `.env.example`에 있고 값은 비워 둔다. 요청마다 읽으므로 다시 켜지 않아도 된다.
+
+| 이름 | 기본값 | 뜻 |
+|---|---|---|
+| `TTS_ENGINE` | 비움(꺼짐) | 비움·`none`=`speech_id` 없음, GET 404(지금과 같은 동작, 셸은 내장 TTS). `fake`=키 없이 무음 MP3(Android 왕복 확인용). `google`·`openai`는 구현 전이라 꺼진 채 둔다(경고 한 번) |
+| `TTS_CACHE_MB` / `TTS_MAX_CHARS` | 16 / 300 | 메모리 캐시 크기 상한(넘으면 오래 안 쓴 소리부터 버림), 한 문장 글자 상한(넘으면 만들지 않음) |
+| `TTS_DAILY_CALLS` / `TTS_DAILY_CHARS` | 2000 / 100000 | 하루(KST) 엔진 호출 수·보낸 글자 수 한도. 닿으면 그날은 만들지 않는다(로그 한 줄). 캐시 적중은 세지 않는다 |
+| `TTS_FAKE_RESULT` / `TTS_FAKE_DELAY_MS` | `ok` / 0 | `fake` 엔진 조절(결과 ok·failed, 지연) |
+
+- 엔진 제한 시간은 0.6초로 고정이다(설정 아님). 넘으면 그 응답에는 `speech_id`를 주지 않는다.
+- 문장 글과 만든 소리는 로그·지표에 남기지 않는다. 소리는 메모리 캐시에만 있고 재시작하면 사라진다(옛 `speech_id`는 404).
+- 실제 엔진 키(`GOOGLE_API_KEY`·`OPENAI_API_KEY`)는 어댑터를 구현할 때 환경 변수로만 읽는다. 지금은 읽지 않는다.
 
 ## 상태 확인
 

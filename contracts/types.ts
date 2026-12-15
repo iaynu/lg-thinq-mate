@@ -1,11 +1,28 @@
 // 자동 생성: server/ 에서 `python -m scripts.export_contracts`. 손으로 고치지 않는다.
-// contract_version: 1.4.0-draft
+// contract_version: 1.5.2-draft
+
+/** POST /v1/trips/{id}/ask 본문(1.5, 준비 질문 걸기). 응답은 AskResult.
+ * - key가 있으면 그 질문 하나만 다시 건다.
+ * - key가 없으면 "처음부터 다시"("조건 다시 고를게"): 첫 질문부터 다시 묻고, 이미 아는 답도 다시 물어 덮어쓴다. */
+export interface AskRequest {
+  request_id: string;
+  /** 다시 걸 질문. 없으면 처음부터 다시. */
+  key?: "destination" | "arrive_by" | "return_by" | "companions" | "mood" | null;
+}
+
+/** POST /v1/trips/{id}/ask 응답. 건 질문은 reply.pending_question에 있다. */
+export interface AskResult {
+  reply: TurnReply;
+  replayed?: boolean;
+}
 
 export interface BridgeErrorEvent {
   t_device: number;
   turn_id?: string | null;
   name: "error";
   error_code: string;
+  /** 서버 STT가 보낸 안내 문장(SttResult.say 그대로, 1.5.2). 화면은 있으면 이 문장을, 없으면(셸 자체 실패, 셸 쪽 STT_FAILED: 네트워크·200 아닌 응답·4초 시간 초과·깨진 응답) 화면의 기본 문장 하나를 보이거나 읽는다. */
+  say?: string | null;
 }
 
 /** origin은 왜 추천했나, area는 어디에 있나, place.data_source는 정보가 어디서 왔나.
@@ -16,17 +33,20 @@ export interface Candidate {
   list_version: number;
   place_id: string;
   rank: number;
-  origin: "saved_exact" | "preference" | "similar_to" | "destination_area" | "preloaded";
+  /** 왜 추천했나. 1.5에서 discover(목적지 없이 고른 둘러보기 추천)가 늘었다. 화면 규칙: 모르는 값은 기본 모양으로 그린다. */
+  origin: "saved_exact" | "preference" | "similar_to" | "destination_area" | "preloaded" | "discover";
   similar_to?: string | null;
   checks: ConditionCheck[];
   taste: Taste;
   place?: PlaceSummary | null;
   /** 지금 위치에서 이곳까지 걸리는 분. M4가 채운다. */
   travel_min?: number | null;
-  /** 이곳에 들르면 목적지 도착이 몇 분 늦어지나. 목적지가 없으면 비운다. M4가 채운다. */
+  /** 이곳에 들르면 늘어나는 주행 시간(분, 올림). 머무는 시간은 넣지 않는다. 목적지가 없거나 다음 지점이 목적지가 아니면 비운다. M4가 채운다(1.5.1 설명). */
   detour_min?: number | null;
   /** 어디에 있나. on_route=가는 길, near_destination=목적지 근처. TBD: 값 이름은 개발 C 확인. */
   area?: "on_route" | "near_destination" | null;
+  /** 둘러보기 추천 묶음 제목(1.5, 예: "바다 보며 쉬기"). RecommendResponse.themes 중 하나. 묶음 회전은 화면이 받은 목록 안에서 한다. TBD: 묶음 이름은 개발 C 확인. */
+  theme?: string | null;
 }
 
 export interface ChangeProposal {
@@ -36,12 +56,14 @@ export interface ChangeProposal {
   created_by_request_id: string;
   base_version: number;
   condition_version: number;
-  trigger: "user" | "rain" | "delay" | "hours" | "rest" | "revert";
+  trigger: "user" | "rain" | "delay" | "hours" | "rest" | "revert" | "nearby";
   reason: string;
   diff: unknown;
   violations: ConditionCheck[];
   proposed: Itinerary;
   status: "open" | "approved" | "rejected" | "stale" | "cancelled";
+  /** 이 초안에 더할 수 있는 경유 후보(1.5, 최대 3곳, 귀가·도착 시각 안에 드는 곳만). M5가 계산한다. 경유를 더하거나 빼는 것은 POST /v1/proposals/{id}/revise로 새 초안을 연다. */
+  via_options?: ViaOption[] | null;
 }
 
 /** [주인: C / M4] 판정 결과. 상태는 4개뿐이다. */
@@ -51,6 +73,7 @@ export interface ConditionCheck {
   reason_code: string;
   evidence?: string | null;
   data_source: string;
+  /** 계산에 쓴 외부 조회 중 가장 오래된 시각. 외부 조회가 없으면 계산 시각(1.5.1 설명). */
   fetched_at: string;
   basis_time: string;
   basis_clock: "sim" | "real";
@@ -91,7 +114,7 @@ export interface DecisionResult {
 
 export interface DemoInject {
   request_id: string;
-  kind: "rain" | "delay" | "hours" | "rest";
+  kind: "rain" | "delay" | "hours" | "rest" | "nearby";
   params?: Record<string, unknown>;
   simulated?: true;
 }
@@ -99,9 +122,17 @@ export interface DemoInject {
 /** POST /v1/demo/inject 응답. 감지 결과와 변경안은 WS(situation.detected, proposal.open)로 온다. */
 export interface DemoInjectResult {
   request_id: string;
-  kind: "rain" | "delay" | "hours" | "rest";
+  kind: "rain" | "delay" | "hours" | "rest" | "nearby";
   simulated?: true;
   replayed?: boolean;
+}
+
+/** POST /v1/trips/{id}/depart 본문(1.5, 다음 목적지로 출발). 응답은 Trip(progress 포함).
+ * 지금 방문지를 방문 기록(Stop.visited)에 남기고 다음 방문지로 간다. 재계획·귀가 예정은 M5가 한다. */
+export interface DepartRequest {
+  request_id: string;
+  /** 확정 일정 버전(넣으면 다를 때 거절). TBD: 필수 여부는 서버 ⑧에서 정한다. */
+  base_version?: number | null;
 }
 
 /** 조건 원장 destination 키의 값. */
@@ -201,7 +232,7 @@ export interface Intent {
   source?: "rule" | "llm" | "fallback";
 }
 
-export type IntentType = "start_travel" | "recommend" | "set_condition" | "set_destination" | "set_margin" | "select_candidate" | "approve" | "reject" | "hold" | "revert" | "stop_suggestions" | "more_details" | "remember" | "forget" | "find_similar" | "request_rest" | "end_trip" | "set_mode" | "ask_status" | "answer" | "unknown";
+export type IntentType = "start_travel" | "recommend" | "set_condition" | "set_destination" | "set_margin" | "select_candidate" | "approve" | "reject" | "hold" | "revert" | "stop_suggestions" | "more_details" | "remember" | "forget" | "find_similar" | "request_rest" | "end_trip" | "set_mode" | "ask_status" | "answer" | "ui_action" | "edit_plan" | "depart" | "unknown";
 
 export interface Itinerary {
   id: string;
@@ -292,7 +323,7 @@ export interface MetricsSummary {
 /** PUT /v1/sessions/{id}/mode 본문. request_id 멱등(같은 요청은 같은 결과를 replayed=true로). */
 export interface ModeChange {
   request_id: string;
-  mode: "travel" | "care" | "daily";
+  mode: "travel" | "care" | "daily" | "content" | "thinq";
 }
 
 /** PUT /v1/sessions/{id}/mode 응답. */
@@ -312,6 +343,8 @@ export interface Observed {
   condition_version?: number | null;
   /** 화면에 보이던 질문의 question_id(1.4). 보기 버튼(TurnCreate.choice)은 반드시 넣는다. */
   question_id?: string | null;
+  /** 지금 화면에서 할 수 있는 화면 동작 이름(1.5, UI_ACTIONS 카탈로그). 32개 이하, 각 40자 이하. 카탈로그에 없는 이름은 거절하지 않고 서버가 버린다(버린 수만 지표에 남긴다). 그래서 화면이 서버보다 먼저 새 이름을 보내도 된다. ui_action 의도는 걸러낸 목록에 있는 동작만 통과한다. 보내지 않으면 화면 동작 발화는 "지금 화면에서는 할 수 없어요". 호환: 1.4 서버는 이 칸을 모르는 칸으로 거절하므로 서버를 먼저 배포한다. */
+  ui_actions?: string[] | null;
 }
 
 /** 시스템이 방금 물은 것. "응" 같은 짧은 답은 이 질문에 묶는다.
@@ -326,7 +359,7 @@ export interface PendingQuestion {
   options?: string[];
   /** kind가 approve_proposal일 때 이 질문이 묻는 변경안 ID. "응"이 어느 변경안에 대한 답인지 보여준다. */
   proposal_id?: string | null;
-  /** 보기. 보기 버튼은 TurnCreate.choice에 value를 넣어 터치 턴으로 보낸다. */
+  /** 보기. 보기 버튼은 TurnCreate.choice에 value를 넣어 터치 턴으로 보낸다. 약속한 보기 값(1.5): unlimited = 상관없어요·제한 없음, skip = 건너뛰기(선택 질문), none = 정해진 곳 없어요(목적지 질문). 그 밖의 value는 질문마다 다르다. */
   choices?: QuestionChoice[];
   /** 질문 대상 ID(mode_switch면 여행 ID, place_confirm이면 장소 ID 등). */
   target_id?: string | null;
@@ -372,6 +405,23 @@ export interface ProposalResult {
   replayed?: boolean;
 }
 
+/** POST /v1/proposals/{id}/revise 본문(1.5, 코스 초안 고치기). 응답은 ProposalResult(새 초안).
+ * 변경안을 고치지 않는다: 옛 초안을 stale로 닫고(ProposalResolvedData.replaced_by = 새 초안 ID) 새 초안을 연다.
+ * 변경안은 만든 그대로 승인된다는 불변식을 지키고, 옛 초안의 늦은 "응"은 승인되지 않는다.
+ * - reorder: 방문 순서를 바꾼다(뜻은 개발 C 확인).
+ * - add_stop: 경유 후보(via_options)를 더한다. place_id 또는 rank(via_options 순번, 1부터) 중 하나.
+ * 둘 다 없으면 첫 후보를 더한다.
+ * - remove_stop: 방문지를 뺀다. place_id 또는 rank(초안 stops 순번, 1부터) 중 하나. 둘 다 없으면 서버가 409로 거절한다.
+ * place_id와 rank를 함께 넣으면 422. 방문지는 MAX_STOPS를 넘지 않는다. */
+export interface ProposalRevise {
+  request_id: string;
+  /** 고치려는 초안의 확정 기준 버전(ChangeProposal.base_version). */
+  base_version: number;
+  op: "reorder" | "add_stop" | "remove_stop";
+  place_id?: string | null;
+  rank?: number | null;
+}
+
 /** 질문의 보기 하나. 음성 답은 answer{value}, 보기 버튼은 터치 턴의 choice로 같은 value를 보낸다. */
 export interface QuestionChoice {
   value: string;
@@ -388,6 +438,8 @@ export interface RecommendResponse {
   condition_version: number;
   candidates: Candidate[];
   shortage?: boolean;
+  /** 둘러보기 추천 묶음 제목 목록(1.5, 화면 표시 순서). 후보의 theme가 이 중 하나다. */
+  themes?: string[] | null;
 }
 
 /** POST /v1/trips/{id}/revert 본문. 응답은 ProposalResult(trigger="revert"). */
@@ -408,7 +460,7 @@ export interface SavedContent {
 /** GET /v1/sessions/{id} 응답. M6 세션 상태(Trip과 분리). */
 export interface SessionState {
   session_id: string;
-  mode: "travel" | "care" | "daily";
+  mode: "travel" | "care" | "daily" | "content" | "thinq";
   /** 모드가 바뀔 때마다 1씩 오른다. 가진 것보다 낮은 mode.changed는 버린다. */
   mode_version: number;
   active_trip_id?: string | null;
@@ -431,6 +483,8 @@ export interface Stop {
   depart: string;
   visited?: boolean | null;
   dwell: Dwell;
+  /** 장소 이름·요약(1.5.1, 선택). M5가 채운다. 모양은 Candidate.place와 같다. */
+  place?: PlaceSummary | null;
 }
 
 export interface SttFinalEvent {
@@ -439,6 +493,8 @@ export interface SttFinalEvent {
   name: "stt_final";
   text: string;
   t_speech_end: number;
+  /** 서버 STT로 받아쓴 결과면 SttResult.stt_id(1.5.2). 단말 STT 결과면 비운다. 화면은 이 값을 TurnCreate.stt_id에 그대로 넣는다. */
+  stt_id?: string | null;
 }
 
 export interface SttPartialEvent {
@@ -446,6 +502,23 @@ export interface SttPartialEvent {
   turn_id?: string | null;
   name: "stt_partial";
   text: string;
+}
+
+/** POST /v1/sessions/{session_id}/stt 응답(1.5.2). 본문은 audio/wav 그대로 올린다(PCM 16bit, 16kHz 모노).
+ * 녹음은 startListening부터 stopListening까지이고, 15초가 되면 셸이 스스로 끝내고 올린다.
+ * 
+ * 화면 순서: status가 ok면 text로 POST /v1/turns(input_mode "voice", stt_id 포함)를 보낸다. ok가 아니면 턴을
+ * 만들지 않고 say를 보이거나 읽는다. 서버는 오디오와 받아쓴 글을 저장하거나 로그에 남기지 않는다. */
+export interface SttResult {
+  status: "ok" | "noisy" | "empty" | "failed";
+  /** 받아쓴 글. status가 ok일 때만 있다. */
+  text?: string | null;
+  /** 이 받아쓰기의 ID(서버가 만든다). 턴과 잇기 위해 TurnCreate.stt_id에 넣는다. */
+  stt_id: string;
+  /** status가 ok가 아닐 때의 코드(닫힌 목록). noisy → STT_NOISY, empty → STT_EMPTY(처음) 또는 STT_USE_TOUCH(연속 두 번째부터), failed → STT_FAILED. 셸은 브리지 error로 그대로 낸다. */
+  error_code?: "STT_NOISY" | "STT_EMPTY" | "STT_USE_TOUCH" | "STT_FAILED" | null;
+  /** status가 ok가 아닐 때 화면이 보이거나 읽을 짧은 안내(서버가 만든다). 셸은 브리지 error의 say로 그대로 낸다. 예: "다시 말씀해 주세요", "주변이 시끄러워요, 화면으로 눌러 주세요". */
+  say?: string | null;
 }
 
 export interface Taste {
@@ -465,6 +538,8 @@ export interface Trip {
   itinerary_version?: number;
   started_at: string;
   ended_at?: string | null;
+  /** 주행 진행 상태(1.5). 출발 전이면 비운다. 화면 저장소 복원 대신 이것을 읽는다. */
+  progress?: TripProgress | null;
 }
 
 export interface TripCondition {
@@ -477,6 +552,8 @@ export interface TripCondition {
   margin_min?: number | null;
   updated_at: string;
   version: number;
+  /** 1.5.1. key가 'return_by' 또는 'arrive_by'이고 value가 "HH:MM"일 때 서버(M6)가 채운다: 값을 정한 때 이후 처음 오는 그 시각(날짜 포함). 도착·귀가 순서 검사는 이 값으로 비교한다. 그 밖에는 비운다. */
+  due_at?: string | null;
 }
 
 /** 클라이언트 입력용. updated_at·version은 M6가 clock.now()와 원장 버전으로 채운다. */
@@ -506,6 +583,14 @@ export interface TripCreate {
  * - 종료 뒤 승인은 PROPOSAL_NOT_OPEN, 그 밖의 바꾸는 요청은 INVALID_STATE. */
 export interface TripEnd {
   request_id: string;
+}
+
+/** 여행 진행 상태(1.5, 최소 정의). 방문 기록은 Stop.visited, 다음 출발은 POST /v1/trips/{id}/depart. */
+export interface TripProgress {
+  /** 지금 향하거나 머무는 방문지의 순번(확정 일정 stops의 0부터). 마지막 방문지를 떠난 뒤(귀가 구간)는 stop_index == len(stops)다(검사는 서버 ⑧). */
+  stop_index: number;
+  /** 그 방문지에 도착해 머무는 중인가(false면 가는 중). */
+  at_stop: boolean;
 }
 
 /** POST /v1/trips/{id}/end 응답. */
@@ -566,6 +651,8 @@ export interface TurnCreate {
   barge_in: boolean;
   /** 질문 보기 버튼으로 고른 값(PendingQuestion.choices[].value, 1.4). input_mode가 touch이고 observed.question_id가 있을 때만 넣을 수 있다. 서버는 M2를 거치지 않고 answer 의도로 처리한다. */
   choice?: string | null;
+  /** 서버 STT 결과(SttResult.stt_id, 1.5.2)로 만든 턴이면 그 값. 그 세션의 것이고 60초 안에 처음 쓰이면 서버가 받아쓰기 결과와 턴을 잇고 서버가 받아쓴 글로 턴을 처리한다(text는 비교만 하고 지표로 남긴다). input_mode가 voice일 때만 넣을 수 있다(아니면 422). 단말 STT·터치·텍스트 턴과 옛 화면은 비운다. 없거나 모르는·만료된·이미 쓴 값이어도 턴은 예전처럼 text로 처리한다. */
+  stt_id?: string | null;
 }
 
 /** 응답 문장. 숫자는 M4·M5가 만든 값을 values로 받아 끼우기만 한다(통합 규칙 4). */
@@ -575,6 +662,12 @@ export interface TurnReply {
   text: string;
   speak?: boolean;
   pending_question?: PendingQuestion | null;
+  /** 화면이 실행할 화면 동작(1.5, {action, text}). ui_action 의도가 통과했을 때만 있다. text는 사용자가 한 말이므로 글자로만 쓴다(검색창에 넣기). 마크업이나 명령으로 해석하지 않는다. */
+  ui_action?: UiActionSlots | null;
+  /** 지금 할 수 있는 말 예시(1.5). 화면은 버튼으로 보이고, 누르면 그 글을 텍스트 턴으로 보낸다(음성과 같은 길). */
+  suggestions?: string[] | null;
+  /** 서버가 만든 이 응답의 소리(1.5.2). 있으면 화면이 speech_url을 만들어 speak(text, turn_id, {speech_url})로 넘긴다(speech_url = GET /v1/speech/{speech_id}). M1이 그 주소로 받아 재생하고, 404거나 받지 못하면 단말 TTS로 text를 읽는다. 서버 TTS가 켜졌고(TTS_ENGINE) 소리를 만들었을 때만 채운다(꺼져 있으면 늘 null). 없으면 지금처럼 단말 TTS로 text를 읽는다. */
+  speech_id?: string | null;
 }
 
 /** POST /v1/eval/text-turn 응답(동기). POST /v1/turns는 202 + Turn만 돌려주고
@@ -583,6 +676,24 @@ export interface TurnResult {
   turn: Turn;
   intent: Intent;
   reply?: TurnReply | null;
+}
+
+/** ui_action(1.5). 서버는 action이 observed.ui_actions(지금 화면에서 가능한 동작) 안에 있을 때만 통과시키고
+ * 응답 TurnReply.ui_action으로 화면에 넘긴다(action과 text 그대로). action은 카탈로그 이름만 받는다. */
+export interface UiActionSlots {
+  action: "show_current_location" | "show_overview" | "pause_guidance" | "resume_guidance" | "show_all_places" | "show_recommended" | "next_recommendation" | "prev_recommendation" | "search_places" | "show_map" | "mute_voice" | "unmute_voice";
+  /** search_places의 검색어(말한 그대로). */
+  text?: string | null;
+}
+
+/** 코스 초안에 더할 수 있는 경유 후보 하나(1.5). 숫자는 M5가 채운다(통합 규칙 4). */
+export interface ViaOption {
+  place_id: string;
+  name?: string | null;
+  /** 이곳을 들르면 늘어나는 운전 시간(분, 0 이상). */
+  extra_drive_min: number;
+  /** 이곳을 들렀을 때의 귀가 예정 시각. 귀가 시각 조건이 없으면 비울 수 있다. */
+  return_eta?: string | null;
 }
 
 export interface VisitSummary {

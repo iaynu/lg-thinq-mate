@@ -1,4 +1,4 @@
-"""Travel 모드 스키마 원본 (contract v1.4 초안).
+"""Travel 모드 스키마 원본 (contract v1.5.2 초안).
 
 - 이 파일이 팀 전체 데이터 계약의 유일한 원본이다. openapi.json과 types.ts / events.ts는
   여기서 자동 생성한다. 손으로 고치지 않는다.
@@ -17,7 +17,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "1.4.0-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
+CONTRACT_VERSION = "1.5.2-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
 
 ID = str
 
@@ -65,17 +65,28 @@ class ErrorResponse(Contract):
 ConditionKey = str
 """명세 필수 8항목 + 사용자 조건. 알려진 값:
 origin, return_by, arrive_by, max_distance, weather, hours, companions, parking, crowd,
-place_type, walking, destination(C-12). 그 밖의 문자열도 허용한다.
+place_type, walking, destination(C-12), mood·saved_places(1.5). 그 밖의 문자열도 허용한다.
 
 - return_by: 귀가 시각(집에 돌아오는 시각). 값은 "HH:MM"(24시간).
 - arrive_by: 목적지 도착 시각. 값은 "HH:MM"(24시간). return_by와 합치지 않는 별개 키다(1.4).
-- return_by·arrive_by의 날짜 없는 "HH:MM"은 지금 이후 처음 오는 그 시각이다(이미 지났으면 내일). 귀가는 도착 이후에
-  처음 와야 한다(도착 22:00·귀가 01:00은 자정을 넘긴 정상 순서). 날짜를 말하거나 고르는 경우는 아직 다루지 않는다.
-- destination: 확정된 목적지만 들어간다. 값은 Destination 모양이고, 확정은 POST /v1/trips/{id}/destination으로 한다."""
+- return_by·arrive_by의 날짜 없는 "HH:MM"은 값을 정한 때 이후 처음 오는 그 시각이다(이미 지났으면 내일). 서버가 값을
+  정할 때 그 날짜까지 정해 TripCondition.due_at에 함께 담는다(1.5.1). 귀가는 도착 이후에 와야 하고, 서버는 이 순서를
+  due_at으로 비교한다(도착 22:00·귀가 01:00은 자정을 넘긴 정상 순서, 도착 시각이 지난 뒤에도 귀가 시각을 바꿀 수 있다).
+  날짜를 말하거나 고르는 경우는 아직 다루지 않는다.
+- destination: 확정된 목적지만 들어간다. 값은 Destination 모양이고, 확정은 POST /v1/trips/{id}/destination으로 한다.
+- mood(1.5): 여행 취향. 후보 순서를 정하는 취향이다. place_type(꼭 지켜야 하는 장소 종류 조건)과 다르다.
+  값(1.5.1 확정): relaxed(휴식)·food(맛집)·culture(문화: 전시·역사)·view(경치: 산책·공원·해변) 중 하나.
+- companions(1.5.1 값 확정): solo(혼자)·friends(친구·연인)·family(가족) 중 하나.
+- mood·companions의 준비 질문(PrepQuestionKey) 보기와 화면 버튼은 이 값을 보낸다. 분위기 버튼은 relaxed·food·culture
+  3개이고 view는 말로만 받는다. 말로 온 답은 서버가 표로 이 값으로 바꾸고, 모르는 말이면 보기를 다시 묻는다.
+  건너뛰기(skip)는 원장에 넣지 않는다.
+- saved_places(1.5): 둘러보기 추천에 찜한 장소를 넣을지. 값은 "include"(찜 반영) 또는 "exclude"(찜 없이 보기)."""
+
 
 KNOWN_CONDITION_KEYS = (
     "origin", "return_by", "arrive_by", "max_distance", "weather", "hours",
     "companions", "parking", "crowd", "place_type", "walking", "destination",
+    "mood", "saved_places",
 )
 
 TIME_CONDITION_KEYS = ("return_by", "arrive_by")  # 값이 "HH:MM"(24시간)이고 margin_min을 쓰는 키
@@ -93,6 +104,11 @@ class TripCondition(Contract):
     )
     updated_at: datetime
     version: int
+    due_at: Optional[datetime] = Field(
+        default=None,
+        description=("1.5.1. key가 'return_by' 또는 'arrive_by'이고 value가 \"HH:MM\"일 때 서버(M6)가 채운다: 값을 정한 때 "
+                     "이후 처음 오는 그 시각(날짜 포함). 도착·귀가 순서 검사는 이 값으로 비교한다. 그 밖에는 비운다."),
+    )
 
 
 class ConditionLedger(Contract):
@@ -114,7 +130,8 @@ class ConditionCheck(Contract):
     reason_code: str
     evidence: Optional[str] = None
     data_source: str
-    fetched_at: datetime
+    fetched_at: datetime = Field(
+        description="계산에 쓴 외부 조회 중 가장 오래된 시각. 외부 조회가 없으면 계산 시각(1.5.1 설명).")
     basis_time: datetime
     basis_clock: Literal["sim", "real"]
     flags: List[Literal["margin_short"]] = Field(
@@ -211,16 +228,23 @@ class Candidate(Contract):
         "similar_to",        # 비슷한 경험 대안
         "destination_area",  # 목적지 주변·가는 길 추천, 관광공사 후보 포함(C-12)
         "preloaded",         # 영상 분석이 실패했을 때의 대체 장소 전용(C-11)
-    ]
+        "discover",          # 목적지 없이 고른 둘러보기 추천(1.5). 같은 목록 버전에서는 같은 결과
+    ] = Field(description=(
+        "왜 추천했나. 1.5에서 discover(목적지 없이 고른 둘러보기 추천)가 늘었다. "
+        "화면 규칙: 모르는 값은 기본 모양으로 그린다."))
     similar_to: Optional[ID] = None
     checks: List[ConditionCheck]
     taste: Taste  # 취향과 조건은 분리한다
     place: Optional[PlaceSummary] = None
     travel_min: Optional[int] = Field(default=None, description="지금 위치에서 이곳까지 걸리는 분. M4가 채운다.")
     detour_min: Optional[int] = Field(
-        default=None, description="이곳에 들르면 목적지 도착이 몇 분 늦어지나. 목적지가 없으면 비운다. M4가 채운다.")
+        default=None, description=("이곳에 들르면 늘어나는 주행 시간(분, 올림). 머무는 시간은 넣지 않는다. 목적지가 없거나 "
+                                   "다음 지점이 목적지가 아니면 비운다. M4가 채운다(1.5.1 설명)."))
     area: Optional[Literal["on_route", "near_destination"]] = Field(
         default=None, description="어디에 있나. on_route=가는 길, near_destination=목적지 근처. TBD: 값 이름은 개발 C 확인.")
+    theme: Optional[str] = Field(
+        default=None, description=("둘러보기 추천 묶음 제목(1.5, 예: \"바다 보며 쉬기\"). RecommendResponse.themes 중 하나. "
+                                   "묶음 회전은 화면이 받은 목록 안에서 한다. TBD: 묶음 이름은 개발 C 확인."))
 
 
 # ---------------------------------------------------------------------------
@@ -240,6 +264,8 @@ class Stop(Contract):
     depart: datetime
     visited: Optional[bool] = None
     dwell: Dwell
+    place: Optional[PlaceSummary] = Field(
+        default=None, description="장소 이름·요약(1.5.1, 선택). M5가 채운다. 모양은 Candidate.place와 같다.")
 
 
 class Itinerary(Contract):
@@ -257,7 +283,23 @@ class Itinerary(Contract):
 ProposalStatus = Literal["open", "approved", "rejected", "stale", "cancelled"]
 
 
-ProposalTrigger = Literal["user", "rain", "delay", "hours", "rest", "revert"]
+ProposalTrigger = Literal["user", "rain", "delay", "hours", "rest", "revert", "nearby"]
+"""변경안이 생긴 까닭. 1.5의 nearby는 주행 중 근처에 찜한 곳이 있어 들르자고 제안한 것(들르기 = 승인, 나중에 = 거절).
+화면 규칙: 모르는 값은 기본 모양으로 그린다."""
+
+MAX_STOPS = 4
+"""한 일정의 방문지 상한(1.5). 목적지를 포함한 Itinerary.stops 길이 ≤ 4다(출발지·귀가는 세지 않는다).
+경유 추가로 이 수를 넘기지 않는다."""
+
+
+class ViaOption(Contract):
+    """코스 초안에 더할 수 있는 경유 후보 하나(1.5). 숫자는 M5가 채운다(통합 규칙 4)."""
+
+    place_id: str
+    name: Optional[str] = None
+    extra_drive_min: int = Field(ge=0, description="이곳을 들르면 늘어나는 운전 시간(분, 0 이상).")
+    return_eta: Optional[datetime] = Field(
+        default=None, description="이곳을 들렀을 때의 귀가 예정 시각. 귀가 시각 조건이 없으면 비울 수 있다.")
 
 
 class ChangeProposal(Contract):
@@ -275,6 +317,9 @@ class ChangeProposal(Contract):
     violations: List[ConditionCheck]
     proposed: Itinerary  # M5가 만든 완성본(status="draft"). 승인하면 이것이 그대로 확정된다
     status: ProposalStatus
+    via_options: Optional[List[ViaOption]] = Field(
+        default=None, description=("이 초안에 더할 수 있는 경유 후보(1.5, 최대 3곳, 귀가·도착 시각 안에 드는 곳만). M5가 계산한다. "
+                                   "경유를 더하거나 빼는 것은 POST /v1/proposals/{id}/revise로 새 초안을 연다."))
 
 
 # ---------------------------------------------------------------------------
@@ -369,13 +414,18 @@ class IntentType(str, Enum):
     SET_MODE = "set_mode"                  # "일상 모드로", "여행 모드 꺼줘"(1.4). 여행 모드로 들어가는 말은 start_travel
     ASK_STATUS = "ask_status"              # "지금 무슨 모드야?", "조건 뭐였지?"(1.4, 읽기 전용)
     ANSWER = "answer"                      # 걸린 질문(승인 질문 제외)의 보기 중 하나를 고른 답(1.4)
+    UI_ACTION = "ui_action"                # "전체 코스 보여줘", "안내 멈춰"(1.5, 화면만 바꾸는 명령. UI_ACTIONS 카탈로그)
+    EDIT_PLAN = "edit_plan"                # "순서 바꿔줘", "거기도 들렀다 가자"(1.5, 코스 초안 고치기 → 새 초안)
+    DEPART = "depart"                      # "다음 목적지로 출발하자"(1.5, POST /v1/trips/{id}/depart)
     UNKNOWN = "unknown"
 
 
 # --- 세션 모드 [주인: A / M6] -----------------------------------------------------
 
-Mode = Literal["travel", "care", "daily"]
-"""세션 모드. 여행(Trip)과 분리된 M6 세션 상태다. 처음 모드는 daily(DEFAULT_MODE)."""
+Mode = Literal["travel", "care", "daily", "content", "thinq"]
+"""세션 모드. 여행(Trip)과 분리된 M6 세션 상태다. 처음 모드는 daily(DEFAULT_MODE).
+daily는 화면의 "홈"(메이트를 고르기 전)이다(1.5에서 값 이름은 두고 뜻만 홈으로). content·thinq는 1.5에서 늘었고
+care처럼 전환만 한다. 화면 규칙: 모르는 모드 값은 기본 모양(홈)으로 그린다."""
 
 DEFAULT_MODE = "daily"
 
@@ -408,7 +458,7 @@ class ConditionSlot(Contract):
 
 
 class NoSlots(Contract):
-    """슬롯이 없는 의도: stop_suggestions, end_trip, unknown."""
+    """슬롯이 없는 의도: stop_suggestions, end_trip, depart(1.5), unknown."""
 
 
 class ConditionsSlots(Contract):
@@ -441,7 +491,21 @@ class SetMarginSlots(Contract):
 
 
 class SelectCandidateSlots(Contract):
-    ranks: List[Annotated[int, Field(ge=1)]] = Field(min_length=1)  # 1개 이상, 각 1 이상
+    """번호(ranks)나 말한 장소 이름(names, 1.5) 중 하나로 고른다. 둘 다 있거나 둘 다 없으면 받지 않는다."""
+
+    ranks: Optional[List[Annotated[int, Field(ge=1)]]] = Field(
+        default=None, min_length=1, description="고른 후보 번호(1부터). 1개 이상, 각 1 이상.")
+    names: Optional[List[Annotated[str, Field(min_length=1)]]] = Field(
+        default=None, min_length=1,
+        description="말한 장소 이름(1.5, 예: [\"첨성대\", \"황리단길\"]). 서버가 본 목록에서 찾는다. 공백뿐인 이름은 받지 않는다.")
+
+    @model_validator(mode="after")
+    def _ranks_or_names(self) -> SelectCandidateSlots:
+        if (self.ranks is None) == (self.names is None):
+            raise ValueError("ranks와 names 중 하나만 넣는다")
+        if self.names is not None and any(not name.strip() for name in self.names):
+            raise ValueError("names에 공백뿐인 이름은 넣지 않는다")
+        return self
 
 
 class DecisionSlots(Contract):
@@ -492,6 +556,54 @@ class AnswerSlots(Contract):
     value: str = Field(description="걸린 질문의 choices[].value 중 하나.")
 
 
+UiAction = Literal[
+    "show_current_location", "show_overview", "pause_guidance", "resume_guidance",
+    "show_all_places", "show_recommended", "next_recommendation", "prev_recommendation",
+    "search_places", "show_map", "mute_voice", "unmute_voice",
+]
+"""화면 동작 카탈로그(1.5, 닫힌 목록). 모두 화면만 바꾸는 동작이다: 일정·조건·승인·여행 상태를 바꾸는 버튼
+([승인하고 출발], [여행 끝내기] 등)은 넣지 않는다(그것은 의도와 core 연산으로 한다). 새 화면 버튼은 여기 한 줄과
+화면 처리기만 더한다."""
+
+UI_ACTIONS_MAX = 32
+"""Observed.ui_actions에 넣을 수 있는 이름 수 상한(1.5)."""
+
+UI_ACTION_NAME_MAX = 40
+"""Observed.ui_actions 이름 하나의 글자 수 상한(1.5)."""
+
+UI_ACTIONS: Dict[str, str] = {
+    "show_current_location": "지도에서 지금 위치를 보여 준다",
+    "show_overview": "전체 코스를 한눈에 보여 준다",
+    "pause_guidance": "길 안내 화면을 잠시 멈춘다(경로·일정은 그대로)",
+    "resume_guidance": "멈춘 길 안내 화면을 다시 보여 준다",
+    "show_all_places": "받은 후보 목록 전체를 보여 준다",
+    "show_recommended": "추천 묶음 화면으로 돌아간다",
+    "next_recommendation": "다음 추천 묶음으로 넘긴다",
+    "prev_recommendation": "이전 추천 묶음으로 넘긴다",
+    "search_places": "받은 목록 안에서 이름으로 찾는다(text에 검색어)",
+    "show_map": "지도 화면을 연다",
+    "mute_voice": "음성 안내를 끈다",
+    "unmute_voice": "음성 안내를 켠다",
+}
+"""카탈로그 이름 → 하는 일. 키는 UiAction과 같다(테스트로 고정)."""
+
+
+class UiActionSlots(Contract):
+    """ui_action(1.5). 서버는 action이 observed.ui_actions(지금 화면에서 가능한 동작) 안에 있을 때만 통과시키고
+    응답 TurnReply.ui_action으로 화면에 넘긴다(action과 text 그대로). action은 카탈로그 이름만 받는다."""
+
+    action: UiAction
+    text: Optional[str] = Field(default=None, description="search_places의 검색어(말한 그대로).")
+
+
+class EditPlanSlots(Contract):
+    """edit_plan(1.5). 코스 초안을 고친다. 결과는 다시 승인이 필요한 새 초안이다(POST /v1/proposals/{id}/revise와 같은 연산)."""
+
+    op: Literal["reorder", "add_stop", "remove_stop"]
+    place: Optional[str] = Field(default=None, description="말한 장소 이름(경유 추가·빼기).")
+    rank: Optional[int] = Field(default=None, ge=1, description="말한 번호(경유 후보·방문지 순번, 1부터).")
+
+
 SLOT_MODELS: Dict[IntentType, type] = {
     IntentType.START_TRAVEL: StartTravelSlots,
     IntentType.RECOMMEND: ConditionsSlots,
@@ -513,6 +625,9 @@ SLOT_MODELS: Dict[IntentType, type] = {
     IntentType.SET_MODE: SetModeSlots,
     IntentType.ASK_STATUS: AskStatusSlots,
     IntentType.ANSWER: AnswerSlots,
+    IntentType.UI_ACTION: UiActionSlots,
+    IntentType.EDIT_PLAN: EditPlanSlots,
+    IntentType.DEPART: NoSlots,
     IntentType.UNKNOWN: NoSlots,
 }
 """의도 → 슬롯 모델. 모든 IntentType이 한 번씩 있다."""
@@ -567,7 +682,10 @@ class PendingQuestion(Contract):
         description="kind가 approve_proposal일 때 이 질문이 묻는 변경안 ID. \"응\"이 어느 변경안에 대한 답인지 보여준다.",
     )
     choices: List[QuestionChoice] = Field(
-        default_factory=list, description="보기. 보기 버튼은 TurnCreate.choice에 value를 넣어 터치 턴으로 보낸다.")
+        default_factory=list, description=(
+            "보기. 보기 버튼은 TurnCreate.choice에 value를 넣어 터치 턴으로 보낸다. "
+            "약속한 보기 값(1.5): unlimited = 상관없어요·제한 없음, skip = 건너뛰기(선택 질문), "
+            "none = 정해진 곳 없어요(목적지 질문). 그 밖의 value는 질문마다 다르다."))
     target_id: Optional[ID] = Field(
         default=None, description="질문 대상 ID(mode_switch면 여행 ID, place_confirm이면 장소 ID 등).")
     condition_key: Optional[ConditionKey] = Field(
@@ -628,6 +746,9 @@ class SttFinalEvent(BridgeEventBase):
     name: Literal["stt_final"]
     text: str
     t_speech_end: int
+    stt_id: Optional[ID] = Field(
+        default=None, description=("서버 STT로 받아쓴 결과면 SttResult.stt_id(1.5.2). 단말 STT 결과면 비운다. "
+                                   "화면은 이 값을 TurnCreate.stt_id에 그대로 넣는다."))
 
 
 class SpeechStartEvent(BridgeEventBase):
@@ -648,7 +769,11 @@ class TtsStoppedEvent(BridgeEventBase):
 
 class BridgeErrorEvent(BridgeEventBase):
     name: Literal["error"]
-    error_code: str  # TBD(0일차): 값 목록
+    error_code: str  # 서버 STT 코드는 SttErrorCode(1.5.2). 셸 자체 코드는 TBD(0일차)
+    say: Optional[str] = Field(
+        default=None, description=("서버 STT가 보낸 안내 문장(SttResult.say 그대로, 1.5.2). 화면은 있으면 이 문장을, "
+                                   "없으면(셸 자체 실패, 셸 쪽 STT_FAILED: 네트워크·200 아닌 응답·4초 시간 초과·깨진 응답) "
+                                   "화면의 기본 문장 하나를 보이거나 읽는다."))
 
 
 BridgeEvent = Annotated[
@@ -685,6 +810,13 @@ class Observed(Contract):
     condition_version: Optional[int] = None
     question_id: Optional[str] = Field(
         default=None, description="화면에 보이던 질문의 question_id(1.4). 보기 버튼(TurnCreate.choice)은 반드시 넣는다.")
+    ui_actions: Optional[List[Annotated[str, Field(max_length=UI_ACTION_NAME_MAX)]]] = Field(
+        default=None, max_length=UI_ACTIONS_MAX,
+        description=("지금 화면에서 할 수 있는 화면 동작 이름(1.5, UI_ACTIONS 카탈로그). 32개 이하, 각 40자 이하. "
+                     "카탈로그에 없는 이름은 거절하지 않고 서버가 버린다(버린 수만 지표에 남긴다). 그래서 화면이 서버보다 "
+                     "먼저 새 이름을 보내도 된다. ui_action 의도는 걸러낸 목록에 있는 동작만 통과한다. 보내지 않으면 화면 "
+                     "동작 발화는 \"지금 화면에서는 할 수 없어요\". 호환: 1.4 서버는 이 칸을 모르는 칸으로 거절하므로 "
+                     "서버를 먼저 배포한다."))
 
 
 class TurnCancel(Contract):
@@ -722,10 +854,22 @@ class TurnCreate(Contract):
         ),
     )
 
+    stt_id: Optional[ID] = Field(
+        default=None,
+        description=(
+            "서버 STT 결과(SttResult.stt_id, 1.5.2)로 만든 턴이면 그 값. 그 세션의 것이고 60초 안에 처음 쓰이면 "
+            "서버가 받아쓰기 결과와 턴을 잇고 서버가 받아쓴 글로 턴을 처리한다(text는 비교만 하고 지표로 남긴다). "
+            "input_mode가 voice일 때만 넣을 수 있다(아니면 422). 단말 STT·터치·텍스트 턴과 옛 화면은 비운다. "
+            "없거나 모르는·만료된·이미 쓴 값이어도 턴은 예전처럼 text로 처리한다."
+        ),
+    )
+
     @model_validator(mode="after")
     def _choice_needs_touch_and_question(self) -> TurnCreate:
         if self.choice is not None and (self.input_mode != "touch" or not self.observed.question_id):
             raise ValueError("choice는 input_mode가 touch이고 observed.question_id가 있을 때만 넣는다")
+        if self.stt_id is not None and self.input_mode != "voice":
+            raise ValueError("stt_id는 input_mode가 voice일 때만 넣는다")
         return self
 
 
@@ -765,6 +909,8 @@ class RecommendResponse(Contract):
     condition_version: int  # 계산에 쓴 조건 원장 버전
     candidates: List[Candidate]  # 최대 5개, 모자라면 실제 개수만
     shortage: bool = False
+    themes: Optional[List[str]] = Field(
+        default=None, description="둘러보기 추천 묶음 제목 목록(1.5, 화면 표시 순서). 후보의 theme가 이 중 하나다.")
 
 
 class ItineraryCreate(Contract):
@@ -798,7 +944,7 @@ class DecisionResult(Contract):
 
 class DemoInject(Contract):
     request_id: ID  # 두 번 탭·재전송으로 같은 상황이 두 번 들어가지 않게 한다
-    kind: Literal["rain", "delay", "hours", "rest"]
+    kind: Literal["rain", "delay", "hours", "rest", "nearby"]  # nearby(1.5): 근처에 찜한 곳
     params: Dict[str, Any] = Field(default_factory=dict)
     simulated: Literal[True] = True
 
@@ -825,6 +971,14 @@ ProfileId = ID
 DEFAULT_PROFILE_ID = "default"  # TBD(0일차): 프로필 전환 방법은 UI-2(시연 조작판)와 확정. DEMO-04는 찜 0개 프로필
 
 
+class TripProgress(Contract):
+    """여행 진행 상태(1.5, 최소 정의). 방문 기록은 Stop.visited, 다음 출발은 POST /v1/trips/{id}/depart."""
+
+    stop_index: int = Field(ge=0, description=("지금 향하거나 머무는 방문지의 순번(확정 일정 stops의 0부터). 마지막 방문지를 "
+                                               "떠난 뒤(귀가 구간)는 stop_index == len(stops)다(검사는 서버 ⑧)."))
+    at_stop: bool = Field(description="그 방문지에 도착해 머무는 중인가(false면 가는 중).")
+
+
 class Trip(Contract):
     """POST /v1/trips 응답. 클라이언트가 base_version·observed에 넣을 현재 버전을 한곳에서 읽는다."""
 
@@ -838,6 +992,8 @@ class Trip(Contract):
     itinerary_version: int = 0          # 확정 일정 버전. 확정본이 없으면 0
     started_at: datetime
     ended_at: Optional[datetime] = None
+    progress: Optional[TripProgress] = Field(
+        default=None, description="주행 진행 상태(1.5). 출발 전이면 비운다. 화면 저장소 복원 대신 이것을 읽는다.")
 
 
 class TurnReply(Contract):
@@ -848,6 +1004,59 @@ class TurnReply(Contract):
     text: str  # render(template_id, values) 결과
     speak: bool = True
     pending_question: Optional[PendingQuestion] = None  # 이 응답이 무언가를 물었다면
+    ui_action: Optional[UiActionSlots] = Field(
+        default=None, description=("화면이 실행할 화면 동작(1.5, {action, text}). ui_action 의도가 통과했을 때만 있다. "
+                                   "text는 사용자가 한 말이므로 글자로만 쓴다(검색창에 넣기). 마크업이나 명령으로 해석하지 않는다."))
+    suggestions: Optional[List[str]] = Field(
+        default=None, description=("지금 할 수 있는 말 예시(1.5). 화면은 버튼으로 보이고, 누르면 그 글을 텍스트 턴으로 보낸다"
+                                   "(음성과 같은 길)."))
+    speech_id: Optional[ID] = Field(
+        default=None, description=("서버가 만든 이 응답의 소리(1.5.2). 있으면 화면이 speech_url을 만들어 "
+                                   "speak(text, turn_id, {speech_url})로 넘긴다(speech_url = GET /v1/speech/{speech_id}). "
+                                   "M1이 그 주소로 받아 재생하고, 404거나 받지 못하면 단말 TTS로 text를 읽는다. "
+                                   "서버 TTS가 켜졌고(TTS_ENGINE) 소리를 만들었을 때만 채운다(꺼져 있으면 늘 null). "
+                                   "없으면 지금처럼 단말 TTS로 text를 읽는다."))
+
+
+SttStatus = Literal["ok", "noisy", "empty", "failed"]
+"""서버 STT 결과(1.5.2). ok: 받아썼다(text 있음). noisy: 주변이 시끄러워 음성으로 판정하지 않았다(터치 안내).
+empty: 말을 알아듣지 못했다(처음은 다시 말해 달라, 연속 두 번째부터 터치 안내). failed: 받아쓰기를 하지 못했다
+(꺼짐·시간 초과·외부 오류·하루 한도. 터치 안내)."""
+
+
+SttErrorCode = Literal["STT_NOISY", "STT_EMPTY", "STT_USE_TOUCH", "STT_FAILED"]
+"""SttResult.error_code(1.5.2, 닫힌 목록). 셸(M1)은 이 값을 브리지 error 이벤트의 error_code로 그대로 내보낸다.
+STT_NOISY: 시끄러워 터치로. STT_EMPTY: 다시 말해 달라(처음 빈 결과). STT_USE_TOUCH: 연속 빈 결과라 터치로.
+STT_FAILED: 서버 받아쓰기를 하지 못했다(셸이 단말 인식으로 돌아갈지 판단하는 신호)."""
+
+
+class SttResult(Contract):
+    """POST /v1/sessions/{session_id}/stt 응답(1.5.2). 본문은 audio/wav 그대로 올린다(PCM 16bit, 16kHz 모노).
+    녹음은 startListening부터 stopListening까지이고, 15초가 되면 셸이 스스로 끝내고 올린다.
+
+    화면 순서: status가 ok면 text로 POST /v1/turns(input_mode "voice", stt_id 포함)를 보낸다. ok가 아니면 턴을
+    만들지 않고 say를 보이거나 읽는다. 서버는 오디오와 받아쓴 글을 저장하거나 로그에 남기지 않는다."""
+
+    status: SttStatus
+    text: Optional[str] = Field(default=None, description="받아쓴 글. status가 ok일 때만 있다.")
+    stt_id: ID = Field(description="이 받아쓰기의 ID(서버가 만든다). 턴과 잇기 위해 TurnCreate.stt_id에 넣는다.")
+    error_code: Optional[SttErrorCode] = Field(
+        default=None, description=("status가 ok가 아닐 때의 코드(닫힌 목록). noisy → STT_NOISY, empty → STT_EMPTY(처음) 또는 "
+                                   "STT_USE_TOUCH(연속 두 번째부터), failed → STT_FAILED. 셸은 브리지 error로 그대로 낸다."))
+    say: Optional[str] = Field(
+        default=None, description=("status가 ok가 아닐 때 화면이 보이거나 읽을 짧은 안내(서버가 만든다). "
+                                   "셸은 브리지 error의 say로 그대로 낸다. "
+                                   "예: \"다시 말씀해 주세요\", \"주변이 시끄러워요, 화면으로 눌러 주세요\"."))
+
+    @model_validator(mode="after")
+    def _status_pairs(self) -> SttResult:
+        if self.status == "ok" and not self.text:
+            raise ValueError("status가 ok면 text가 있어야 한다")
+        if self.status == "ok" and self.error_code is not None:
+            raise ValueError("status가 ok면 error_code를 넣지 않는다")
+        if self.status == "failed" and self.error_code is None:
+            raise ValueError("status가 failed면 error_code가 있어야 한다")
+        return self
 
 
 class TurnResult(Contract):
@@ -897,6 +1106,61 @@ class RevertRequest(Contract):
     request_id: ID
     base_version: int  # 현재 확정 일정 버전
     target_version: Optional[int] = None  # TBD(0일차): 없으면 직전 확정본. 지정 방식은 C가 확정
+
+
+class ProposalRevise(Contract):
+    """POST /v1/proposals/{id}/revise 본문(1.5, 코스 초안 고치기). 응답은 ProposalResult(새 초안).
+    변경안을 고치지 않는다: 옛 초안을 stale로 닫고(ProposalResolvedData.replaced_by = 새 초안 ID) 새 초안을 연다.
+    변경안은 만든 그대로 승인된다는 불변식을 지키고, 옛 초안의 늦은 "응"은 승인되지 않는다.
+    - reorder: 방문 순서를 바꾼다(뜻은 개발 C 확인).
+    - add_stop: 경유 후보(via_options)를 더한다. place_id 또는 rank(via_options 순번, 1부터) 중 하나.
+      둘 다 없으면 첫 후보를 더한다.
+    - remove_stop: 방문지를 뺀다. place_id 또는 rank(초안 stops 순번, 1부터) 중 하나. 둘 다 없으면 서버가 409로 거절한다.
+    place_id와 rank를 함께 넣으면 422. 방문지는 MAX_STOPS를 넘지 않는다."""
+
+    request_id: ID
+    base_version: int = Field(description="고치려는 초안의 확정 기준 버전(ChangeProposal.base_version).")
+    op: Literal["reorder", "add_stop", "remove_stop"]
+    place_id: Optional[str] = None
+    rank: Optional[int] = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def _place_or_rank(self) -> ProposalRevise:
+        if self.place_id is not None and self.rank is not None:
+            raise ValueError("place_id와 rank 중 하나만 넣는다")
+        return self
+
+
+class DepartRequest(Contract):
+    """POST /v1/trips/{id}/depart 본문(1.5, 다음 목적지로 출발). 응답은 Trip(progress 포함).
+    지금 방문지를 방문 기록(Stop.visited)에 남기고 다음 방문지로 간다. 재계획·귀가 예정은 M5가 한다."""
+
+    request_id: ID
+    base_version: Optional[int] = Field(default=None, description="확정 일정 버전(넣으면 다를 때 거절). TBD: 필수 여부는 서버 ⑧에서 정한다.")
+
+
+PrepQuestionKey = Literal["destination", "arrive_by", "return_by", "companions", "mood"]
+"""준비 질문 키(1.5). 서버가 순서대로 묻고 아는 것은 건너뛴다: destination → arrive_by(목적지 있음) 또는
+return_by(목적지 없음) → companions → mood(뒤 둘은 건너뛸 수 있다). 질문 종류는 1.4의 destination·condition_value다.
+보기 값(1.5.1 확정, PendingQuestion.choices): companions = solo·friends·family·skip, mood = relaxed·food·culture·skip
+(view는 계약 값 목록에는 있지만 버튼이 아니라 말로만 받는다). skip(건너뛰기)은 원장에 넣지 않는다. 화면 버튼도 같은
+값을 보낸다."""
+
+
+class AskRequest(Contract):
+    """POST /v1/trips/{id}/ask 본문(1.5, 준비 질문 걸기). 응답은 AskResult.
+    - key가 있으면 그 질문 하나만 다시 건다.
+    - key가 없으면 "처음부터 다시"(\"조건 다시 고를게\"): 첫 질문부터 다시 묻고, 이미 아는 답도 다시 물어 덮어쓴다."""
+
+    request_id: ID
+    key: Optional[PrepQuestionKey] = Field(default=None, description="다시 걸 질문. 없으면 처음부터 다시.")
+
+
+class AskResult(Contract):
+    """POST /v1/trips/{id}/ask 응답. 건 질문은 reply.pending_question에 있다."""
+
+    reply: TurnReply
+    replayed: bool = False
 
 
 class TripEnd(Contract):
@@ -957,7 +1221,7 @@ class DemoInjectResult(Contract):
     """POST /v1/demo/inject 응답. 감지 결과와 변경안은 WS(situation.detected, proposal.open)로 온다."""
 
     request_id: ID
-    kind: Literal["rain", "delay", "hours", "rest"]
+    kind: Literal["rain", "delay", "hours", "rest", "nearby"]
     simulated: Literal[True] = True
     replayed: bool = False
 
@@ -1140,6 +1404,9 @@ class ProposalResolvedData(Contract):
     itinerary_version: Optional[int] = Field(
         default=None, description="status == approved이면 새 확정 일정 버전. 이 버전보다 낮은 일정 이벤트는 버린다.")
     input_mode: Optional[Literal["voice", "touch", "text"]] = None
+    replaced_by: Optional[ID] = Field(
+        default=None, description=("status == stale이고 초안 고치기(revise)로 닫혔으면 대신 연 새 초안의 변경안 ID(1.5). "
+                                   "옛 초안의 늦은 승인은 받지 않는다."))
 
 
 class ConditionUpdatedData(Contract):
@@ -1150,7 +1417,7 @@ class ConditionUpdatedData(Contract):
 
 class SituationDetectedData(Contract):
     trip_id: ID
-    kind: Literal["rain", "delay", "hours", "rest"]
+    kind: Literal["rain", "delay", "hours", "rest", "nearby"]
     simulated: bool
     itinerary_version: int  # 어느 확정 일정을 놓고 감지했는지
     basis_time: datetime

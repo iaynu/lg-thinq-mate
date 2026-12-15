@@ -18,25 +18,29 @@
 
 import asyncio
 import contextvars
+import math
+import os
 import copy
 import inspect
 import itertools
 import json
 import logging
 import threading
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
-from app import clock
+import stubs
+from app import clock, drive
 from app.errors import ApiError
 from app.events import EventBus, ws_event
 from app.metrics import MetricStore
 from app.store import Idempotent, SessionQuestion, SessionRecord, Store, TripRecord, TurnRecord
-from app.times import is_hhmm, time_order_violation
-from schemas import TIME_CONDITION_KEYS
+from app.times import due_at, is_hhmm, ledger_order_violation
+from schemas import TIME_CONDITION_KEYS, UI_ACTIONS
 from schemas import (
     DEFAULT_MODE,
     Candidate,
@@ -45,7 +49,14 @@ from schemas import (
     ConditionLedger,
     ConditionPatch,
     DecisionResult,
+    DemoInject,
+    DemoInjectResult,
+    DepartRequest,
+    Destination,
+    DestinationResult,
+    DestinationSet,
     ErrorCode,
+    MAX_STOPS,
     Itinerary,
     ItineraryCreate,
     MetricEvent,
@@ -56,6 +67,7 @@ from schemas import (
     ProposalSummary,
     QuestionChoice,
     ProposalResult,
+    ProposalRevise,
     RecommendRequest,
     RecommendResponse,
     RevertRequest,
@@ -65,12 +77,15 @@ from schemas import (
     TripConditionInput,
     TripCreate,
     TripEnd,
+    TripProgress,
     TripSummary,
     Turn,
     TurnCancel,
     TurnCreate,
     TurnReply,
+    AskResult,
     UnderstandContext,
+    ViaOption,
 )
 
 log = logging.getLogger(__name__)
@@ -78,13 +93,17 @@ log = logging.getLogger(__name__)
 LIVE_TURN_STATES = ("processing", "speaking")
 DECISION_STATUS = {"approve": "approved", "reject": "rejected"}
 MAX_CANDIDATES = 5
+NO_PROPOSAL_REASONS = ("no_violation", "no_solution")  # M5 NoProposal.reason: 상황은 봤고 낼 변경안이 없다
 
 Maybe = Union[Any, Awaitable[Any]]
 # 계산 콜백. 모양은 server/stubs의 M4·M5 시그니처를 따른다.
 RecommendFn = Callable[[ConditionLedger], Maybe]           # m4.recommend(snapshot, saved, prefs) -> List[Candidate]
 PlanFn = Callable[[List[str], ConditionLedger], Maybe]     # m5.plan(stops, snapshot) -> Itinerary
 ReplanFn = Callable[[Dict[str, Any], Itinerary, ConditionLedger], Maybe]  # m5.replan(...) -> ProposalDraft
+ResolveFn = Callable[[str, Optional[str], Optional[str]], List[dict]]  # m5.resolve_destination(trip_id, query, place_id)
 SummaryFn = Callable[[Trip], TripSummary]
+ReviseFn = Callable[[str, Itinerary, ConditionLedger, Optional[str]], Maybe]  # m5.revise_draft(op, 초안, snapshot, place_id)
+ViaFn = Callable[[Itinerary, ConditionLedger], Maybe]  # m5.via_options(초안, snapshot) -> [ViaOption 모양]
 
 
 def fingerprint(kind: str, body: Any, **path: Any) -> str:
@@ -104,7 +123,26 @@ async def _call(fn: Callable[..., Maybe], *args: Any) -> Any:
 # 풀이 차면 새 호출은 줄을 서고, 부르는 쪽의 제한 시간이 지나면 시간 초과로 끝난다(따로 빨리 실패하지 않는다).
 ENGINE_POOL_SIZE = 8
 ENGINE_THREAD_PREFIX = "engine"
-REST_ENGINE_TIMEOUT_S = 1.0  # REST 추천·코스 초안·되돌리기 계산 한 번의 제한 시간(Core.engine_timeout_s 기본값). 음성은 pipeline.ENGINE_TIMEOUT_S
+def env_seconds(name: str, default: float, low: float, high: float,
+                env: Optional[Mapping[str, str]] = None) -> float:
+    """환경 변수의 초 값. 없으면 default. 수가 아니거나 low~high 밖이면 default를 쓰고 경고 로그를 한 줄 남긴다
+    (서버가 켜질 때 한 번 읽는다)."""
+    raw = (os.environ if env is None else env).get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        value = math.nan
+    if not (math.isfinite(value) and low <= value <= high):
+        log.warning("%s 값이 %s~%s초 밖이라 기본값 %s초를 쓴다", name, low, high, default)
+        return default
+    return value
+
+
+# REST 추천·코스 초안·되돌리기 계산 한 번의 제한 시간(Core.engine_timeout_s 기본값). 음성은 pipeline.ENGINE_TIMEOUT_S.
+# 1.5.1: 실제 장소 API(카카오)를 붙이기 전에 3초로 올렸다(개발 C C-3). 환경 변수 REST_ENGINE_TIMEOUT_S로 바꾼다.
+REST_ENGINE_TIMEOUT_S = env_seconds("REST_ENGINE_TIMEOUT_S", 3.0, 0.5, 10.0)  # 범위 0.5~10초
 
 _engine_pool: Optional[ThreadPoolExecutor] = None
 _engine_lock = threading.Lock()
@@ -419,6 +457,10 @@ def _session_state(w: Work, session_id: str) -> SessionState:
                         pending_question=pending)
 
 
+# 서버 TTS(tts.service.TtsService.cached). main이 바꾼다. 기본은 늘 None(TTS 꺼짐과 같음).
+speech_cached: Callable[[str], Optional[str]] = lambda text: None
+
+
 def _set_mode(w: Work, session_id: str, mode: str, origin: Optional[str],
               announce: Optional[Callable[[str], Optional[TurnReply]]] = None) -> bool:
     """모드를 바꾼다. 같은 모드면 아무것도 하지 않는다(버전·이벤트 없음). 바꿨으면 True.
@@ -431,16 +473,18 @@ def _set_mode(w: Work, session_id: str, mode: str, origin: Optional[str],
     record.mode, record.mode_version, record.updated_at = mode, record.mode_version + 1, clock.now()
     w.put_session(record)
     said = announce(previous) if announce else None
+    if said is not None:  # 서버 TTS: 고정 문장의 소리가 캐시에 있으면 그 speech_id(없으면 None, 단말 TTS)
+        said.speech_id = speech_cached(said.text)
     w.publish(session_id, "mode.changed",
               {"session": _session_state(w, session_id), "previous_mode": previous, "announce": said}, origin)
     return True
 
 
-def _op_create_trip(w: Work, session_id: str, origin: str) -> Trip:
+def _op_create_trip(w: Work, session_id: str, origin: str, trip_id: Optional[str] = None) -> Trip:
     # 세션당 진행 중 여행 1개. 턴은 세션으로 여행을 찾는다(turn_context).
     if _active_trip(w, session_id) is not None:
         raise ApiError(ErrorCode.INVALID_STATE, "이 세션에 이미 진행 중인 여행이 있습니다", origin)
-    trip_id = "trip-" + uuid.uuid4().hex
+    trip_id = trip_id or new_trip_id()  # 음성 시작은 질문이 가리킬 ID를 미리 정해 넘긴다(app/prep.py)
     trip = Trip(id=trip_id, session_id=session_id, status="active", condition_version=1,
                 itinerary_id="itinerary-" + trip_id[5:], itinerary_version=0, started_at=clock.now())
     w.put_trip(TripRecord(trip=trip, ledger=ConditionLedger(trip_id=trip_id, version=1, conditions=[])))
@@ -454,7 +498,8 @@ def _op_start_trip(w: Work, session_id: str, origin: str) -> Trip:
     return trip
 
 
-def _op_set_mode(w: Work, session_id: str, mode: str, origin: str, turnless: bool = False) -> ModeChangeResult:
+def _op_set_mode(w: Work, session_id: str, mode: str, origin: str, turnless: bool = False,
+                 trip_id: Optional[str] = None) -> ModeChangeResult:
     """모드 변경(PUT mode, 음성 set_mode·start_travel). 즉시 바꾼다. travel로 가는데 진행 중 여행이 없으면
     새로 만든다. travel에서 나가도 진행 중 여행은 그대로 둔다.
 
@@ -465,7 +510,7 @@ def _op_set_mode(w: Work, session_id: str, mode: str, origin: str, turnless: boo
     _ask_question 갈래(_stamp)로 건다. 여행 모드로 돌아올 때는 묻지 않고 "하던 여행을 이어서 할게요"."""
     resumed = mode == "travel" and _active_trip(w, session_id) is not None
     if mode == "travel" and not resumed:
-        _op_create_trip(w, session_id, origin)
+        _op_create_trip(w, session_id, origin, trip_id)
     asked: List[PendingQuestion] = []
 
     def announce(previous: str) -> Optional[TurnReply]:
@@ -530,6 +575,18 @@ def mode_switch_question(trip_id: str, end_confirm: bool = False) -> PendingQues
 def is_leave_question(question: Optional[PendingQuestion]) -> bool:
     """모드를 나갈 때 건 mode_switch 질문인가(종료 재확인이 아니라)."""
     return question is not None and question.kind == "mode_switch" and question.question_id.startswith(LEAVE_PREFIX)
+
+
+def _known_ui_actions(observed: Observed) -> Tuple[Observed, int]:
+    """observed.ui_actions에서 카탈로그(UI_ACTIONS)에 있는 이름만 남긴다(1.5). (걸러낸 observed, 버린 수).
+    화면이 서버보다 먼저 새 이름을 보내도 턴은 거절하지 않는다. 버린 이름의 글자는 어디에도 남기지 않는다."""
+    names = observed.ui_actions
+    if not names:
+        return observed, 0
+    known = [name for name in names if name in UI_ACTIONS]
+    if len(known) == len(names):
+        return observed, 0
+    return observed.model_copy(update={"ui_actions": known}), len(names) - len(known)
 
 
 def _asked_once(trip: Optional[TripRecord]) -> bool:
@@ -606,14 +663,16 @@ def _set_trip(w: Work, record: TripRecord, **update: Any) -> None:
 
 
 def _resolve(w: Work, proposal: ChangeProposal, status: str, origin: Optional[str],
-             itinerary_version: Optional[int] = None, input_mode: Optional[str] = None) -> ChangeProposal:
+             itinerary_version: Optional[int] = None, input_mode: Optional[str] = None,
+             replaced_by: Optional[str] = None) -> ChangeProposal:
     proposal = proposal.model_copy(update={"status": status})
     w.put_proposal(proposal)
     record = w.trip(proposal.trip_id)
-    w.publish(record.trip.session_id, "proposal.resolved", {
-        "trip_id": proposal.trip_id, "proposal_id": proposal.id, "status": status,
-        "itinerary_version": itinerary_version, "input_mode": input_mode,
-    }, origin)
+    data = {"trip_id": proposal.trip_id, "proposal_id": proposal.id, "status": status,
+            "itinerary_version": itinerary_version, "input_mode": input_mode}
+    if replaced_by is not None:  # 초안 고치기(서버 ⑦)로 닫혔다
+        data["replaced_by"] = replaced_by
+    w.publish(record.trip.session_id, "proposal.resolved", data, origin)
     return proposal
 
 
@@ -629,16 +688,30 @@ def changed_keys(sets: Sequence[TripConditionInput], removes: Sequence[str]) -> 
 
 
 def apply_patch(ledger: ConditionLedger, sets: Sequence[TripConditionInput], removes: Sequence[str],
-                now: datetime) -> ConditionLedger:
+                now: datetime, due_now: Optional[datetime] = None) -> ConditionLedger:
     """조건 변경을 적용한 다음 원장(순수 함수). 입력을 바꾸지 않고, 같은 입력이면 같은 결과를 낸다.
 
     set·remove한 키는 지우고 set한 조건을 version = ledger.version + 1, updated_at = now로 뒤에 붙인다.
+    시각 키(return_by·arrive_by)의 "HH:MM" 값은 due_now(없으면 now) 이후 처음 오는 그 시각을 due_at에 담는다(1.5.1.
+    순서 검사는 이 값). due_now는 그 여행을 판단하는 시각(clock.trip_now: 시연 시계가 있으면 시연 시각)이고, now는
+    기록 시각(updated_at)이다.
+    날짜는 시각 값이 바뀔 때만 다시 정한다: 바꾸지 않은 조건, 그리고 같은 "HH:MM"으로 다시 쓴 조건(여유 margin_min·
+    scope만 바꿈)은 이전 due_at을 그대로 옮긴다(정한 때의 날짜를 지킨다. 지난 도착 시각이 내일로 밀리지 않는다).
     버전 검사·저장·이벤트는 하지 않는다(_op_patch_conditions·TurnOps.patch_conditions 몫).
     """
     version = ledger.version + 1
     changed = set(changed_keys(sets, removes))
     kept = [c.model_copy(deep=True) for c in ledger.conditions if c.key not in changed]
-    added = [TripCondition(**c.model_dump(), updated_at=now, version=version) for c in sets]
+    previous = {c.key: c for c in ledger.conditions}
+
+    def due(c: TripConditionInput) -> Optional[datetime]:
+        if c.key not in TIME_CONDITION_KEYS:
+            return None
+        old = previous.get(c.key)
+        if old is not None and old.due_at is not None and old.value == c.value:
+            return old.due_at  # 시각 값이 그대로면 날짜도 그대로
+        return due_at(c.value, now if due_now is None else due_now)
+    added = [TripCondition(**c.model_dump(), updated_at=now, version=version, due_at=due(c)) for c in sets]
     return ConditionLedger(trip_id=ledger.trip_id, version=version, conditions=kept + added)
 
 
@@ -655,12 +728,23 @@ def _store_ledger(w: Work, record: TripRecord, ledger: ConditionLedger, changed:
     return record.ledger
 
 
-def _check_times(ledger: ConditionLedger, sets: Sequence[TripConditionInput], origin: Optional[str]) -> None:
+def _check_values(sets: Sequence[TripConditionInput], origin: Optional[str]) -> None:
+    """값의 뜻을 아는 M4가 조건 값을 거른다(분위기 목록 등. 틀리면 VALIDATION_ERROR). 음성과 버튼이 같이 부른다.
+    M4의 선택 함수라 없으면(stub) 검사하지 않는다."""
+    check = getattr(stubs.load("m4"), "check_conditions", None)
+    if check is not None:
+        check(sets, origin)
+
+
+def _check_times(ledger: ConditionLedger, sets: Sequence[TripConditionInput], origin: Optional[str],
+                 trip_now: Optional[datetime] = None) -> None:
     """시각 키(return_by·arrive_by) 검사. 음성(TurnOps.patch_conditions)과 버튼(REST PATCH)이 같이 부른다.
     - 원장에는 두 자리 24시간 "HH:MM"만 들어간다("3:00"·"오후 3시"는 VALIDATION_ERROR). 음성은 파이프라인이
       app.times.resolve로 먼저 바꾼다. "제한 없음"(value 없음 + stated_unlimited)은 받는다.
     - 이번 변경에 시각 키가 있고 다음 원장에 둘 다 있으면 귀가 시각이 도착 시각 이후에 와야 한다(VALIDATION_ERROR).
-      날짜 없는 시각은 지금 이후 처음 오는 그 시각이다(app.times): 도착 22:00, 귀가 01:00은 자정을 넘긴 정상 순서.
+      날짜 없는 시각은 정한 때 이후 처음 오는 그 시각이고, 그 날짜(due_at)로 비교한다(app.times.ledger_order_violation):
+      도착 22:00, 귀가 01:00은 자정을 넘긴 정상 순서. 도착 시각이 지난 뒤에도 귀가 시각을 바꿀 수 있다.
+      "정한 때"와 "지금"은 그 여행을 판단하는 시각이다(clock.trip_now: 시연 시계가 있으면 시연 시각).
       시각 키를 바꾸지 않는 변경은 순서를 보지 않는다(시간이 흘러 기존 두 값의 순서가 뒤집혀도 다른 조건 변경은 막지 않는다)."""
     for condition in sets:
         unlimited = condition.value is None and condition.stated_unlimited
@@ -668,7 +752,8 @@ def _check_times(ledger: ConditionLedger, sets: Sequence[TripConditionInput], or
             raise ApiError(ErrorCode.VALIDATION_ERROR,
                            condition.key + ' 값은 두 자리 24시간 "HH:MM"이어야 합니다(예: "15:00")', origin)
     touched = any(condition.key in TIME_CONDITION_KEYS for condition in sets)
-    if touched and time_order_violation({c.key: c.value for c in ledger.conditions}, clock.now()):
+    if touched and ledger_order_violation(ledger.conditions,
+                                          clock.trip_now(ledger.trip_id) if trip_now is None else trip_now):
         raise ApiError(ErrorCode.VALIDATION_ERROR, "귀가 시각(return_by)은 도착 시각(arrive_by)보다 늦어야 합니다",
                        origin)
 
@@ -696,9 +781,31 @@ def _op_patch_conditions(w: Work, trip_id: str, base_version: int, sets: Sequenc
     sets, removes = effective_change(record.ledger, sets, removes)
     if not sets and not removes:
         return record.ledger  # 바뀌는 것이 없다: 버전·변경안·후보 목록·이벤트 모두 그대로(음성 경로와 같은 기준)
-    ledger = apply_patch(record.ledger, sets, removes, clock.now())
-    _check_times(ledger, sets, origin)
+    _check_values(sets, origin)
+    trip_now = clock.trip_now(record.trip.id)  # 날짜를 정하는 "지금"과 순서 검사의 "지금"을 같게(시연 시계)
+    ledger = apply_patch(record.ledger, sets, removes, clock.now(), trip_now)
+    _check_times(ledger, sets, origin, trip_now)
     return _store_ledger(w, record, ledger, changed_keys(sets, removes), origin)
+
+
+def pick_destination(found: Sequence[dict], query: Optional[str]) -> Optional[Destination]:
+    """후보에서 저장할 1곳. 1곳이면 그곳, 여러 곳이면 이름이 정확히 같은(공백 무시) 1곳. 정할 수 없으면 None."""
+    if len(found) > 1:
+        said = "".join((query or "").split()).lower()
+        found = [d for d in found if "".join(d["name"].split()).lower() == said]
+    return Destination.model_validate(found[0]) if len(found) == 1 else None
+
+
+def _op_set_destination(w: Work, trip_id: str, base_version: int, destination: Destination,
+                        sets: Sequence[TripConditionInput], origin: str, removes: Sequence[str] = (),
+                        source: str = "touch") -> ConditionLedger:
+    """목적지와 함께 말한(보낸) 조건을 원장에 한 번에 반영한다. 조건 PATCH와 같은 연산이라 버전 검사,
+    열린 변경안 닫기, 후보 목록 무효화가 같다. sets에 destination 키가 있으면 확정한 목적지가 대신한다."""
+    stored = TripConditionInput(key="destination", value=destination.model_dump(mode="json", exclude_none=True),
+                                scope="trip", source=source)
+    others = [c for c in sets if c.key != "destination"]
+    return _op_patch_conditions(w, trip_id, base_version, [*others, stored],
+                                [k for k in removes if k != "destination"], origin)
 
 
 def _op_set_candidates(w: Work, trip_id: str, condition_version: int, candidates: Sequence[Candidate],
@@ -743,10 +850,24 @@ def _violations(proposed: Itinerary, extra: Sequence[ConditionCheck]) -> List[Co
     return found + [c for c in extra if c.key not in keys]
 
 
+def new_trip_id() -> str:
+    return "trip-" + uuid.uuid4().hex
+
+
+def new_proposal_id() -> str:
+    return "proposal-" + uuid.uuid4().hex
+
+
 def _open_proposal(w: Work, record: TripRecord, origin: str, trigger: str, reason: str,
-                   proposed: Itinerary, diff: Any = None,
-                   violations: Sequence[ConditionCheck] = ()) -> ChangeProposal:
+                   proposed: Itinerary, diff: Any = None, violations: Sequence[ConditionCheck] = (),
+                   proposal_id: Optional[str] = None, situation_version: Optional[int] = None,
+                   via_options: Optional[Sequence[Any]] = None) -> ChangeProposal:
+    """situation_version은 계산을 시작할 때 읽은 값. 그 뒤에 상황이 들어왔으면 낡은 판정이라 열지 않는다.
+    via_options는 사용자 초안의 경유 후보(서버 ⑦). None이면 계산하지 않은 것이다."""
     trip = record.trip
+    if record.situation_pending or (situation_version is not None and situation_version != record.situation_version):
+        raise ApiError(ErrorCode.STALE_VERSION, "상황이 바뀌었습니다. 다시 만들어 주세요", origin,
+                       current_version=trip.itinerary_version)
     # condition_version은 계산이 읽은 버전 그대로 싣고 현재와 비교한다(덮어쓰지 않는다).
     if proposed.condition_version != record.ledger.version:
         raise _stale(origin, record.ledger.version, "조건 원장")
@@ -754,7 +875,7 @@ def _open_proposal(w: Work, record: TripRecord, origin: str, trigger: str, reaso
         "id": trip.itinerary_id, "version": trip.itinerary_version + 1, "status": "draft",
     })
     proposal = ChangeProposal(
-        id="proposal-" + uuid.uuid4().hex,
+        id=proposal_id or new_proposal_id(),
         trip_id=trip.id,
         itinerary_id=trip.itinerary_id,
         created_by_request_id=origin,
@@ -766,6 +887,7 @@ def _open_proposal(w: Work, record: TripRecord, origin: str, trigger: str, reaso
         violations=_violations(proposed, violations),
         proposed=proposed,
         status="open",
+        via_options=None if via_options is None else list(via_options),
     )
     w.put_proposal(proposal)
     w.publish(trip.session_id, "proposal.open", {"trip_id": trip.id, "proposal": proposal}, origin)
@@ -773,7 +895,9 @@ def _open_proposal(w: Work, record: TripRecord, origin: str, trigger: str, reaso
 
 
 def _op_open_itinerary(w: Work, trip_id: str, list_version: Optional[int], candidate_ids: Sequence[str],
-                       proposed: Itinerary, origin: str) -> ChangeProposal:
+                       proposed: Itinerary, origin: str, proposal_id: Optional[str] = None,
+                       situation_version: Optional[int] = None, via_options: Optional[Sequence[Any]] = None
+                       ) -> ChangeProposal:
     record = _require_trip(w, trip_id, origin)
     _require_travel(w, record.trip.session_id, origin)
     current = record.trip.list_version
@@ -781,7 +905,8 @@ def _op_open_itinerary(w: Work, trip_id: str, list_version: Optional[int], candi
         raise _stale(origin, current or 0, "후보 목록")
     _require_list_matches_ledger(record, origin)
     _stops(record, candidate_ids, origin)
-    return _open_proposal(w, record, origin, "user", "코스 초안", proposed)
+    return _open_proposal(w, record, origin, "user", "코스 초안", proposed, proposal_id=proposal_id,
+                          situation_version=situation_version, via_options=via_options)
 
 
 def _stops(record: TripRecord, candidate_ids: Sequence[str], origin: Optional[str]) -> List[str]:
@@ -804,14 +929,154 @@ def _revert_target(record: TripRecord, base_version: int, target_version: Option
 
 
 def _op_open_revert(w: Work, trip_id: str, base_version: int, target_version: Optional[int],
-                    draft: Dict[str, Any], origin: str) -> ChangeProposal:
+                    draft: Dict[str, Any], origin: str,
+                    situation_version: Optional[int] = None) -> ChangeProposal:
     """draft는 M5 replan의 ProposalDraft(proposed, reason, diff, violations)."""
     record = _require_trip(w, trip_id, origin)
     _require_travel(w, record.trip.session_id, origin)
     _revert_target(record, base_version, target_version, origin)
     proposed = Itinerary.model_validate(draft["proposed"])
     return _open_proposal(w, record, origin, "revert", draft.get("reason") or "되돌리기", proposed,
-                          draft.get("diff"), [ConditionCheck.model_validate(v) for v in draft.get("violations", [])])
+                          draft.get("diff"), [ConditionCheck.model_validate(v) for v in draft.get("violations", [])],
+                          situation_version=situation_version)
+
+
+# --- 코스 초안 고치기(서버 ⑦, 계약 1.5) ---------------------------------------------------------
+# 변경안은 고치지 않는다: 옛 초안을 stale로 닫고(replaced_by = 새 초안) 새 초안을 연다. 새 초안도 만든 그대로만
+# 승인된다(승인 게이트는 그대로). 계산은 planner/revise.py(M5)가 하고, 버튼과 음성이 아래 같은 연산을 쓴다.
+REVISE_REASON = "코스 초안 고치기"
+CONFIRM_COURSE_QUESTION = "ask.confirm_course"  # app/pipeline.py CONFIRM_COURSE와 같은 값(core는 pipeline을 부르지 않는다)
+VIA_MAX = 2  # 사용자 초안에 싣는 경유 후보 수(⑦ 지시. 계약 설명은 최대 3곳)
+ENGINE_MIN_VIA_S = 0.1  # 남은 시간이 이보다 적으면 경유 후보를 부르지 않는다
+
+
+def _revise_target(w: Work, proposal_id: str, base_version: int, op: str,
+                   origin: Optional[str]) -> Tuple[ChangeProposal, TripRecord]:
+    """고칠 수 있는 초안인가. 열린 사용자 초안(trigger user)만이고, 확정 버전이 다르면 다른 연산과 같은 STALE_VERSION."""
+    old = w.proposal(proposal_id)
+    if old is None:
+        raise ApiError(ErrorCode.NOT_FOUND, "변경안이 없습니다", origin)
+    record = _require_trip(w, old.trip_id, origin)
+    _require_travel(w, record.trip.session_id, origin)
+    if old.status != "open":
+        raise ApiError(ErrorCode.PROPOSAL_NOT_OPEN, "열려 있지 않은 변경안입니다", origin)
+    if old.trigger != "user":
+        raise ApiError(ErrorCode.INVALID_STATE, "코스 초안만 고칠 수 있습니다", origin)
+    current = record.trip.itinerary_version
+    if base_version != current:
+        raise _stale(origin, current, "일정")
+    if old.base_version != current or old.condition_version != record.ledger.version:
+        raise ApiError(ErrorCode.PROPOSAL_NOT_OPEN, "무효가 된 변경안입니다", origin)  # 방어 분기(열린 초안은 늘 같다)
+    if op == "remove_stop":
+        raise ApiError(ErrorCode.INVALID_STATE, "방문지 빼기는 아직 할 수 없습니다", origin)
+    if op == "add_stop" and len(old.proposed.stops) >= MAX_STOPS:
+        raise ApiError(ErrorCode.INVALID_STATE, "방문지는 %d곳까지입니다" % MAX_STOPS, origin)
+    return old, record
+
+
+def _op_open_revise(w: Work, proposal_id: str, base_version: int, op: str, draft: Dict[str, Any],
+                    via_options: Sequence[Any], origin: str, ask: bool, new_id: Optional[str] = None,
+                    situation_version: Optional[int] = None) -> ChangeProposal:
+    """draft는 m5.revise_draft의 ProposalDraft. 새 초안을 열고 옛 초안을 stale(replaced_by)로 닫는다. 옛 초안의 승인 질문은
+    치운다. ask면(버튼) 새 초안의 승인 질문을 건다. 음성은 응답의 질문(Plan)이 건다."""
+    old, record = _revise_target(w, proposal_id, base_version, op, origin)
+    new = _open_proposal(w, record, origin, "user", draft.get("reason") or REVISE_REASON,
+                         Itinerary.model_validate(draft["proposed"]), draft.get("diff"),
+                         [ConditionCheck.model_validate(v) for v in draft.get("violations", [])],
+                         proposal_id=new_id, situation_version=situation_version, via_options=via_options)
+    _resolve(w, old, "stale", origin, replaced_by=new.id)
+    session_id = record.trip.session_id
+    _dismiss_question(w, session_id, old.id)
+    if ask:
+        _ask_question(w, session_id, PendingQuestion(question_id=CONFIRM_COURSE_QUESTION, kind="approve_proposal",
+                                                     proposal_id=new.id), asked_by=origin, spoken_by=None)
+    return new
+
+
+async def _via_options(via: Optional[ViaFn], proposed: Itinerary, snapshot: ConditionLedger,
+                       deadline: float) -> List[ViaOption]:
+    """초안의 경유 후보(최대 2곳). 남은 시간 안에서만 부르고, 실패·시간 초과면 빈 목록이다(초안은 그대로 연다)."""
+    left = deadline - time.monotonic()
+    if via is None or left < ENGINE_MIN_VIA_S:
+        return []
+    try:
+        found = await call_engine(via, proposed, snapshot, timeout_s=left)
+        return [ViaOption.model_validate(o) for o in found][:VIA_MAX]
+    except asyncio.TimeoutError:
+        log.warning("경유 후보 계산 시간 초과(%.2f초): 경유 후보 없이 엽니다", left)
+    except ApiError as error:
+        log.warning("경유 후보 계산 실패(%s): 경유 후보 없이 엽니다", error.code.value)
+    return []
+
+
+def _pick_via(options: Sequence[ViaOption], place_id: Optional[str], rank: Optional[int], name: Optional[str],
+              origin: Optional[str]) -> ViaOption:
+    """더할 곳. place_id 또는 rank(경유 후보 순번, 1부터), 말한 이름. 없으면 첫 후보."""
+    if place_id is not None:
+        found = [o for o in options if o.place_id == place_id]
+        if found:
+            return found[0]
+        raise ApiError(ErrorCode.VALIDATION_ERROR, "경유 후보에 없는 곳입니다", origin)
+    if rank is not None:
+        if rank <= len(options):
+            return options[rank - 1]
+        raise ApiError(ErrorCode.VALIDATION_ERROR, "그 번호의 경유 후보는 없습니다", origin)
+    if name:
+        said = "".join(name.split())
+        found = [o for o in options if o.name and (said in "".join(o.name.split()) or "".join(o.name.split()) in said)]
+        if len(found) != 1:
+            raise ApiError(ErrorCode.VALIDATION_ERROR, "경유 후보에서 그 곳을 찾지 못했습니다", origin)
+        return found[0]
+    if not options:
+        raise ApiError(ErrorCode.INVALID_STATE, "더할 경유 후보가 없습니다", origin)
+    return options[0]
+
+
+async def compute_revision(revise: ReviseFn, via: Optional[ViaFn], op: str, old: ChangeProposal,
+                           snapshot: ConditionLedger, timeout_s: float, origin: str, place_id: Optional[str] = None,
+                           rank: Optional[int] = None, name: Optional[str] = None
+                           ) -> Tuple[Dict[str, Any], List[ViaOption], Optional[ViaOption]]:
+    """(m5.revise_draft 결과, 새 초안의 경유 후보, 더한 곳). 잠금 밖 계산(버튼·음성 공통). 한 제한 시간 안에서 경유 후보
+    (add_stop인데 초안에 없거나 비었으면 다시 찾는다) → 고치기 → 새 초안의 경유 후보 순서로 부른다.
+    고치기가 실패하면 ApiError(시간 초과는 INTERNAL)이고 아무것도 쓰지 않았다."""
+    deadline = time.monotonic() + timeout_s
+    chosen = None
+    if op == "add_stop":
+        options = old.via_options or await _via_options(via, old.proposed, snapshot, deadline)
+        chosen = _pick_via(options, place_id, rank, name, origin)
+    draft = await _rest_engine(revise, op, old.proposed, snapshot, chosen.place_id if chosen else None,
+                               timeout_s=max(0.0, deadline - time.monotonic()), request_id=origin)
+    proposed = Itinerary.model_validate(draft["proposed"])
+    return draft, await _via_options(via, proposed, snapshot, deadline), chosen
+
+
+def _op_open_situation(w: Work, trip_id: str, base_version: int, kind: str, draft: Dict[str, Any],
+                       origin: str) -> ChangeProposal:
+    """상황(비·지연·영업시간·휴식) 변경안. draft는 M5 replan의 ProposalDraft이고, base_version은 계산이 읽은
+    확정 버전이다."""
+    record = _require_trip(w, trip_id, origin)
+    if base_version != record.trip.itinerary_version:
+        raise _stale(origin, record.trip.itinerary_version, "일정")
+    return _open_proposal(w, record, origin, kind, draft.get("reason") or "상황 변경",
+                          Itinerary.model_validate(draft["proposed"]), draft.get("diff"),
+                          [ConditionCheck.model_validate(v) for v in draft.get("violations", [])])
+
+
+def _op_apply_situation(w: Work, record: TripRecord, origin: str) -> None:
+    """상황이 반영됐다: 계산 중 표시를 풀고, 그 전에 계산한 변경안을 닫고 이후에 열리지 않게 한다."""
+    record.situation_version += 1
+    record.situation_pending = False
+    w.put_trip(record)
+    _close_open_proposals(w, record.trip.id, "stale", origin)
+
+
+def _has_course(record: Optional[TripRecord]) -> bool:
+    return record is not None and record.trip.status == "active" and record.trip.itinerary_version > 0
+
+
+def _takes_situation(w: Work, record: Optional[TripRecord]) -> bool:
+    """상황 주입을 받을 여행인가: 진행 중이고 확정 코스가 있으며 세션이 여행 모드다."""
+    return _has_course(record) and w.session(record.trip.session_id).mode == "travel"
 
 
 def _op_decide(w: Work, proposal_id: str, request_id: str, base_version: int, decision: str,
@@ -832,6 +1097,8 @@ def _op_decide(w: Work, proposal_id: str, request_id: str, base_version: int, de
         raise ApiError(ErrorCode.PROPOSAL_NOT_OPEN, "열려 있지 않은 변경안입니다", request_id)
 
     record = _require_trip(w, proposal.trip_id, request_id)
+    if decision == "approve" and record.situation_pending:
+        raise ApiError(ErrorCode.INVALID_STATE, "상황을 반영하는 중입니다. 잠시 뒤 다시 확인해 주세요", request_id)
     # 승인 게이트가 세션 모드를 직접 본다: 여행 모드 밖에서는 승인·거절·보류 모두 받지 않는다(질문이 남아 있어도).
     _require_travel(w, record.trip.session_id, request_id)
     current = record.trip.itinerary_version
@@ -843,6 +1110,7 @@ def _op_decide(w: Work, proposal_id: str, request_id: str, base_version: int, de
         raise _stale(request_id, current, "일정")
 
     if decision == "hold":
+        _dismiss_question(w, record.trip.session_id, proposal.id)
         result = DecisionResult(proposal=proposal)
     elif decision == "reject":
         result = DecisionResult(proposal=_resolve(w, proposal, "rejected", request_id, input_mode=input_mode))
@@ -859,6 +1127,15 @@ def _op_decide(w: Work, proposal_id: str, request_id: str, base_version: int, de
     if decision in DECISION_STATUS:
         w.put_idempotent("decision:" + proposal_id, Idempotent(decision, result))
     return result
+
+
+def _dismiss_question(w: Work, session_id: str, proposal_id: str) -> None:
+    """보류한 변경안을 묻고 있던 질문을 지운다. 변경안은 열려 있어 열림 검사로는 걸러지지 않는다.
+    (승인·거절·stale·cancelled는 변경안이 닫혀 _valid_question이 버린다.)"""
+    session = w.session(session_id)
+    if session.question is not None and session.question.question.proposal_id == proposal_id:
+        session.question = None
+        w.put_session(session)
 
 
 def _op_end_trip(w: Work, trip_id: str, origin: str, summarize: SummaryFn) -> TripSummary:
@@ -879,6 +1156,30 @@ def _op_end_trip(w: Work, trip_id: str, origin: str, summarize: SummaryFn) -> Tr
     summary = summarize(record.trip).model_copy(update={"trip": record.trip, "replayed": False})
     w.put_idempotent("end:" + trip_id, Idempotent(origin, summary))
     return summary
+
+
+def _op_depart(w: Work, trip_id: str, base_version: Optional[int], origin: str) -> Trip:
+    """다음 목적지로 출발(버튼·음성 공통). 확정 일정의 progress.stop_index 방문지를 visited로 남기고 stop_index를 1 올린다
+    (at_stop은 늘 false, 일정 버전은 올리지 않는다). 마지막 방문지 뒤는 stop_index == len(stops).
+    확정 일정이 없거나 더 갈 곳이 없으면 INVALID_STATE, base_version을 넣었는데 다르면 STALE_VERSION.
+    엔진 문맥(visited_ids·position)은 검사를 모두 마친 뒤 마지막에 갱신한다. 멱등(같은 request_id)은 래퍼가 먼저 본다."""
+    record = _require_trip(w, trip_id, origin)
+    _require_travel(w, record.trip.session_id, origin)
+    version = record.trip.itinerary_version
+    if not _has_course(record):
+        raise ApiError(ErrorCode.INVALID_STATE, "확정한 일정이 없어 출발할 수 없습니다", origin)
+    if base_version is not None and base_version != version:
+        raise _stale(origin, version, "일정")
+    itinerary = record.itineraries[version]
+    index = record.trip.progress.stop_index if record.trip.progress else 0
+    if index >= len(itinerary.stops):
+        raise ApiError(ErrorCode.INVALID_STATE, "더 갈 방문지가 없습니다", origin)
+    place_id = itinerary.stops[index].place_id
+    record.itineraries[version] = itinerary.model_copy(update={"stops": [
+        stop.model_copy(update={"visited": True}) if i == index else stop for i, stop in enumerate(itinerary.stops)]})
+    _set_trip(w, record, progress=TripProgress(stop_index=index + 1, at_stop=False))
+    drive.record_visit(trip_id, place_id)
+    return w.trip(trip_id).trip
 
 
 def _cancel(w: Work, turn_id: str, reason: str, origin: Optional[str]) -> Optional[Turn]:
@@ -914,17 +1215,19 @@ class Basis:
     list_version: Optional[int]
     itinerary_version: int
     ledger: ConditionLedger
+    situation_version: int = 0  # 읽은 뒤 상황이 들어왔으면 계산한 변경안을 열지 않는다
 
     def project(self, sets: Sequence[TripConditionInput], removes: Sequence[str], *,
-                now: datetime) -> "Projection":
+                now: datetime, due_now: Optional[datetime] = None) -> "Projection":
         """조건 변경을 반영했을 때의 원장(잠금 밖, 저장하지 않는다). 계산은 projection.ledger로 하고,
         반영은 commit_turn 안에서 ops.patch_conditions(projection)으로 이 원장을 그대로 저장한다.
 
         now는 부르는 쪽이 준다(파이프라인은 TurnContext.now: turn_context가 잠금 안에서 한 번 읽은 시각).
-        그래서 route는 시계를 읽지 않는 순수 함수로 남는다."""
+        그래서 route는 시계를 읽지 않는 순수 함수로 남는다. due_now는 시각 조건의 날짜(due_at)를 정하는 기준
+        (TurnContext.trip_now, 시연 시계). 없으면 now."""
         if self.ledger.version != self.condition_version:
             raise ValueError("basis의 원장과 조건 버전이 다릅니다")
-        ledger = apply_patch(self.ledger, sets, removes, now)
+        ledger = apply_patch(self.ledger, sets, removes, now, due_now)
         return Projection(tuple(sets), tuple(removes), ledger)
 
 
@@ -1123,6 +1426,9 @@ class TurnContext:
     dropped_question: Optional[str] = None  # 직전 질문을 버렸으면 그 이유(QUESTION_RULES·_valid_question)
     question_interrupted: bool = False      # 직전 질문이 이 턴의 끼어들기로 끊긴 질문인가(이 턴에게만 유효)
     now: Optional[datetime] = None          # turn_context가 잠금 안에서 한 번 읽은 clock.now(). 조건의 updated_at
+    # 말한 시각의 오전·오후와 도착·귀가 순서를 정하는 기준(clock.trip_now: 시연 시계가 있으면 시연 시각). 읽지 못하면
+    # None이고, 그때는 시각을 짐작하지 않고 되묻는다. 기록 시각(now)과 나눈다.
+    trip_now: Optional[datetime] = None
     list_condition_version: Optional[int] = None  # 지금 후보 목록을 계산한 조건 원장 버전(목록이 없으면 None)
     itinerary_version: int = 0              # 확정 일정 버전(0이면 확정본 없음)
     # 직전 질문을 proposal_closed로 버렸을 때 닫힌 까닭. "conditions_changed"면 그 변경안이 stale이고
@@ -1133,6 +1439,9 @@ class TurnContext:
     # 이 턴이 시작할 때 세션에 걸려 있던 질문(유효했으면 그 질문, 아니면 question=None). 파이프라인이
     # commit_turn(seen=)에 그대로 넘긴다. 질문이 걸려 있지 않았으면 None.
     seen_question: Optional[SeenQuestion] = None
+    # observed.ui_actions에서 카탈로그에 없어 버린 이름 수(1.5). observed는 걸러낸 뒤의 값만 담는다
+    # (걸러내기 전 글자는 문맥·LLM·로그에 쓰지 않는다).
+    ui_actions_dropped: int = 0
     choice: Optional[str] = None            # 보기 버튼으로 고른 값(TurnCreate.choice). 있으면 M2 없이 answer로 처리
     trip_kept: bool = False                 # 진행 중 여행에 모드를 나갈 때의 질문을 이미 했는가(무응답·유지 포함)
     dropped_kind: Optional[str] = None      # 직전 질문을 버렸으면 그 질문의 종류(버린 질문에 답한 말의 문장 고르기)
@@ -1150,6 +1459,14 @@ class TurnContext:
             pending_question=self.pending_question,
             mode=self.mode,
         )
+
+
+def _read_trip_now(trip_id: Optional[str]) -> Optional[datetime]:
+    try:
+        return clock.trip_now(trip_id)
+    except ApiError as error:  # TRAVEL_SIM_START가 잘못됨 등. 시각이 없는 말은 그대로 처리한다
+        log.warning("여행 시각을 읽지 못해 말한 시각은 되묻습니다: %s", error.message)
+        return None
 
 
 @dataclass
@@ -1172,9 +1489,9 @@ class TurnOps:
     def origin(self) -> str:
         return self.turn.request_id
 
-    def set_mode(self, mode: str) -> ModeChangeResult:
-        """모드를 바꾼다(여행 시작 포함). 버튼 PUT /v1/sessions/{id}/mode와 같은 연산."""
-        return _op_set_mode(self.w, self.turn.session_id, mode, self.origin)
+    def set_mode(self, mode: str, trip_id: Optional[str] = None) -> ModeChangeResult:
+        """모드를 바꾼다(여행 시작 포함). 버튼 PUT /v1/sessions/{id}/mode와 같은 연산. trip_id는 새 여행의 미리 정한 ID."""
+        return _op_set_mode(self.w, self.turn.session_id, mode, self.origin, trip_id=trip_id)
 
     def patch_conditions(self, projection: Projection) -> ConditionLedger:
         """projection.ledger를 저장한다(다시 만들지 않으므로 updated_at도 계산 때와 같다).
@@ -1193,8 +1510,17 @@ class TurnOps:
         current = record.ledger.version
         if current != self.basis.condition_version or projection.base_version != current:
             raise _stale(self.origin, current, "조건 원장")
+        _check_values(projection.sets, self.origin)
         _check_times(projection.ledger, projection.sets, self.origin)
         ledger = _store_ledger(self.w, record, projection.ledger, projection.changed_keys, self.origin)
+        self.versions["condition"] = ledger.version
+        return ledger
+
+    def set_destination(self, destination: Destination, sets: Sequence[TripConditionInput],
+                        removes: Sequence[str]) -> ConditionLedger:
+        """말한 목적지와 조건을 한 번에 저장한다. 그사이 원장이 바뀌었으면 STALE_VERSION."""
+        ledger = _op_set_destination(self.w, self.basis.trip_id, self.versions["condition"], destination, sets,
+                                     self.origin, removes=removes, source="utterance")
         self.versions["condition"] = ledger.version
         return ledger
 
@@ -1206,13 +1532,21 @@ class TurnOps:
         self.versions["list"] = response.list_version
         return response
 
-    def open_itinerary(self, candidate_ids: Sequence[str], proposed: Itinerary) -> ChangeProposal:
+    def open_itinerary(self, candidate_ids: Sequence[str], proposed: Itinerary,
+                       proposal_id: Optional[str] = None) -> ChangeProposal:
+        """proposal_id는 응답의 승인 질문이 가리키도록 미리 정한 ID(new_proposal_id)."""
         return _op_open_itinerary(self.w, self.basis.trip_id, self.versions["list"], candidate_ids, proposed,
-                                  self.origin)
+                                  self.origin, proposal_id, self.basis.situation_version)
 
     def open_revert(self, draft: Dict[str, Any], target_version: Optional[int] = None) -> ChangeProposal:
         return _op_open_revert(self.w, self.basis.trip_id, self.versions["itinerary"], target_version, draft,
-                               self.origin)
+                               self.origin, self.basis.situation_version)
+
+    def revise_proposal(self, proposal_id: str, op: str, draft: Dict[str, Any], via_options: Sequence[Any],
+                        new_id: str) -> ChangeProposal:
+        """음성 코스 초안 고치기(서버 ⑦). 버튼과 같은 연산이고, 새 초안의 승인 질문은 응답(Plan)이 건다."""
+        return _op_open_revise(self.w, proposal_id, self.versions["itinerary"], op, draft, via_options, self.origin,
+                               False, new_id, self.basis.situation_version)
 
     def decide(self, proposal_id: str, decision: str) -> DecisionResult:
         """승인 대상은 미리 app/approval.resolve_approval_target으로 정한다."""
@@ -1224,6 +1558,10 @@ class TurnOps:
 
     def end_trip(self, summarize: SummaryFn) -> TripSummary:
         return _op_end_trip(self.w, self.basis.trip_id, self.origin, summarize)
+
+    def depart(self) -> Trip:
+        """다음 목적지로 출발(음성). 버튼 POST /v1/trips/{id}/depart와 같은 연산."""
+        return _op_depart(self.w, self.basis.trip_id, None, self.origin)
 
     def answer(self, seen: Optional[SeenQuestion], value: str,
                summarize: Optional[SummaryFn] = None) -> Optional[TripSummary]:
@@ -1243,13 +1581,21 @@ class Core:
         self.bus = bus
         self.metrics = metrics
         self._applied_seq = itertools.count(1)  # 턴 반영 순서(잠금 안에서만 올린다)
+        # 반영한 여행 ID. 상황 주입은 여행 ID를 받지 않는데 Store에는 전체 여행 조회가 없다.
+        self._trip_ids: Dict[str, None] = {}
         self.engine_timeout_s = REST_ENGINE_TIMEOUT_S  # REST 계산 한 번의 제한 시간
+        # 서버 STT 잇기(stt.service.SttService.link). (세션 ID, stt_id) → (잇기 결과, 받아쓴 글, 엔진 호출 ms).
+        # 잇기 결과는 linked·missing·expired·foreign·used. 없거나 None을 돌려주면(STT 꺼짐) 지표 없이 단말 글로 돈다.
+        self.stt_link: Optional[Callable[[str, str], Optional[Tuple[str, Optional[str], Optional[int]]]]] = None
+        # 서버 TTS(tts.service.TtsService.speech_for). (문장, 턴에 남은 초) → speech_id 또는 None. None이면 소리를 만들지 않는다.
+        self.speech_for: Optional[Callable[[str, Optional[float]], Awaitable[Optional[str]]]] = None
 
     def _work(self) -> Work:
         return Work(self.store)
 
     def _commit(self, w: Work) -> None:
         w.commit(self.bus, self.metrics)
+        self._trip_ids.update(dict.fromkeys(w._trips))  # 여행을 만드는 경로가 늘어도 여기를 지난다
 
     @staticmethod
     def _replay(w: Work, request_id: str, fp: str) -> Optional[Any]:
@@ -1313,6 +1659,35 @@ class Core:
                          lambda w: _op_patch_conditions(w, trip_id, body.base_version, body.set, body.remove,
                                                         body.request_id))
 
+    def ask_prep(self, trip_id: str, body: Any, reply: TurnReply) -> Any:
+        """준비 질문 걸기(POST /v1/trips/{id}/ask, app/prep.py). reply.pending_question을 턴 없이 세션 질문으로 건다
+        (asked_by=요청 ID, spoken_by 없음. 버튼 모드 변경의 mode_switch와 같은 _ask_question). 여행 모드의 진행 중
+        여행에만 건다. 같은 request_id는 같은 결과(replayed=true)이고 질문을 다시 걸지 않는다."""
+        def op(w: Work) -> Any:
+            record = _require_trip(w, trip_id, body.request_id)
+            _require_travel(w, record.trip.session_id, body.request_id)
+            _ask_question(w, record.trip.session_id, reply.pending_question, asked_by=body.request_id, spoken_by=None)
+            return AskResult(reply=reply)
+
+        return self._run(body.request_id, fingerprint("trip.ask", body, trip_id=trip_id), op)
+
+    def set_destination(self, trip_id: str, body: DestinationSet, resolve: ResolveFn) -> DestinationResult:
+        """목적지 확정. 못 정하면 not_found이고 함께 보낸 조건도 반영하지 않는다. resolve는 메모리 조회라
+        잠금 안에서 부른다(외부 검색이 되면 recommend처럼 잠금 밖으로 옮긴다)."""
+
+        def op(w: Work) -> DestinationResult:
+            record = _require_trip(w, trip_id, body.request_id)
+            if body.base_version != record.ledger.version:
+                raise _stale(body.request_id, record.ledger.version, "조건 원장")
+            found = pick_destination(resolve(trip_id, body.query, body.place_id), body.query)
+            if found is None:
+                return DestinationResult(status="not_found", ledger=record.ledger)
+            destination = found.model_copy(update={"area": body.area})
+            ledger = _op_set_destination(w, trip_id, body.base_version, destination, body.set, body.request_id)
+            return DestinationResult(status="set", ledger=ledger, destination=destination)
+
+        return self._run(body.request_id, fingerprint("destination.set", body, trip_id=trip_id), op)
+
     async def recommend(self, trip_id: str, body: RecommendRequest, compute: RecommendFn) -> RecommendResponse:
         fp = fingerprint("recommend", body, trip_id=trip_id)
 
@@ -1334,8 +1709,8 @@ class Core:
 
     # --- 변경안 만들기 ----------------------------------------------------------
 
-    async def create_itinerary(self, body: ItineraryCreate, plan: PlanFn) -> ProposalResult:
-        """코스 초안. 승인 전에는 확정 일정을 바꾸지 않는다."""
+    async def create_itinerary(self, body: ItineraryCreate, plan: PlanFn, via: Optional[ViaFn] = None) -> ProposalResult:
+        """코스 초안. 승인 전에는 확정 일정을 바꾸지 않는다. via가 있으면 같은 제한 시간 안에서 경유 후보를 싣는다."""
         fp = fingerprint("itinerary.create", body)
 
         def read(w: Work):
@@ -1344,16 +1719,19 @@ class Core:
             if record.trip.list_version is None or body.list_version != record.trip.list_version:
                 raise _stale(body.request_id, record.trip.list_version or 0, "후보 목록")
             _require_list_matches_ledger(record, body.request_id)
-            return _stops(record, body.candidate_ids, body.request_id), record.ledger
+            return _stops(record, body.candidate_ids, body.request_id), record.ledger, record.situation_version
 
         replayed, value = self._read(body.request_id, fp, read)
         if replayed is not None:
             return replayed
-        stops, snapshot = value
+        stops, snapshot, seen = value
+        deadline = time.monotonic() + self.engine_timeout_s
         proposed = await _rest_engine(plan, stops, snapshot, timeout_s=self.engine_timeout_s,
                                       request_id=body.request_id)  # 잠금 밖(동기 함수는 엔진 스레드)
+        options = None if via is None else await _via_options(via, proposed, snapshot, deadline)
         return self._run(body.request_id, fp, lambda w: ProposalResult(proposal=_op_open_itinerary(
-            w, body.trip_id, body.list_version, body.candidate_ids, proposed, body.request_id)))
+            w, body.trip_id, body.list_version, body.candidate_ids, proposed, body.request_id,
+            situation_version=seen, via_options=options)))
 
     async def revert(self, trip_id: str, body: RevertRequest, replan: ReplanFn) -> ProposalResult:
         """되돌리기안은 지금 조건·시각으로 다시 계산한다(M5 replan). 옛 확정본을 그대로 복사하지 않는다."""
@@ -1363,17 +1741,132 @@ class Core:
             record = _require_trip(w, trip_id, body.request_id)
             _require_travel(w, record.trip.session_id, body.request_id)
             target = _revert_target(record, body.base_version, body.target_version, body.request_id)
-            return target, record.ledger
+            return target, record.ledger, record.itineraries.get(record.trip.itinerary_version), record.situation_version
 
         replayed, value = self._read(body.request_id, fp, read)
         if replayed is not None:
             return replayed
-        target, snapshot = value
-        event = {"kind": "revert", "target_version": target.version}
+        target, snapshot, current, seen = value
+        # current: 지금 확정본(1.5.1, 개발 C C-7). M5가 지금 일정과 옛 확정본을 함께 보고 다시 계산한다.
+        # seen: 읽을 때의 상황 버전(개발 C). 계산하는 동안 상황이 들어왔으면 변경안을 열지 않는다.
+        event = {"kind": "revert", "target_version": target.version, "current": current}
         draft = await _rest_engine(replan, event, target, snapshot, timeout_s=self.engine_timeout_s,
                                    request_id=body.request_id)  # 잠금 밖(동기 함수는 엔진 스레드)
         return self._run(body.request_id, fp, lambda w: ProposalResult(proposal=_op_open_revert(
-            w, trip_id, body.base_version, body.target_version, draft, body.request_id)))
+            w, trip_id, body.base_version, body.target_version, draft, body.request_id, situation_version=seen)))
+
+    async def revise(self, proposal_id: str, body: ProposalRevise, revise: ReviseFn,
+                     via: Optional[ViaFn] = None) -> ProposalResult:
+        """코스 초안 고치기(서버 ⑦). 옛 초안을 stale(replaced_by)로 닫고 새 초안을 열어 승인 질문을 건다.
+        같은 request_id는 같은 결과다."""
+        if body.place_id is not None and body.rank is not None:
+            raise ApiError(ErrorCode.VALIDATION_ERROR, "place_id와 rank는 하나만 넣습니다", body.request_id)
+        fp = fingerprint("proposal.revise", body, proposal_id=proposal_id)
+
+        def read(w: Work):
+            old, record = _revise_target(w, proposal_id, body.base_version, body.op, body.request_id)
+            return old, record.ledger, record.situation_version
+
+        replayed, value = self._read(body.request_id, fp, read)
+        if replayed is not None:
+            return replayed
+        old, snapshot, seen = value
+        draft, options, _ = await compute_revision(revise, via, body.op, old, snapshot, self.engine_timeout_s,
+                                                   body.request_id, body.place_id, body.rank)
+        return self._run(body.request_id, fp, lambda w: ProposalResult(proposal=_op_open_revise(
+            w, proposal_id, body.base_version, body.op, draft, options, body.request_id, True,
+            situation_version=seen)))
+
+    async def inject_situation(self, body: DemoInject, replan: ReplanFn) -> DemoInjectResult:
+        """상황 주입. 요청에 여행 ID가 없어, 진행 중이고 확정 코스가 있는 여행이 1개일 때 그 여행에 적용한다
+        (0개면 접수만, 2개 이상이면 VALIDATION_ERROR). params 검사와 여행 문맥 반영은 M5 replan이 한다.
+        여행 모드 밖의 여행은 대상이 아니다: 확정 코스가 있는 여행이 모두 모드 밖이면 INVALID_STATE이고 아무것도
+        반영하지 않는다. 계산하는 동안 모드를 벗어나면 상황은 반영하되 변경안은 열지 않는다.
+
+        상황이 들어오면 그 전에 계산한 열린 변경안은 stale로 닫고(버전은 올리지 않는다), 확정 코스를 기준으로
+        새 변경안을 연다. 낼 변경안이 없어도(NoProposal, 오류가 아니다) 닫는다. params가 틀리면 그대로 둔다.
+        계산하는 동안은 승인과 다른 주입을 받지 않는다."""
+        fp = fingerprint("demo.inject", body)
+        result = DemoInjectResult(request_id=body.request_id, kind=body.kind)
+
+        def read(w: Work):
+            records = [w.trip(i) for i in self._trip_ids]
+            courses = [r for r in records if _has_course(r)]
+            found = [r for r in courses if _takes_situation(w, r)]
+            if courses and not found:
+                _require_travel(w, courses[0].trip.session_id, body.request_id)
+            if len(found) > 1:
+                raise ApiError(ErrorCode.VALIDATION_ERROR, "확정 코스가 있는 진행 중 여행이 여러 개라 고를 수 없습니다",
+                               body.request_id)
+            if not found:
+                return None
+            record = found[0]
+            if record.situation_pending:
+                raise ApiError(ErrorCode.INVALID_STATE, "앞선 상황을 반영하는 중입니다. 잠시 뒤 다시 해 주세요",
+                               body.request_id)
+            record.situation_pending = True
+            w.put_trip(record)
+            return record.trip.id, record.itineraries[record.trip.itinerary_version], record.ledger
+
+        with self.store.transaction():  # 읽기와 "계산 중" 표시를 한 번에 한다
+            w = self._work()
+            replayed = self._replay(w, body.request_id, fp)
+            target = None if replayed is not None else read(w)
+            self._commit(w)
+        if replayed is not None:
+            return replayed
+        if target is None:
+            return self._run(body.request_id, fp, lambda w: result)
+        trip_id, current, snapshot = target
+        try:
+            return await self._apply_situation(body, fp, result, replan, trip_id, current, snapshot)
+        finally:
+            with self.store.transaction():  # 성공하면 이미 풀었다. 실패·취소면 여기서 푼다
+                w = self._work()
+                record = w.trip(trip_id)
+                if record is not None and record.situation_pending:
+                    record.situation_pending = False
+                    w.put_trip(record)
+                    self._commit(w)
+
+    async def _apply_situation(self, body: DemoInject, fp: str, result: DemoInjectResult, replan: ReplanFn,
+                               trip_id: str, current: Itinerary, snapshot: ConditionLedger) -> DemoInjectResult:
+        event = {"kind": body.kind, "params": body.params, "current": current}
+        draft = None
+        try:
+            draft = await call_engine(replan, event, current, snapshot, timeout_s=self.engine_timeout_s)  # 잠금 밖
+        except asyncio.TimeoutError:
+            self._situation_applied(trip_id, body.request_id)  # 버려진 계산이 상황을 반영했을 수 있다
+            raise ApiError(ErrorCode.PROVIDER_UNAVAILABLE, "엔진 계산 시간이 초과됐습니다", body.request_id)
+        except ApiError as error:
+            if getattr(error, "reason", None) not in NO_PROPOSAL_REASONS:
+                # 값이 틀리면 아무것도 반영하지 않은 것이다. 그 밖의 실패는 반영한 뒤일 수 있다
+                if error.code not in (ErrorCode.VALIDATION_ERROR, ErrorCode.NOT_FOUND):
+                    self._situation_applied(trip_id, body.request_id)
+                error.request_id = body.request_id
+                raise
+
+        def op(w: Work) -> DemoInjectResult:
+            record = _require_trip(w, trip_id, body.request_id)
+            w.publish(record.trip.session_id, "situation.detected", {
+                "trip_id": trip_id, "kind": body.kind, "simulated": True, "itinerary_version": current.version,
+                "basis_time": clock.trip_now(trip_id), "details": {},
+            }, body.request_id)
+            _op_apply_situation(w, record, body.request_id)
+            if draft is not None and _takes_situation(w, record):
+                _op_open_situation(w, trip_id, current.version, body.kind, draft, body.request_id)
+            return result
+
+        return self._run(body.request_id, fp, op)
+
+    def _situation_applied(self, trip_id: str, origin: str) -> None:
+        """변경안 계산은 실패했지만 상황은 남는 경우: 그 전에 계산한 변경안만 닫는다."""
+        with self.store.transaction():
+            w = self._work()
+            record = w.trip(trip_id)
+            if record is not None and record.trip.status == "active":
+                _op_apply_situation(w, record, origin)
+                self._commit(w)
 
     # --- 승인 게이트 -------------------------------------------------------------
 
@@ -1385,6 +1878,10 @@ class Core:
     def end_trip(self, trip_id: str, body: TripEnd, summarize: SummaryFn) -> TripSummary:
         return self._run(body.request_id, fingerprint("trip.end", body, trip_id=trip_id),
                          lambda w: _op_end_trip(w, trip_id, body.request_id, summarize))
+
+    def depart(self, trip_id: str, body: DepartRequest) -> Trip:
+        return self._run(body.request_id, fingerprint("trip.depart", body, trip_id=trip_id),
+                         lambda w: _op_depart(w, trip_id, body.base_version, body.request_id))
 
     # --- 턴 -------------------------------------------------------------------
 
@@ -1409,7 +1906,7 @@ class Core:
 
             turn = Turn(id=body.id, session_id=body.session_id, request_id=body.request_id,
                         supersedes=body.supersedes, state="processing", input_mode=body.input_mode,
-                        text=body.text, created_at=clock.now())
+                        text=self._stt_text(w, body), created_at=clock.now())
             if body.supersedes:
                 _cancel(w, body.supersedes, "barge_in" if body.barge_in else "new_request", body.request_id)
             else:
@@ -1420,6 +1917,64 @@ class Core:
             _publish_turn(w, turn, body.request_id)
             self._commit(w)
             return turn, True
+
+    def _stt_text(self, w: Work, body: TurnCreate) -> str:
+        """서버 STT와 잇는다(1.5.2). 이으면 서버가 받아쓴 글로 턴을 돈다. 단말 글은 비교만 하고 다르면 지표만 남긴다.
+        stt_id가 없거나 이을 수 없으면 단말 글 그대로다. 지표에는 글을 싣지 않는다(잇기 결과·ID·시간만).
+        재전송(같은 request_id)은 위에서 예전 턴을 돌려주므로 여기에 오지 않는다."""
+        found = self.stt_link(body.session_id, body.stt_id) if body.stt_id is not None and self.stt_link else None
+        if found is None:
+            return body.text
+        link, server_text, api_ms = found
+        w.metric(MetricEvent(
+            session_id=body.session_id, request_id=body.request_id, type="stt_link", input_mode=body.input_mode,
+            simulated=False, result="ok" if link == "linked" else "fail", t_result=clock.now(),
+            payload={"turn_id": body.id, "stt_id": body.stt_id, "stt_link": link, "stt_api_ms": api_ms},
+        ))
+        if link != "linked" or server_text is None:
+            return body.text
+        if " ".join(server_text.split()) != " ".join(body.text.split()):
+            w.metric(MetricEvent(
+                session_id=body.session_id, request_id=body.request_id, type="stt_text_mismatch",
+                input_mode=body.input_mode, simulated=False, result="unknown", t_result=clock.now(),
+                payload={"turn_id": body.id, "stt_id": body.stt_id},
+            ))
+        return server_text
+
+    def session_known(self, session_id: str) -> bool:
+        """세션을 아는가(읽기만, 등록하지 않는다). 세션 기록·여행·턴 중 하나라도 있으면 안다."""
+        with self.store.transaction():
+            return (self.store.get_session(session_id) is not None or bool(self.store.trips_for_session(session_id))
+                    or bool(self.store.turns_for_session(session_id)))
+
+    def stt_hint_places(self, session_id: str) -> List[str]:
+        """서버 STT 힌트 후보 이름(읽기만). 요청이 온 순간의 세션 상태에서 센다(따로 기억하지 않는다).
+        순서: 걸린 질문의 변경안이 새로 넣는 장소 → 목적지 → 지금 후보 목록의 위 2곳. 거르기·3개 자르기는 stt.hints."""
+        with self.store.transaction():
+            w = self._work()  # 반영하지 않는다(처음 보는 세션도 등록되지 않는다)
+            record = w.session(session_id)
+            trip = _active_trip(w, session_id)
+            if trip is None:
+                return []
+            names: List[str] = []
+            by_place = {c.place_id: c.place.name for c in trip.candidates if c.place is not None}
+            pending = _valid_question(w, record.question, trip, False, record.mode_version)[0]
+            proposal = w.proposal(pending.proposal_id) if pending and pending.proposal_id else None
+            if proposal is not None:
+                current = trip.itineraries[max(trip.itineraries)] if trip.itineraries else None
+                known = {stop.place_id for stop in current.stops} if current else set()
+                for stop in proposal.proposed.stops:
+                    name = stop.place.name if stop.place is not None else by_place.get(stop.place_id)
+                    if stop.place_id not in known and name:
+                        names.append(name)
+            for condition in trip.ledger.conditions:
+                if condition.key == "destination" and isinstance(condition.value, dict):
+                    name = condition.value.get("name")
+                    if isinstance(name, str) and name:
+                        names.append(name)
+            ranked = sorted((c for c in trip.candidates if c.place is not None), key=lambda c: c.rank)
+            names.extend(c.place.name for c in ranked[:2])
+            return names
 
     def _note_missing_supersedes(self, w: Work, body: TurnCreate) -> None:
         """처리 중 턴이 있는데 supersedes 없이 새 턴이 왔다. 서버는 취소하지 않고(순서를 모른다) 지표만 남긴다."""
@@ -1454,7 +2009,7 @@ class Core:
             candidates: List[Candidate] = []
             if trip is not None:
                 basis = Basis(trip.trip.id, trip.ledger.version, trip.trip.list_version,
-                              trip.trip.itinerary_version, trip.ledger)
+                              trip.trip.itinerary_version, trip.ledger, trip.situation_version)
                 proposals = [p for p in w.proposals_for_trip(trip.trip.id) if p.status == "open"]
                 candidates = list(trip.candidates)
             session = w.session(session_id)
@@ -1463,13 +2018,14 @@ class Core:
                                                             session.mode_version)
             dropped_reason = _closed_reason(w, session.question.question.proposal_id) \
                 if dropped == "proposal_closed" else None
+            observed, ui_actions_dropped = _known_ui_actions(record.observed)
             return TurnContext(
-                turn=record.turn, observed=record.observed, barge_in=record.barge_in,
+                turn=record.turn, observed=observed, barge_in=record.barge_in,
                 t_utterance_end=record.t_utterance_end, accepted_at=record.accepted_at,
                 trip=trip.trip if trip else None, basis=basis, open_proposals=proposals,
                 candidates=candidates,
                 pending_question=pending, dropped_question=dropped, question_interrupted=interrupted,
-                now=clock.now(),
+                now=clock.now(), trip_now=_read_trip_now(trip.trip.id if trip else None),
                 list_condition_version=trip.candidates_condition_version if trip else None,
                 itinerary_version=trip.trip.itinerary_version if trip else 0,
                 dropped_reason=dropped_reason,
@@ -1478,6 +2034,7 @@ class Core:
                 choice=record.choice,
                 trip_kept=_asked_once(trip),
                 dropped_kind=session.question.question.kind if dropped else None,
+                ui_actions_dropped=ui_actions_dropped,
             )
 
     def snapshot(self, trip_id: str) -> Basis:
@@ -1485,7 +2042,7 @@ class Core:
         with self.store.transaction():
             record = _require_trip(self._work(), trip_id, None, active=False)
             return Basis(trip_id, record.ledger.version, record.trip.list_version,
-                         record.trip.itinerary_version, record.ledger)
+                         record.trip.itinerary_version, record.ledger, record.situation_version)
 
     def commit_turn(self, turn_id: str, basis: Optional[Basis], reply: TurnReply,
                     apply: Optional[Callable[[TurnOps], Any]] = None, session_level: bool = False, *,

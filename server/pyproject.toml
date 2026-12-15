@@ -12,7 +12,7 @@ dependencies = [
     "pydantic==2.12.5",
     "uvicorn[standard]>=0.30,<1",
     "python-multipart>=0.0.9",
-    "anthropic==2.20.0",  # LLM 연결용. 아직 코드가 import하지 않는다
+    "anthropic==2.20.0",  # LLM 연결용. nlu/llm.py가 켤 때만 import한다(3.9 개발 venv에는 없어도 된다)
 ]
 
 [project.optional-dependencies]
@@ -22,8 +22,11 @@ dev = [
 ]
 
 [tool.setuptools]
-packages = ["app", "nlu", "stubs", "stubs.m5", "scripts"]
-py-modules = ["schemas"]
+packages = ["app", "nlu", "stubs", "stubs.m5", "scripts", "planner", "travel", "travel.engine", "travel.providers"]
+py-modules = ["schemas", "recommend"]
+
+[tool.setuptools.package-data]
+travel = ["fixtures/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

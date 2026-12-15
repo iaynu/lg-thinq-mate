@@ -1,15 +1,27 @@
-"""understand(text, ctx) -> Intent. 규칙 → (없으면) LLM 자리.
+"""understand(text, ctx) -> Intent. 고정 문구 규칙 → 짧은 답 조합(nlu/replies.py) → 일상 모드로(nlu/modes.py)
+→ 처음 코스로 되돌리기(nlu/reverts.py) → 비 피하기 조건(nlu/weather.py) → 짧은 추천 요청(nlu/recommends.py)
+→ 시각 규칙(nlu/times.py) → LLM 해석(nlu/llm.py).
 
 규칙은 정규화한 발화 전체가 목록의 문구와 같을 때만 맞는다. 남는 말이 있으면 규칙이 아니다.
-규칙이 맞으면 confidence=1.0, source="rule". 숫자는 만들지 않는다. 시각은 시각 질문이 걸려 있을 때 발화 전체가 시각이면 말한 그대로(H:MM + meridiem) 읽는다.
+규칙이 맞으면 confidence=1.0, source="rule". 숫자는 만들지 않는다. 시각은 말한 그대로(H:MM + meridiem) 읽는다. 시각
+질문이 걸려 있을 때 발화 전체가 시각이면 고정 규칙이, "여섯 시까지 돌아와야 해"처럼 무엇의 시각인지 말한 문장은 시각
+규칙(nlu/times.py)이 읽는다. 오전·오후를 정하는 일은 core(app/times.py)가 한다.
 """
 
 from typing import Any, Dict, Optional
 
-from nlu import rules
+from nlu import drive, prep_answers, rules, screen_actions
+from nlu.destinations import destination_answer
+from nlu.edits import edit_op
 from nlu.llm import understand_llm
+from nlu.modes import asks_daily_mode
 from nlu.normalize import variants
+from nlu.recommends import asks_recommendation
+from nlu.replies import is_question, reply_kind
+from nlu.reverts import reverts_to_first
 from nlu.timeparse import parse_time
+from nlu.times import spoken_times, understand_time
+from nlu.weather import rain_condition
 from schemas import Intent, IntentType, PendingQuestion, UnderstandContext
 
 
@@ -25,12 +37,17 @@ def _clarify(question_id: str) -> Intent:
     return _rule(IntentType.UNKNOWN, needs_clarification=True, clarify_question_id=question_id)
 
 
-def _answer(norms, pending: Optional[PendingQuestion], open_proposals=()) -> Optional[Intent]:
-    """긍정·부정·보류. 직전 질문 종류로 뜻을 정한다. 이 계층의 문구가 아니면 None."""
+def _fixed_reply(text: str, norms) -> Optional[str]:
+    """고정 문구의 긍정·부정·보류. "그걸로 해?"처럼 물음표가 있는 긍정 문구는 답이 아니라 질문이다."""
     for kind, phrases in (("yes", rules.YES), ("no", rules.NO), ("hold", rules.HOLD)):
         if any(n in phrases for n in norms):
-            break
-    else:
+            return None if kind == "yes" and is_question(text) else kind
+    return None
+
+
+def _answer(kind: Optional[str], pending: Optional[PendingQuestion], open_proposals=()) -> Optional[Intent]:
+    """긍정·부정·보류(yes·no·hold). 직전 질문 종류로 뜻을 정한다. 짧은 답이 아니면(None) None."""
+    if kind is None:
         return None
     if pending is None:
         if open_proposals:
@@ -107,6 +124,10 @@ def _typed_answer(norms, text: str, pending: Optional[PendingQuestion]) -> Optio
             return None
         return _rule(IntentType.SET_CONDITION, {"conditions": [
             {"key": pending.condition_key, "value": found.value, "meridiem": found.meridiem}]})
+    if pending.kind == "condition_value" and pending.condition_key in prep_answers.KEYS:  # 준비 질문 분위기·동행
+        picked = prep_answers.match(norms, pending.condition_key)
+        if picked is not None:
+            return _rule(IntentType.ANSWER, {"value": picked})
     if pending.kind == "place_confirm":
         if any(n in rules.PLACE_YES for n in norms):
             return _rule(IntentType.ANSWER, {"value": "yes"})
@@ -132,6 +153,12 @@ def understand_rules(text: str, ctx: UnderstandContext) -> Optional[Intent]:
         if n in rules.CONTROLS:
             type_, slots = rules.CONTROLS[n]
             return _rule(type_, dict(slots))
+    screen = screen_actions.match(text, norms)  # ⑥ 화면 동작(닫힌 문구)
+    if screen is not None:
+        return _rule(IntentType.UI_ACTION, screen[1])
+    driving = drive.match(norms, ctx)  # ⑧ 주행: 다음 목적지로 가자·들렀다 가자·다음에 갈게
+    if driving is not None:
+        return driving
     pending = ctx.pending_question
     if pending is not None and pending.kind == "mode_switch":
         for n in norms:
@@ -139,9 +166,39 @@ def understand_rules(text: str, ctx: UnderstandContext) -> Optional[Intent]:
                 return _rule(IntentType.ANSWER, {"value": "keep"})
             if n in rules.MODE_SWITCH_END:
                 return _rule(IntentType.ANSWER, {"value": "end"})
-    return (_typed_answer(norms, text, pending) or _answer(norms, pending, ctx.open_proposals)
+    return (_typed_answer(norms, text, pending) or _answer(_fixed_reply(text, norms), pending, ctx.open_proposals)
             or _select(norms, ctx))
 
 
+def _combined_reply(text: str, ctx: UnderstandContext) -> Optional[str]:
+    """짧은 답 조합. 변경 동사("바꿔 줘") 등은 승인 질문이 걸려 있을 때만 답으로 본다."""
+    pending = ctx.pending_question
+    asked = pending is not None and pending.kind == "approve_proposal"
+    reverting = asked and any(p.trigger == "revert" and pending.proposal_id in (None, p.id)
+                              for p in ctx.open_proposals)
+    return reply_kind(text, asked, reverting)
+
+
 async def understand(text: str, ctx: UnderstandContext) -> Intent:
-    return understand_rules(text, ctx) or await understand_llm(text, ctx)
+    if len(text) > MAX_RULE_TEXT_LEN:  # 긴 발화는 아래 규칙도 모두 건너뛴다(understand_rules와 같다)
+        return await understand_llm(text, ctx)
+    if edit_op(text):  # 코스 초안 고치기(서버 ⑦, nlu/edits.py). "순서 바꿔줘"가 승인 질문의 답으로 읽히지 않게 먼저 본다
+        return _rule(IntentType.EDIT_PLAN, {"op": edit_op(text)})
+    intent = understand_rules(text, ctx) or _answer(_combined_reply(text, ctx), ctx.pending_question,
+                                                    ctx.open_proposals)
+    if intent is not None:
+        return intent
+    if asks_daily_mode(text):
+        return _rule(IntentType.SET_MODE, {"mode": "daily"})
+    if reverts_to_first(text):
+        return _rule(IntentType.REVERT, {"which": "first"})
+    rain = rain_condition(text)
+    if rain is not None:
+        return _rule(IntentType.SET_CONDITION, {"conditions": [rain]})
+    if ctx.pending_question is None and asks_recommendation(text):  # 질문이 걸려 있으면 지금 경로 그대로
+        return _rule(IntentType.RECOMMEND)
+    answered = destination_answer(text, ctx.pending_question)  # 준비 질문 "어디로 가세요?"의 답(nlu/destinations.py)
+    if answered is not None:
+        return _rule(*answered)
+    times = spoken_times(text)
+    return understand_time(text, ctx, times) or await understand_llm(text, ctx, times)

@@ -43,6 +43,10 @@ CASES = [
     ("GET", "/v1/sessions/{session_id}", {}, 200, s.SessionState),
     ("PUT", "/v1/sessions/{session_id}/mode", {"json": {**REQ, "mode": "daily"}}, 200, s.ModeChangeResult),
     ("POST", "/v1/trips/{trip_id}/destination", {"json": {**W_CONDITION, "query": "양평"}}, 200, s.DestinationResult),
+    # 계약 1.5(고정 응답)
+    ("POST", "/v1/trips/{trip_id}/ask", {"json": {**REQ, "key": "companions"}}, 200, s.AskResult),
+    ("POST", "/v1/proposals/{proposal_id}/revise", {"json": {**W_ITINERARY, "op": "reorder"}}, 200, s.ProposalResult),
+    ("POST", "/v1/trips/{trip_id}/depart", {"json": REQ}, 200, s.Trip),
     ("POST", "/v1/itineraries",
      {"json": {**REQ, "trip_id": "{trip_id}", "candidate_ids": ["candidate-stub-1"], "list_version": 1}},
      200, s.ProposalResult),
@@ -64,7 +68,12 @@ CASES = [
     ("GET", "/v1/metrics/events", {}, 200, s.MetricEventList),
     ("GET", "/v1/metrics/summary", {}, 200, s.MetricsSummary),
     ("POST", "/v1/metrics/device-logs", {"json": LOGS}, 200, s.DeviceLogAck),
+    # 계약 1.5.2: 서버 STT 주소(구현 전에는 늘 failed + STT_FAILED)
+    ("POST", "/v1/sessions/{session_id}/stt",
+     {"content": b"RIFF....WAVE", "headers": {"Content-Type": "audio/wav"}}, 200, s.SttResult),
 ]
+# 선언만 하고 아직 늘 404인 주소(1.5.2). tests/test_contract_152.py가 본다.
+NOT_YET = [("GET", "/v1/speech/{speech_id}")]
 
 
 def world():
@@ -155,7 +164,8 @@ def test_every_route_is_covered_and_declares_its_model():
         if isinstance(route, APIRoute)
         for method in route.methods
     }
-    assert routes == {(method, path): model for method, path, _, _, model in CASES}
+    assert routes == {**{(method, path): model for method, path, _, _, model in CASES},
+                      **{(method, path): None for method, path in NOT_YET}}
 
 
 def test_openapi_uses_error_response_for_errors():

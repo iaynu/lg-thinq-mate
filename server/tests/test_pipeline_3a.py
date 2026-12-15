@@ -13,7 +13,7 @@ from app.core import PENDING_QUESTION_TTL_S
 from app.main import fixed_recommend, fixed_summary
 from app.pipeline import (
     AFTER_QUESTION, ALREADY_DONE, ASK_WHICH, CLARIFY_DECISION, CLARIFY_NO_QUESTION, CONFIRM_COURSE, KEEP,
-    NOT_READY, PRESS_CONFIRM, REREAD_LIST, Pipeline, question_for, route,
+    PRESS_CONFIRM, REREAD_LIST, Pipeline, question_for, route,
 )
 from app.pipeline import Plan, question_blocked
 from test_pipeline_approve import FixedM2, I, interrupt, intent, say, seen, status, world
@@ -238,7 +238,7 @@ def test_reconfirm_without_resolvable_target_asks_which():
 
 
 @pytest.mark.parametrize("observed,expected", [
-    (s.Observed(list_version=1), NOT_READY),       # 일치: 계획 연결은 단위 4
+    (s.Observed(list_version=1), CONFIRM_COURSE),  # 일치: 코스 초안
     (s.Observed(list_version=2), REREAD_LIST),     # 불일치
     (s.Observed(), REREAD_LIST),                    # 빔
 ])
@@ -251,7 +251,7 @@ def test_select_candidate_needs_current_list_version(observed, expected):
 def test_select_candidate_with_real_m2_rereads_list_when_not_seen():
     core, trip, _ = world(n_open=0)
     assert say(core, text="1번").reply.template_id == REREAD_LIST
-    assert say(core, text="1번", observed=s.Observed(list_version=1)).reply.template_id == NOT_READY
+    assert say(core, text="1번", observed=s.Observed(list_version=1)).reply.template_id == CONFIRM_COURSE
 
 
 # --- ④ 기본 설정의 M2 ---------------------------------------------------------------

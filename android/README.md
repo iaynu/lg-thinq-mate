@@ -54,7 +54,8 @@ adb shell am start -n com.lgmate.travel.shell/.MainActivity
 | `MateBridge.java` | 함수 5개 수신, 이벤트 송신, `pickVideo` 결과 전달 |
 | `BridgeEvents.java` | `bridge.d.ts`의 이벤트 7종을 만드는 곳 (필드는 d.ts와 같다) |
 | `SttController.java` | `SpeechRecognizer`(ko-KR, 부분 결과). 끝나면 다시 듣는다 |
-| `TtsController.java` | `TextToSpeech`(한국어). 발화마다 순번 ID를 써서 멈춘 발화의 늦은 콜백을 버린다 |
+| `ServerSttController.java` | 서버 STT(1.5.2): 녹음 → WAV → `stt_url` 올리기 → `stt_final`·`error` |
+| `TtsController.java` | `TextToSpeech`(한국어). 발화마다 순번 ID를 써서 멈춘 발화의 늦은 콜백을 버린다. `speech_url`이면 받은 소리를 먼저 재생 |
 | `assets/mate-shim.js` | `window.mateBridge` 정의. `pickVideo`는 Promise |
 | `assets/dev.html` | 개발용 기본 화면. 함수 호출 버튼과 이벤트 로그 |
 
@@ -65,6 +66,29 @@ adb shell am start -n com.lgmate.travel.shell/.MainActivity
 - `startListening()`은 마이크 권한이 없으면 요청하고, 거부되면 `error` `MIC_DENIED`를 보낸다.
 - `error_code`(목록은 계약에서 미정이라 임시 값): `MIC_DENIED`, `STT_UNAVAILABLE`, `STT_ERROR_<안드로이드 코드>`, `TTS_INIT_FAILED`, `TTS_ERROR`, `PICK_FAILED`. 디버그 샘플은 `SAMPLE_ERROR`.
 - 시각은 모두 단말 `System.currentTimeMillis()`다. `mate:wake`는 호출어 감지가 없어 샘플로만 나온다.
+
+## 서버 STT와 응답 소리 (계약 1.5.2)
+
+`contracts/BRIDGE.md`의 "계약 1.5.2" 절을 따른다. 옛 화면(`startListening()`·`speak(text, turn_id)`)은 그대로 단말 STT·내장 TTS다.
+
+- `startListening({stt_url})`: 재생 중인 TTS를 먼저 멈추고(`tts_stopped`) `speech_start`(녹음 시작 시각)를 보낸 뒤
+  `AudioRecord`로 녹음한다(PCM 16bit, 모노, 16kHz). 처음 0.15초는 버리고, 15초가 되면 셸이 스스로 끝내고 올린다.
+  `stt_partial`은 없다. 단말 STT가 켜져 있으면 끈다(마이크를 함께 쓰지 않는다).
+- `stopListening()`: 녹음을 끝내고 WAV를 `stt_url`로 `POST`(`Content-Type: audio/wav`)한다. 시간 제한 4초, 리다이렉트는 따라가지 않는다.
+  - `ok` → `stt_final {text, t_speech_end, stt_id}`. `t_speech_end`는 녹음이 끝난 시각이다.
+  - `ok`가 아님 → `error {error_code, say}`(서버 값 그대로).
+  - 네트워크 실패, 200이 아닌 응답(모르는 세션 404 포함), 4초 초과, 깨진 응답 → `say` 없이 `error STT_FAILED`. 단말 STT로 자동 전환하지 않는다.
+  - 새 녹음을 시작하면 앞 녹음의 늦은 답은 버린다.
+- `speak(text, turn_id, {speech_url})`: 그 주소의 소리를 받아(4초, 2MB까지, 메모리에만) 재생한다. 404·실패면 바로 내장 TTS로 `text`를 읽는다.
+  끝나면 `tts_done`, 멈추면 `tts_stopped`(내장 TTS와 같다).
+- 주소 제한: `stt_url`·`speech_url`은 http(s)만 받는다. **릴리스 빌드는 빌드에 정한 API 주소와 출처가 같은 주소만** 받는다
+  (`./gradlew assembleRelease -PmateApi=https://api.example.com`). 정하지 않으면 릴리스는 모두 거절한다.
+  거절한 `stt_url`은 녹음하지 않고 `error STT_FAILED`, 거절한 `speech_url`은 무시하고 내장 TTS로 읽는다. 디버그 빌드는 http(s) 주소를 모두 받는다.
+- 녹음·받은 소리·받아쓴 글은 저장하거나 로그에 남기지 않는다. 화면 콘솔을 logcat으로 넘기는 것도 디버그 빌드에서만 한다.
+
+서버 없이 왕복 확인: 서버를 `STT_ENGINE=fake`로 띄운다(키 없이 정한 글을 돌려준다). 세션은 `GET /v1/sessions/{id}`로 먼저 만든다
+(서버 STT는 모르는 세션에 404). 개발용 페이지의 `녹음 시작`·`녹음 끝(올리기)`·`speech_url 읽기` 버튼을 쓴다
+(API 주소 기본값 `http://10.0.2.2:8000`, 세션 `dev-session`).
 
 ## 개발 중 확인 (디버그 빌드만)
 

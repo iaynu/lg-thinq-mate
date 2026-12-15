@@ -20,13 +20,22 @@ TEMPLATES = {
     "clarify.repeat": "다시 말씀해 주세요.",
     "clarify.no_question": "어떤 말씀에 대한 답인지 모르겠어요. 다시 말씀해 주세요.",
     "ask.confirm_course": "이 코스로 확정할까요?",
+    "ask.confirm_course.rain": "비 예보가 있어요. 그래도 이 코스로 확정할까요?",
+    "ask.confirm_course.hours": "영업 시간이 맞지 않는 곳이 있어요. 그래도 이 코스로 확정할까요?",
+    "ask.confirm_course.return": "귀가 시각을 넘겨요. 그래도 이 코스로 확정할까요?",
+    "ask.confirm_course.violation": "조건에 맞지 않는 점이 있어요. 그래도 이 코스로 확정할까요?",
     "error.ambiguous_target": "어느 변경안인지 알려 주세요.",
     "error.proposal_not_open": "그 변경안은 이미 처리됐어요.",
     "error.invalid_state": "지금은 그 요청을 할 수 없어요.",
-    "ack.start_travel": "여행 모드를 시작할게요.",
+    "ack.start_travel": "여행 모드를 시작할게요. 어디로 가세요?",
     "ack.end_trip": "여행을 마칠게요.",
+    "ack.screen": "알겠어요.",  # ⑥ 화면 동작
+    "error.screen_unavailable": "지금 화면에서는 할 수 없어요.",
+    "ack.depart": "다음 목적지로 출발할게요.",  # ⑧ 주행
     "ack.mode_daily": "일상 모드로 바꿀게요.",
-    "ack.mode_care": "케어 모드로 바꿀게요.",
+    "ack.mode_care": "케어 모드로 바꿀게요. 안의 기능은 아직 준비 중이에요.",
+    "ack.mode_content": "콘텐츠 모드로 바꿀게요. 안의 기능은 아직 준비 중이에요.",  # 1.5. 문장은 서버 ⑤에서 다듬는다
+    "ack.mode_thinq": "ThinQ Mate 모드로 바꿀게요. 안의 기능은 아직 준비 중이에요.",
     "ask.mode_switch": "진행 중인 여행은 그대로 둘까요?",
     "ack.trip_kept": "여행은 그대로 둘게요.",
     "ack.resume_travel": "하던 여행을 이어서 할게요.",
@@ -36,6 +45,10 @@ TEMPLATES = {
     "ack.mode_daily.kept": "일상 모드로 바꿀게요. 여행은 그대로 둘게요.",
     "ack.mode_care.ask": "케어 모드로 바꿀게요. 진행 중인 여행은 그대로 둘까요?",
     "ack.mode_care.kept": "케어 모드로 바꿀게요. 여행은 그대로 둘게요.",
+    "ack.mode_content.ask": "콘텐츠 모드로 바꿀게요. 진행 중인 여행은 그대로 둘까요?",
+    "ack.mode_content.kept": "콘텐츠 모드로 바꿀게요. 여행은 그대로 둘게요.",
+    "ack.mode_thinq.ask": "ThinQ Mate 모드로 바꿀게요. 진행 중인 여행은 그대로 둘까요?",
+    "ack.mode_thinq.kept": "ThinQ Mate 모드로 바꿀게요. 여행은 그대로 둘게요.",
     "ask.end_again": "끝낼지 한 번 더 여쭤볼게요. 진행 중인 여행은 그대로 둘까요?",
     "clarify.question_gone": "그 질문은 이미 지나갔어요.",
     "clarify.unsupported_answer": "그 질문에는 다른 말로 답해 주세요.",
@@ -51,16 +64,36 @@ TEMPLATES = {
     "ack.already_set": "이미 그렇게 되어 있어요.",
     "rec.engine_failed": "추천을 가져오지 못했어요. 잠시 뒤 다시 요청해 주세요.",
     "rec.many.noq": "추천 후보를 찾았어요.",
+    "rec.top": "추천 후보를 찾았어요.",
+    "rec.violated": "추천 후보를 찾았어요. 다만 조건에 맞지 않는 점이 있어요.",
+    "rec.unknown": "추천 후보를 찾았어요. 다만 확인이 필요한 조건이 있어요.",
     "rec.one": "조건에 맞는 곳을 한 곳 찾았어요.",
     "rec.none": "조건에 맞는 곳을 찾지 못했어요. 조건을 바꿔서 다시 말씀해 주세요.",
     "cond.applied": "조건을 반영했어요.",
     "cond.kept_itinerary": "조건을 반영했어요. 확정한 코스는 그대로 두었어요.",
     "cond.engine_failed": "조건은 반영했어요. 추천은 다시 요청해 주세요.",
+    # 번호 선택의 코스 계산 실패. 변경안은 열지 않는다.
+    "course.failed": "코스를 만들지 못했어요. 잠시 뒤 다시 말씀해 주세요.",
+    "dest.set": "목적지를 저장했어요.",
+    "dest.not_found": "그 곳을 찾지 못해서 아무것도 저장하지 않았어요. 장소 이름을 다시 말씀해 주세요.",
+    "dest.failed": "목적지를 저장하지 못했어요. 잠시 뒤 다시 말씀해 주세요.",
+    "ack.start_travel.plain": "여행 모드를 시작할게요.",
+    "dest.set.ask_arrive": "목적지를 저장했어요. 몇 시까지 도착하면 될까요?",
+    "dest.which": "찾은 곳이 여럿이에요. 장소 이름으로 말씀해 주세요.",
+    "prep.no_destination": "알겠어요. 언제까지 집에 돌아오면 될까요?",
+    "prep.no_destination.plain": "알겠어요. 목적지 없이 둘러볼게요.",
+    "cond.applied.ask_mood": "조건을 반영했어요. 어떤 여행이 끌리세요?",
+    "cond.applied.time.ask_mood": "{readback}로 할게요. 어떤 여행이 끌리세요?",
+    "cond.applied.time.past.ask_mood": "{readback}로 할게요. 이미 지난 시각이라 다음에 오는 그 시각으로 볼게요. 어떤 여행이 끌리세요?",
+    "prep.mood.set.ask_companions": "좋아요. 누구와 함께 가세요?",
+    "prep.mood.skip.ask_companions": "알겠어요. 누구와 함께 가세요?",
+    "prep.set": "좋아요, 반영했어요.",
+    "prep.skip": "알겠어요, 건너뛸게요.",
 }
 _CLOSED = "조건이 바뀌어 그 안은 닫았어요. "
 TEMPLATES["error.proposal_stale"] = "조건이 바뀌어 그 안은 닫았어요."
 TEMPLATES["rec.many.closed"] = _CLOSED + TEMPLATES["rec.many.noq"]
-for _base in ("rec.none", "rec.one", "cond.applied", "cond.kept_itinerary", "cond.engine_failed"):
+for _base in ("rec.none", "rec.one", "rec.top", "rec.violated", "rec.unknown", "cond.applied", "cond.kept_itinerary", "cond.engine_failed", "dest.set"):
     TEMPLATES[_base + ".closed"] = _CLOSED + TEMPLATES[_base]
 for _reason, _why in {"provider_unavailable": "바깥 정보를 지금 가져올 수 없어요.",
                       "provider_rate_limited": "요청이 많아서 바깥 정보를 잠시 가져올 수 없어요.",
@@ -78,12 +111,12 @@ for _id in ("ask.time_choice", "clarify.time_choice", "clarify.time_choice.noon"
     TEMPLATES[_id + ".applied"] = "조건을 반영했어요. " + TEMPLATES[_id]
 for _id in ("clarify.time_choice.applied", "clarify.time_choice.noon.applied"):
     TEMPLATES[_id + ".closed"] = _CLOSED + TEMPLATES[_id]
-for _id in [t for t in list(TEMPLATES) if t.startswith(("rec.many", "rec.one", "rec.none", "cond.applied",
-                                                       "cond.kept_itinerary", "cond.engine_failed"))
+for _id in [t for t in list(TEMPLATES) if t.startswith(("rec.many", "rec.one", "rec.none", "rec.top", "rec.violated", "rec.unknown", "cond.applied",
+                                                       "cond.kept_itinerary", "cond.engine_failed", "dest.set"))
             or ".applied" in t]:
     for _kind in (".time", ".time_all"):
         TEMPLATES[_id + _kind] = "시각을 정했어요. " + TEMPLATES[_id]
-        TEMPLATES[_id + _kind + ".past"] = "시각을 정했어요. 지난 시각이에요. " + TEMPLATES[_id]
+        TEMPLATES[_id + _kind + ".past"] = "시각을 정했어요. 이미 지난 시각이라 다음에 오는 그 시각으로 볼게요. " + TEMPLATES[_id]
 
 
 def understand(text: str, ctx: UnderstandContext) -> Intent:

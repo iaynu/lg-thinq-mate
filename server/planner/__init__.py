@@ -1,0 +1,256 @@
+"""M5 일정·경로(개발 C) 연결. 함수 모양은 stubs/m5와 같고 계산은 travel/engine이 한다.
+
+core를 부르지 않는다(규칙 13). 저장과 승인 확정은 하지 않는다.
+"""
+
+from collections import Counter
+from datetime import datetime
+from typing import Any, AsyncIterator, Dict, List, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, model_validator
+
+from app.errors import ApiError
+from planner import clock
+from schemas import ConditionLedger, Destination, ErrorCode, Itinerary, VehicleState
+from stubs.types import Geometry, ProposalDraft
+from travel.bridge import HHMM, Call, at_trip_day, to_engine_itinerary, to_itinerary
+from travel.context import contexts
+from travel.engine.schemas import PlanStopInput, WeatherSlot
+
+__all__ = ["clock", "plan", "route", "replan", "resolve_destination", "vehicle_stream", "discard_trip", "NoProposal"]
+
+REST_REASON = "쉬었다 가는 변경"
+# 변경 이유에 쓰는 조건 이름. 누른 버튼(비·지연)이 아니라 그 안이 실제로 푼 위반으로 만든다.
+CONDITION_NAMES = {"weather": "비 예보", "return_by": "귀가 시각", "arrive_by": "도착 시각", "hours": "영업시간",
+                   "max_distance": "이동 거리", "parking": "주차", "crowd": "혼잡", "place_type": "장소 종류",
+                   "companions": "동행", "walking": "걷기"}
+
+
+class _Params(BaseModel):
+    """상황 주입 params. 계약(schemas.py)에 모양이 정해지면 그쪽 모델로 바꾼다."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+_HHMM = "^" + HHMM.pattern + "$"
+
+
+class _Rain(_Params):
+    start: str = Field(pattern=_HHMM)
+    end: str = Field(pattern=_HHMM)
+    prob: StrictInt = Field(ge=0, le=100)
+
+    @model_validator(mode="after")
+    def _in_order(self) -> "_Rain":
+        if self.start >= self.end:
+            raise ValueError("end는 start보다 늦어야 합니다")
+        return self
+
+
+class _Delay(_Params):
+    minutes: StrictInt = Field(ge=1, le=24 * 60)
+
+
+class _Hours(_Params):
+    place_id: str
+    close: str = Field(pattern=_HHMM)
+
+
+class _Nearby(_Params):
+    place_id: Optional[str] = None  # 없으면 코스에 없고 다녀오지 않은 찜한 곳 중 첫 번째
+
+
+MIN_QUERY_CHARS = 2  # 한 글자("집", "가")가 아무 이름에나 맞지 않게
+PARAMS = {"rain": _Rain, "delay": _Delay, "hours": _Hours, "rest": _Params, "nearby": _Nearby}
+
+
+class NoProposal(ApiError):
+    """낼 변경안이 없다. reason: no_violation(지금 코스가 조건을 지킨다), no_solution(위반이 있지만 더 나은 안이 없다).
+    계약에 맞는 오류 코드가 없어 INVALID_STATE로 나간다."""
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(ErrorCode.INVALID_STATE, message)
+        self.reason = reason
+
+
+def plan(stops: List[str], snapshot: ConditionLedger) -> Itinerary:
+    """지금 위치에서 출발해 집으로 돌아오는 코스. 방문 순서는 엔진이 정한다(위반이 적고 귀가가 이른 순)."""
+    call = Call(snapshot)
+    places = call.find(list(dict.fromkeys(stops)))
+    with call.errors():
+        found = call.engine.plan_best([PlanStopInput(place=p) for p in places], call.position, call.ctx.home,
+                                      call.snapshot, "itinerary-draft", 1)
+    contexts.update(snapshot.trip_id, course_drafted=True)
+    return to_itinerary(found.itinerary, snapshot, call.places)
+
+
+def route(itinerary: Itinerary) -> Geometry:
+    # 인자에 여행(원장)이 없어 출발 위치를 알 수 없다. 엔진도 아직 직선만 낸다.
+    raise ApiError(ErrorCode.INVALID_STATE, "지도 경로는 아직 연결되지 않았습니다(여행 ID 필요)")
+
+
+def replan(
+    event: Dict[str, Any], itinerary: Itinerary, snapshot: ConditionLedger
+) -> ProposalDraft:
+    """변경안 하나. 만들 수 없으면 ApiError다(빈 결과를 성공처럼 돌려주지 않는다).
+
+    - 되돌리기: {"kind": "revert", "target_version": n, "current": 지금 확정본}. itinerary는 되돌릴 옛 확정본이다.
+      current가 없으면 무엇이 바뀌는지 알 수 없어 diff를 비운다.
+    - 상황: {"kind": rain·delay·hours·rest, "params": {...}}. itinerary는 지금 일정이다. params를 검사해 여행
+      문맥에 반영한 뒤 계산한다. 계산이 실패해도 반영한 상황은 남고, 같은 요청이 다시 와도 겹쳐 쌓이지 않는다.
+    """
+    kind = event.get("kind")
+    if kind in PARAMS:
+        _inject(kind, event.get("params") or {}, itinerary, snapshot)
+    call = Call(snapshot)
+    current = event.get("current") if kind == "revert" else itinerary
+    course = to_engine_itinerary(current or itinerary, call.ctx.visited_ids)
+    call.find([x.place_id for x in [*itinerary.stops, *(current or itinerary).stops]])
+    if kind == "revert":
+        with call.errors():
+            draft = call.engine.revert(to_engine_itinerary(itinerary), course, call.ctx.visited_ids, call.places,
+                                       call.position, call.ctx.home, call.snapshot)
+        if draft is None:
+            raise call.provider_error("되돌릴 코스의 구간 조회 실패")
+        reason = "이전 코스로 되돌리기"
+    elif kind in ("rain", "delay", "hours", "rest"):
+        draft, reason = _situation(call, kind, course)
+    elif kind == "nearby":
+        draft, reason = _nearby(call, course, event.get("params") or {})
+    else:
+        raise ApiError(ErrorCode.VALIDATION_ERROR, "모르는 상황입니다: " + str(kind))
+    diff = {} if current is None else draft.diff.model_dump(mode="json")
+    return {"proposed": to_itinerary(draft.itinerary, snapshot, call.places), "reason": reason, "diff": diff,
+            "violations": []}  # 위반은 M6가 proposed.checks에서 뽑는다
+
+
+def _inject(kind: str, raw: Any, itinerary: Itinerary, snapshot: ConditionLedger) -> None:
+    """상황을 문맥에 반영한다. 검사를 모두 끝낸 뒤에만 바꾼다.
+
+    더하지 않고 덮어쓴다: 지연은 "지금 몇 분 늦다", 비는 같은 시간대, 영업 종료는 같은 장소의 값을 바꾼다.
+    event에 request_id가 없어 재전송을 알아볼 수 없기 때문이다."""
+    call = Call(snapshot)
+    stops = call.find([x.place_id for x in itinerary.stops])
+    try:
+        params = PARAMS[kind].model_validate(raw)
+    except ValidationError as exc:
+        fields = ", ".join("{}: {}".format(".".join(map(str, x["loc"])) or "params", x["msg"]) for x in exc.errors())
+        raise ApiError(ErrorCode.VALIDATION_ERROR, "상황 주입 params가 올바르지 않습니다({}): {}".format(kind, fields)) from exc
+
+    def at(value: str) -> datetime:
+        return at_trip_day(value, call.ctx)
+
+    if kind == "delay":
+        contexts.update(snapshot.trip_id, head_delay_s=params.minutes * 60)
+    elif kind == "hours":
+        call.find([params.place_id])
+        contexts.edit(snapshot.trip_id, lambda ctx: {
+            "injected_close": {**ctx.injected_close, params.place_id: at(params.close)}})
+    elif kind == "rain":
+        # params에 지역이 없어 지금 코스의 방문지마다 비가 온다고 본다
+        areas = [p.location for p in stops if p.location]
+        slots = tuple(WeatherSlot(area=a, start=at(params.start), end=at(params.end), precip_prob=params.prob,
+                                  source="injected", fetched_at=call.snapshot.now) for a in areas)
+        replaced = {(x.start, x.end) for x in slots}
+        contexts.edit(snapshot.trip_id, lambda ctx: {
+            "injected_weather": tuple(w for w in ctx.injected_weather if (w.start, w.end) not in replaced) + slots})
+
+
+def _situation(call: Call, kind: str, course: Any) -> Any:
+    """(변경안, reason). 계약은 하나라 엔진 목록에서 고른다. 낼 것이 없으면 까닭을 가려 실패로 올린다.
+
+    - 비·영업시간: 남은 방문지(이미 다녀온 곳은 세지 않는다)가 없는 안은 내지 않는다. 지연은 바로 귀가가 답일 수 있다.
+    - 위반 수가 가장 적은 안 중 대체(replace)가 있으면 그것, 없으면 엔진 순서의 첫 번째(엔진은 귀가가 이른 빼기를
+      대체보다 앞에 둔다). 휴식은 엔진의 첫 번째를 그대로 쓴다.
+    """
+    args = (course, call.places, call.position, call.ctx.home, call.snapshot)
+    with call.errors():
+        drafts = call.engine.replan(kind, *args, pool=list(call.places.values()))
+        if drafts:
+            if kind == "rest":
+                return drafts[0], REST_REASON
+            usable = drafts if kind == "delay" else [d for d in drafts if _left(d)]
+            if not usable:
+                raise NoProposal("no_solution", "조건에 맞는 변경안을 찾지 못했습니다")
+            fewest = min(len(d.violations) for d in usable)
+            best = [d for d in usable if len(d.violations) == fewest]
+            draft = next((d for d in best if d.option == "replace"), best[0])
+            if kind == "delay" and not _left(draft):
+                return draft, "지연으로 바로 귀가"
+            return draft, _reason(call.engine.current_violations(*args), draft.violations)
+        broken = call.engine.current_violations(*args)
+    if broken is None:
+        raise call.provider_error("현재 코스의 구간 조회 실패")
+    if kind != "rest" and not broken:
+        raise NoProposal("no_violation", "지금 코스가 조건을 지키고 있어 바꿀 것이 없습니다")
+    raise NoProposal("no_solution", "조건에 맞는 변경안을 찾지 못했습니다")
+
+
+def _nearby(call: Call, course: Any, raw: Dict[str, Any]) -> Any:
+    """(변경안, reason). 근처 장소 하나를 다음 방문 앞에 끼운다. 장소는 params.place_id, 없으면 코스에 없고 다녀오지 않은
+    찜한 곳 중 첫 번째다. 고를 곳이 없거나 끼울 수 없으면 NoProposal이다. 엔진에는 trigger를 user로 넘기고
+    계약의 trigger는 nearby다(core가 DemoInject.kind로 정한다)."""
+    place_id = raw.get("place_id")
+    taken = {s.place_id for s in course.stops}
+    if place_id is None:
+        place_id = next((i for i in call.ctx.saved_ids if i not in taken and i not in call.ctx.visited_ids
+                         and i in call.places), None)
+    elif place_id in taken or place_id in call.ctx.visited_ids:
+        place_id = None
+    else:
+        call.find([place_id])
+    if place_id is None:
+        raise NoProposal("no_solution", "근처에 들를 만한 곳이 없습니다")
+    place = call.places[place_id]
+    with call.errors():
+        draft = call.engine.propose_insert(place, course, call.places, call.position, call.ctx.home, call.snapshot, "user")
+    if draft is None:
+        raise NoProposal("no_solution", "근처 장소를 끼운 코스를 만들지 못했습니다")
+    return draft, "근처 {}에 들르기".format(place.name or "장소")
+
+
+def _reason(broken: Any, left: Any) -> str:
+    """지금 코스의 위반(broken) 중 이 안에서 줄어든 것. 줄어든 것이 없으면 지금 위반 전부."""
+    now, after = Counter(c.key for c in broken or ()), Counter(c.key for c in left)
+    keys = [k for k in now if now[k] > after[k]] or list(now)
+    names = [CONDITION_NAMES.get(k, "조건") for k in keys]
+    return "{}에 맞춘 변경".format("·".join(dict.fromkeys(names)) or "조건")
+
+
+def _left(draft: Any) -> bool:
+    """이 안에 앞으로 들를 곳이 남는가."""
+    return any(not stop.visited for stop in draft.itinerary.stops)
+
+
+def resolve_destination(trip_id: str, query: Optional[str], place_id: Optional[str]) -> List[dict]:
+    """목적지 후보(계약 Destination 모양, area는 both). 외부 검색 없이 여행 문맥의 목적지 이름과 장소표에서 찾는다.
+    place_id는 정확히 같아야 하고, query는 공백을 뺀 이름이 같거나 한쪽이 다른 쪽을 포함해야 한다.
+    이름만 아는 목적지에는 "fx-dest-이름"을 ID로 붙인다(좌표는 문맥에서 이름으로 찾는다)."""
+    ctx = contexts.get(trip_id)
+    known = {"fx-dest-" + name: name for name in ctx.destinations}
+    known.update({i: p.name for i, p in ctx.places.items() if p.name and p.location})
+    if place_id is not None:
+        found = [place_id] if place_id in known else []
+    else:
+        said = _squeeze(query or "")
+        found = [i for i, name in known.items() if len(said) >= MIN_QUERY_CHARS
+                 and (said in _squeeze(name) or _squeeze(name) in said)]
+    return [Destination(place_id=i, name=known[i], area="both", query=query).model_dump(mode="json", exclude_none=True)
+            for i in found]
+
+
+def _squeeze(value: str) -> str:
+    return "".join(value.split()).lower()
+
+
+async def vehicle_stream() -> AsyncIterator[VehicleState]:
+    raise ApiError(ErrorCode.INVALID_STATE, "주행 시뮬레이션은 아직 연결되지 않았습니다")
+    yield  # 비동기 생성기로 만든다
+
+
+def discard_trip(trip_id: str) -> None:
+    """끝난 여행의 문맥을 버린다."""
+    contexts.discard(trip_id)
+
+
+from planner.revise import revise_draft, via_options  # noqa: E402  코스 초안 고치기(서버 ⑦). 계산은 planner/revise.py

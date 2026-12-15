@@ -22,13 +22,14 @@ SIGNATURES = {
     "m4": {
         "recommend": ["snapshot", "saved", "prefs"],
         "check": ["target", "snapshot"],
-        "similar": ["place", "keep_attrs"],
+        "similar": ["place", "keep_attrs", "snapshot"],  # 1.5.1: snapshot(개발 C C-7)
         "should_suggest": ["state"],
     },
     "m5": {
         "plan": ["stops", "snapshot"],
-        "route": ["itinerary"],
+        "route": ["itinerary", "snapshot"],  # 1.5.1: snapshot(개발 C C-7)
         "replan": ["event", "itinerary", "snapshot"],
+        "resolve_destination": ["trip_id", "query", "place_id"],
         "vehicle_stream": [],
     },
     "m7": {
@@ -78,11 +79,11 @@ def test_stub_results_match_schema():
     valid(List[s.Candidate], candidates)
     assert 0 < len(candidates) <= 5
     valid(List[s.ConditionCheck], m4.check(itinerary, ledger))
-    valid(List[s.Candidate], m4.similar(place, ["조용함"]))
+    valid(List[s.Candidate], m4.similar(place, ["조용함"], ledger))
     assert m4.should_suggest({}) is False
 
     assert m5.plan(["stub-place-1"], ledger).condition_version == 4
-    assert m5.route(itinerary)["points"]
+    assert m5.route(itinerary, ledger)["points"]
     draft = m5.replan({"kind": "rain"}, itinerary, ledger)
     assert (draft["proposed"].version, draft["proposed"].status) == (itinerary.version, "draft")
     assert (itinerary.version, itinerary.condition_version) == (1, 1)  # 입력은 바꾸지 않는다

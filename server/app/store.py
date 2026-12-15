@@ -27,6 +27,10 @@ class TripRecord:
     itineraries: Dict[int, Itinerary] = field(default_factory=dict)  # 확정 버전 → 확정 일정
     # 후보 목록을 계산한 조건 원장 버전. 지금 원장 버전과 다르면 그 목록으로 번호 선택·코스 초안을 받지 않는다.
     candidates_condition_version: Optional[int] = None
+    # 상황(비·지연 등) 주입. 조건·일정 버전을 올리지 않으므로 따로 센다. 반영할 때마다 올라가고,
+    # 그 전에 읽고 계산한 변경안은 열지 않는다. pending은 주입을 계산 중(그동안 승인·다른 주입을 받지 않는다).
+    situation_version: int = 0
+    situation_pending: bool = False
     # 모드를 나갈 때 건 mode_switch 질문에 "유지"로 답한 여행이면 True(종료 재확인 end_confirm의 유지는 켜지 않는다).
     kept_on_leave: bool = False
     # 모드를 나갈 때 mode_switch 질문을 건 적이 있으면 True(무응답 포함, 여행당 한 번). 이후 여행 모드를 나가면
@@ -34,8 +38,7 @@ class TripRecord:
     asked_on_leave: bool = False
 
     def copy(self) -> "TripRecord":
-        return TripRecord(self.trip, self.ledger, list(self.candidates), dict(self.itineraries),
-                          self.candidates_condition_version, self.kept_on_leave, self.asked_on_leave)
+        return replace(self, candidates=list(self.candidates), itineraries=dict(self.itineraries))
 
 
 @dataclass

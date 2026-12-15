@@ -9,14 +9,19 @@
 
 import math
 import re
+from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Any, Dict, Literal, Optional, Union
+from typing import Any, Dict, Literal, Optional, Tuple, Union
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from schemas import Intent, IntentType
 
 Certainty = Literal["clear", "likely", "unsure"]
+
+# 이 understand 호출의 서버 M2 제한 시간(초). 파이프라인이 호출 직전에 넣고, nlu.llm.sdk_timeout_s가 SDK 제한을 그보다
+# 조금 짧게 정한다. 없으면 None(SDK 기본 제한).
+M2_LIMIT_S: ContextVar[Optional[float]] = ContextVar("m2_limit_s", default=None)
 
 # 서버 확신도 표. 읽기(0.5)·되돌릴 수 있는 변경(0.7)은 clear면 실행, likely 변경은 되묻기, 승인·종료(0.9)는 항상 확인.
 CERTAINTY_CONFIDENCE: Dict[str, float] = {"clear": 0.8, "likely": 0.6, "unsure": 0.3}
@@ -52,8 +57,9 @@ def cap_llm_confidence(intent: Intent) -> Intent:
 
 # 턴 지표 payload["llm"]에 싣는 칸. 이 밖의 칸(발화 원문·지시문·응답 글 등)은 버린다.
 LLM_NUMBER_KEYS = ("latency_ms", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens",
-                   "cost_usd")
-LLM_METRIC_KEYS = ("model", "failure", "confidence_capped") + LLM_NUMBER_KEYS
+                   "cost_usd", "dropped_fields")  # dropped_fields: 합친 갈래에서 버린 남의 칸 수(있을 때만)
+LLM_METRIC_KEYS = ("model", "mode", "failure", "confidence_capped") + LLM_NUMBER_KEYS
+LLM_OUTPUT_MODES = frozenset({"structured", "plain"})  # mode: 이 호출의 출력 방식(nlu.llm의 LLM_OUTPUT_MODE)
 # 실패 이유(설계서 3절). 이 밖의 값은 "other"로 싣는다(글자를 그대로 싣지 않는다).
 LLM_FAILURES = frozenset({
     "llm_disabled", "understand_timeout", "llm_timeout", "llm_rate_limited", "llm_overloaded", "llm_server_error",
@@ -66,6 +72,7 @@ _MODEL_NAME = re.compile(r"[A-Za-z0-9.\-]{1,64}")
 def llm_metrics(usage: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """LLM 사용량을 지표에 실을 모양으로 거른다(발화 글자가 섞여 나가지 않게 칸마다 모양을 고정한다).
     - model: 모델 이름 모양(영문·숫자·하이픈·점, 64자 이하)만
+    - mode: 출력 방식(structured·plain)만
     - failure: LLM_FAILURES 안이면 그대로, 밖이면 "other"
     - 숫자 칸: 0 이상의 유한한 숫자만(NaN·inf·음수·글자·참거짓은 버림)
     - confidence_capped: True일 때만(서버가 확신도를 0.8로 묶었다)"""
@@ -75,6 +82,9 @@ def llm_metrics(usage: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     model = usage.get("model")
     if isinstance(model, str) and _MODEL_NAME.fullmatch(model):
         kept["model"] = model
+    mode = usage.get("mode")
+    if isinstance(mode, str) and mode in LLM_OUTPUT_MODES:
+        kept["mode"] = mode
     failure = usage.get("failure")
     if failure is not None:
         kept["failure"] = failure if isinstance(failure, str) and failure in LLM_FAILURES else "other"
@@ -93,3 +103,6 @@ class Understood:
 
     intent: Union[Intent, LlmIntent, Dict[str, Any]]
     llm: Optional[Dict[str, Any]] = None
+    # 합친 갈래에서 그 의도에 없는 칸에 값이 와서 버린 LLM 칸 이름(예: ("place", "area")). 평가 기록용이다:
+    # 파이프라인·지표·로그는 읽거나 싣지 않는다(지표는 llm["dropped_fields"]의 수만).
+    dropped: Tuple[str, ...] = ()
