@@ -136,6 +136,24 @@ S1·S2 실험이 미달하면 C-4 대체 모드(음성 감지 즉시 중단 + �
 - LLM 모양(`nlu/llm_schema.py`)은 `SLOT_MODELS`에서 자동으로 만든다: 의도 21갈래 anyOf, 모든 칸 필수("말하지 않음"은 ""·[]·unspecified·false), proposal_id·margin_min·meridiem은 빼고, 시각은 말투 그대로("오후 세 시 반") 받아 `timeparse.parse_time`으로 읽는다("15:00"처럼 계산한 값은 거절). 슬롯 모델에 칸을 더하면 `FIELD_KINDS`에도 더해야 한다(없으면 `llm_schema()`가 실패). 조건 키는 `CONDITION_KEYS`(지시문의 10개 + destination + other) enum이고 서버도 같은 목록으로 글자 그대로 검사한다. 시각이 아닌 조건에 value·unlimited·remove가 모두 없으면 `llm_missing_required`(빈 값으로 원장을 덮어쓰지 않는다). type·certainty·정해진 값 칸은 소문자로 바꿔 비교한다. 걸린 질문에 보기가 있으면 지시문에는 보기 순번("1"·"2")과 label만 보내고, answer의 value도 순번으로 받아 서버가 원래 value로 되돌린다(범위 밖은 `llm_invalid_slots`).
 - 실패는 예외 없이 `Understood(unknown, 사용량)`이고 이유는 `LLM_FAILURES` 목록. 파이프라인은 `fallback_reason = llm_<이유>`로 되묻는다. 재시도 없음. SDK 제한 시간은 M2 제한보다 0.1초 짧게(최대 1.5초, 연결 0.5초). SDK 제한은 읽기 사이 멈춤만 재므로 호출 전체를 `call_timeout_s`(SDK 제한 + 0.2초, M2 제한 − 0.05초 이하)로 한 번 더 끊는다(`llm_timeout`, 지표에 사용량이 남는다). 429거나 호출 실패가 연속 5번이면 30초 쉰다(`llm_paused`). 401·403이거나 `llm_bad_request`가 연속 3번이면 서버를 다시 켤 때까지 호출을 멈추고 로그 한 줄(`llm_auth`·`llm_bad_request`).
 - 비용: 호출마다 사용량으로 추정해 더한다(실패·끊긴 호출은 지시문·메시지·출력 스키마의 글자 수로 추정). 하루(KST) `LLM_DAILY_BUDGET_USD`(기본 2달러)를 넘으면 그날은 부르지 않는다(`llm_budget`). 누적 50·80달러에 경고 로그. 로그에 발화 원문을 남기지 않는다(예외는 종류 이름만). `anthropic`·`httpx`·`httpcore` 로거는 WARNING 이상으로 묶는다. `ANTHROPIC_LOG`는 쓰지 않는다(SDK 디버그 로그에 요청 본문이 실린다).
+- LLM 환경 변수(서버가 켜질 때 한 번 읽는다. 기본값은 `.env.example`·`docs/iaynu/llm-timeout.md`와 같다. 키 값은 어느 문서에도 적지 않는다):
+
+  | 이름 | 기본 | 뜻 |
+  |---|---|---|
+  | `LLM_SDK_TIMEOUT_S` | 1.5초(범위 0.2~3.9) | SDK 읽기·쓰기·풀 제한 |
+  | `LLM_CONNECT_TIMEOUT_S` | 0.5초(0.1~3.9) | 새 연결 맺기 제한 |
+  | `LLM_CALL_TIMEOUT_S` | SDK + 0.2초(0.2~3.95) | 호출 전체 제한 |
+  | `M2_TIMEOUT_S` | 2.0초(0.5~4) | 이해·문장 한 번 한도. LLM 제한은 이 값보다 길어질 수 없다 |
+  | `LLM_LOG_LEVEL` | 비움(WARNING만) | `info`로 두면 호출 성공 줄도 보인다(`nlu.llm` 로거만) |
+  | `LLM_TIMEOUT_HEADERS` | 비움(제한 시간 머리를 보낸다) | 실험 스위치. `omit`이면 SDK의 제한 시간 머리를 빼고 보낸다 |
+  | `LLM_KEEPALIVE_S` | 120초 | 쉬는 연결을 닫기까지의 시간 |
+  | `LLM_KEEPWARM` | 꺼짐(false) | 켜면 호출이 없을 때 모델 정보 조회로 연결을 데운다(토큰 0, 비용 0) |
+  | `LLM_KEEPWARM_S` | 20초 | 데우기 간격 |
+  | `LLM_OUTPUT_MODE` | `auto` | `auto`(구조화로 시작, 문법이 너무 크다는 400이 오면 plain) · `structured` · `plain`(일반 JSON, 스키마 없음) |
+
+  제한 시간 환경 변수는 비우면 기본값이고, 수가 아니거나 범위 밖이면 기본값과 경고 한 줄이다. 실제 값은 시작 로그 "LLM 제한 시간: ..."에 나온다.
+- 일시중지·멈춤 규칙(`llm-timeout.md` 6절과 같다): 호출 자체가 안 된 실패가 **연속 5번**이면 30초 쉰다(`llm_paused`, 30초 뒤 자동으로 풀림). 429는 **한 번**만 나도 30초 쉰다. 401·403은 **한 번**, 400(`llm_bad_request`)은 **연속 3번**이면 서버를 다시 켤 때까지 멈춘다(`stopped`).
+- **plain 출력은 시연 후보이고, Fable 확인 대기다(확정 아님).** 근거 수치: tune 219×3(2026-12-15 23:02)에서 위험 0·의도 95.4%·슬롯 93.6%·형식 실패 1.0%·지연 중앙 0.66/p95 0.88초, 출력 토큰 중앙값 43(structured는 위험 0·의도 95.0%·슬롯 93.3%·형식 2.0%·0.91/1.64초·55). holdout(2026-12-16 03:44)은 plain 위험 3·의도 88.9%, structured 위험 12·의도 86.7%. 자세한 표는 `docs/iaynu/llm-eval.md` "2026-12-15~16 평가 결과".
 - 테스트는 가짜 `AsyncAnthropic`(`tests/test_llm_core.py`)으로 돈다. 실제 API를 부르는 테스트는 없다.
 
 ## 시각 조건의 오전·오후 결정 (LLM PR 3b)
