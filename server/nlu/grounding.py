@@ -343,98 +343,159 @@ def is_refused_place(place: str, text: str) -> bool:
 
 
 # --- 조건을 풀거나 빼는 말 ---------------------------------------------------------------
+#
+# 확실한 모양만 받는다: 한 절이 통째로 "조건 이름 + 조사 + 짧은 꾸밈말 + 푸는 말"이어야 한다("귀가 시간은 이제 상관없어").
+# 사이에 다른 말이 하나라도 있으면("점심 먹는 시간은 …", "주차비는 …", "집에 가는 길 휴게소는 빼 줘") 되묻는다.
+# 조건이 말없이 풀리는 것이 한 번 더 묻는 것보다 나쁘다. 아래 식은 모두 normalize한 글자(띄어쓰기 없음)와 맞춘다.
 
-_CUES = {
-    "max_distance": r"거리|멀|가까|이동\s?시간|운전|오래\s?걸|얼마나\s?걸",
-    "companions": r"동행|일행|같이|함께|누구|누가|혼자|인원",
-    "crowd": r"붐|혼잡|복잡|사람|북적|시끄|시끌|조용|한적|인파",
-    "place_type": r"종류|업종|장소|아무\s?(?:데|곳)|어디든|어디라도",
-    "weather": r"날씨|(?<![가-힣])(?:비|눈)(?:가|는|도|를)?\s?(?:오|와|올|온|내리|맞|예보)|우천|더위|추위",
-    "walking": r"걷|걸어|걸을|도보|계단",
-    "hours": r"영업|운영|문\s?(?:여|연|열|닫)|여는",
-    "mood": r"분위기|취향|기분|테마",
-    "destination": r"목적지|행선지|갈\s?(?:데|곳)|어디|정해진\s?(?:데|곳)|가려는",
+_SHORT = (r"(?:이제|이젠|그냥|좀|다|전혀|별로|딱히|따로|특별히|크게|진짜|정말|솔직히|아예|굳이|더이상|아직|일단|난|나는|저는|우리는|"
+          r"오늘은|지금은|그럼|그러면|근데|글쎄|음|응|뭐|아){0,4}")
+_BEFORE = _SHORT + r"(?:(?:아까|방금)(?:말한|얘기한)?)?그?"  # 이름 앞: "아까 말한 카페 조건", "그 주차 조건"
+_JOSA = r"(?:은|는|도|이|가|을|를)?"
+_LIMIT = r"(?:제한|조건|제약)"
+_NONE = r"없(?:어졌어|어|네|지|고|으니까|으니|는데|거든|습니다|다)(?:요)?"
+_FINE = r"괜찮(?:아|네|지|고|으니까|으니|은데|거든|습니다)(?:요)?"
+_OKAY = r"(?:상관" + _NONE + r"|" + _FINE + r"|(?:돼|되니까|되고|되지|되는데)(?:요)?|됩니다|좋(?:아|고|으니까)(?:요)?)"
+# 조건에 매이지 않겠다는 말
+_DONT_CARE = (
+    r"(?:(?:상관|관계|필요)" + _JOSA + _NONE + r"|상관안해(?:요)?|무관(?:해|하고|하니까)(?:요)?|자유(?:야|고|니까|롭게해|로해|예요)|"
+    r"신경" + _JOSA + r"(?:안써도" + _OKAY + r"|안(?:쓸래|쓸게|쓰고|써)|쓰지(?:마|말고|말자|마세요)|쓰지않아도" + _OKAY + r"|쓸필요" + _JOSA + _NONE + r"|꺼|끄고)|"
+    r"중요하지않(?:아|고|으니까|은데)(?:요)?|안중요(?:해|하고|하니까)(?:요)?|"
+    r"안(?:정했어|정할래|정할게|정하고)(?:요)?|정하지(?:않았어|않을래|않을게|않고|말자|마)(?:요)?|"
+    r"(?:안|못)(?:돼|되어|해|정해|봐|따져|지켜|맞춰|가려)도" + _OKAY + r"|(?:따지|지키)지(?:않아도" + _OKAY + r"|말고|말자|마)|"
+    r"포기(?:할게|할래|하고|하자|해도" + _OKAY + r")(?:요)?|(?:없어|없이)도" + _OKAY + r")")
+# 조건을 빼 달라는 말
+_DROP = (r"(?:(?:빼|지워|없애|풀어|(?:취소|해제|삭제|제외)해)(?:줘|주라|줄래|주세요|주실래요|줄수있어|버려|버리자|도" + _OKAY + r")?(?:요)?|"
+         r"빼(?:자|고)|뺄(?:래|게)|지우(?:자|고)|지울(?:래|게)|없애(?:자|고)|없앨(?:래|게)|풀(?:자|고|래|게)|"
+         r"(?:취소|해제|삭제|제외)(?:하자|하고|할래|할게)?)")
+_REQUEST = re.compile(r"(?:줄래|주실래요|줄수있어)(?:요)?")  # 물음표가 붙어도 부탁이다
+_OF_NOTE = r"(?:딱히|따로|특별히|정해진|정한|정해진(?:건|게)|정한(?:건|게))"
+
+_ANY_TIME = r"(?:아무때나|언제든지|언제든|언제라도|몇시든)"
+_ANY_PLACE = r"(?:아무데나|아무곳이나|어디든지|어디든|어디라도)"
+_ANY = {"return_by": _ANY_TIME, "arrive_by": _ANY_TIME, "destination": _ANY_PLACE, "max_distance": r"얼마든",
+        "place_type": r"(?:아무거나|뭐든지|뭐든|" + _ANY_PLACE + r")", "companions": r"(?:누구든지|누구든|누구라도)"}
+# 조건을 부르는 이름
+_NAMES = {
+    "return_by": r"(?:(?:(?:집에|집으로)?(?:돌아오는|돌아가는|들어가는|들어오는)|(?:집에|집으로)(?:가는|오는|도착하는)|귀가|복귀)(?:시간|시각)|귀가|복귀)",
+    "arrive_by": r"(?:도착하는시간|도착시간|도착시각|도착)",
+    "max_distance": r"(?:이동거리|이동시간|운전시간|거리)",
+    "companions": r"(?:동행|일행|인원|누구랑가는지|누구랑가는건)",
+    "crowd": r"(?:혼잡도|붐비는건|붐비는거|사람많은건|사람많은거)",
+    "parking": r"(?:주차여부|주차|파킹|발렛)",
+    "place_type": r"(?:장소종류|가게종류|종류|업종)",
+    "weather": r"날씨", "walking": r"(?:걷는건|걷는거|걷기|도보)", "hours": r"(?:영업시간|운영시간)", "mood": r"분위기",
+    "destination": r"(?:목적지|행선지|갈데|갈곳|어디로갈지|어디갈지)",
 }
-_WANDER = re.compile(r"돌아다니|돌아다닐|정처\s?없|발길\s?닿")  # 목적지를 두지 않겠다는 말
-_RELEASE = re.compile(
-    r"(?:상관|관계|필요)(?:은|는|도|이|가)?\s?(?:없|안\s?(?:해|하))|무관|신경\s?(?:을\s?)?(?:안|끄|꺼|쓰지|쓸\s?필요)|"
-    r"아무(?:렇게나|래도|튼\s?괜찮|\s?(?:때|데|곳|거|것)(?:서)?나?)|(?:언제|어디|누구|뭐|얼마)(?:든지|든|라도)|자유|"
-    r"괜찮(?=아|습|을|겠|네|다|지)(?!아\s?보)|"
-    r"(?:제한|조건)(?:은|이|도)?\s?(?:없(?!는)|안)|(?:정해진|정한|딱히|따로|특별히)[^,.]{0,12}없(?!는)|"
-    r"(?:해야|와야|가야)\s?(?:하는|되는|할|될)?\s?(?:건|것|거|게|것은)\s?없|없어도|없이도|없으면\s?없는|"
-    r"(?<![가-힣])(?:안|못)\s?(?:해도|돼도|되어도|봐도|써도|따져도|가려도|할\s?거|할래|해(?=$|[\s.,!?]))|지\s?않아도|"
-    r"(?<![가-힣])안\s?정|정하지\s?않|안\s?중요|중요하지\s?않|든\s?(?:말든|안)|거나\s?말거나|"
-    r"(?:은|는|도)\s?됐(?:어|고|다|네)|"
-    r"빼|뺄|지워|지우|지울|없애|없앨|취소|해제|삭제|제외|풀어|풀자|풀래")
-_NOT_RELEASE = re.compile(r"[가-힣]{0,2}\s?(?:지는?\s?(?:마|말|않)|진\s?(?:마|말|않)|면\s?(?:절대\s?)?안|(?:는|은)\s?(?:건|게|것은?|거)\s?아니)")
-# "주차 빼고 다 상관없어", "주차 말고는 상관없어": 앞의 것은 풀지 않는다
-_EXCEPT = re.compile(r"\S{1,12}\s?(?:조건\s?)?(?:(?:빼고|말고|제외하고)(?:는|은)|(?:빼고|말고|제외하고)(?=\s?(?:다|전부|모두|나머지|다른|뭐든|아무)))")
-# "주차 안 되는 데는 빼 줘": 빼는 것은 조건이 아니라 조건에 맞지 않는 곳이다
-_DROPS_PLACES = re.compile(r"(?:(?<![가-힣])(?:안|못)\s?(?:되|하)는|없는|힘든|어려운)\s?(?:데|곳|거|건|집)\S*\s?(?:빼|뺄|제외|말고|걸러)\S*")
-_END_OF_CLAUSE = re.compile(r"[.,!?~]+\s*|(?:고|(?:는|은|건|한|인|던)데|니까|지만|면|며|어서|아서|라서|거든)(?:요)?\s+")
-_FILLER = re.compile(
-    r"(?:난|나는|나|저는|전|우리는|우리|오늘은|지금은|이제|이젠|그냥|뭐|좀|다|전혀|별로|크게|진짜|정말|그건|그거|그런건|그런|그|음|응|근데|사실|"
-    r"는|은|도|이|가|을|를|건|거|것|돼|되|될|줘|줄래|주세요|주라|해|할게|하자|해도|해줘|어|아|요|네|야|지|고|데|봐|둬|놔|버려|버리자|같아|같은데|"
-    r"습니다|으니|니|까|는대로|대로)*")
-_TIME_WORD = re.compile(r"제한\s?시간|(?<![한두세네반\d])(?<![한두세네반\d]\s)시간|시각|몇\s?시|언제|때")
-_OTHER_TIME_WORD = re.compile(r"(?:영업|운영|이동|운전|여유|쉬는|걸리는)\s?시간")
+# 이름을 부르지 않고 조건을 어겨도 된다고 하는 말. 뒤에 _OKAY가 온다
+_EVEN_IF = {
+    "return_by": r"(?:집에(?:는)?" + _SHORT + r"(?:늦게|언제|아무때나|몇시에)(?:돌아|들어)?가(?:도|든)|(?:늦게|언제|아무때나|몇시에)(?:집에)?(?:돌아|들어)가(?:도|든))",
+    "arrive_by": r"(?:늦게|언제|아무때나|몇시에)도착(?:해도|하든)",
+    "max_distance": r"(?:(?:거리(?:가|는)?)?(?:좀|많이)?멀어도|(?:얼마나|오래)걸려도|얼마나(?:멀든|걸리든))",
+    "crowd": r"(?:사람(?:들)?(?:이|은)?(?:좀)?(?:많아|붐벼|북적여)도|붐벼도)",
+    "parking": r"주차(?:장|공간|자리)(?:은|는|이|가)?없어도",
+    "walking": r"(?:(?:많이|오래|좀)?걸어도|계단(?:이|은)?(?:있어|많아)도)",
+    "weather": r"비(?:가)?(?:와|맞아)도",
+}
+_NO_DEADLINE = r"(?:몇시|언제)까지(?:와야|가야|도착해야|들어가야|돌아와야)(?:하는|되는)(?:건|거|시간은|시간)" + _SHORT + _NONE
+_WANDER = _SHORT + r"(?:돌아다닐(?:래|게|거야)|돌아다니(?:자|고싶어)|발길닿는대로(?:가자|갈래)?)(?:요)?"  # 목적지를 두지 않겠다는 말
+# 절이 나뉘는 자리. 물음인지 보려고 문장부호를 따로 잡는다
+_END_OF_CLAUSE = re.compile(r"(?P<mark>[.,!?~]+)\s*|(?:고|(?:는|은|건|한|인|던)데|니까|지만|면|며|어서|아서|라서|거든|싶어|거야|갈래|"
+                            r"(?:상관없어|괜찮아)(?=\s+(?!보|하|했|싶|진|졌)))(?:요)?\s+")
+_REST_OF_THEM = re.compile(r"\s*(?:다|전부|모두|나머지|다른|뭐든|아무)")  # "주차 빼고 다 상관없어"의 주차는 풀지 않는다
 
 
-def _points_to(key: str, clause: str, ctx: UnderstandContext, destination: Optional[str]) -> bool:
-    """이 절이 그 조건을 가리키는가. 저장된 값을 그대로 말한 것("카페 조건은 지워 줘")도 가리킨 것이다."""
+def _clauses(text: str) -> List[Tuple[str, str, bool]]:
+    """(절, 뒤에 남은 글, 물음표가 붙었는가)"""
+    out, start = [], 0  # type: List[Tuple[str, str, bool]], int
+    for m in _END_OF_CLAUSE.finditer(text):
+        end = m.start() if m.group("mark") else m.end()
+        out.append((normalize(text[start:end]), text[m.end():], "?" in (m.group("mark") or "")))
+        start = m.end()
+    out.append((normalize(text[start:]), "", False))
+    return [c for c in out if c[0]]
+
+
+def _release_shapes(key: str, ctx: UnderstandContext, bare_time: bool, fine: bool) -> str:
+    """이 조건을 푸는 말의 모양. bare_time: 앞말 없는 "시간"이 이 조건을 가리키는가. fine: "귀가 시간은 괜찮아"를 푸는 말로
+    볼 것인가("지금 정한 대로 괜찮다"는 뜻일 수 있어 물었을 때나 목적지와 함께 말한 도착 시간만 받는다)."""
+    any_of = r"|" + _ANY[key] + r"(?:" + _OKAY + r"|로해)?" if key in _ANY else ""
+    free = r"(?:" + _DONT_CARE + any_of + r")"
+    shapes = []
+    name = _NAMES.get(key)
+    if bare_time:
+        name = r"(?:" + (name + r"|" if name else "") + r"시간|시각)"
+        shapes.append(_NO_DEADLINE)
+    if name is not None:
+        shapes += [
+            name + _LIMIT + r"?" + _JOSA + _SHORT + r"(?:" + free + r"|" + _DROP + r")",
+            name + _LIMIT + _JOSA + _SHORT + _NONE,
+            _OF_NOTE + name + _JOSA + _SHORT + _NONE, name + _JOSA + _SHORT + _OF_NOTE + _JOSA + _SHORT + _NONE,
+        ]
+        if fine:
+            shapes.append(name + _LIMIT + r"?(?:은|는|도)" + _SHORT + _FINE)
+    if key == "destination":
+        shapes += [_WANDER, name + _JOSA + _SHORT + _NONE, r"정해진(?:데|곳)" + _JOSA + _SHORT + _NONE]
+    if key == "parking":
+        shapes.append(name + r"(?:은|는)" + _SHORT + r"됐(?:어|고|네)(?:요)?")
+    if key in _EVEN_IF:
+        shapes.append(_EVEN_IF[key] + _SHORT + _OKAY)
+    # 저장된 값을 이름으로 부른 것. "카페는 빼 줘"는 카페를 빼고 찾아 달라는 말일 수 있어 "조건"이 있어야 뺀다
     stored = [c.value for c in ctx.conditions if c.key == key]
-    if key in TIME_CONDITION_KEYS:
-        said = spoken_times(clause)
-        if said:
-            return any(isinstance(v, str) and t.matches(v) for v in stored for t in said)
-        bare = clause.replace(destination, " ") if destination else clause
-        if says_return(bare) or says_arrival(bare):
-            return key == ("return_by" if says_return(bare) else "arrive_by")
-        if not _TIME_WORD.search(_OTHER_TIME_WORD.sub(" ", clause)):
-            return False
-        if ctx.pending_question is not None and ctx.pending_question.condition_key in TIME_CONDITION_KEYS:
-            return key == ctx.pending_question.condition_key
-        if destination:
-            return key == "arrive_by"
-        return {c.key for c in ctx.conditions if c.key in TIME_CONDITION_KEYS} == {key} or bool(re.search(r"전부|모두|다\s", clause))
-    if key == "parking" and says_parking(clause) or key == "saved_places" and says_saved(clause):
-        return True
-    words = [w for v in stored for w in (v if isinstance(v, list) else [v]) if isinstance(w, str)]
-    return bool(key in _CUES and re.search(_CUES[key], clause)) or any(normalize(w) in normalize(clause) for w in words if normalize(w))
-
-
-def _is_released(clause: str) -> bool:
-    return any(not _NOT_RELEASE.match(clause, m.end()) for m in _RELEASE.finditer(clause))
+    values = [normalize(w) for v in stored for w in (v if isinstance(v, list) else [v]) if isinstance(w, str) and ":" not in w]
+    for value in filter(None, values):
+        shapes += [re.escape(value) + _LIMIT + _JOSA + _SHORT + r"(?:" + free + r"|" + _DROP + r")",
+                   re.escape(value) + r"(?:은|는)" + _SHORT + _DONT_CARE]
+    keys = {c.key for c in ctx.conditions}
+    if keys == {key}:
+        shapes.append(r"(?:이|저)?조건" + _JOSA + _SHORT + r"(?:" + _DONT_CARE + r"|" + _DROP + r")")
+    if key in keys:
+        shapes.append(r"조건(?:들)?" + _JOSA + r"(?:다|전부|모두|싹)" + _DROP)
+    return r"|".join(shapes)
 
 
 def releases(key: str, text: str, ctx: UnderstandContext, destination: Optional[str] = None) -> bool:
-    """발화가 이 조건을 가리키며 풀거나 빼겠다고 했는가("주차는 상관없어", "카페 조건은 지워 줘"). 같은 절에서 본다.
-    푸는 말만 있는 절("상관없어")은 걸린 질문이나 바로 앞 절이 가리키는 조건을 푼다."""
-    if key == "destination" and _WANDER.search(text):
-        return True
-    text, clauses, start = _EXCEPT.sub(" ", _DROPS_PLACES.sub(" ", text)), [], 0  # type: str, List[str], int
-    for m in _END_OF_CLAUSE.finditer(text):
-        clauses.append(text[start:m.end()])
-        start = m.end()
-    clauses = [c for c in clauses + [text[start:]] if c.strip()]
+    """발화가 이 조건을 풀거나 빼겠다고 했는가("주차는 상관없어", "카페 조건은 지워 줘"). 애매하면 아니다(되묻는다).
+    걸린 질문이 이 조건을 물었으면 조건 이름 없이 푸는 말만("상관없어", "따로 없어") 해도 된다."""
     pending = ctx.pending_question
     asked = pending is not None and (pending.condition_key == key or (key == "destination" and pending.kind == "destination"))
-    for i, clause in enumerate(clauses):
-        if not _is_released(clause):
+    times = {c.key for c in ctx.conditions if c.key in TIME_CONDITION_KEYS}
+    for i, (clause, rest, question) in enumerate(_clauses(text)):
+        # "시간"만 말하면 걸린 질문, 함께 말한 목적지(도착), 하나뿐인 시각 조건의 시간이다. 앞에 다른 말이 있으면 그 말의 시간일 수 있다
+        if pending is not None and pending.condition_key in TIME_CONDITION_KEYS:
+            bare = asked and key in TIME_CONDITION_KEYS
+        else:
+            bare = key == "arrive_by" if destination else i == 0 and times == {key}
+        shapes = _release_shapes(key, ctx, bare, asked or (key == "arrive_by" and destination is not None))
+        if asked:
+            any_of = r"|" + _ANY[key] + r"(?:(?:들어가|가|오|도착하)면)?(?:" + _OKAY + r")?" if key in _ANY else ""
+            shapes += r"|" + _DONT_CARE + any_of + r"|" + _FINE + r"|" + _DROP + r"|" + _OF_NOTE + _SHORT + _NONE
+        if not shapes:
             continue
-        if _points_to(key, clause, ctx, destination):
-            return True
-        if any(_points_to(k, clause, ctx, destination) for k in tuple(_CUES) + ("parking", "saved_places") if k != key):
+        m = re.fullmatch(_BEFORE + r"(?:" + shapes + r")", clause)
+        if m is None or (question and not _REQUEST.search(clause)):
             continue
-        if _FILLER.fullmatch(normalize(_RELEASE.sub(" ", clause))):
-            if asked:
-                return True
-            near = clauses[i - 1] if i else clauses[1] if len(clauses) > 1 else ""
-            if not re.search(r"(?<!으)면(?:요)?\s*$", near) and _points_to(key, near, ctx, destination):
-                return True
-        if "조건" in clause and ({c.key for c in ctx.conditions} == {key} or re.search(r"전부|모두|싹|다\s", clause)):
-            return True  # "그 조건은 빼 줘"(하나뿐), "조건 다 지워 줘"
+        if clause.endswith("고") and _REST_OF_THEM.match(rest):
+            continue
+        return True
     return False
+
+
+# 주차를 바라지 않는다는 말. 주차 바로 뒤에서만 본다("주차되는 데로 아무 데나"의 "아무 데나"는 주차에 걸리지 않는다)
+_PARKING_NAME = (r"(?:(?:주차|파킹|발렛)(?:장|공간|자리)?(?:할(?:데|곳)|할수있는(?:데|곳))?|차(?:를)?(?:댈|둘|세울|놓을)(?:만한)?(?:데|곳|자리|공간)|"
+                 r"차(?:를)?(?:가지고|가져|끌고|몰고)가기)")
+_HARD = r"(?:어려|힘들|불편|복잡|비싸|멀)"
+_NO_PARKING = re.compile(
+    _PARKING_NAME + _JOSA + _SHORT + r"(?:(?:상관|관계|필요)" + _JOSA + r"없|무관|신경" + _JOSA + r"(?:안|쓰지|쓸필요|꺼|끄)|중요하지않|안중요|"
+    r"포기|됐(?:어|고|네|다)|없(?:어|이|는데|는곳이라)도|"
+    r"(?:안|못)(?:되|돼|하|해|봐|따져|되어)(?:는데|는곳(?:이라)?|더라|든)?(?:도|든|고)(?!안)|되(?:든|거나)(?:말|안)|"
+    + _HARD + r"(?:워|들어|어|해|운데|든데|한데)?도|"
+    r"(?:되는|가능한|있는|편한|쉬운|할수있는)?(?:데|곳|거)?(?:말고|아니어도|아니라도)|(?:빼|제외하)고(?!다|는|전부|모두|나머지))")
+
+
+def refuses_parking(text: str) -> bool:
+    """주차를 바라지 않거나 안 돼도 된다고 했는가("주차는 안 돼도 괜찮아", "주차는 포기할게")."""
+    return bool(_NO_PARKING.search(normalize(text)))
 
 
 # --- 모드 ----------------------------------------------------------------------------

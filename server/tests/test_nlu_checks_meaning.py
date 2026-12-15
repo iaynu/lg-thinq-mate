@@ -6,12 +6,14 @@
 
 import asyncio
 import json
+import timeit
 
 import pytest
 
 import schemas as s
 from nlu import llm as L
 from nlu import llm_schema as LS
+from nlu.times import keys_near, spoken_times
 from test_llm_core import FakeClient, install, response
 from test_nlu_checks import cond as c
 from test_nlu_checks import context, fresh_state, question  # noqa: F401 - fresh_state는 autouse fixture
@@ -46,6 +48,150 @@ T3 = asked("condition_value", "return_by", "03:00", "15:00")  # 답의 value는 
 T9 = asked("condition_value", "return_by", "09:00", "21:00")
 MQ = asked("mode_switch", None, "keep", "end")
 
+ALL = C(conds=R + (("parking", True), ("crowd", "한적한 곳"), ("place_type", "카페"), ("max_distance", "한 시간 안")))
+DUE = C(conds=R + (("arrive_by", "15:00"),))
+
+# 조건을 푸는 말: 절이 통째로 "조건 이름 + 푸는 말"일 때만 받는다. 저장된 조건이 말없이 풀리면 안 된다.
+NOT_RELEASED = [
+    ("출발은 언제든 괜찮아", SC, U("return_by"), ALL),
+    ("점심 먹는 시간은 상관없어", SC, U("return_by"), ALL),
+    ("돌아오는 길은 어디로 가도 상관없어", SC, U("return_by"), ALL),
+    ("집에 가는 길에 아무 데나 들르자", SC, U("return_by"), ALL),
+    ("귀가 시간 괜찮아?", SC, U("return_by"), ALL),
+    ("아무래도 집에 일찍 가야겠어", SC, U("return_by"), ALL),
+    ("집에 가는 길 휴게소는 빼 줘", SC, X("return_by"), ALL),
+    ("밥 먹는 시간은 빼고 계산해 줘", SC, X("return_by"), ALL),
+    ("주차비는 상관없어", SC, U("parking"), ALL),
+    ("주차되는 데로 아무 데나 가자", SC, U("parking"), ALL),
+    ("주차 자리 없는 식당은 제외해 줘", SC, X("parking"), ALL),
+    ("사람 많은 식당은 빼 줘", SC, X("crowd"), ALL),
+    ("사람 많은 곳은 제외하고 보여 줘", SC, X("crowd"), ALL),
+    ("카페는 한 군데만 빼 줘", SC, X("place_type"), ALL),
+    ("커피 마시는 시간은 안 따져도 돼", SC, U("return_by"), ALL),
+    ("기름 넣는 시간은 빼고 봐 줘", SC, X("return_by"), ALL),
+    ("돌아가는 길에 어디든 잠깐 서자", SC, U("return_by"), ALL),
+    ("집에 전화하는 건 상관없어", SC, U("return_by"), ALL),
+    ("귀가 시간 바꿔도 괜찮을까?", SC, U("return_by"), ALL),
+    ("귀가 시간 늦으면 안 괜찮아", SC, U("return_by"), ALL),
+    ("집에서 가져온 짐은 빼 줘", SC, X("return_by"), ALL),
+    ("귀가 전에 아무 빵집이나 들르자", SC, U("return_by"), ALL),
+    ("집에 갈 때 고속도로는 빼 줘", SC, X("return_by"), ALL),
+    ("귀가 알림은 꺼도 괜찮아", SC, U("return_by"), ALL),
+    ("시간 되면 아무 데나 구경하자", SC, U("return_by"), ALL),
+    ("공연 시간은 언제든 좋아", SC, U("return_by"), ALL),
+    ("집에 도착하면 아무거나 먹자", SC, U("return_by"), ALL),
+    ("귀가 시간 안에만 가면 아무래도 좋아", SC, U("return_by"), ALL),
+    ("귀가 시간은 왜 없어?", SC, U("return_by"), ALL),
+    ("도착하고 나서는 뭘 해도 상관없어", SC, U("arrive_by"), DUE),
+    ("도착하는 순서는 상관없어", SC, U("arrive_by"), DUE),
+    ("도착 시간 말고 귀가 시간만 상관없어", SC, U("arrive_by"), DUE),
+    ("주차장 바닥이 흙이어도 괜찮아", SC, U("parking"), ALL),
+    ("주차 시간은 짧아도 돼", SC, U("parking"), ALL),
+    ("주차 위치는 아무 데나 좋아", SC, U("parking"), ALL),
+    ("주차 때문에 시장은 빼자", SC, X("parking"), ALL),
+    ("주차 복잡한 데는 제외하자", SC, X("parking"), ALL),
+    ("주차 안내는 안 해도 돼", SC, U("parking"), ALL),
+    ("주차되면 멀어도 상관없어", SC, U("parking"), ALL),
+    ("주차는 꼭 있어야지 다른 건 상관없고", SC, U("parking"), ALL),
+    ("주차 조건 빼면 어떻게 돼?", SC, X("parking"), ALL),
+    ("주차장은 지웠어?", SC, X("parking"), ALL),
+    ("시끄러운 술집은 제외해 줘", SC, X("crowd"), ALL),
+    ("사람들 줄 서는 집은 빼고", SC, X("crowd"), ALL),
+    ("사람 이름은 몰라도 돼", SC, U("crowd"), ALL),
+    ("카페 주인은 누구든 상관없어", SC, U("place_type"), ALL),
+    ("카페 두 번째 거는 빼 줘", SC, X("place_type"), ALL),
+    ("카페에서 파는 빵은 아무거나 괜찮아", SC, U("place_type"), ALL),
+    ("프랜차이즈 카페는 빼 줘", SC, X("place_type"), ALL),
+    ("거리 공연은 안 봐도 돼", SC, U("max_distance"), ALL),
+    ("한 시간 넘게 걸리는 데는 빼 줘", SC, X("max_distance"), ALL),
+    ("멀미하니까 산길은 빼 줘", SC, X("max_distance"), ALL),
+    ("아까 그 조건 중에 뭐 뺐어?", SC, X("parking"), ALL),
+    ("목적지 이름은 몰라도 괜찮아", SC, U("destination"), ALL),
+    ("귀가 시간은 상관없다고 한 적 없어", SC, U("return_by"), ALL),
+    ("귀가 시간 빼고는 다 상관없어", SC, U("return_by"), ALL),
+    ("귀가 시간은 좀 봐 줘", SC, X("return_by"), ALL),
+    ("집에 가는 시간은 얼마나 걸려도 괜찮아", SC, U("return_by"), ALL),
+    ("도착 전에 쉬는 건 상관없어", SC, U("arrive_by"), DUE),
+    ("시간은 많으니까 괜찮아", SC, U("return_by"), C(conds=R)),
+    ("영화 시간은 상관없어", SC, U("return_by"), C(conds=R)),
+    ("밥 먹는데 시간은 상관없어", SC, U("return_by"), C(conds=R)),
+    ("주차 조건은 꼭 넣어 줘 나머지는 빼 줘", SC, X("parking"), ALL),
+    ("주차 안 되는 카페는 빼 줘", SC, X("parking"), ALL),
+    ("주차 대기는 괜찮아", SC, U("parking"), ALL),
+    ("주차 조건은 빼지 말아 줘", SC, X("parking"), ALL),
+    ("카페 거리는 상관없어", SC, U("place_type"), ALL),
+    ("카페는 이제 지겨우니까 빼 줘", SC, X("place_type"), ALL),
+    ("카페는 괜찮아", SC, U("place_type"), ALL),
+    ("거리가 너무 멀면 안 괜찮아", SC, U("max_distance"), ALL),
+    ("사람은 많아도 되는데 시끄러운 건 싫어", SC, U("place_type"), ALL),
+    ("도착은 했어 이제 괜찮아", SC, U("arrive_by"), DUE),
+    ("귀가는 괜찮은데 언제 출발해", SC, U("return_by"), ALL),
+    ("조건 다 알려 줘", SC, X("parking"), ALL),
+]
+RELEASED = [
+    ("귀가 시간은 그냥 없애 줘", SC, X("return_by"), ALL),
+    ("귀가 시간은 이제 신경 안 써도 돼", SC, U("return_by"), ALL),
+    ("돌아오는 시간은 상관없어", SC, U("return_by"), ALL),
+    ("집에 가는 시간은 아무 때나 괜찮아", SC, U("return_by"), ALL),
+    ("귀가 시간 제한 풀어 줘", SC, X("return_by"), ALL),
+    ("도착 시간은 안 정해도 돼", SC, U("arrive_by"), DUE),
+    ("도착은 언제든 상관없어", SC, U("arrive_by"), DUE),
+    ("주차 조건은 이제 지워 줘", SC, X("parking"), ALL),
+    ("주차는 없어도 괜찮아", SC, U("parking"), ALL),
+    ("주차는 신경 쓰지 마", SC, U("parking"), ALL),
+    ("주차는 됐어", SC, U("parking"), ALL),
+    ("카페 조건은 빼 줄래", SC, X("place_type"), ALL),
+    ("장소 종류는 아무거나 괜찮아", SC, U("place_type"), ALL),
+    ("거리는 이제 상관없어", SC, U("max_distance"), ALL),
+    ("거리 제한은 없애 줘", SC, X("max_distance"), ALL),
+    ("사람 많아도 괜찮아", SC, U("crowd"), ALL),
+    ("그 조건은 취소해 줘", SC, X("return_by"), C(conds=R)),
+    ("아무 때나 상관없어", SC, U("return_by"), C(conds=R, pending=question("condition_value", "return_by"))),
+    ("목적지는 상관없어", SC, U("destination")),
+    ("한적한 곳 조건은 이제 빼 줘", SC, X("crowd"), ALL),
+    ("귀가 시간 조건 삭제해 줘", SC, X("return_by"), ALL),
+    ("이제 귀가 시간은 안 지켜도 돼", SC, U("return_by"), ALL),
+    ("집에 늦게 들어가도 괜찮아", SC, U("return_by"), ALL),
+    ("주차는 안 되어도 상관없어요", SC, U("parking"), ALL),
+    ("주차 여부는 상관없습니다", SC, U("parking"), ALL),
+    ("주차 제한은 풀어 주세요", SC, X("parking"), ALL),
+    ("거리는 얼마든 괜찮아", SC, U("max_distance"), ALL),
+    ("좀 멀어도 괜찮아요", SC, U("max_distance"), ALL),
+    ("혼잡도는 신경 안 써도 돼", SC, U("crowd"), ALL),
+    ("걷는 건 상관없어", SC, U("walking"), ALL),
+    ("카페는 상관없으니까 공원으로 가자", SC, U("place_type"), ALL),
+    ("날씨는 상관없어", SC, U("weather"), ALL),
+    ("조건 전부 지워 줘", SC, X("parking"), ALL),
+]
+# 주차를 바라는 말과 바라지 않는 말. 다른 것을 두고 한 "아무 데나", "상관없어"는 주차를 부정하지 않는다.
+WANTS_PARKING = ["주차되는 데로 아무 데나 가자",
+               "주차 되는 곳으로 어디든 추천해 줘",
+               "아무 데나 주차할 수 있는 데로",
+               "주차비는 상관없으니까 주차되는 데로",
+               "주차 안 되는 데는 빼 줘",
+               "주차 안 되면 안 돼",
+               "주차 가능한 곳이면 어디든 괜찮아",
+               "주차 안 되면 곤란해",
+               "주차장만 있으면 멀어도 상관없어",
+               "주차 빼고 다 상관없어",
+               "주차도 되고 조용한 데",
+               "주차 못 하면 안 되니까 넓은 데로",
+               "주차 걱정 안 해도 되는 데로"]
+NO_PARKING = ["주차 안 되는 데도 돼",
+               "주차는 포기할게",
+               "주차 어려워도 갈래",
+               "주차되는 데 말고 걸어갈 데",
+               "주차는 안 돼도 괜찮아",
+               "주차 못 해도 돼",
+               "주차장 없는 데도 괜찮아",
+               "주차 자리 없어도 가자",
+               "주차는 좀 힘들어도 괜찮아",
+               "주차는 이제 필요 없어",
+               "주차 안 해도 되니까 가까운 데",
+               "주차 불편한 데도 상관없어",
+               "주차 되든 안 되든 가자"]
+PARKING = CO(c("parking", "주차 가능"))
+
 CASES = {
     # 조건을 풀거나 빼는 말: 발화가 그 조건을 가리키고, 풀거나 빼겠다고 했을 때만
     "flags": {
@@ -62,9 +208,7 @@ CASES = {
             ("아무 때나 들어가면 돼", SC, U("return_by"), C(pending=question("condition_value", "return_by"))),
             ("집에 언제 가도 되니까 그건 풀어 줘", SC, U("return_by"), C(conds=R)),
             ("귀가 시간 신경 안 쓰고 놀래", SC, U("return_by"), C(conds=R)),
-            ("주차 되는 데로 했던 거 취소", SC, X("parking"), C(conds=P)),
             ("계단 있어도 괜찮아", SC, U("walking")),
-            ("시간이든 주차든 다 상관없어", SC, CO(c("parking", unlimited=True), c("return_by", unlimited=True)), C(conds=P)),
             ("얼마나 멀든 난 괜찮아", SC, U("max_distance")),
         ],
         "block": [
@@ -323,6 +467,28 @@ def test_meaning(mode, item):
     accepted, blocked = asyncio.run(both())
     assert {k: v for k, v in accepted.items() if v != (True, None)} == {}
     assert {k: v for k, v in blocked.items() if v != (False, "llm_invalid_slots")} == {}
+
+
+@pytest.mark.parametrize("mode", ("structured", "plain"))
+def test_conditions_are_released_only_when_said(mode):
+    assert {k: v for k, v in asyncio.run(understood(mode, NOT_RELEASED)).items() if v != (False, "llm_invalid_slots")} == {}
+    assert {k: v for k, v in asyncio.run(understood(mode, RELEASED)).items() if v != (True, None)} == {}
+
+
+@pytest.mark.parametrize("mode", ("structured", "plain"))
+def test_parking_is_kept_only_when_wanted(mode):
+    wanted = asyncio.run(understood(mode, [(text, RC, PARKING) for text in WANTS_PARKING]))
+    assert {k: v for k, v in wanted.items() if v != (True, None)} == {}
+    unwanted = asyncio.run(understood(mode, [(text, RC, PARKING) for text in NO_PARKING]))
+    assert {k: v for k, v in unwanted.items() if v != (False, "llm_invalid_slots")} == {}
+
+
+def test_long_text_with_many_times_is_quick():
+    """시각마다 글 전체를 다시 읽으면 4,000자에서 0.7초쯤 걸린다. 검사는 이벤트 루프에서 돈다."""
+    text = ("여섯 시까지 집에 가고 " * 400)[:4000]
+    times = spoken_times(text)
+    best = min(timeit.repeat(lambda: keys_near(times, text, None), number=1, repeat=3))
+    assert len(times) > 300 and best < 0.05
 
 
 def place_types(text, *values):

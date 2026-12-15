@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional, Set, Union
 
 from nlu import grounding
 from nlu.normalize import normalize
-from nlu.times import SpokenTime, corrected_keys, key_near, keys_of_times, says_arrival, says_return, sino_number, time_key
+from nlu.times import SpokenTime, corrected_keys, keys_near, keys_of_times, says_arrival, says_return, sino_number, time_key
 from schemas import TIME_CONDITION_KEYS, IntentType, UnderstandContext
 
 WITH_CONDITIONS = (IntentType.RECOMMEND, IntentType.SET_CONDITION, IntentType.SET_DESTINATION, IntentType.START_TRAVEL)
@@ -155,6 +155,7 @@ def _check_conditions(conditions: List[Dict[str, Any]], destination: Optional[st
     keys = [c["key"] for c in conditions]
     if len(keys) != len(set(keys)):
         raise Rejected("duplicate_key")
+    near = keys_near(times, text, destination)
     allowed = keys_of_times(times, text, ctx.pending_question, destination) or corrected_keys(text, ctx)
     for c in conditions:
         key, value = c["key"], c.get("value")
@@ -163,7 +164,7 @@ def _check_conditions(conditions: List[Dict[str, Any]], destination: Optional[st
         if c.get("remove") or c.get("unlimited"):
             _check_flag(c, destination, text, ctx)
         elif key in TIME_CONDITION_KEYS:
-            said = {t.meridiem for t in times if t.value == value and key_near(t, text, destination) in (None, key)}
+            said = {t.meridiem for t in times if t.value == value and near.get(t.text) in (None, key)}
             if not said or key not in allowed:
                 raise Rejected("time_not_spoken")
             if c.get("meridiem") not in said:  # 오전·오후는 규칙이 읽은 것만 쓴다(LLM이 붙인 것은 버린다)
@@ -178,7 +179,7 @@ def _check_conditions(conditions: List[Dict[str, Any]], destination: Optional[st
         elif key == "parking":
             if not grounding.says_parking(text) or not (value is True or isinstance(value, str) and quoted(value, text)):
                 raise Rejected("value_not_spoken")
-            if grounding.releases(key, text, ctx, destination):
+            if grounding.refuses_parking(text):
                 raise Rejected("value_denied")  # "주차는 안 돼도 괜찮아"
         elif key == "place_type":
             c["value"] = _place_type(value, text)
@@ -220,7 +221,7 @@ def _check_answer(value: str, text: str, ctx: UnderstandContext, times: List[Spo
 
 # 시각 바로 뒤에서 영업을 말하는가("밤 열 시까지 하는 데", "저녁 여덟 시에도 문 여는 데")
 _OPEN_AT = re.compile(r"(?:까지|에도|에|도|쯤|정도)*\s*(?:(?:문|계속|안)\s?)?(?:여는|여나|여는지|열(?:어|려|었|린|고)|연|영업|운영|닫|장사|하는\s?(?:데|곳|[가-힣]{2,}))")
-_FROM_TO = re.compile(r"\s?에서(?=.*(?:시|반|분|정오|자정)\s?(?:까지)?(?:으로|로))")
+_FROM_TO = re.compile(r"\s?에서(?=.{0,20}(?:시|반|분|정오|자정)\s?(?:까지)?(?:으로|로))")
 
 
 def _moved_from(time: SpokenTime, text: str) -> bool:
