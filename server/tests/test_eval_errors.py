@@ -228,6 +228,10 @@ def test_golden_u161_goes_to_llm_now():
     "보기에 없는 값(시각, \"상관없어\" 같은 제한 없음)을 말하면 그 condition_key로 set_condition",  # LLM만 경로의 시각 답
     "\"상관없다\"면서 특정 값도 같이 말하면 unknown",  # U-163
     "완곡한 말(\"오늘은 이쯤에서 마치자\")도 end_trip",  # U-190~194
+    "마무리하자·정리하자·접자처럼 하던 나들이를 그만하자는 말도 같다(\"접자\"는 화면 동작이 아니다)",  # U-188·192·194
+    "다음 목적지 없이 \"그만\"이 붙은 말은 depart가 아니다",  # U-191
+    "margin의 none은 \"여유 없이\"라는 값이지 \"말하지 않음\"이 아니다: set_margin이 아니면 margin은 unspecified",  # 버린 칸 margin
+    "후보를 이름으로 고르면 names, search_places의 검색어는 text",  # 버린 칸 place
 ])
 def test_prompt_has_boundary_lines(phrase):
     assert phrase in SYSTEM_PROMPT
