@@ -42,6 +42,7 @@ python -m scripts.eval_llm --mode real --limit 30 --runs 1     # 싸게 맛보�
 python -m scripts.eval_llm --model claude-sonnet-5-5           # 모델을 나란히 비교
 python -m scripts.eval_llm --thinking default                  # thinking을 끈 것(기본)과 생략한 것을 비교
 python -m scripts.eval_llm --output-mode both                  # 구조화 출력과 일반 JSON을 같은 표로 비교
+python -m scripts.eval_llm --output-mode both --timeout-s 10   # 제한 시간을 정해서(기본 10초, 아래 "제한 시간")
 ```
 
 4. **holdout은 마지막에 한 번**: 최종 판정용이다. `--holdout`을 줄 때만 보고, 그때는 holdout 항목만 돈다. 결과를 보고 지시문을 고치면 holdout의 의미가 없어지니, 보고 나서 고치지 않는다.
@@ -64,10 +65,22 @@ python -m scripts.eval_llm --holdout
 | `--limit N` | 앞에서 N개 항목만 |
 | `--holdout` | holdout 항목만(기본은 tune만) |
 | `--budget` | 이 평가의 하루 지출 상한(달러, 기본 10) |
+| `--timeout-s` | 평가의 SDK·연결 제한(초, 기본 10). 호출 전체는 이것 + 0.2초. 시연 서버 제한과 따로다 |
+| `--demo-timeout` | `--timeout-s` 대신 시연 서버 제한 그대로(SDK 1.5초·연결 0.5초·호출 전체 1.7초). 시연 조건의 시간 초과를 그대로 잴 때 |
 | `--out` | 결과 폴더 |
 | `--fake` | 가짜 클라이언트(키·네트워크 없음). plain이면 빈 칸을 빼고 코드 울타리로 감싸 답한다(관대한 해석 연습) |
 
 키가 없고 `--fake`도 없으면 "키 없음, 가짜 모드로 도려면 --fake"를 보이고 끝낸다. 한 번에 하나씩 차례로 부른다. `llm_paused`(연속 실패·429로 서버가 30초 쉬는 중)가 나오면 기다렸다가 그 항목을 다시 한다. 예산 초과·인증 실패(401·403)·요청 거절(400) 반복이면 멈추고 지금까지의 결과를 저장한다. 시계는 고정한다(2026-12-14 10:00 KST).
+
+## 제한 시간
+
+평가는 시연 서버의 짧은 제한을 쓰지 않는다. 서버는 파이프라인 M2 제한(2초) 안에서 SDK 1.5초·연결 0.5초·호출 전체 1.7초로 끊는다(`nlu.llm.call_limits`). 평가는 `--timeout-s`(기본 10초)를 SDK·연결 제한으로 넣는다(`LlmState.timeout_override_s`, 서버는 넣지 않는다). 그래서 평가의 "시간 초과율"은 평가 제한 기준이고, 시연 조건은 참고 지표로 따로 본다.
+
+- 요약 머리에 쓴 제한 시간이 적힌다(`- 제한 시간: 평가용 --timeout-s 10: SDK 10.00초, 연결 10.00초, 호출 전체 10.20초`).
+- **시연 제한 넘은 비율(참고)**: 시간 초과 + 시연 호출 전체 제한(1.70초)보다 늦게 끝난 성공 / 호출. 합격 판정에는 넣지 않는다.
+- **시간 초과 단계**: 시간 초과가 어디서 끊겼는지(connect·read·write·pool, SDK 밖의 호출 전체 제한이면 total). 이름만 남는다.
+
+2026-12-15 기록: 시연 제한 그대로 돌던 평가가 모든 호출 `llm_timeout (APITimeoutError)`로 끝났다(같은 키의 `first_call_check`는 제한 60초·연결 10초라 정상). 평가 경로에는 파이프라인이 없어 `M2_LIMIT_S`가 비고, 그러면 시연 값(SDK 1.5초·연결 0.5초·호출 전체 1.7초)이 그대로 걸린다. SDK는 연결 시간 초과도 `APITimeoutError`로 바꾸고, 시간 초과가 난 연결은 버리며, 쉬는 연결은 5초 뒤 닫는다(httpx 기본 `keepalive_expiry`). 새 연결을 맺는 데 0.5초 넘게 걸리는 망이면 한 번 끊긴 뒤의 호출이 모두 연결 단계에서 끊긴다(추정. 다음 실제 실행의 "시간 초과 단계"로 확인한다).
 
 ## 비용 감시
 
@@ -81,6 +94,7 @@ python -m scripts.eval_llm --holdout
 - `results-<시각>.jsonl`: 호출마다 한 줄. 항목 ID, 방식, 회차, 기대·받은 의도, 의도·슬롯 일치, certainty, 실패 이유, 지연, 토큰, 추정 비용. **발화 원문과 슬롯 값은 넣지 않는다(ID만).**
 - 호출마다 `dropped`(합친 갈래에서 버린 LLM 칸 이름 목록)와 `dropped_fields`(수)도 남는다. **이름만 있고 값은 없다.**
 - 호출마다 `output_mode`(structured·plain)가 남는다.
+- 호출마다 `timeout_phase`(시간 초과면 connect·read·write·pool·total, 아니면 null)가 남는다.
 - `summary-<시각>.md`: 요약 표. 의도 정확도, 슬롯 완전 일치(구조 칸), 위험 오인식 수, 주입 실행 수, 형식·슬롯 실패율, 지연 중앙값·p95(첫 호출 제외, 캐시 적중 여부별로 따로), 시간 초과율, 호출당 비용, 의도별·certainty별 정확도, **의도 × 버린 칸** 표(어느 의도가 어느 칸에 값을 잘못 넣었나, recommend의 place 버리기 판단용), **의도별 거절** 표(`llm_missing_required`·`llm_invalid_slots`·`llm_invalid_json` 수와 비율, "unspecified" 필수 칸 거절 확인용), 출력 토큰 중앙값, 틀린 항목(ID와 기대/실제 의도만). 합격 기준과 대조해 통과·미달을 표시한다. 저장소에는 이 요약만 올린다.
 
 ### 채점 기준

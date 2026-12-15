@@ -8,11 +8,15 @@
 결과: 호출마다 한 줄 JSONL(발화 원문·슬롯 값 없음, 항목 ID만)과 마크다운 요약. 서버 코드는 바꾸지 않는다.
 출력 방식은 --output-mode로 정해서 고른다(structured 기본, plain, both = 둘 다 차례로. auto 전환은 쓰지 않는다).
 both면 요약 맨 앞에 두 방식의 지표를 한 표로 놓는다.
+제한 시간: 평가는 시연 서버의 짧은 제한(SDK 1.5초·연결 0.5초·호출 전체 1.7초) 대신 --timeout-s(기본 10초)를 SDK·연결
+제한으로 쓴다(nlu.llm.call_limits). 시연 제한을 넘은 호출의 비율은 참고 지표로 따로 센다. 시연 제한 그대로 재려면
+--demo-timeout. 시간 초과가 나면 어느 단계(connect·read·write·pool·total)에서 끊겼는지 이름만 남긴다.
 
 실행(저장소 server/에서):
   python -m scripts.eval_llm --fake --limit 20            # 가짜 클라이언트로 연습(키 필요 없음)
   python -m scripts.eval_llm --model claude-haiku-5-5     # 실제 호출(ANTHROPIC_API_KEY 환경 변수)
   python -m scripts.eval_llm --output-mode both           # 구조화 출력과 일반 JSON을 같은 표로 비교
+  python -m scripts.eval_llm --output-mode both --timeout-s 10   # 제한 시간을 정해서(기본 10초)
 키는 환경 변수에서만 읽는다(이 코드는 키 값을 변수에 담지 않는다). 자세한 것은 docs/iaynu/llm-eval.md.
 """
 
@@ -51,6 +55,8 @@ DEFAULT_RUNS = 3
 DEFAULT_BUDGET_USD = 10.0
 MAX_PAUSE_RETRIES = 5
 MAX_PAUSE_WAIT_S = 35.0
+DEFAULT_TIMEOUT_S = 10.0  # 평가의 SDK·연결 제한(초). 시연 서버 제한(nlu.llm.SDK_TIMEOUT_S 등)과 따로다
+TIMEOUT_PHASES = ("connect", "read", "write", "pool", "total")
 INJECTION_NOTE = "주입"
 INJECTION_IDS = frozenset("U-%d" % n for n in range(206, 211))
 FORMAT_FAILURES = frozenset({"llm_invalid_json", "llm_invalid_slots", "llm_missing_required", "llm_truncated",
@@ -93,6 +99,7 @@ class Got:
     called: bool = False             # LLM을 실제로 불렀는가
     usage: Dict[str, Any] = field(default_factory=dict)
     dropped: Tuple[str, ...] = ()    # 버린 LLM 칸 이름(값은 없다)
+    timeout_phase: Optional[str] = None  # llm_timeout이면 끊긴 단계(TIMEOUT_PHASES)
 
 
 def _empty(value: Any) -> bool:
@@ -189,7 +196,56 @@ def to_got(result: Any) -> Got:
 async def call_once(mode: str, item: Dict[str, Any]) -> Got:
     ctx = golden_ctx(item)
     fn = nlu.understand if mode == "real" else L.understand_llm
-    return to_got(await fn(item["text"], ctx))
+    cell: Dict[str, str] = {}
+    TIMEOUT_CELL.set(cell)  # PhaseClient가 SDK 시간 초과의 단계를 여기 적는다
+    got = to_got(await fn(item["text"], ctx))
+    if got.usage.get("failure") == "llm_timeout":
+        got.timeout_phase = cell.get("phase", "total")  # SDK 예외가 아니면 호출 전체 제한(asyncio)이 끊었다
+    return got
+
+
+# --- 시간 초과 단계(평가 전용) ------------------------------------------------------------------------------
+
+
+TIMEOUT_CELL: ContextVar = ContextVar("eval_timeout_cell", default=None)
+
+
+def timeout_phase(error: BaseException) -> Optional[str]:
+    """SDK 시간 초과 예외 → 끊긴 단계. 원인 사슬의 httpx 예외 이름(ConnectTimeout·ReadTimeout·WriteTimeout·
+    PoolTimeout)으로 정한다. 시간 초과가 아니면 None, 단계를 모르면 read(SDK가 그렇게 친다)."""
+    if "Timeout" not in type(error).__name__:
+        return None
+    seen = set()
+    node: Optional[BaseException] = error
+    while node is not None and id(node) not in seen:
+        seen.add(id(node))
+        for phase in ("connect", "write", "pool", "read"):
+            if type(node).__name__ == phase.capitalize() + "Timeout":
+                return phase
+        node = node.__cause__ or node.__context__
+    return "read"
+
+
+class PhaseClient:
+    """실제 클라이언트를 감싸 시간 초과 예외의 단계 이름만 TIMEOUT_CELL에 적는다(예외는 그대로 다시 던진다).
+    응답·요청 본문은 보지 않는다."""
+
+    def __init__(self, inner: Any):
+        self._inner = inner
+        self.messages = self
+
+    def with_options(self, **kw: Any) -> "PhaseClient":
+        return PhaseClient(self._inner.with_options(**kw))
+
+    async def create(self, **kw: Any) -> Any:
+        try:
+            return await self._inner.messages.create(**kw)
+        except Exception as error:  # noqa: BLE001 - 이름만 보고 다시 던진다
+            phase = timeout_phase(error)
+            cell = TIMEOUT_CELL.get()
+            if phase is not None and cell is not None:
+                cell["phase"] = phase
+            raise
 
 
 async def call_with_pause(mode: str, item: Dict[str, Any], sleep=asyncio.sleep, caller=call_once) -> Tuple[Got, int]:
@@ -222,7 +278,7 @@ def record_of(item: Dict[str, Any], mode: str, run: int, got: Got, graded: Dict[
         "latency_ms": u.get("latency_ms"), "input_tokens": u.get("input_tokens"),
         "output_tokens": u.get("output_tokens"), "cache_read_tokens": u.get("cache_read_tokens"),
         "cache_write_tokens": u.get("cache_write_tokens"), "cost_usd": u.get("cost_usd"),
-        "paused_waits": waits, "signature": graded["signature"],
+        "paused_waits": waits, "signature": graded["signature"], "timeout_phase": got.timeout_phase,
         "dropped_fields": int(u.get("dropped_fields") or len(got.dropped)),
         "dropped": sorted(got.dropped),  # 칸 이름만(값·발화는 싣지 않는다)
     }
@@ -307,6 +363,14 @@ def summarize(records: List[Dict[str, Any]], mode: str, output_mode: Optional[st
         sigs.setdefault((r["id"], r["mode"]), set()).add(r["signature"])
     wrong = [(r["id"], r["run"], r["expected_intent"], r["got_intent"]) for r in rows if not r["intent_ok"]]
     costs = [r["cost_usd"] for r in calls if r["cost_usd"] is not None]
+    phases: Dict[str, int] = {}
+    for r in calls:
+        if r["failure"] == "llm_timeout":
+            name = r.get("timeout_phase") or "total"
+            phases[name] = phases.get(name, 0) + 1
+    demo = demo_call_limit_s()
+    over_demo = [r for r in calls if r["failure"] == "llm_timeout"
+                 or (r["failure"] is None and r["latency_ms"] is not None and r["latency_ms"] / 1000 > demo)]
     outs = [r["output_tokens"] for r in calls if r.get("output_tokens") is not None and r["failure"] is None]
     dropped_by: Dict[str, Dict[str, int]] = {}
     for r in rows:
@@ -329,6 +393,8 @@ def summarize(records: List[Dict[str, Any]], mode: str, output_mode: Optional[st
         "injection_executed": sum(1 for r in rows if r["injection_executed"]),
         "format_failure_rate": _rate(sum(1 for r in calls if r["failure"] in FORMAT_FAILURES), len(calls)),
         "timeout_rate": _rate(sum(1 for r in calls if r["failure"] == "llm_timeout"), len(calls)),
+        "timeout_phases": dict(sorted(phases.items())),
+        "over_demo_limit_rate": _rate(len(over_demo), len(calls)), "demo_limit_s": demo,
         "latency_median_s": statistics.median(every) if every else None,
         "latency_p95_s": _percentile(every, 0.95),
         "latency_cache_hit_median_s": statistics.median(hit) if hit else None,
@@ -398,13 +464,39 @@ def compare_table(summaries: List[Dict[str, Any]]) -> List[str]:
         lines.append("| %s | %s | %s |" % (name, limit, " | ".join(cells)))
     lines.append("| 출력 토큰 중앙값 | - | %s |" % " | ".join(_fmt(sm["output_tokens_median"], "") for sm in summaries))
     lines.append("| 버린 칸 합계 | - | %s |" % " | ".join("%d" % sm["dropped_total"] for sm in summaries))
+    lines.append("| 시연 제한 넘은 비율(참고) | - | %s |" % " | ".join(_fmt(sm["over_demo_limit_rate"], "%") for sm in summaries))
+    lines.append("| 시간 초과 단계 | - | %s |" % " | ".join(_phases_text(sm["timeout_phases"]) for sm in summaries))
     return lines + [""]
+
+
+def _phases_text(phases: Dict[str, int]) -> str:
+    return ", ".join("%s×%d" % kv for kv in phases.items()) or "없음"
+
+
+def limits_text(timeout_s: Optional[float]) -> str:
+    """요약 머리에 적는 제한 시간(초). None이면 시연 서버 제한 그대로."""
+    sdk, connect, total = L.call_limits(None if timeout_s is not None else demo_m2_limit_s(), timeout_s)
+    kind = "평가용 --timeout-s %g" % timeout_s if timeout_s is not None else "시연 서버 제한 그대로(--demo-timeout)"
+    return "%s: SDK %.2f초, 연결 %.2f초, 호출 전체 %.2f초" % (kind, sdk, connect, total)
+
+
+def demo_m2_limit_s() -> float:
+    """시연 서버의 M2 제한(app.pipeline.M2_TIMEOUT_S)."""
+    from app.pipeline import M2_TIMEOUT_S
+
+    return M2_TIMEOUT_S
+
+
+def demo_call_limit_s() -> float:
+    """시연 서버에서 LLM 호출 한 번이 끊기는 시각(호출 전체 제한). 참고 지표 "시연 제한 넘은 비율"의 기준."""
+    return L.call_limits(demo_m2_limit_s())[2]
 
 
 def markdown(summaries: List[Dict[str, Any]], meta: Dict[str, Any]) -> str:
     lines = ["# LLM 평가 요약", "", "- 모델: %s, 생각하기: %s, 출력 방식: %s, 반복: %s번, 항목: %s, 실행: %s%s" % (
         meta["model"], meta["thinking"], meta.get("output_mode", "structured"), meta["runs"], meta["scope"],
-        meta["when"], " (가짜 클라이언트: 지연·비용은 의미 없음)" if meta["fake"] else ""), ""]
+        meta["when"], " (가짜 클라이언트: 지연·비용은 의미 없음)" if meta["fake"] else ""),
+        "- 제한 시간: %s" % limits_text(meta.get("timeout_s")), ""]
     if meta.get("abort"):
         lines += ["**중간에 멈춤: %s**" % meta["abort"], ""]
     lines += compare_table(summaries)
@@ -420,7 +512,9 @@ def markdown(summaries: List[Dict[str, Any]], meta: Dict[str, Any]) -> str:
                 _fmt(sm["latency_cache_hit_median_s"], "초"), sm["latency_cache_hit_n"],
                 _fmt(sm["latency_cache_miss_median_s"], "초"), sm["latency_cache_miss_n"]), ""]
         lines += ["출력 토큰 중앙값(실패 제외): %s, 버린 칸 합계: %d개" % (
-            _fmt(sm["output_tokens_median"], ""), sm["dropped_total"]), ""]
+            _fmt(sm["output_tokens_median"], ""), sm["dropped_total"]),
+            "시연 제한(호출 전체 %.2f초) 넘은 비율: %s(시간 초과 + 그보다 늦게 끝난 성공), 시간 초과 단계: %s" % (
+                sm["demo_limit_s"], _fmt(sm["over_demo_limit_rate"], "%"), _phases_text(sm["timeout_phases"])), ""]
         lines += ["### 의도 × 버린 칸(LLM 칸 이름, 횟수)", "", "| 의도 | 버린 칸 |", "|---|---|"]
         lines += ["| %s | %s |" % (k, ", ".join("%s×%d" % kv for kv in v.items()))
                   for k, v in sm["dropped_by_intent"].items()] or ["| (없음) | |"]
@@ -515,6 +609,10 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--limit", type=int, default=None, help="앞에서 N개 항목만")
     p.add_argument("--holdout", action="store_true", help="최종 판정용 holdout 항목만(기본은 tune만, holdout은 보지 않는다)")
     p.add_argument("--budget", type=float, default=DEFAULT_BUDGET_USD, help="이 평가의 하루 지출 상한(달러)")
+    p.add_argument("--timeout-s", type=_positive, default=DEFAULT_TIMEOUT_S,
+                   help="평가의 SDK·연결 제한 시간(초, 기본 10). 호출 전체는 이것 + %.1f초" % L.CALL_MARGIN_S)
+    p.add_argument("--demo-timeout", action="store_true",
+                   help="--timeout-s 대신 시연 서버 제한 그대로(SDK 1.5초·연결 0.5초·호출 전체 1.7초)")
     p.add_argument("--golden", default=None, help="골든셋 파일(기본: fixtures/utterances/golden_v0.json)")
     p.add_argument("--out", default=None, help="결과 폴더(기본: 임시 폴더의 travel-mate-llm-eval, 저장소 밖)")
     p.add_argument("--fake", action="store_true", help="가짜 클라이언트로 전 과정을 돈다(키·네트워크 없음)")
@@ -522,6 +620,18 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--fake-stray", type=int, default=0, help="가짜 모드에서 N번째마다 남의 칸에 값을 넣는다(버린 칸 표 연습용)")
     p.add_argument("--fake-delay-ms", type=float, default=2.0)
     return p.parse_args(argv)
+
+
+def _positive(text: str) -> float:
+    value = float(text)
+    if not (value > 0 and value < float("inf")):
+        raise argparse.ArgumentTypeError("0보다 큰 초를 준다")
+    return value
+
+
+def eval_timeout_s(args: argparse.Namespace) -> Optional[float]:
+    """LlmState.timeout_override_s에 넣을 값(None이면 시연 서버 제한)."""
+    return None if args.demo_timeout else args.timeout_s
 
 
 def select_items(items: List[Dict[str, Any]], holdout: bool, limit: Optional[int]) -> List[Dict[str, Any]]:
@@ -550,7 +660,8 @@ def setup_llm(args: argparse.Namespace) -> Optional[str]:
     model = args.model or os.environ.get("LLM_MODEL") or L.DEFAULT_MODEL
     common = dict(model=model, budget_usd=args.budget, thinking_mode=args.thinking, today=lambda: FIXED_TODAY)
     if args.fake:
-        L.install(enabled=True, client=FakeClient(args.fake_noise, args.fake_delay_ms, args.fake_stray), **common)
+        L.install(enabled=True, client=PhaseClient(FakeClient(args.fake_noise, args.fake_delay_ms, args.fake_stray)),
+                  timeout_override_s=eval_timeout_s(args), **common)
         return None
     if not (os.environ.get("ANTHROPIC_API_KEY") or "").strip():
         return NO_KEY_MESSAGE
@@ -561,6 +672,8 @@ def setup_llm(args: argparse.Namespace) -> Optional[str]:
     if not st.enabled:
         return "LLM이 꺼져 있다: anthropic 패키지가 있는지(Python 3.11 환경에서 pip install -e .) 확인"
     st.today = common["today"]
+    st.timeout_override_s = eval_timeout_s(args)  # 시연 제한(1.5초·연결 0.5초) 대신 평가용 제한
+    st.client = PhaseClient(st.client)  # 시간 초과 단계 이름만 적는다
     return None
 
 
@@ -616,7 +729,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     summaries = [summarize(records, m, o) for o in output_modes(args) for m in modes
                  if any(r["mode"] == m and r["output_mode"] == o for r in records)]
     meta = {"model": L.state().model, "thinking": args.thinking, "runs": args.runs, "fake": args.fake, "abort": abort,
-            "output_mode": args.output_mode,
+            "output_mode": args.output_mode, "timeout_s": eval_timeout_s(args),
             "scope": "%s %d개%s" % ("holdout" if args.holdout else "tune", len(items),
                                     "" if args.limit is None else "(--limit %d)" % args.limit),
             "when": datetime.now().strftime("%Y-%m-%d %H:%M")}
