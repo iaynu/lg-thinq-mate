@@ -18,6 +18,7 @@ LLM 모양 규칙(③″, 5갈래)
   write 갈래에는 공용 칸 밖의 자유 글 칸을 두지 않는다(자유 문자열 칸이 늘지 않게).
 - 갈래에 있지만 그 의도의 칸이 아닌 곳에 값이 오면 거절하지 않고 버린다(버린 칸 이름 목록을 parse_llm_output의
   dropped에 넣고, nlu.llm은 수만 지표 dropped_fields로 센다). 그 의도에 없는 정해진 값 칸은 "unspecified"로 쓴다.
+  갈래의 일부 의도만 쓰는 정해진 값 칸에는 쓰는 의도 이름을 설명으로 단다("set_margin에서만 쓴다. 다른 의도면 unspecified").
 - 선택 칸·null이 없다: 모든 칸이 필수이고 "말하지 않음"은 빈 문자열(""), 빈 목록([]), "unspecified", false로 쓴다.
 - 조건 value·replaces는 말한 표현 그대로의 문자열이다(시각도 "세 시 반" 그대로. 서버가 nlu.timeparse로 읽는다).
 - 서버가 채우는 칸은 뺀다: proposal_id(승인 대상은 LLM이 만들지 않는다), margin_min, meridiem.
@@ -140,6 +141,11 @@ _DESCRIPTIONS = {
     "rank": "사용자가 말한 번호를 아라비아 숫자로(\"2\"). 말하지 않았으면 \"\"",
     "text": "search_places의 검색어(말한 그대로). 없으면 \"\"",
     "value@answer": "보기가 있는 질문이면 고른 보기의 순번(choices의 value, \"1\"·\"2\") 하나. 보기가 없으면 말한 답",
+}
+# 갈래의 일부 의도만 쓰는 정해진 값 칸의 설명 앞머리(_group_fields가 "X에서만 쓴다. 다른 의도면 unspecified"를 붙인다).
+# margin의 none은 "말하지 않음"으로 읽혀 다른 의도에도 채워졌다(2026-12-15 평가: 버린 칸 margin 14개).
+_ENUM_NOTES = {
+    "margin": "less 줄임, more 늘림, none 여유 없이(말하지 않음이 아니다). ",
 }
 # 공용 칸 설명(갈래 write·conditions에서 의도마다 무엇을 쓰는지)
 _SHARED_DESCRIPTIONS = {
@@ -320,6 +326,9 @@ def _group_fields(group: str) -> Dict[str, Dict[str, Any]]:
                 values += [v for v in _literal_values(owner_model.model_fields[owner_name].annotation) if v not in values]
                 optional = optional or not owner_model.model_fields[owner_name].is_required()
             schema = {"type": "string", "enum": values + ([UNSPECIFIED] if optional else [])}
+            users = [owner[0].value for owner in owners[llm]]
+            if len(users) < len(intents):  # 갈래의 일부 의도만 쓰는 칸: 다른 의도면 unspecified(값을 넣으면 버린다)
+                schema["description"] = _ENUM_NOTES.get(llm, "") + "%s에서만 쓴다. 다른 의도면 unspecified" % "·".join(users)
         else:
             schema = _field_schema(model, name, kind, intent)
         out[llm] = schema

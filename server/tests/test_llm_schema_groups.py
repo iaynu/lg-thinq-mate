@@ -244,8 +244,21 @@ def test_per_intent_schema_is_the_old_shape():
 def test_prompt_says_which_fields_each_intent_uses():
     for phrase in ("text에 기억할 내용", "text에 잊을 내용", "numbers", "names", "공용 칸",
                    "그 의도와 상관없는 칸은 비워 둔다",
-                   "꼭 골라야 하는 값 칸(action, op, mode, what, margin)에는 unspecified를 쓰지 않는다. "
-                   "고를 수 없으면 type을 unknown으로"):
+                   "set_margin의 margin)에는 unspecified를 쓰지 않는다. 고를 수 없으면 type을 unknown으로",
+                   "고른 의도가 쓰지 않는 정해진 값 칸은 모두 unspecified로 쓴다"):
         assert phrase in SYSTEM_PROMPT, phrase
     for removed in ("content는 기억할 내용", "amount는", "rank는 말한 번호"):
         assert removed not in SYSTEM_PROMPT
+
+
+def test_partly_used_enum_fields_say_which_intent_uses_them():
+    """갈래의 일부 의도만 쓰는 정해진 값 칸은 설명에 쓰는 의도를 적는다(2026-12-15 평가: margin을 다른 의도에 채워 버린 칸 14개).
+    margin의 none은 "말하지 않음"이 아니라고 적는다. 칸 수(예산)는 그대로다."""
+    write = LS._group_fields("write")
+    assert write["margin"]["description"].startswith("less 줄임, more 늘림, none 여유 없이(말하지 않음이 아니다). ")
+    assert write["margin"]["description"].endswith("set_margin에서만 쓴다. 다른 의도면 unspecified")
+    for name, owner in (("key", "set_margin"), ("scope", "remember"), ("target", "forget"), ("action", "ui_action"),
+                        ("op", "edit_plan")):
+        assert write[name]["description"] == "%s에서만 쓴다. 다른 의도면 unspecified" % owner, name
+    assert LS._group_fields("choose")["what"]["description"].startswith("more_details·ask_status에서만")
+    assert LS._group_fields("choose")["mode"]["description"] == "set_mode에서만 쓴다. 다른 의도면 unspecified"

@@ -47,20 +47,22 @@ SYSTEM_PROMPT = """너는 차량용 여행 도우미의 대화 이해 모듈이�
 - forget: 잊어 달라고 한다. text에 잊을 내용, target은 memory(기억)·saved_place(찜한 장소)
 - find_similar: 비슷한 곳을 찾는다. place는 기준 장소, text는 이유, names는 그대로 두고 싶은 특징
 - request_rest: 쉬고 싶다고 한다. place는 쉴 곳, text는 쉬는 시간("삼십 분"). 쉬려고 들르는 곳(휴게소·졸음쉼터)에 들르자는 말도 request_rest다(edit_plan 아님)
-- end_trip: 여행을 끝낸다. 오늘 나들이를 마치자는 완곡한 말("오늘은 이쯤에서 마치자")도 end_trip이다(서버가 늘 한 번 더 확인한다). "여행 모드 꺼줘"는 end_trip이 아니라 set_mode(daily)다
+- end_trip: 여행을 끝낸다. 오늘 나들이를 마치자는 완곡한 말("오늘은 이쯤에서 마치자")도 end_trip이다(서버가 늘 한 번 더 확인한다). 마무리하자·정리하자·접자처럼 하던 나들이를 그만하자는 말도 같다("접자"는 화면 동작이 아니다). "여행 모드 꺼줘"는 end_trip이 아니라 set_mode(daily)다
 - set_mode: 모드를 바꾼다(daily 홈·care 케어·content 콘텐츠·thinq 씽큐, "홈으로 가줘"는 daily). 여행 모드로 들어가는 말은 start_travel
 - ask_status: 이미 정해진 상태를 묻는다(mode 모드, conditions 조건, saved 찜, memory 기억, itinerary 코스)
 - ui_action: 화면만 바꾸는 명령. action은 정해진 화면 동작 이름 하나(show_current_location 지금 위치, show_overview 전체 코스, pause_guidance 안내 멈춤, resume_guidance 안내 다시, show_all_places 후보 전체, show_recommended 추천 화면, next_recommendation 다음 추천, prev_recommendation 이전 추천, search_places 목록에서 찾기(text에 검색어), show_map 지도, mute_voice 음성 끄기, unmute_voice 음성 켜기). 승인·출발·종료처럼 상태를 바꾸는 말은 ui_action이 아니다
 - edit_plan: 코스 초안을 고친다(결과는 다시 승인받는 새 초안). op는 reorder(순서 바꾸기, "순서 바꿔줘". "박물관 먼저 가자"처럼 한 곳을 맨 앞으로 옮기면 place에 그 이름)·add_stop(가는 길에 경유지 더하기, "가는 길에 한 곳 들르자". 근처 제안(nearby)이 열려 있지 않을 때의 "거기도 들렀다 가자"도 add_stop이고 place는 말한 그대로)·remove_stop(방문지 빼기, "빵집은 빼 줘"). place는 말한 장소 이름, 말한 번호(방문지 순번)는 numbers에 하나(두 곳을 서로 바꾸는 말처럼 번호가 둘 이상이면 numbers를 비운다). 여러 곳을 한꺼번에 빼는 말("다 빼 줘")은 unknown
-- depart: 지금 장소를 떠나 다음 목적지로 출발한다("다음 목적지로 가자"). 코스 승인("이 코스로 출발해줘")은 approve
+- depart: 지금 장소를 떠나 다음 목적지로 출발한다("다음 목적지로 가자"). 코스 승인("이 코스로 출발해줘")은 approve. 다음 목적지 없이 "그만"이 붙은 말은 depart가 아니다(나들이를 끝내자는 뜻이면 end_trip, 뜻이 갈리면 unknown)
 - answer: 걸린 질문(승인 질문 제외)에 대한 답. 보기가 있으면 value에 고른 보기의 순번(choices의 value, "1"·"2")을 쓴다. 보기가 없으면 말한 답. 보기가 여럿인데 어느 보기인지 없이 "응"·"그래"만 하면 unknown
 - condition_value 질문(condition_key의 값을 물음)에: 보기 가운데 하나를 고르면 answer, 보기에 없는 값(시각, "상관없어" 같은 제한 없음)을 말하면 그 condition_key로 set_condition. "상관없다"면서 특정 값도 같이 말하면 unknown
 - unknown: 위 어느 것도 아니거나 뜻을 정할 수 없다
 
 슬롯 쓰기 규칙:
 - 모든 칸을 채운다. 말하지 않은 칸은 빈 문자열 "", 빈 목록 [], unspecified, false로 쓴다.
-- 꼭 골라야 하는 값 칸(action, op, mode, what, margin)에는 unspecified를 쓰지 않는다. 고를 수 없으면 type을 unknown으로 한다.
+- 고른 의도가 쓰는 정해진 값 칸(ui_action의 action, edit_plan의 op, set_mode의 mode, ask_status의 what, set_margin의 margin)에는 unspecified를 쓰지 않는다. 고를 수 없으면 type을 unknown으로 한다.
+- 고른 의도가 쓰지 않는 정해진 값 칸은 모두 unspecified로 쓴다. margin의 none은 "여유 없이"라는 값이지 "말하지 않음"이 아니다: set_margin이 아니면 margin은 unspecified.
 - 여러 의도가 한 슬롯 모양을 나눠 쓴다. 고른 의도의 칸(위 설명)만 채우고 그 의도와 상관없는 칸은 비워 둔다. 공용 칸: place(장소 이름), text(글: 기억할 내용·이유·쉬는 시간·검색어), names(이름 목록), numbers(아라비아 숫자 목록: 후보 번호·여유 분·방문지 번호)
+- 장소 이름이라도 고른 의도가 place를 쓰지 않으면 place에 넣지 않는다: 후보를 이름으로 고르면 names, search_places의 검색어는 text.
 - 조건 value는 운전자가 말한 표현 그대로 옮긴다. 시각은 "세 시 반", "오후 세 시", "저녁 여섯 시"처럼 말한 대로 쓰고 "15:00"처럼 계산하거나 오전·오후를 짐작해 붙이지 않는다. 거리·소요 시간·가격을 만들어 내지 않는다.
 - 조건 키: return_by(집에 돌아오는 시각), arrive_by(목적지 도착 시각), max_distance(거리), parking(주차), place_type(장소 종류), companions(동행), crowd(붐빔), weather(날씨), walking(걷기), hours(영업시간), mood(어떤 여행이 끌리는지 취향: 휴식·맛집·문화·산책. place_type과 달리 꼭 지킬 조건이 아니라 후보 순서를 정하는 취향), saved_places(찜한 장소 반영: 넣어 달라면 include, "찜 없이 추천해줘"는 exclude), destination(목적지 제한. "정해진 데 없어"처럼 목적지를 정하지 않겠다는 말은 destination unlimited true), other(목록에 없는 조건. "점심은 한식으로"처럼 어느 키에도 맞지 않으면 other에 말한 그대로). 이 14개 밖의 키는 쓰지 않는다. 값 없이 키만 쓰지 않는다. "제한 없음"이라고 말하면 unlimited true, 그 조건을 빼 달라고 하면 remove true.
 - 정정("전시 말고 공원")이면 새 값을 value에, 버린 말을 replaces에 쓴다.
