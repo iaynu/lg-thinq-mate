@@ -73,6 +73,9 @@
   var ui = {
     view: saved.view || "home",
     question: saved.question || null,   // 서버가 기다리는 질문(PendingQuestion)
+    questionAt: saved.questionAt || Date.now(), // 화면이 그 질문을 처음 받은 때
+    expired: !!saved.expired,            // 질문이 60초를 넘겨 사라졌다(준비 화면에 다시 받기)
+    replyAt: 0,
     tab: saved.tab || "pick",
     page: saved.page || 0,
     plan: null,                          // 조건 수정 화면의 고른 값
@@ -99,7 +102,7 @@
     try {
       sessionStorage.setItem(STORE_KEY, JSON.stringify({
         sessionId: sessionId, state: state, log: log.slice(-30), requestIds: requestIds,
-        view: ui.view, question: ui.question, tab: ui.tab, page: ui.page, sound: ui.sound, theme: ui.theme,
+        view: ui.view, question: ui.question, questionAt: ui.questionAt, expired: ui.expired, tab: ui.tab, page: ui.page, sound: ui.sound, theme: ui.theme,
         pendingTurnId: talk && talk.state.pendingTurnId,
       }));
     } catch (error) { /* 저장 못 해도 화면은 계속 쓴다 */ }
@@ -231,7 +234,7 @@
       return http("GET", "/v1/trips/" + encodeURIComponent(id) + "/conditions").then(function (ledger) {
         if (!state.trip || state.trip.id !== id) openTrip(id, ledger);
         else L.applyLedger(state, ledger);
-        ui.question = L.knownQuestion(session.pending_question);
+        setQuestion(L.knownQuestion(session.pending_question));
       });
     });
   }
@@ -351,7 +354,7 @@
         var id = session.active_trip_id;
         return http("GET", "/v1/trips/" + encodeURIComponent(id) + "/conditions").then(function (ledger) {
           openTrip(id, ledger);
-          ui.question = L.knownQuestion(session.pending_question); // 말로 시작하면 서버가 첫 질문을 걸어 둔다
+          setQuestion(L.knownQuestion(session.pending_question)); // 말로 시작하면 서버가 첫 질문을 걸어 둔다
           go(ui.question ? "setup" : "plan");
         });
       }
@@ -360,6 +363,34 @@
         if (error.code !== "NOT_FOUND") throw error;
         state = L.emptyState();
         go("home");
+      });
+    });
+  }
+
+  // --- 질문 ----------------------------------------------------------------
+
+  /** 서버 질문을 받는다. 새 질문(다른 question_id)이면 받은 시각을 새로 찍는다(같은 질문은 시간을 다시 세지 않는다). */
+  function setQuestion(q) {
+    if (q && (!ui.question || ui.question.question_id !== q.question_id)) ui.questionAt = Date.now();
+    ui.question = q;
+    if (q) ui.expired = false;
+  }
+
+  /** 받은 지 60초가 지난 질문은 서버가 버렸다: 화면에서도 지우고 '질문이 지나갔어요'를 보인다. */
+  function expireQuestion() {
+    if (!ui.question || Date.now() - ui.questionAt < F.QUESTION_TTL_MS) return false;
+    ui.question = null;
+    ui.expired = true;
+    return true;
+  }
+
+  /** 질문 다시 받기: POST /ask(key 없음) = 첫 질문(동행)부터 차례로 다시 묻는다(계약 1.5.3 AskRequest). */
+  function askAgain() {
+    act(function () {
+      ui.expired = false;
+      go("setup");
+      return mutate("POST", tripPath("/ask"), {}).then(function (result) {
+        if (result && result.reply) talk.announce(result.reply, "ask-" + uuid());
       });
     });
   }
@@ -471,12 +502,26 @@
     }));
   }
 
+  function prepDone() {
+    return ["companions", "mood", "return_by"].every(function (key) { return !!condition(key); });
+  }
+
   function viewSetup() {
-    var view = F.questionView(ui.question);
+    var mode = F.setupState({
+      question: ui.question, questionAt: ui.questionAt, now: Date.now(), expired: ui.expired,
+      turnPending: !!(talk && talk.state.currentTurnId), prepDone: prepDone(), replyAt: ui.replyAt,
+    });
+    var view = mode === "ask" ? F.questionView(ui.question) : null;
     var body;
-    if (!view) {
+    if (mode === "expired") {
       body = h("div", { class: "gm-ask" }, h("span", { class: "ltm-eyebrow" }, "여행 준비"),
-        h("h1", { class: "ltm-sheet__title" }, talk && talk.state.currentTurnId ? "답을 확인하고 있어요." : "추천을 준비하고 있어요."),
+        h("h1", { class: "ltm-sheet__title" }, "질문이 지나갔어요."),
+        h("p", { class: "gm-ask-note" }, "질문을 다시 받으면 누구와 가는지부터 차례로 물어요. 조건을 한 화면에서 골라도 돼요."),
+        h("div", { class: "tm-row" }, primary("질문 다시 받기", askAgain, { glyph: "rotate-ccw" }),
+          btn("조건 한 화면에서 고르기", function () { go("plan"); }, { cls: "ltm-btn ltm-btn--ghost" })));
+    } else if (!view) {
+      body = h("div", { class: "gm-ask" }, h("span", { class: "ltm-eyebrow" }, "여행 준비"),
+        h("h1", { class: "ltm-sheet__title" }, mode === "checking" ? "답을 확인하고 있어요." : "추천을 준비하고 있어요."),
         h("p", { class: "gm-ask-note" }, "잠시 뒤 후보가 보여요. 오래 걸리면 아래 버튼을 눌러 주세요."),
         h("div", { class: "tm-row" }, btn("추천 받기", function () { act(recommend); }, { cls: "ltm-btn ltm-btn--outline" }),
           btn("조건 한 화면에서 고르기", function () { go("plan"); }, { cls: "ltm-btn ltm-btn--ghost" })));
@@ -552,14 +597,7 @@
             p.moods.map(function (id) { return F.MOODS.filter(function (r) { return r[0] === id; })[0][1]; }).join(", ")]
             .filter(Boolean).join(", ") || "귀가 시각만 정했어요" : "동행과 분위기를 골라 주세요.")),
         primary("저장하고 추천 받기", savePlan, { glyph: "sparkles", disabled: !active(), cls: "gm-primary ltm-btn ltm-btn--primary ltm-btn--lg ltm-btn--block" }),
-        btn("질문으로 다시 답하기", function () {
-          act(function () {
-            go("setup");
-            return mutate("POST", tripPath("/ask"), {}).then(function (result) {
-              if (result && result.reply) talk.announce(result.reply, "ask-" + uuid());
-            });
-          });
-        }, { cls: "gm-secondary ltm-btn ltm-btn--ghost ltm-btn--block", disabled: !active() })));
+        btn("질문으로 다시 답하기", askAgain, { cls: "gm-secondary ltm-btn ltm-btn--ghost ltm-btn--block", disabled: !active() })));
   }
 
   // 지도 -----------------------------------------------------------------------
@@ -798,6 +836,7 @@
 
   function render() {
     if (!talk) return;
+    expireQuestion();
     followQuestion();
     if (ui.view !== "home" && ui.view !== "finish" && !active()) ui.view = "home";
     ui.shownProposalId = null;
@@ -946,7 +985,9 @@
       },
       onReply: function (reply) {
         var q = reply.pending_question;
-        ui.question = L.knownQuestion(q);
+        setQuestion(L.knownQuestion(q));
+        ui.replyAt = Date.now();
+        setTimeout(render, F.REPLY_GRACE_MS + 100); // 추천이 안 오면 '질문이 지나갔어요'로
         // 승인을 묻는 응답이면 그 변경안을 앞에 띄운다(BRIDGE.md "본 것 보내기"): 코스 화면으로 가고
         // viewReview가 ui.shownProposalId에 그 ID를 넣어 다음 턴의 observed.proposal_id로 보낸다.
         if (q && q.proposal_id) {
@@ -1097,6 +1138,7 @@
     fitStage();
     tickClock();
     setInterval(tickClock, 15000);
+    setInterval(function () { if (expireQuestion()) render(); }, 1000);
     requestAnimationFrame(strandLoop);
     render();
     connect();

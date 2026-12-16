@@ -57,6 +57,20 @@ test("준비 질문이라도 서버 보기가 하나라도 화면 표에 없으�
   assert.deepStrictEqual(F.questionView(prep("mood", [])).options, []);
 });
 
+test("준비 화면: 질문은 받은 지 60초까지만, 그 뒤·사라진 질문은 '질문이 지나갔어요', 세 답이 모이면 추천 준비", () => {
+  const base = { question: COMPANIONS, questionAt: 1000, now: 1000, expired: false, turnPending: false, prepDone: false, replyAt: 0 };
+  assert.strictEqual(F.setupState(base), "ask");
+  assert.strictEqual(F.setupState(Object.assign({}, base, { now: 60999 })), "ask");
+  assert.strictEqual(F.setupState(Object.assign({}, base, { now: 61000 })), "expired");
+  assert.strictEqual(F.setupState(Object.assign({}, base, { question: null, expired: true })), "expired");
+  assert.strictEqual(F.setupState(Object.assign({}, base, { question: null, turnPending: true })), "checking");
+  // 답을 보낸 직후·마지막 답 뒤 추천을 기다리는 동안은 지나갔다고 하지 않는다
+  assert.strictEqual(F.setupState(Object.assign({}, base, { question: null, replyAt: 900, now: 1000 })), "preparing");
+  assert.strictEqual(F.setupState(Object.assign({}, base, { question: null, prepDone: true, replyAt: 0, now: 99999 })), "preparing");
+  // 세 답이 모이지 않았는데 질문 없이 2초가 지나면(서버가 질문을 버렸다) 다시 받기
+  assert.strictEqual(F.setupState(Object.assign({}, base, { question: null, replyAt: 900, now: 2900 })), "expired");
+});
+
 // --- 조건 한 화면(PATCH) ----------------------------------------------------
 
 test("조건 수정: 연인과=friends, 분위기 여러 개는 목록, 하나는 문자열, 귀가 아무 때나는 제한 없음", () => {

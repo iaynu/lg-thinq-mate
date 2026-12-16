@@ -209,6 +209,23 @@
     return [];
   }
 
+  var QUESTION_TTL_MS = 60000; // 서버는 처음 물은 지 60초가 지난 질문을 버린다(dev-a-rules 승인 규칙)
+  var REPLY_GRACE_MS = 2000;   // 마지막 답 뒤 추천(candidates.ready)이 올 때까지 기다리는 시간
+
+  /**
+   * 준비 화면에 무엇을 보일지. ask = 질문과 보기, checking = 답을 확인하는 중, expired = 질문이 지나갔다(다시 받기),
+   * preparing = 세 답이 모여 추천을 기다린다. 질문 시각은 화면이 그 질문을 처음 받은 때(서버보다 늦거나 같다).
+   * s: {question, questionAt, now, turnPending, expired, prepDone, replyAt}
+   */
+  function setupState(s) {
+    var fresh = !!s.question && s.now - (s.questionAt || 0) < QUESTION_TTL_MS;
+    if (fresh) return "ask";
+    if (s.turnPending) return "checking";
+    if (s.question || s.expired) return "expired";
+    if (!s.prepDone && s.now - (s.replyAt || 0) >= REPLY_GRACE_MS) return "expired";
+    return "preparing";
+  }
+
   /** 응답의 질문이 변경안을 가리키면(pending_question.proposal_id) 코스 화면으로, 아니면 지금 화면 그대로. */
   function viewForReply(view, question) {
     if (question && question.proposal_id && view !== "finish") return "review";
@@ -221,6 +238,7 @@
     pickLimit: pickLimit, togglePick: togglePick, themePages: themePages, turnPage: turnPage, isSaved: isSaved,
     tabCandidates: tabCandidates, coursePick: coursePick, photoFiles: photoFiles, photoFor: photoFor,
     uiActions: uiActions, viewForReply: viewForReply,
+    QUESTION_TTL_MS: QUESTION_TTL_MS, REPLY_GRACE_MS: REPLY_GRACE_MS, setupState: setupState,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.MateFlow = api;
