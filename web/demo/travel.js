@@ -1069,7 +1069,8 @@
       $("text").value = "";
       sendText(text);
     };
-    $("sttMode").textContent = nativeBridge ? "음성: 앱 브리지" : STT_SERVER ? "음성 인식: 서버 STT" : "음성 인식: 브라우저";
+    $("sttMode").textContent = nativeBridge ? "음성: 앱 브리지" : (STT_SERVER ? "음성 인식: 서버 STT" : "음성 인식: 브라우저") +
+      (window.laptopBridge && window.laptopBridge.audioWake ? " · 블루투스 깨우기 " + window.laptopBridge.audioWake : "");
 
     $("consentTitle").textContent = L.CONSENT_TEXT.title;
     $("consentNotice").textContent = L.CONSENT_TEXT.notice;

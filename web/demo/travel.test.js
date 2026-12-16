@@ -364,3 +364,108 @@ test("지도 모델: 코스 화면은 출발 → 정류지 순서 → 귀가로 
   assert.strictEqual(MAP.model({ view: "course", stops }).draft, false);
   assert.strictEqual(MAP.model({ view: "course", stops: [{ place_id: "tour-없음" }] }).route, null);
 });
+
+// --- 블루투스 스피커 깨우기(laptop-bridge.js) ----------------------------------
+
+function fakeAudioWorld() {
+  const log = [];
+  let clock = 0;
+  const timers = [];
+  const ctx = {
+    state: "suspended", sampleRate: 1000, destination: {},
+    resume() { log.push("resume"); this.state = "running"; return Promise.resolve(); },
+    suspend() { log.push("suspend"); this.state = "suspended"; return Promise.resolve(); },
+    createBuffer(ch, frames) { const data = new Float32Array(frames); return { frames, getChannelData: () => data }; },
+    createBufferSource() {
+      const src = { connect() {}, start() { log.push("feed:" + (src.loop ? "loop" : "once") + ":" + src.buffer.frames + ":" + (src.buffer.getChannelData(0).some((v) => v !== 0) ? "noise" : "zero")); } };
+      return src;
+    },
+  };
+  const env = {
+    makeContext: () => { log.push("context"); return ctx; }, now: () => clock,
+    setTimer: (fn, ms) => { timers.push({ fn, at: clock + ms, live: true }); return timers.length - 1; },
+    clearTimer: (id) => { if (timers[id]) timers[id].live = false; },
+  };
+  const advance = (ms) => {
+    clock += ms;
+    for (const t of timers) if (t.live && t.at <= clock) { t.live = false; t.fn(); }
+  };
+  return { ctx, env, log, advance };
+}
+
+test("블루투스 lead(기본): 쉬던 장치는 깨우고 0.3초 무음 뒤 읽고, 깨어 있으면 바로, 5초 조용하면 쉬게 한다", () => {
+  const w = fakeAudioWorld();
+  const waker = B.createWaker(Object.assign({ mode: "lead" }, w.env));
+  let went = 0;
+  waker.before(() => went++);
+  assert.strictEqual(went, 0);
+  assert.deepStrictEqual(w.log, ["context", "resume", "feed:once:400:zero"]);
+  w.advance(299);
+  assert.strictEqual(went, 0);
+  w.advance(1);
+  assert.strictEqual(went, 1);
+  waker.after();
+  w.advance(1000);
+  waker.before(() => went++); // 이미 깨어 있다: 기다리지 않는다
+  assert.strictEqual(went, 2);
+  waker.after();
+  w.advance(5000);
+  assert.strictEqual(w.ctx.state, "suspended");
+  waker.before(() => went++); // 쉬었으면 다시 0.3초
+  assert.strictEqual(went, 2);
+  w.advance(300);
+  assert.strictEqual(went, 3);
+});
+
+test("블루투스 lead: 깨우는 동안 취소하면 읽지 않는다, 소리 길이 없거나 off면 바로 읽는다", () => {
+  const w = fakeAudioWorld();
+  const waker = B.createWaker(Object.assign({ mode: "lead" }, w.env));
+  let went = 0;
+  const cancel = waker.before(() => went++);
+  cancel();
+  w.advance(1000);
+  assert.strictEqual(went, 0);
+  B.createWaker({ mode: "lead" }).before(() => went++); // AudioContext 없음
+  B.createWaker(Object.assign({ mode: "off" }, w.env)).before(() => went++);
+  B.createWaker(Object.assign({ mode: "lead", leadMs: 0 }, w.env)).before(() => went++);
+  assert.strictEqual(went, 3);
+});
+
+test("블루투스 keep: 처음 누를 때 아주 작은 잡음을 반복해 흘리고 쉬게 하지 않는다", () => {
+  const w = fakeAudioWorld();
+  const waker = B.createWaker(Object.assign({ mode: "keep" }, w.env));
+  waker.prime();
+  assert.deepStrictEqual(w.log, ["context", "resume", "feed:loop:1000:noise"]);
+  w.advance(500);
+  let went = 0;
+  waker.before(() => went++);
+  assert.strictEqual(went, 1);
+  waker.after();
+  w.advance(60000);
+  assert.ok(!w.log.includes("suspend"));
+  assert.strictEqual(w.log.filter((x) => x.startsWith("feed")).length, 1);
+});
+
+test("읽기: 깨우는 동안 cancelSpeech면 서버 소리를 열지 않고 tts_stopped, 끝나면 tts_done", async () => {
+  const w = fakeAudioWorld();
+  const waker = B.createWaker(Object.assign({ mode: "lead" }, w.env));
+  const opened = [];
+  function FakeAudio(url) {
+    opened.push(url);
+    this.pause = () => opened.push("pause");
+    this.play = () => { setImmediate(() => this.onended && this.onended()); return Promise.resolve(); };
+  }
+  const target = new EventTarget();
+  const events = [];
+  target.addEventListener("mate:bridge", (e) => events.push(e.detail));
+  const made = B.createLaptopBridge({ target, now: () => 1, waker, Audio: FakeAudio });
+  made.bridge.speak("안녕", "t1", { speech_url: "http://api/v1/speech/a" });
+  made.bridge.cancelSpeech();
+  w.advance(1000);
+  assert.deepStrictEqual(opened, []);
+  made.bridge.speak("또", "t2", { speech_url: "http://api/v1/speech/b" });
+  assert.deepStrictEqual(opened, ["http://api/v1/speech/b"]); // 앞 speak가 1초 전에 깨웠다: 기다리지 않는다
+  await tick();
+  await tick();
+  assert.deepStrictEqual(events.map((e) => [e.name, e.turn_id]), [["tts_stopped", "t1"], ["tts_done", "t2"]]);
+});

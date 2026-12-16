@@ -4,6 +4,10 @@
  *   stt_url이 없으면 브라우저 음성 인식(SpeechRecognition, ko-KR)으로 듣는다. 한 번에 한 마디: 말이 끝나면 스스로 멈춘다.
  * - 읽기: speak(text, turn_id, {speech_url})면 그 소리를 재생하고, 없거나 받지 못하면 기기 음성(speechSynthesis)으로 읽는다.
  * - 이벤트는 window의 mate:bridge 하나(BridgeEvent 모양). 듣기 상태는 계약 밖이라 mate:laptop {listening}으로 따로 알린다.
+ * - 블루투스 스피커: 소리가 시작될 때 스피커가 깨어나는 동안 앞 0.2~0.5초가 잘린다. 읽기 직전에 오디오 장치를 먼저
+ *   깨운다(createWaker). 주소 ?bt=lead(기본): 장치가 쉬고 있으면 0.3초 무음(값 0)을 먼저 흘리고 읽는다.
+ *   ?bt=keep: 화면을 처음 누른 뒤부터 들리지 않는 아주 작은 잡음(약 -64dBFS)을 계속 흘려 장치를 깨워 둔다(녹음에 잡음이
+ *   섞일 수 있어 기본이 아니다). ?bt=off: 끈다. ?btlead=500처럼 무음 길이(ms)를 바꾼다.
  */
 (function (root) {
   "use strict";
@@ -14,6 +18,86 @@
   var NO_SPEECH_MS = 7000;   // 말을 시작하지 않으면 끝
   var VOICE_RMS = 0.02;      // 이보다 크면 말소리로 본다
   var UPLOAD_TIMEOUT_MS = 8000;
+  var LEAD_MS = 300;         // 블루투스 스피커가 깨어나는 동안 읽기 앞에 흘리는 무음
+  var IDLE_SUSPEND_MS = 5000; // lead: 다 읽고 이만큼 조용하면 오디오를 쉬게 한다(장치를 계속 붙잡지 않는다)
+  var KEEP_LEVEL = 0.0006;   // keep: 잡음 크기(약 -64dBFS, 보통 음량에서 들리지 않는다)
+
+  /**
+   * 오디오 장치 깨우기. 브라우저의 소리 길(AudioContext)을 열어 두면 운영체제가 블루투스 연결로 소리를 흘리기 시작하고,
+   * 스피커는 그동안 깨어난다. 그 뒤에 읽기를 시작하면 앞소리가 잘리지 않는다.
+   * opts: {mode: "lead"|"keep"|"off", leadMs, makeContext(), now(), setTimer(fn, ms), clearTimer(id)}.
+   * before(go): 장치가 이미 leadMs 넘게 깨어 있으면 바로 go, 아니면 깨우고 leadMs 뒤 go. 돌려준 함수로 취소한다.
+   * after(): 읽기가 끝났다(lead면 IDLE_SUSPEND_MS 뒤 쉬게 한다). prime(): 사용자가 화면을 눌렀다(keep이면 시작).
+   */
+  function createWaker(opts) {
+    var o = opts || {};
+    var mode = o.mode === "keep" || o.mode === "off" ? o.mode : "lead";
+    var leadMs = typeof o.leadMs === "number" && o.leadMs >= 0 ? o.leadMs : LEAD_MS;
+    var now = o.now || Date.now;
+    var setTimer = o.setTimer || function (fn, ms) { return setTimeout(fn, ms); };
+    var clearTimer = o.clearTimer || function (id) { clearTimeout(id); };
+    var ctx = null, failed = false, awakeSince = null, idleTimer = null, keepSource = null;
+
+    function context() {
+      if (ctx || failed || !o.makeContext) return ctx;
+      try { ctx = o.makeContext(); } catch (error) { ctx = null; }
+      if (!ctx) failed = true;
+      return ctx;
+    }
+    function buffer(seconds, level) {
+      var frames = Math.max(1, Math.round(ctx.sampleRate * seconds));
+      var b = ctx.createBuffer(1, frames, ctx.sampleRate);
+      if (level) {
+        var data = b.getChannelData(0);
+        for (var i = 0; i < frames; i++) data[i] = (Math.random() * 2 - 1) * level;
+      }
+      return b;
+    }
+    function feed(seconds, level, loop) {
+      var source = ctx.createBufferSource();
+      source.buffer = buffer(seconds, level);
+      source.loop = !!loop;
+      source.connect(ctx.destination);
+      source.start();
+      return source;
+    }
+    function wake() {
+      if (!context()) return false;
+      clearTimer(idleTimer);
+      idleTimer = null;
+      if (ctx.state !== "running") {
+        awakeSince = null;
+        if (ctx.resume) ctx.resume().catch(function () { /* 사용자 조작 전이면 열리지 않는다: 그래도 읽는다 */ });
+      }
+      try {
+        if (mode === "keep" && !keepSource) keepSource = feed(1, KEEP_LEVEL, true);
+        else if (mode === "lead") feed(leadMs / 1000 + 0.1, 0, false); // 무음(값 0)을 흘려 소리 길을 연다
+      } catch (error) { /* 소리 길을 못 열면 그냥 읽는다 */ }
+      if (awakeSince === null) awakeSince = now();
+      return true;
+    }
+    return {
+      mode: mode,
+      leadMs: leadMs,
+      before: function (go) {
+        if (mode === "off" || leadMs <= 0 || !wake()) { go(); return function () {}; }
+        var wait = leadMs - (now() - awakeSince);
+        if (wait <= 0) { go(); return function () {}; }
+        var id = setTimer(go, wait);
+        return function () { clearTimer(id); };
+      },
+      after: function () {
+        if (mode !== "lead" || !ctx || !ctx.suspend) return;
+        clearTimer(idleTimer);
+        idleTimer = setTimer(function () {
+          idleTimer = null;
+          awakeSince = null;
+          ctx.suspend().catch(function () { /* 무시 */ });
+        }, IDLE_SUSPEND_MS);
+      },
+      prime: function () { if (mode === "keep") wake(); },
+    };
+  }
 
   /** 입력 표본(Float32, sourceRate)을 16kHz로 줄인다(구간 평균). */
   function downsample(samples, sourceRate, targetRate) {
@@ -82,6 +166,10 @@
     var fetchImpl = env.fetch || (root.fetch && root.fetch.bind(root));
     var listening = null;   // { stop(), kind }
     var speaking = null;    // { turn_id, stop() }
+    var AudioImpl = env.Audio || root.Audio;
+    var synth = env.speechSynthesis || root.speechSynthesis;
+    var Utterance = env.SpeechSynthesisUtterance || root.SpeechSynthesisUtterance;
+    var waker = env.waker || createWaker({ mode: "off" });
 
     function emit(detail) {
       detail.t_device = detail.t_device || now();
@@ -97,19 +185,19 @@
       var stopped = speaking;
       speaking = null;
       stopped.stop();
+      waker.after();
       var t = now();
       emit({ name: "tts_stopped", t_device: t, turn_id: stopped.turn_id, t_stopped: t });
     }
 
     function deviceVoice(current, text) {
-      var synth = root.speechSynthesis;
-      if (!synth || !root.SpeechSynthesisUtterance) {
+      if (!synth || !Utterance) {
         // 읽을 엔진이 없으면 글자 수만큼 기다린 것으로 친다(가짜 브리지와 같다).
         var t = setTimeout(function () { done(current); }, Array.from(String(text)).length * 120);
         current.stop = function () { clearTimeout(t); };
         return;
       }
-      var line = new root.SpeechSynthesisUtterance(text);
+      var line = new Utterance(text);
       line.lang = "ko-KR";
       line.rate = 1.05;
       var guard = setTimeout(function () { done(current); }, Array.from(String(text)).length * 260 + 2500);
@@ -121,16 +209,27 @@
     function done(current) {
       if (speaking !== current) return;
       speaking = null;
+      waker.after();
       emit({ name: "tts_done", turn_id: current.turn_id });
     }
 
+    /** 읽기: 먼저 오디오 장치를 깨우고(블루투스 앞소리 잘림 대책) 서버 소리 또는 기기 음성으로 읽는다. */
     function speak(text, turnId, options) {
       cancelSpeech();
       var current = { turn_id: turnId, stop: function () {} };
       speaking = current;
+      var started = false;
+      var cancelLead = waker.before(function () {
+        started = true;
+        if (speaking === current) play(current, text, options);
+      });
+      if (!started) current.stop = cancelLead; // 깨우는 동안 멈추면 읽지 않는다
+    }
+
+    function play(current, text, options) {
       var url = options && options.speech_url;
-      if (!url || !root.Audio) { deviceVoice(current, text); return; }
-      var audio = new root.Audio(url);
+      if (!url || !AudioImpl) { deviceVoice(current, text); return; }
+      var audio = new AudioImpl(url);
       var fellBack = false;
       function fallback() {
         if (fellBack || speaking !== current) return;
@@ -289,12 +388,25 @@
     };
   }
 
-  var api = { createLaptopBridge: createLaptopBridge, downsample: downsample, encodeWav: encodeWav, endpointer: endpointer, rms: rms };
+  var api = {
+    createLaptopBridge: createLaptopBridge, createWaker: createWaker,
+    downsample: downsample, encodeWav: encodeWav, endpointer: endpointer, rms: rms,
+  };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
   } else if (!root.mateBridge) {
     root.LaptopBridgeKit = api; // 콘솔 점검용(WAV 만들기 등)
-    var made = createLaptopBridge({});
+    var query = new URLSearchParams(root.location.search);
+    var Context = root.AudioContext || root.webkitAudioContext;
+    var waker = createWaker({
+      mode: query.get("bt") || "lead",
+      leadMs: query.get("btlead") !== null && query.get("btlead") !== "" ? Number(query.get("btlead")) : undefined,
+      makeContext: Context ? function () { return new Context(); } : null,
+    });
+    // keep: 브라우저는 사용자가 누르기 전에는 소리를 열지 않는다. 처음 누를 때 시작한다.
+    root.addEventListener("pointerdown", function () { waker.prime(); }, true);
+    var made = createLaptopBridge({ waker: waker });
+    made.controls.audioWake = waker.mode + (waker.mode === "off" ? "" : " " + waker.leadMs + "ms");
     root.mateBridge = made.bridge;
     root.laptopBridge = made.controls;
   }
