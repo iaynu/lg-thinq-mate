@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LG AI Mate · Travel 시연 화면</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="travel.css">
+</head>
+<body>
+<div class="prototype-page">
+<div id="lg-mate-gyeongju" data-theme="dark" data-ltm-theme="dark" data-view="home">
+  <div class="gm-preview">
+    <span class="gm-preview-text">차량용 디스플레이 1600×900 · 시연 화면(서버 연결)</span>
+    <div class="gm-preview-tools">
+      <span id="conn" class="tm-conn" data-state="connecting" role="status">서버 연결 중</span>
+      <span id="sttMode" class="tm-conn" data-state="info"></span>
+      <button type="button" id="restart" class="gm-restart cursor-interaction">처음부터</button>
+      <div class="gm-themes" role="group" aria-label="디스플레이 테마">
+        <button type="button" data-theme="dark" class="cursor-interaction">블랙</button>
+        <button type="button" data-theme="light" class="cursor-interaction">화이트</button>
+      </div>
+      <button type="button" id="sound" class="gm-sound cursor-interaction" aria-pressed="true">음성 안내 켬</button>
+    </div>
+  </div>
+  <div class="ltm-stage">
+  <div class="gm-display ltm-screen" aria-label="LG AI Mate 차량용 화면">
+    <header class="gm-header ltm-topbar">
+      <div class="ltm-topbar__left">
+        <button type="button" id="back" class="gm-back ltm-btn cursor-interaction" hidden></button>
+        <span id="brand" class="gm-brand"><canvas class="gm-strand" data-fixed="idle" aria-hidden="true"></canvas>AI Mate</span>
+        <time id="clock" class="gm-clock ltm-topbar__clock"></time>
+        <span id="date" class="gm-date ltm-topbar__date"></span>
+        <span id="modeFlag" class="gm-active-mode ltm-badge ltm-badge--accent" hidden>Travel Mate</span>
+      </div>
+      <div class="ltm-topbar__right">
+        <span id="convo" class="ltm-convo" data-state="idle" role="status"><i class="ltm-dot" aria-hidden="true"></i><span class="ltm-convo__text">대기</span></span>
+      </div>
+    </header>
+    <div class="gm-stage ltm-body">
+      <main id="content" class="gm-content" aria-label="메이트 화면"></main>
+      <section id="voice" class="gm-voice ltm-glass" aria-label="음성 인식" hidden>
+        <div class="gm-voice__main">
+          <canvas class="gm-strand gm-strand--voice" aria-hidden="true"></canvas>
+          <div class="gm-voice__text" role="status"><b class="gm-voice__title" id="voiceTitle"></b><span class="gm-voice__sub" id="voiceSub"></span></div>
+          <button type="button" id="voiceStop" class="ltm-btn ltm-btn--outline cursor-interaction">그만 듣기</button>
+        </div>
+      </section>
+      <div id="banner" class="tm-banner ltm-glass" role="alert" hidden></div>
+    </div>
+    <nav class="gm-nav ltm-dock tm-dock" aria-label="메이트 조작">
+      <form id="say" class="tm-say">
+        <label class="gm-sr" for="text">글로 말하기</label>
+        <input id="text" autocomplete="off" maxlength="200" placeholder="글로 말하기 (예: 혼자 가요)">
+        <button type="submit" id="sendText" class="ltm-btn cursor-interaction">보내기</button>
+      </form>
+      <div id="suggest" class="tm-suggest" aria-label="이렇게 말해 보세요"></div>
+      <div class="gm-call"><button type="button" id="mic" class="gm-mic cursor-interaction" data-state="idle" aria-pressed="false"><canvas class="gm-strand" aria-hidden="true"></canvas><span>메이트 부르기</span></button></div>
+    </nav>
+  </div>
+  </div>
+</div>
+</div>
+
+<div id="consent" class="tm-consent" role="dialog" aria-modal="true" aria-labelledby="consentTitle" hidden>
+  <div class="tm-consent__box">
+    <h2 id="consentTitle"></h2>
+    <p id="consentNotice"></p>
+    <details><summary id="consentMore"></summary><dl id="consentDetails"></dl></details>
+    <div class="tm-consent__row">
+      <button type="button" id="agree" class="tm-consent__btn tm-consent__btn--primary"></button>
+      <button type="button" id="decline" class="tm-consent__btn"></button>
+    </div>
+  </div>
+</div>
+
+<!-- 진짜 브리지(Android)가 있으면 노트북 브리지는 설치되지 않는다. -->
+<script src="laptop-bridge.js"></script>
+<script src="logic.js"></script>
+<script src="explain.js"></script>
+<script src="talk.js"></script>
+<script src="flow.js"></script>
+<script src="icons.js"></script>
+<script src="travel.js"></script>
+</body>
+</html>
