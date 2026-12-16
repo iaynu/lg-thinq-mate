@@ -79,9 +79,9 @@ def check_conditions(sets: Sequence[TripConditionInput], origin: Optional[str]) 
             raise ApiError(ErrorCode.VALIDATION_ERROR, "mood는 {} 중 하나여야 합니다".format(", ".join(MOODS)), origin)
 
 
-def similar(place: ExtractedPlace, keep_attrs: List[str]) -> List[Candidate]:
-    # 인자에 여행(원장)이 없어 현재 위치와 조건을 알 수 없다. 조건을 검사하지 않은 후보를 내지 않는다.
-    raise ApiError(ErrorCode.INVALID_STATE, "비슷한 곳 찾기는 아직 연결되지 않았습니다(원장 인자 필요)")
+def similar(place: ExtractedPlace, keep_attrs: List[str], snapshot: ConditionLedger) -> List[Candidate]:
+    # snapshot은 지금 조건 원장이다. 계산은 아직 없다. 조건을 검사하지 않은 후보를 내지 않는다.
+    raise ApiError(ErrorCode.INVALID_STATE, "비슷한 곳 찾기는 아직 연결되지 않았습니다")
 
 
 def should_suggest(state: Dict[str, Any]) -> bool:
