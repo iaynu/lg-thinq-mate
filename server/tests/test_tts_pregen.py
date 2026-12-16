@@ -20,7 +20,9 @@ from tts.service import TtsService
 
 SERVER = Path(__file__).resolve().parents[1]
 DEMO_TEXTS = SERVER / "tts" / "pregen_texts_demo.txt"
-MP3 = b"ID3" + b"\x00" * 200
+# 모의 OpenAI 소리: 실제와 같은 MPEG-2 Layer III 24kHz 모노 128kbps 프레임(384바이트) 셋. 문장 소리를 이어 붙이려면
+# 프레임으로 읽혀야 한다(tts/mp3.py).
+MP3 = (b"\xff\xf3\xc4\xc0" + b"\x00" * 380) * 3
 FAKE_KEY = "sk-pregen-KEY-VALUE-0123456789"
 SECRET = "비밀응답문장입니다"
 ENV_NAMES = ("TTS_ENGINE", "TTS_ENGINE_TIMEOUT_S", "TTS_CACHE_MB", "TTS_MAX_CHARS", "TTS_DAILY_CALLS",
@@ -200,10 +202,10 @@ def test_only_names_the_server_computes_are_read(fake, monkeypatch, tmp_path):
 
 def test_bad_or_oversized_files_are_not_loaded(fake, monkeypatch, tmp_path):
     good, bad, big = fixed_texts(3)
-    write_pregen(tmp_path, [good], {"engine": "fake"})
+    write_pregen(tmp_path, [good], {"engine": "fake"}, audio=MP3[:384])  # 상한(300바이트 아래로 줄인다)보다 작게
     (tmp_path / pregen.file_name(bad)).write_bytes(b"<html>not audio</html>")
     (tmp_path / pregen.file_name(big)).write_bytes(b"ID3" + b"\x00" * 500)
-    monkeypatch.setattr(engine, "MAX_AUDIO_BYTES", 300)
+    monkeypatch.setattr(engine, "MAX_AUDIO_BYTES", 400)
     service = TtsService()
     result = pregen.load(service, tmp_path)
     assert result["loaded"] == 1 and result["missing"] == len(fixed_texts()) - 1
@@ -223,12 +225,14 @@ def test_texts_file_sentences_are_loaded_too(fake, monkeypatch, tmp_path):
     dynamic = "양평, 목적지로 저장했어요. 몇 시까지 도착하면 될까요?"
     listing = tmp_path / "texts.txt"
     listing.write_text("# 설명 줄\n\n" + dynamic + "\n", encoding="utf-8")
-    write_pregen(tmp_path / "pregen", [dynamic], {"engine": "fake"})
+    pieces = [sentence for _, sentence in pregen.units("text.1", dynamic)]  # 파일은 문장 단위로 만든다
+    assert len(pieces) == 2
+    write_pregen(tmp_path / "pregen", pieces, {"engine": "fake"})
     monkeypatch.setenv("TTS_PREGEN_DIR", str(tmp_path / "pregen"))
     monkeypatch.setenv("TTS_PREGEN_TEXTS", str(listing))
     with TestClient(main.app):
         assert main.tts_service.cached(dynamic)
-        assert main.tts_service.pregen["loaded"] == 1
+        assert main.tts_service.pregen["loaded"] == 2
 
 
 def test_startup_log_has_counts_only(fake, monkeypatch, tmp_path, caplog):
@@ -249,13 +253,14 @@ def test_startup_log_has_counts_only(fake, monkeypatch, tmp_path, caplog):
 
 def test_timed_out_call_is_received_to_the_end_and_cached(fake, monkeypatch):
     monkeypatch.setenv("TTS_FAKE_DELAY_MS", "300")
-    monkeypatch.setenv("TTS_ENGINE_TIMEOUT_S", "0.1")
+    monkeypatch.setenv("TTS_GET_WAIT_S", "0.1")
     service = TtsService()
 
     async def scenario():
         first = await service.speech_for(SECRET)
-        assert first is None and service.stats["timeout"] == 1
+        assert first and await service.audio_wait(first) is None and service.stats["timeout"] == 1
         await asyncio.sleep(0.4)
+        assert await service.audio_wait(first) is not None  # GET이 그만둔 호출도 끝까지 받아 캐시에 넣었다
         return await service.speech_for(SECRET)
 
     speech_id = asyncio.run(scenario())
@@ -263,13 +268,14 @@ def test_timed_out_call_is_received_to_the_end_and_cached(fake, monkeypatch):
 
 
 def test_openai_call_keeps_its_own_4_second_deadline(openai_on, monkeypatch):
-    monkeypatch.setenv("TTS_ENGINE_TIMEOUT_S", "0.1")
+    monkeypatch.setenv("TTS_GET_WAIT_S", "0.1")
     rec = Recorder(delay=0.3)
     monkeypatch.setattr(engine, "_post_http", rec)
     service = TtsService()
 
     async def scenario():
-        assert await service.speech_for("느린 문장") is None  # 턴은 0.1초만 기다린다
+        first = await service.speech_for("느린 문장")
+        assert first and await service.audio_wait(first) is None  # GET은 0.1초만 기다린다
         await asyncio.sleep(0.5)
         return await service.speech_for("느린 문장")
 
@@ -303,7 +309,12 @@ def test_same_sentence_in_flight_is_called_once(fake, monkeypatch):
         return await asyncio.gather(*(service.speech_for(text) for text in ["가는 길", "오는 길", "가는 길",
                                                                             "오는 길", "가는 길"]))
 
-    ids = asyncio.run(scenario())
+    async def and_get():
+        ids = await scenario()
+        await asyncio.gather(*(service.audio_wait(speech_id) for speech_id in ids))  # GET이 기다린다
+        return ids
+
+    ids = asyncio.run(and_get())
     assert all(ids) and ids[0] == ids[2] == ids[4] and ids[1] == ids[3] and ids[0] != ids[1]
     assert sorted(calls) == ["가는 길", "오는 길"]
     assert service.stats["joined"] == 3 and service.stats["made"] == 2
@@ -312,18 +323,17 @@ def test_same_sentence_in_flight_is_called_once(fake, monkeypatch):
 
 def test_turn_after_a_timeout_joins_the_running_call(fake, monkeypatch):
     monkeypatch.setenv("TTS_FAKE_DELAY_MS", "300")
-    monkeypatch.setenv("TTS_ENGINE_TIMEOUT_S", "0.1")
     calls = count_fake_calls(monkeypatch)
     service = TtsService()
 
     async def scenario():
         first = await service.speech_for(SECRET)
-        monkeypatch.setenv("TTS_ENGINE_TIMEOUT_S", "1.0")
-        second = await service.speech_for(SECRET)  # 아직 만드는 중: 새로 부르지 않고 함께 기다린다
-        return first, second
+        timed_out = await service.audio_wait(first, wait_s=0.1)
+        second = await service.speech_for(SECRET)  # 아직 만드는 중: 새로 부르지 않고 그 호출에 합친다
+        return timed_out, second, await service.audio_wait(second, wait_s=1.0)
 
-    first, second = asyncio.run(scenario())
-    assert first is None and second is not None
+    timed_out, second, audio = asyncio.run(scenario())
+    assert timed_out is None and second is not None and audio is not None
     assert len(calls) == 1 and service.stats["joined"] == 1
     assert service.summary()["calls_today"] == 1
 
@@ -349,8 +359,10 @@ def test_reset_while_a_call_runs_does_not_cache_the_old_sound(fake, monkeypatch)
     service = TtsService()
 
     async def scenario():
-        assert await service.speech_for(SECRET) is None
+        old = await service.speech_for(SECRET)
+        assert old
         service.reset()  # 새 비밀값: 진행 중이던 호출의 소리는 옛 ID라 넣지 않는다
+        assert await service.audio_wait(old) is None  # 재설정 뒤의 GET은 옛 ID를 모른다(404)
         await asyncio.sleep(0.3)
 
     asyncio.run(scenario())
@@ -376,8 +388,8 @@ def test_mode_button_does_not_wait_for_the_announce_sounds(fake, monkeypatch):
 
 def test_with_pregen_the_first_mode_announce_has_a_sound(fake, monkeypatch, tmp_path):
     monkeypatch.setenv("TTS_FAKE_DELAY_MS", "3000")  # 엔진으로는 제때 못 만든다
-    write_pregen(tmp_path, list(main.core_module.ANNOUNCE_TEXT.values()), {"engine": "fake"},
-                 audio=engine.silent_mp3(10))
+    announce = [sentence for text in main.core_module.ANNOUNCE_TEXT.values() for _, sentence in pregen.units("a", text)]
+    write_pregen(tmp_path, announce, {"engine": "fake"}, audio=engine.silent_mp3(10))  # 파일은 문장 단위
     monkeypatch.setenv("TTS_PREGEN_DIR", str(tmp_path))
     calls = count_fake_calls(monkeypatch)
     with TestClient(main.app) as http:
@@ -387,7 +399,8 @@ def test_with_pregen_the_first_mode_announce_has_a_sound(fake, monkeypatch, tmp_
         [event] = [e for e in main.core.bus.history(demo.session) if e.type == "mode.changed"][-1:]
         said = event.data.announce
         assert said is not None and said.speech_id
-        assert http.get("/v1/speech/" + said.speech_id).content == engine.silent_mp3(10)
+        pieces = len(pregen.units("a", said.text))
+        assert http.get("/v1/speech/" + said.speech_id).content == engine.silent_mp3(10) * pieces  # 문장 소리를 이었다
     assert calls == []  # 안내 문장은 모두 올라와 있어 엔진을 부르지 않았다
 
 
@@ -471,9 +484,9 @@ def test_demo_texts_file_is_what_the_demo_says(monkeypatch):
     said = []
     real = main.core.speech_for
 
-    async def recorded(text, left_s=None):
+    async def recorded(text, left_s=None, report=None):
         said.append(text)
-        return await real(text, left_s)
+        return await real(text, left_s, report)
 
     monkeypatch.setattr(main.core, "speech_for", recorded)
     with TestClient(main.app) as http:

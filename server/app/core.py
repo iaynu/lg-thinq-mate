@@ -1693,8 +1693,9 @@ class Core:
         # 서버 STT 잇기(stt.service.SttService.link). (세션 ID, stt_id) → (잇기 결과, 받아쓴 글, 엔진 호출 ms).
         # 잇기 결과는 linked·missing·expired·foreign·used. 없거나 None을 돌려주면(STT 꺼짐) 지표 없이 단말 글로 돈다.
         self.stt_link: Optional[Callable[[str, str], Optional[Tuple[str, Optional[str], Optional[int]]]]] = None
-        # 서버 TTS(tts.service.TtsService.speech_for). (문장, 턴에 남은 초) → speech_id 또는 None. None이면 소리를 만들지 않는다.
-        self.speech_for: Optional[Callable[[str, Optional[float]], Awaitable[Optional[str]]]] = None
+        # 서버 TTS(tts.service.TtsService.speech_for). (문장, 턴에 남은 초(쓰지 않음), 지표 사전) → speech_id 또는 None.
+        # 만들기를 시작만 하고 기다리지 않는다. None이면 소리를 만들지 않는다.
+        self.speech_for: Optional[Callable[..., Awaitable[Optional[str]]]] = None
 
     def _work(self) -> Work:
         return Work(self.store)

@@ -26,3 +26,6 @@ server/tts_pregen/
 
 # 서버 TTS 실제 호출 시험(scripts/tts_smoke.py)의 결과 폴더. 저장소에 올리지 않는다
 server/tts_smoke_out/
+
+# 이어 붙인 소리 청취 샘플(scripts/tts_splice_demo.py)의 결과 폴더. 저장소에 올리지 않는다
+server/tts_splice_out/

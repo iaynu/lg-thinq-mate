@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from tts import engine as tts_engine
-from tts.pregen import INDEX_NAME, file_name, fixed_sentences, read_texts, sentences  # noqa: F401 (스크립트 밖에서도 쓴다)
+from tts.pregen import INDEX_NAME, file_name, fixed_sentences, read_texts, sentences, text_sentences  # noqa: F401 (스크립트 밖에서도 쓴다)
 
 DEFAULT_OUT = Path(__file__).resolve().parent.parent / "tts_pregen"
 # 비용 어림(문서 단가·글자당 초 수는 [확인 필요]: 첫 실제 호출 뒤 청구 화면 숫자로 고친다).
@@ -92,7 +92,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--timeout", type=float, default=30.0, help="문장 하나의 제한 시간(초, 기본 30)")
     parser.add_argument("--texts", type=Path, default=None,
                         help="더 만들 글 목록 파일(한 줄에 한 문장, #은 설명). 예: tts/pregen_texts_demo.txt")
+    parser.add_argument("--texts-only", action="store_true",
+                        help="고정 문장은 빼고 --texts 파일의 문장만 만든다(청취 샘플처럼 작은 목록, --out을 따로 준다)")
     args = parser.parse_args(argv)
+    if args.texts_only and args.texts is None:
+        parser.error("--texts-only는 --texts와 같이 준다")
 
     texts: List[str] = []
     if args.texts is not None:
@@ -101,7 +105,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         except (OSError, UnicodeDecodeError):
             print("글 목록 파일을 읽지 못했다: %s" % args.texts, file=sys.stderr)
             return 2
-    items = sentences(texts)
+    items = text_sentences(texts) if args.texts_only else sentences(texts)
+    if args.texts_only:
+        print("--texts-only: 고정 문장은 빼고 글 목록 파일의 문장만 만든다")
     if texts:
         print("글 목록 파일에서 %d문장(고정 문장과 겹치지 않는 것만 더한다)" % len(texts))
     est = estimate(items)

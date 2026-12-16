@@ -1,9 +1,11 @@
 """미리 만든 소리(scripts/pregen_tts.py가 만든 폴더)를 서버 시작 때 메모리에 올린다. 엔진은 부르지 않는다.
 
 - 폴더: TTS_PREGEN_DIR(비우면 올리지 않는다). 파일 이름은 글의 SHA-256 앞 16자 + ".mp3"다.
-- 서버는 올릴 글을 안다: nlu.templates의 자리표시 없는 문장 + 모드 안내 문장(app.core.ANNOUNCE_TEXT)
-  + TTS_PREGEN_TEXTS 파일의 글(시연 대본의 동적 문장, pregen_tts --texts에 준 파일). 글마다 파일 이름을 서버가
+- 서버는 올릴 글을 안다: nlu.templates의 자리표시 없는 문장(템플릿을 문장으로 자른 뒤 자리표시 없는 조각)
+  + 모드 안내 문장(app.core.ANNOUNCE_TEXT) + 준비 질문(app.prep.PREP_QUESTIONS) + TTS_PREGEN_TEXTS 파일의 글(시연 대본의 동적 문장, pregen_tts --texts에 준 파일). 글마다 파일 이름을 서버가
   계산해서 그 파일만 읽는다. index.json의 파일 이름은 믿지 않는다(경로를 따라가지 않는다).
+- 소리 단위는 **문장 하나**다(tts.sentences.split_sentences로 자른 조각). 서버는 응답을 같은 함수로 잘라 문장마다
+  캐시에서 찾고 이어 붙인다(tts/service.py). 그래서 여기 목록도, 파일 이름도 자른 문장 기준이다.
 - index.json의 conditions(엔진·모델·음성·지시문 해시·발음 규칙 해시)가 지금 설정과 다르면 하나도 올리지 않는다.
 - 올릴 때 파일 하나의 크기 상한(engine.MAX_AUDIO_BYTES)과 MP3 모양(engine.check_audio)을 보고, 고정 소리 합은
   TTS_CACHE_MB를 넘지 않는다. speech_id는 지금 프로세스의 비밀값으로 계산한다(고정 비밀값은 없다).
@@ -16,6 +18,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from tts import config, engine as tts_engine
+from tts.sentences import split_sentences
 
 INDEX_NAME = "index.json"
 log = config.log
@@ -26,17 +29,34 @@ def file_name(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16] + ".mp3"
 
 
+def units(label: str, text: str) -> List[Tuple[str, str]]:
+    """글 하나를 소리 단위(문장)로: [(이름표, 문장)]. 문장이 둘 이상이면 이름표 뒤에 #1, #2…를 붙인다."""
+    pieces = split_sentences(text)
+    if len(pieces) == 1:
+        return [(label, pieces[0])]
+    return [("%s#%d" % (label, number), piece) for number, piece in enumerate(pieces, 1)]
+
+
 def fixed_sentences() -> List[Tuple[str, str]]:
-    """(template_id, 글). 자리표시가 없는 문장만, 글이 같으면 처음 것만."""
+    """(이름표, 문장). 템플릿·모드 안내·준비 질문을 문장 단위로 자른 뒤 자리표시({…})가 없는 조각만 고른다.
+    먼저 자르므로 자리표시가 든 템플릿의 고정 문장("{name}, 목적지로 저장했어요. 몇 시까지 도착하면 될까요?"의
+    뒤 문장)도 들어간다. 같은 문장은 처음 것만."""
     from nlu import templates  # 지연 가져오기: 시험 모듈이 필요 없을 때 무거운 가져오기를 피한다
-    from app import core
+    from app import core, prep
 
     found: Dict[str, Tuple[str, str]] = {}
+
+    def add(label: str, text: str) -> None:
+        for unit_label, sentence in units(label, text):
+            if "{" not in sentence:
+                found.setdefault(sentence, (unit_label, sentence))
+
     for template_id, text in templates._TEMPLATES.items():  # TEMPLATE_IDS는 글을 주지 않아 내부 사전을 읽기만 한다
-        if "{" not in text:
-            found.setdefault(text, (template_id, text))
+        add(template_id, text)
     for key, text in core.ANNOUNCE_TEXT.items():
-        found.setdefault(text, ("announce." + str(key), text))
+        add("announce." + str(key), text)
+    for key in prep.PREP_QUESTIONS:  # 준비 질문(버튼 POST /ask가 그대로 읽는다). 템플릿 표에 없는 것이 있어 따로 더한다
+        add("ask.prep." + key, prep.text(key))
     return list(found.values())
 
 
@@ -50,14 +70,23 @@ def read_texts(path: Path) -> List[str]:
     return list(seen)
 
 
+def text_sentences(texts: Sequence[str]) -> List[Tuple[str, str]]:
+    """글 목록의 문장들(text.<번호>, 문장 단위로 자른 것). 같은 문장은 한 번만."""
+    found: Dict[str, Tuple[str, str]] = {}
+    for number, text in enumerate(texts, 1):
+        for label, sentence in units("text.%d" % number, text):
+            found.setdefault(sentence, (label, sentence))
+    return list(found.values())
+
+
 def sentences(texts: Sequence[str] = ()) -> List[Tuple[str, str]]:
-    """올릴(만들) 글 전체: 고정 문장 + 글 목록(text.<번호>). 같은 글은 한 번만."""
+    """올릴(만들) 문장 전체: 고정 문장 + 글 목록의 문장(text_sentences). 같은 문장은 한 번만."""
     items = fixed_sentences()
     known = {text for _, text in items}
-    for number, text in enumerate(texts, 1):
-        if text not in known:
-            known.add(text)
-            items.append(("text.%d" % number, text))
+    for label, sentence in text_sentences(texts):
+        if sentence not in known:
+            known.add(sentence)
+            items.append((label, sentence))
     return items
 
 
@@ -104,7 +133,7 @@ def load(service, directory: Optional[Path], texts_path: Optional[Path] = None) 
         result = {"loaded": 0, "missing": 0, "skipped": len(items)}
         service.pregen = result
         return result
-    loaded = missing = 0
+    loaded = missing = over = 0
     limit = config.max_chars()
     for _, text in items:
         path = directory / file_name(text)  # 서버가 글에서 계산한 이름만 읽는다
@@ -120,7 +149,11 @@ def load(service, directory: Optional[Path], texts_path: Optional[Path] = None) 
             loaded += 1
         else:
             missing += 1  # 고정 소리 합이 TTS_CACHE_MB를 넘는다
+            over += 1
     log.warning("TTS 미리 만든 소리: %d개 올림, %d개 없음", loaded, missing)
+    if over:
+        log.warning("TTS 미리 만든 소리 %d개는 합이 TTS_CACHE_MB(%.0fMB)를 넘어 올리지 못했다. 시연 조합 전체는 "
+                    "TTS_CACHE_MB=128로 띄운다", over, config.cache_bytes() / (1024 * 1024))
     result = {"loaded": loaded, "missing": missing, "skipped": 0}
     service.pregen = result
     return result

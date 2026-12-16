@@ -10,7 +10,9 @@ from scripts import tts_smoke as smoke
 from tts import engine
 
 FAKE_KEY = "sk-smoke-KEY-VALUE-0123456789"
-MP3 = b"ID3" + b"\x00" * 300
+# 모의 OpenAI 소리: 실제와 같은 MPEG-2 Layer III 24kHz 모노 128kbps 프레임(384바이트) 셋. 문장 소리를 이어 붙이려면
+# 프레임으로 읽혀야 한다(tts/mp3.py).
+MP3 = (b"\xff\xf3\xc4\xc0" + b"\x00" * 380) * 3
 
 
 class Recorder:
@@ -55,7 +57,7 @@ def test_default_is_a_dry_run_that_calls_nothing(key, mock_openai, capsys, tmp_p
     assert smoke.main(["--out", str(tmp_path)]) == 0
     out = capsys.readouterr().out
     assert mock_openai.calls == []
-    assert "--run" in out and "최대 6번" in out
+    assert "--run" in out and "최대 12번" in out  # 문장 단위: 고정 대사 두 문장 × 5번 + 장소 대사 두 문장
     assert "비용 어림" in out and "지금은 아무 것도 부르지 않았다" in out
     assert FAKE_KEY not in out
     assert not (tmp_path / "summary.txt").exists()
@@ -71,7 +73,9 @@ def test_run_without_a_key_stops_and_calls_nothing(mock_openai, capsys, tmp_path
 
 def test_bad_options_are_refused_before_anything_runs(key, mock_openai, capsys):
     with pytest.raises(SystemExit):
-        smoke.main(["--timeout-s", "2"])
+        smoke.main(["--timeout-s", "5"])  # GET 대기는 0.1~3.5초
+    with pytest.raises(SystemExit):
+        smoke.main(["--timeout-s", "3.8"])  # 상한 3.5초를 넘는다
     with pytest.raises(SystemExit):
         smoke.main(["--repeat", "0"])
     with pytest.raises(SystemExit):
@@ -85,13 +89,14 @@ def test_bad_options_are_refused_before_anything_runs(key, mock_openai, capsys):
 def test_plan_shows_the_timeout_you_chose_and_the_call_count(key):
     text = "\n".join(smoke.plan_lines(5, 1.0, smoke.DEFAULT_OUT, True))
     assert "1.0초 (--timeout-s)" in text
-    assert "최대 6번" in text and "캐시가 맞으면 2번" in text
+    assert "최대 12번" in text and "캐시가 맞으면 4번" in text
     assert "있음(값은 보지도 출력하지도 않는다)" in text
 
 
-def test_default_timeout_is_the_openai_default():
+def test_default_timeout_is_the_get_wait_default():
     text = "\n".join(smoke.plan_lines(5, None, smoke.DEFAULT_OUT, False))
-    assert "1.5초 (기본)" in text and "마감 4초" in text
+    assert "소리 받기(GET)가 기다리는 시간: 3.5초 (기본)" in text and "마감 4초" in text
+    assert "턴은 기다리지 않는다" in text
     assert "없음" in text
 
 
@@ -116,7 +121,7 @@ def test_summary_lines_have_the_five_parts_and_medians():
     fixed = [_row(1200, made=1), _row(5, hit=1), _row(7, hit=1)]
     place = _row(300, made=1, text="양평, 목적지로 저장했어요. 몇 시까지 도착하면 될까요?")
     text = "\n".join(smoke.summary_lines({"repeat": 3, "timeout_s": 0.6, "fixed": fixed, "place": place}))
-    for label in ("① 응답 소리 번호", "② 소리 받기", "③ 턴 접수부터", "④ 턴 대기 시간 초과", "⑤ OpenAI 호출 시간"):
+    for label in ("① 응답 소리 번호", "② 소리 받기", "③ 턴 접수부터", "④ 소리 받기 대기 시간 초과", "⑤ OpenAI 호출 시간"):
         assert label in text
     assert "3/3번 채워짐" in text
     assert "캐시 적중 2/2번" in text  # 두 번째 이후 두 번은 모두 캐시에서
@@ -131,7 +136,7 @@ def test_summary_names_the_reason_when_no_sound_comes():
     text = "\n".join(smoke.summary_lines({"repeat": 1, "timeout_s": 0.6, "fixed": fixed, "place": place}))
     assert "고정 대사: 0/1번 채워짐" in text
     assert "비어 있음(이유: timeout)" in text
-    assert "턴 대기 시간 초과: 2번" in text
+    assert "소리 받기 대기 시간 초과: 2번" in text
     assert "판정: 실패" in text
 
 
@@ -144,13 +149,14 @@ def test_run_walks_the_server_path_with_a_mock_engine(key, mock_openai, tmp_path
     rc = smoke.main(["--run", "--repeat", "2", "--out", str(tmp_path)])
     out = capsys.readouterr().out
     assert rc == 0, out
-    # 고정 대사는 처음 한 번만 실제 호출(나머지는 캐시), 장소 대사 한 번
-    assert len(mock_openai.calls) == 2
-    assert mock_openai.llm_key_seen == [None, None]
+    # 소리는 문장 단위다: 고정 대사(두 문장)는 처음 한 번만 실제 호출(나머지는 캐시), 장소 대사(두 문장) 한 번
+    assert len(mock_openai.calls) == 4
+    assert mock_openai.llm_key_seen == [None] * 4
     assert "캐시 적중 1/1번" in out
     assert "② 소리 받기" in out and "200, audio/mpeg" in out
     assert "판정: 통과" in out
-    assert (tmp_path / "fixed.mp3").read_bytes() == MP3 and (tmp_path / "place.mp3").read_bytes() == MP3
+    # 받은 소리는 두 문장 소리를 이어 붙인 것이다(정보 프레임이 없는 조각은 그대로 잇는다)
+    assert (tmp_path / "fixed.mp3").read_bytes() == MP3 * 2 and (tmp_path / "place.mp3").read_bytes() == MP3 * 2
     summary = (tmp_path / "summary.txt").read_text(encoding="utf-8")
     assert "판정: 통과" in summary
     assert FAKE_KEY not in out and FAKE_KEY not in summary
@@ -161,14 +167,14 @@ def test_run_walks_the_server_path_with_a_mock_engine(key, mock_openai, tmp_path
 
 @pytest.mark.pipeline
 def test_slow_engine_is_counted_as_a_timeout_and_gives_no_sound(key, monkeypatch, tmp_path, capsys):
-    slow = Recorder(delay=0.8)  # 턴 대기 0.6초보다 길다
+    slow = Recorder(delay=0.8)  # GET 대기 0.6초보다 길다(턴은 기다리지 않는다)
     monkeypatch.setattr(engine, "_post_http", slow)
     rc = smoke.main(["--run", "--repeat", "1", "--timeout-s", "0.6", "--out", str(tmp_path)])
     out = capsys.readouterr().out
     assert rc == 1
     assert "(이유: timeout)" in out and "판정: 실패" in out
-    # 턴은 소리 없이 지나가도 호출은 뒤에서 끝까지 받아 캐시에 넣었다(시험 끝에 기다린다)
-    assert "만듦 2, 진행 중 호출에 합침 0, 실패 0" in out
+    # GET은 404로 끝나도 호출은 뒤에서 끝까지 받아 캐시에 넣었다(시험 끝에 기다린다)
+    assert "만듦 4, 진행 중 호출에 합침 0, 실패 0" in out  # 두 대사 × 두 문장
     assert not (tmp_path / "fixed.mp3").exists()
     assert FAKE_KEY not in out
 
@@ -178,5 +184,5 @@ def test_timeout_option_is_used_during_the_run_only(key, mock_openai, tmp_path, 
     rc = smoke.main(["--run", "--repeat", "1", "--timeout-s", "1.0", "--out", str(tmp_path)])
     out = capsys.readouterr().out
     assert rc == 0, out
-    assert "엔진 제한 시간 1.0초" in out
-    assert os.environ.get("TTS_ENGINE_TIMEOUT_S") is None  # 시험이 끝나면 기본값으로 돌아온다
+    assert "소리 받기 대기 1.0초" in out
+    assert os.environ.get("TTS_GET_WAIT_S") is None  # 시험이 끝나면 기본값으로 돌아온다

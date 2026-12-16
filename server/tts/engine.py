@@ -1,7 +1,7 @@
 """소리 만들기 엔진. synthesize(text) -> MP3 바이트 뒤에 가짜 엔진, OpenAI 엔진, (구현 전) Google 어댑터를 둔다.
 
-- 턴이 기다리는 시간(config.engine_timeout_s: fake 0.6초, openai 1.5초)은 service가 건다. 호출 자체의 마감은
-  config.CALL_DEADLINE_S(4초)다: 턴이 기다리기를 그만둬도 호출은 그때까지 받아 캐시에 넣는다. OpenAI 어댑터는 스레드
+- 턴은 소리를 기다리지 않는다. GET이 기다리는 시간(config.get_wait_s, 3.5초)은 service가 건다. 호출 자체의 마감은
+  config.CALL_DEADLINE_S(4초)다: GET이 기다리기를 그만둬도 호출은 그때까지 받아 캐시에 넣는다. OpenAI 어댑터는 스레드
   풀에서 표준 라이브러리로 부르고, 스레드 안에서도 그 마감 시각까지만 읽는다(stt/engine.py와 같은 방식, 통합 규칙 14).
 - 만든 조건(conditions: 엔진·모델·음성·지시문 해시·발음 규칙 해시)이 같아야 같은 소리다. speech_id와 미리 만든 소리
   (tts/pregen.py)의 index.json이 이 조건을 쓴다.
@@ -25,7 +25,7 @@ from tts import config, speak
 OPENAI_HOST, OPENAI_PATH = "api.openai.com", "/v1/audio/speech"
 OPENAI_KEY_ENV = "OPENAI_API_KEY"
 MAX_AUDIO_BYTES = 4 * 1024 * 1024  # 문장 하나의 소리 상한(300자 MP3는 수백 KB 안이다)
-POOL_SIZE = 2
+POOL_SIZE = 4  # 응답의 문장들을 동시에 만들고 안내 문장 데우기와 겹쳐도 줄 서다 마감을 넘기지 않게(2 → 4, 2026-12-17)
 
 _POOL = ThreadPoolExecutor(max_workers=POOL_SIZE, thread_name_prefix="tts")
 
@@ -171,7 +171,7 @@ class OpenAiTtsEngine:
     """OpenAI gpt-4o-mini-tts(음성·말투 지시문은 설정). 키는 환경 변수 OPENAI_API_KEY에서만 읽는다.
 
     post: 테스트에서 가짜 호출로 바꾼다. timeout_s: 호출 하나의 마감(초). 기본은 config.CALL_DEADLINE_S(4초)다.
-    턴이 기다리는 시간은 service가 따로 건다(그 시간을 넘겨도 호출은 이 마감까지 받아 캐시에 넣는다).
+    GET이 기다리는 시간은 service가 따로 건다(그 시간을 넘겨도 호출은 이 마감까지 받아 캐시에 넣는다).
     """
 
     name = "openai"

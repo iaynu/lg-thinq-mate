@@ -50,7 +50,12 @@ def openai_on(monkeypatch):
 
 
 def run_speech(service, text):
-    return asyncio.run(service.speech_for(text))
+    """턴처럼 speech_id를 받고 GET처럼 소리를 기다린다(같은 이벤트 루프). 소리를 못 받으면 None."""
+    async def turn_then_get():
+        speech_id = await service.speech_for(text)
+        return speech_id if speech_id and await service.audio_wait(speech_id) is not None else None
+
+    return asyncio.run(turn_then_get())
 
 
 # --- 요청 본문과 키 -------------------------------------------------------------------------------
@@ -179,7 +184,7 @@ def test_http_error_falls_back_and_never_logs_the_key(openai_on, monkeypatch, ca
 
 
 def test_slow_call_times_out_and_falls_back(openai_on, monkeypatch, caplog):
-    monkeypatch.setenv("TTS_ENGINE_TIMEOUT_S", "0.1")
+    monkeypatch.setenv("TTS_GET_WAIT_S", "0.1")  # GET이 0.1초만 기다린다(턴은 기다리지 않는다)
     rec = Recorder(delay=0.5)
     monkeypatch.setattr(engine, "_post_http", rec)
     service = TtsService()

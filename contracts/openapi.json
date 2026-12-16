@@ -1021,7 +1021,7 @@
         ],
         "responses": {
           "200": {
-            "description": "응답 문장의 소리(1.5.2). audio/mpeg 바이트다. 셸은 응답의 Content-Type을 보고 재생한다.",
+            "description": "응답 문장의 소리(1.5.2). audio/mpeg 바이트다(여러 문장이면 문장 소리를 이어 붙인 하나). 아직 만드는 중이면 최대 3.5초 기다렸다가 낸다. 셸은 응답의 Content-Type을 보고 재생한다.",
             "content": {
               "audio/mpeg": {
                 "schema": {
@@ -1032,7 +1032,7 @@
             }
           },
           "404": {
-            "description": "NOT_FOUND. 서버 TTS가 꺼져 있을 때(TTS_ENGINE 비움, 기본), 모르는 ID, 캐시에서 밀려났거나 서버가 다시 시작해 없어진 소리. 셸은 단말 TTS로 text를 읽는다.",
+            "description": "NOT_FOUND. 서버 TTS가 꺼져 있을 때(TTS_ENGINE 비움, 기본), 기다리는 3.5초 안에 만들지 못했거나 만들기에 실패한 소리, 모르는 ID, 캐시에서 밀려났거나 서버가 다시 시작해 없어진 소리. 셸은 단말 TTS로 text를 읽는다.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6319,7 +6319,7 @@
               }
             ],
             "title": "Speech Id",
-            "description": "서버가 만든 이 응답의 소리(1.5.2). 있으면 화면이 speech_url을 만들어 speak(text, turn_id, {speech_url})로 넘긴다(speech_url = GET /v1/speech/{speech_id}). M1이 그 주소로 받아 재생하고, 404거나 받지 못하면 단말 TTS로 text를 읽는다. 서버 TTS가 켜졌고(TTS_ENGINE) 소리를 만들었을 때만 채운다(꺼져 있으면 늘 null). 없으면 지금처럼 단말 TTS로 text를 읽는다."
+            "description": "서버가 만든 이 응답의 소리(1.5.2). 있으면 화면이 speech_url을 만들어 speak(text, turn_id, {speech_url})로 넘긴다(speech_url = GET /v1/speech/{speech_id}). M1이 그 주소로 받아 재생하고, 404거나 받지 못하면 단말 TTS로 text를 읽는다. 서버 TTS가 켜졌을 때(TTS_ENGINE) 채운다(꺼져 있거나 하루 한도·글자 상한이면 null). mode.changed의 announce는 만들기를 시작하지 않아, 소리가 캐시에 없으면 null이다. 턴은 소리를 기다리지 않으므로 아직 만드는 중일 수 있다: GET이 최대 3.5초 기다렸다가 내거나 404다(speech_id가 있어도 소리가 아직 없을 수 있다. 클라이언트의 소리 받기 제한은 3.5초보다 길어야 한다). 소리는 늘 이 응답의 text 그대로다(들리는 문장 = 실린 질문). 없으면 지금처럼 단말 TTS로 text를 읽는다."
           }
         },
         "additionalProperties": false,

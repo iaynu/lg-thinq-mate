@@ -1,0 +1,26 @@
+# 이어 붙인 소리 청취용 작은 목록(2026-12-17). 한 줄이 응답 하나이고, 서버처럼 문장 단위로 잘라 문장마다 소리를 만든다.
+# 응답 10개(여러 문장), 문장 24개, 약 440자. 비용 어림 약 0.013달러(pregen_tts가 다시 어림해 보여 준다).
+# 글은 nlu/templates.py의 템플릿에 시연 값(양평, 가상 소금빵 빵집, 가상 전시관, 오후 시각)을 넣어 렌더한 것이다.
+# 쓰는 법: docs/iaynu/tts-splice-sample.md
+#   python -m scripts.pregen_tts --run --texts-only --texts tts/pregen_texts_splice_sample.txt --out tts_pregen/splice_sample
+#   python -m scripts.tts_splice_demo
+# ack.start_travel (2문장)
+여행 모드를 시작할게요. 누구와 함께 가세요?
+# prep.set.ask_mood (2문장)
+좋아요, 반영했어요. 어떤 여행이 끌리세요?
+# dest.set.ask_arrive.time (3문장)
+도착은 오후 3시까지로 할게요. 양평, 목적지로 저장했어요. 몇 시까지 도착하면 될까요?
+# rec.many.noq.time_all (2문장)
+돌아오는 시각은 오후 6시까지로 할게요. 가장 잘 맞는 곳은 가상 소금빵 빵집, 그다음은 가상 전시관이에요.
+# rec.violated.time (3문장)
+돌아오는 시각은 오후 6시 30분까지로 할게요. 가상 전시관부터 보여 드려요. 다만 조건에 맞지 않는 점이 있어요.
+# revise.added (2문장)
+가상 소금빵 빵집에 들르는 코스로 바꿨어요. 이 코스로 확정할까요?
+# ask.confirm_course.rain (2문장)
+비 예보가 있어요. 그래도 이 코스로 확정할까요?
+# clarify.time_choice.applied.time (2문장)
+도착은 오후 2시 40분까지로 할게요. 오전인지 오후인지 붙여서 다시 말씀해 주세요.
+# cond.engine_failed.timeout.closed.time (4문장)
+돌아오는 시각은 오후 7시까지로 할게요. 조건이 바뀌어 그 안은 닫았어요. 추천을 찾는 데 시간이 너무 오래 걸렸어요. 추천은 잠시 뒤 다시 요청해 주세요.
+# ack.mode_care.ask (2문장)
+케어 모드로 바꿀게요. 진행 중인 여행은 그대로 둘까요?

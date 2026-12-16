@@ -3,6 +3,7 @@
 
 import asyncio
 import logging
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,7 +19,7 @@ SECRET = "비밀응답문장입니다"
 @pytest.fixture(autouse=True)
 def clean(monkeypatch):
     for name in ("TTS_ENGINE", "TTS_CACHE_MB", "TTS_MAX_CHARS", "TTS_DAILY_CALLS", "TTS_DAILY_CHARS",
-                 "TTS_FAKE_RESULT", "TTS_FAKE_DELAY_MS"):
+                 "TTS_FAKE_RESULT", "TTS_FAKE_DELAY_MS", "TTS_GET_WAIT_S", "TTS_ENGINE_TIMEOUT_S"):
         monkeypatch.delenv(name, raising=False)
     main.state.clear()
     main.tts_service.reset()
@@ -38,7 +39,12 @@ def http():
 
 
 def make(service, text, left_s=None):
-    return asyncio.run(service.speech_for(text, left_s))
+    """턴처럼 speech_id를 받고 GET처럼 소리를 기다린다(같은 이벤트 루프). 소리를 못 받으면 None."""
+    async def turn_then_get():
+        speech_id = await service.speech_for(text, left_s)
+        return speech_id if speech_id and await service.audio_wait(speech_id) is not None else None
+
+    return asyncio.run(turn_then_get())
 
 
 # --- 꺼짐: 지금과 같은 동작 ---------------------------------------------------------------------
@@ -174,30 +180,49 @@ def test_daily_limit_resets_on_a_new_day(fake, monkeypatch):
 # --- 제한 시간·실패 ------------------------------------------------------------------------------
 
 
-def test_engine_over_0_6_seconds_gives_no_speech_id(fake, monkeypatch):
-    assert config.ENGINE_TIMEOUT_S == 0.6 and config.engine_timeout_s() == 0.6  # 가짜 엔진의 기본값
+def test_turn_does_not_wait_and_get_waits_up_to_its_limit(fake, monkeypatch):
+    assert config.GET_WAIT_S == 3.5 and config.get_wait_s() == 3.5  # GET의 기본 대기
     monkeypatch.setenv("TTS_FAKE_DELAY_MS", "700")
+    monkeypatch.setenv("TTS_GET_WAIT_S", "0.2")
     service = main.tts_service
-    assert make(service, SECRET) is None  # 이 턴은 소리 없이 말한다(뒤의 호출은 asyncio.run이 끝나며 함께 끝난다)
-    assert service.stats["timeout"] == 1 and len(service.cache) == 0
+
+    async def scenario():
+        started = time.perf_counter()
+        speech_id = await service.speech_for(SECRET)
+        turn_s = time.perf_counter() - started
+        started = time.perf_counter()
+        audio = await service.audio_wait(speech_id)
+        return speech_id, turn_s, audio, time.perf_counter() - started
+
+    speech_id, turn_s, audio, get_s = asyncio.run(scenario())
+    assert speech_id and turn_s < 0.1  # 턴은 만들기를 시작만 하고 바로 ID를 받는다
+    assert audio is None and 0.15 < get_s < 0.6  # GET은 0.2초까지 기다리고 404
+    assert service.stats["timeout"] == 1
 
 
-def test_engine_under_the_limit_is_fine(fake, monkeypatch):
-    monkeypatch.setenv("TTS_FAKE_DELAY_MS", "50")
+def test_engine_under_the_get_wait_is_fine(fake, monkeypatch):
+    monkeypatch.setenv("TTS_FAKE_DELAY_MS", "700")  # 예전 턴 대기(0.6초)보다 길어도 GET 대기(3.5초) 안이다
     assert make(main.tts_service, SECRET) is not None
 
 
-def test_turn_time_left_shortens_the_limit(fake, monkeypatch):
-    monkeypatch.setenv("TTS_FAKE_DELAY_MS", "200")
+def test_turn_time_left_no_longer_matters(fake, monkeypatch):
+    monkeypatch.setenv("TTS_FAKE_DELAY_MS", "100")
     service = main.tts_service
-    assert make(service, SECRET, left_s=0.25) is None  # min(0.6, 0.25 − 0.1) = 0.15초
-    assert make(service, SECRET, left_s=0.1) is None  # 남은 시간이 거의 없으면 부르지 않는다
-    assert service.stats["timeout"] == 2
+    assert make(service, SECRET, left_s=0.05) is not None  # 턴이 기다리지 않으니 남은 시간으로 거르지 않는다
+    assert service.stats["timeout"] == 0
 
 
-def test_engine_failure_gives_no_speech_id(fake, monkeypatch):
+def test_engine_failure_gives_404(fake, monkeypatch):
     monkeypatch.setenv("TTS_FAKE_RESULT", "failed")
-    assert make(main.tts_service, SECRET) is None
+    service = main.tts_service
+
+    async def scenario():
+        speech_id = await service.speech_for(SECRET)
+        return speech_id, await service.audio_wait(speech_id)
+
+    speech_id, audio = asyncio.run(scenario())
+    assert speech_id and audio is None  # 턴은 실패를 모른다. GET이 404로 알리고 화면은 단말 TTS로 읽는다
+    assert service.stats["failed"] == 1
     assert main.tts_service.stats["failed"] == 1
 
 
@@ -244,10 +269,23 @@ def test_turn_reply_carries_a_speech_id_that_plays(fake, http):
 
 
 @pytest.mark.pipeline
-def test_slow_engine_turn_still_speaks_without_speech_id(fake, http, monkeypatch):
+def test_slow_engine_turn_does_not_wait_and_get_waits(fake, http, monkeypatch):
     monkeypatch.setenv("TTS_FAKE_DELAY_MS", "700")
+    demo = Demo(http)
+    reply = demo.say("추천해 줘")
+    assert reply.text and reply.speech_id  # 턴은 소리를 기다리지 않고 ID를 싣는다
+    response = http.get("/v1/speech/" + reply.speech_id)  # 만드는 중이면 GET이 기다린다
+    assert response.status_code == 200 and response.headers["content-type"] == "audio/mpeg"
+
+
+@pytest.mark.pipeline
+def test_engine_slower_than_the_get_wait_is_404(fake, http, monkeypatch):
+    monkeypatch.setenv("TTS_FAKE_DELAY_MS", "1500")
+    monkeypatch.setenv("TTS_GET_WAIT_S", "0.2")
+    started = time.perf_counter()
     reply = Demo(http).say("추천해 줘")
-    assert reply.text and reply.speech_id is None
+    assert reply.text and reply.speech_id and time.perf_counter() - started < 1.4  # 턴은 1.5초를 기다리지 않았다
+    assert http.get("/v1/speech/" + reply.speech_id).status_code == 404
 
 
 def test_mode_announce_uses_the_fixed_sentence_sound(fake, http):
