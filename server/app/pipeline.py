@@ -36,7 +36,7 @@ from app import clock
 from app.approval import DECISION_INTENTS, resolve_decision_target, seen_situation_no
 from app.core import (  # noqa: F401 (effective_change: 테스트가 여기서 가져온다)
     Core, Projection, TurnContext, TurnOps, _call, call_engine, call_llm, effective_change, env_seconds,
-    new_proposal_id, new_trip_id, pick_destination,
+    new_proposal_id, new_trip_id, pick_destination, pick_limit,
 )
 from app.core import (
     ACK_TRIP_KEPT, ASK_MODE_SWITCH, ASK_QUESTION, KEEP_QUESTION, NO_QUESTION, RESUME_TRAVEL, QuestionGone,
@@ -130,6 +130,7 @@ ENGINE_FAILURE_REASONS = {
     "timeout": "timeout",                                            # 엔진 제한 시간 초과
 }
 COURSE_FAILED = "course.failed"              # 번호로 고른 곳의 코스 계산 실패(변경안을 열지 않음)
+COURSE_TOO_MANY = "course.too_many"          # 고른 곳이 코스에 담을 수 있는 수(core.pick_limit)보다 많다(1.5.3)
 DEST_SET = "dest.set"                        # 목적지 저장. 자동 추천은 하지 않는다
 DEST_NOT_FOUND = "dest.not_found"            # 못 찾음: 함께 말한 조건까지 아무것도 저장하지 않는다
 DEST_FAILED = "dest.failed"                  # 목적지 조회 실패
@@ -167,7 +168,7 @@ TIME_TEMPLATE_IDS = (ASK_TIME_CHOICE, CLARIFY_TIME_CHOICE, CLARIFY_TIME_NOON, CO
                        for kind in (TIME_READBACK, TIME_READBACK_ALL) for past in ("", TIME_PAST)))
 TEMPLATE_IDS = (CLARIFY_UNKNOWN, NEED_TRIP, NOT_READY, SORRY_RETRY, CLARIFY_REPEAT, CLARIFY_NO_QUESTION,
                 CONFIRM_COURSE, CONFIRM_VIOLATION, *CONFIRM_WARNED.values(), ASK_WHICH, ALREADY_DONE, CANNOT_NOW,
-                PRESS_CONFIRM, AFTER_QUESTION, REREAD_LIST, CLARIFY_DECISION, STALE_CLOSED, COURSE_FAILED,
+                PRESS_CONFIRM, AFTER_QUESTION, REREAD_LIST, CLARIFY_DECISION, STALE_CLOSED, COURSE_FAILED, COURSE_TOO_MANY,
                 TRAVEL_ONLY, ACK_START_TRAVEL, ACK_END_TRIP, *ACK_MODE.values(),
                 *DESTINATION_TEMPLATE_IDS, *ACK.values(), *CONDITION_TEMPLATE_IDS, ASK_MODE_SWITCH, ACK_TRIP_KEPT,
                 *RESUME_IDS, *LEAVE_ASK.values(), *LEAVE_KEPT.values(), ASK_END_AGAIN, CLARIFY_UNSUPPORTED,
@@ -709,6 +710,10 @@ def _course(intent: Intent, ctx: TurnContext) -> Plan:
     if not isinstance(ranks, list) or not ranks or not all(type(r) is int and 1 <= r <= len(ranked) for r in ranks):
         return Plan(REREAD_LIST, pending_question=KEEP, outcome="clarified")
     picked = [ranked[r - 1] for r in dict.fromkeys(ranks)]  # 말한 순서, 같은 번호는 한 번
+    if len(picked) > pick_limit(ctx.basis.ledger):
+        # 상한 규칙은 core.pick_limit 한 곳이다(버튼 POST /v1/itineraries도 같은 함수로 VALIDATION_ERROR). 계산 전에 거절한다.
+        return Plan(COURSE_TOO_MANY, pending_question=KEEP, outcome="refused",
+                    spoken_error=ErrorCode.VALIDATION_ERROR.value)
     candidate_ids = [c.id for c in picked]
     return Plan(NOT_READY, compute=course_compute([c.place_id for c in picked], ctx.basis.ledger),
                 respond=lambda chained: _course_reply(chained, candidate_ids))
@@ -822,8 +827,16 @@ def _conditions(intent: Intent, ctx: TurnContext) -> Plan:
     changed = bool(sets or removes)
     if asking is not None and not changed:
         return _ask_time(asking, ctx)  # 함께 바뀌는 조건이 없다: 시각만 묻는다
+    prep = importlib.import_module("app.prep")
+    said_keys = {c.key for c in parsed[0]} | set(parsed[1])  # 이번 말이 값을 준 키(같은 값 다시 말함 포함)
     if intent.type == IntentType.SET_CONDITION and not changed:
-        return Plan(ALREADY_SET)  # 버전·변경안·후보 모두 그대로
+        # 버전·변경안·후보 모두 그대로. 준비 질문에 같은 값으로 답했으면 다음 질문을 잇거나(마지막이면) 추천한다.
+        following = prep.step(ctx, said_keys, prep.known_keys(ctx.basis.ledger.conditions))
+        if following == prep.END:
+            return recommend_after_prep(ctx)
+        if following is not None:
+            return prep.chain(Plan(prep.PREP_SET), ctx.trip.id, following, prep.flow_of(ctx.pending_question).again)
+        return Plan(ALREADY_SET)
     if changed and intent.confidence < MIN_CONFIDENCE_CHANGE:
         # 조건이 실린 추천 요청은 읽기 기준(0.5)이 아니라 상태 변경 기준(0.7)을 넘어야 조건을 바꾼다.
         return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
@@ -845,12 +858,26 @@ def _conditions(intent: Intent, ctx: TurnContext) -> Plan:
     answered = (question is not None and question.kind == "condition_value"
                 and question.condition_key in TIME_CONDITION_KEYS
                 and (question.condition_key in set_keys or question.condition_key in removes))
-    recompute = intent.type == IntentType.RECOMMEND or (bool(ctx.candidates) and ctx.itinerary_version == 0)
+    # 준비 질문(app/prep.py)에 답했으면: 다음 질문이 남았으면 조건만 반영하고 묻는다(추천은 마지막 답 뒤로 미룬다),
+    # 더 물을 것이 없으면 이 턴에 바로 추천한다.
+    after = projection.ledger if projection is not None else ctx.basis.ledger  # 반영 뒤 원장(아는 키를 건너뛴다)
+    following = prep.step(ctx, said_keys, prep.known_keys(after.conditions))
+    if following is not None and following != prep.END:
+        choice_only = set_keys <= {prep.flow_of(question).key} and not removes and not told
+        base = Plan(prep.PREP_SET if choice_only else COND_APPLIED, apply=conditions_only_apply(projection))
+        if not choice_only:
+            base = _read_back(base, told, others, past)
+        return prep.chain(base, ctx.trip.id, following, prep.flow_of(question).again)
+    if following == prep.END:
+        answered = True  # 답한 준비 질문은 계산이 실패해도 다시 싣지 않는다
+    recompute = (intent.type == IntentType.RECOMMEND or following == prep.END
+                 or (bool(ctx.candidates) and ctx.itinerary_version == 0))
     if not recompute:
         template_id = COND_KEPT_ITINERARY if ctx.itinerary_version else COND_APPLIED
         plan = _read_back(Plan(_closed(template_id, closed), apply=conditions_only_apply(projection)),
                           told, others, past)
-        return importlib.import_module("app.prep").after_time(plan, ctx, set_keys | set(removes))  # 도착 시각 뒤 준비 질문
+        resumed = _resume_prep(plan, ctx, following, template_id == COND_APPLIED and not closed)
+        return resumed if resumed is not None else plan
     if projection is not None:
         compute, apply = chain_compute(projection, m4_recommend), chain_apply(projection)
     else:
@@ -859,6 +886,29 @@ def _conditions(intent: Intent, ctx: TurnContext) -> Plan:
     return Plan(NOT_READY, compute=compute, apply=apply,
                 respond=lambda chained: _read_back(_recommend_reply(chained, changed, closed, apply, answered),
                                                    told, others, past))
+
+
+def _resume_prep(plan: Plan, ctx: TurnContext, following: Optional[str], plain: bool) -> Optional[Plan]:
+    """준비 질문(3질문 흐름)이 걸린 채 그 질문과 다른 조건만 말했으면("비 오면 실내로") 조건을 반영한 뒤 같은 질문을
+    다시 잇는다("조건을 반영했어요. 누구와 함께 가세요?"). 걸린 질문이 그 흐름의 준비 질문 그대로일 때만(오전·오후
+    되묻기 질문은 아니다), 열린 변경안이 없을 때만. 같은 질문이라 처음 물은 시각(60초)은 이어받는다. 아니면 None."""
+    prep = importlib.import_module("app.prep")
+    flow = prep.flow_of(ctx.pending_question)
+    if (not plain or following is not None or flow is None or flow.key not in prep.ORDER or ctx.trip is None
+            or ctx.open_proposals):
+        return None
+    if ctx.pending_question.question_id != prep.question(ctx.trip.id, flow.key, flow.again).question_id:
+        return None
+    return prep.chain(plan, ctx.trip.id, flow.key, flow.again)
+
+
+def recommend_after_prep(ctx: TurnContext) -> Plan:
+    """준비 질문의 마지막 답이 조건을 바꾸지 않았을 때(건너뛰기, 같은 값, 목적지 없음) 바로 추천한다(app/prep.py).
+    조건 변경 없는 추천 요청과 같은 계산·반영이다. 답한 질문은 계산이 실패해도 다시 싣지 않는다."""
+    compute = recommend_compute(ctx.basis.ledger, m4_recommend)
+    apply = candidates_apply(ctx.basis.condition_version)
+    return Plan(NOT_READY, compute=compute, apply=apply,
+                respond=lambda chained: _recommend_reply(chained, False, False, apply, answered=True))
 
 
 def _again_with_meridiem(issue: TimeIssue) -> str:
@@ -895,7 +945,9 @@ def _ask_time(issue: TimeIssue, ctx: TurnContext, applied: bool = False, closed:
     질문은 실리지 않고(question_blocked) 질문 없는 문장을 쓴다. 12시는 "낮인지 밤인지", 그 밖은 "오전인지 오후인지"."""
     first, second = issue.choices[0], issue.choices[1]
     question = PendingQuestion(
-        question_id="condition_value:%s:%s" % (ctx.trip.id, issue.key), kind="condition_value",
+        # 준비 질문에 답하다 되묻는 것이면 흐름 표시를 잇는다(그 답 뒤에도 다음 준비 질문·추천, app/prep.py)
+        question_id=importlib.import_module("app.prep").time_question_id(
+            ctx, issue.key, "condition_value:%s:%s" % (ctx.trip.id, issue.key)), kind="condition_value",
         target_id=ctx.trip.id, condition_key=issue.key,
         choices=[QuestionChoice(value=c.value, label=c.label) for c in issue.choices])
     ask = ASK_TIME_CHOICE + (TIME_APPLIED if applied else "")

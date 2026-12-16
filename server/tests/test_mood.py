@@ -108,7 +108,7 @@ def test_a_violating_place_does_not_go_up(http):
     assert "violated" in [x["state"] for x in last["checks"]]
 
 
-@pytest.mark.parametrize("value", ["분위기 좋은", "Relaxed", "", None, ["food"], {"food": 1}, 1])
+@pytest.mark.parametrize("value", ["분위기 좋은", "Relaxed", "", None, [], ["food", "x"], {"food": 1}, 1])
 def test_a_value_outside_the_list_changes_nothing(http, value):
     demo = start(http)
     before = demo.ledger()

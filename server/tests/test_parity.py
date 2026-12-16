@@ -19,10 +19,10 @@ import pytest
 import nlu
 import schemas as s
 from app import clock
-from app.core import Core
+from app.core import Core, course_pick
 from app.errors import ApiError
 from app.events import EventBus
-from app.main import fixed_plan, fixed_recommend, fixed_summary
+from app.main import fixed_destination, fixed_plan, fixed_recommend, fixed_summary
 from app.metrics import MetricStore
 from app.pipeline import Pipeline
 from app.store import MemoryStore
@@ -68,6 +68,17 @@ def world_trip_listed() -> Core:
     core = new_core()
     trip = core.create_trip(s.TripCreate(request_id=rid("trip"), session_id=SESSION))
     asyncio.run(core.recommend(trip.id, s.RecommendRequest(request_id=rid("rec"), base_version=1), fixed_recommend))
+    return core
+
+
+def world_trip_listed_with_destination() -> Core:
+    """여행 모드 + 목적지 + 후보 목록(1.5.3): 목적지가 마지막 방문지로 붙으므로 고를 수 있는 곳은 MAX_STOPS − 1."""
+    core = new_core()
+    trip = core.create_trip(s.TripCreate(request_id=rid("trip"), session_id=SESSION))
+    result = core.set_destination(trip.id, s.DestinationSet(request_id=rid("dest"), base_version=1, query="양평"),
+                                  fixed_destination)
+    asyncio.run(core.recommend(trip.id, s.RecommendRequest(request_id=rid("rec"), base_version=result.ledger.version),
+                               fixed_recommend))
     return core
 
 
@@ -149,6 +160,38 @@ def button_recommend(core: Core) -> None:
         request_id=rid("btn"), base_version=record.ledger.version), fixed_recommend))
 
 
+def button_pick(count: int) -> Callable[[Core], None]:
+    """코스 초안 만들기(POST /v1/itineraries): 목록의 앞에서 count곳을 고른다."""
+    def run(core: Core) -> None:
+        record = active_trip(core)
+        ranked = sorted(record.candidates, key=lambda c: c.rank)
+        asyncio.run(core.create_itinerary(s.ItineraryCreate(
+            request_id=rid("btn"), trip_id=record.trip.id, candidate_ids=[c.id for c in ranked[:count]],
+            list_version=record.trip.list_version), fixed_plan))
+    return run
+
+
+def speak_pick(count: int) -> Callable[[Core], None]:
+    """말로 번호 여럿 고르기(select_candidate ranks 1..count, 본 목록 버전을 함께 보낸다)."""
+    def run(core: Core) -> None:
+        intent = s.Intent(type=s.IntentType.SELECT_CANDIDATE, confidence=1.0, source="llm",
+                          slots={"ranks": list(range(1, count + 1))})
+        speak_intent(intent, lambda c: s.Observed(list_version=active_trip(c).trip.list_version))(core)
+    return run
+
+
+def button_course_pick(core: Core) -> None:
+    """화면 [코스 만들기](1.5.3): 추천 응답의 course_pick ID 그대로 POST /v1/itineraries."""
+    record = active_trip(core)
+    asyncio.run(core.create_itinerary(s.ItineraryCreate(
+        request_id=rid("btn"), trip_id=record.trip.id, candidate_ids=course_pick(record.candidates),
+        list_version=record.trip.list_version), fixed_plan))
+
+
+def seeing_list(core: Core) -> s.Observed:
+    return s.Observed(list_version=active_trip(core).trip.list_version)
+
+
 def button_approve(core: Core) -> None:
     proposal = open_proposal(core)
     core.decide(proposal.id, rid("btn"), 0, "approve", "touch", rid("fp"))
@@ -181,11 +224,12 @@ class FixedM2:
         return nlu.render(template_id, values)
 
 
-def speak_intent(intent: s.Intent) -> Callable[[Core], None]:
+def speak_intent(intent: s.Intent, observed: Optional[Callable[[Core], s.Observed]] = None) -> Callable[[Core], None]:
     def run(core: Core) -> None:
         turn_id = rid("turn")
         core.create_turn(s.TurnCreate(id=turn_id, session_id=SESSION, request_id="req-" + turn_id,
-                                      input_mode="voice", text="말", barge_in=False, observed=s.Observed()))
+                                      input_mode="voice", text="말", barge_in=False,
+                                      observed=observed(core) if observed else s.Observed()))
         asyncio.run(Pipeline(core, m2=lambda: FixedM2(intent)).run(turn_id))
     return run
 
@@ -251,10 +295,11 @@ class Row:
     world: Callable[[], Core]
     button: Callable[[Core], None]
     voice: Callable[[Core], None]
-    refused: bool = False  # 둘 다 INVALID_STATE로 거절되고 상태가 그대로여야 한다
+    refused: bool = False  # 둘 다 code로 거절되고 상태가 그대로여야 한다
+    code: s.ErrorCode = s.ErrorCode.INVALID_STATE
     # 걸린 질문까지 같아야 하는가. 끼어들기 종료는 음성만 재확인 질문을 건다(버튼에는 끼어들기가 없다).
-    # 문자열이면 음성만 그 종류의 질문을 건다: 말로 여행을 시작하면 준비 질문 "어디로 가세요?"(destination)를 응답에
-    # 싣고, 버튼은 화면이 POST /ask로 같은 질문을 따로 받는다(app/prep.py).
+    # 문자열이면 음성만 그 종류의 질문을 건다: 말로 여행을 시작하면 첫 준비 질문 "누구와 함께 가세요?"(condition_value,
+    # 1.5.3)를 응답에 싣고, 버튼은 화면이 POST /ask로 같은 질문을 따로 받는다(app/prep.py).
     same_question: Any = True
     # 후보 목록까지 같아야 하는가. 알려진 차이: 후보 목록이 있는 세계에서 음성 조건 변경은 다시 추천하고(목록 버전·
     # candidates.ready) 버튼 PATCH는 조건만 바꾼다. 원장·질문·변경안·확정 일정은 그래도 같아야 한다.
@@ -267,11 +312,11 @@ ROWS = [
     Row("모드 전환 travel→daily('여행 모드 꺼줘')", world_trip, button_mode("daily"), speak("여행 모드 꺼줘")),
     Row("모드 전환 care→daily", lambda: world_trip_in("care"), button_mode("daily"), speak("일상 모드로 바꿔줘")),
     Row("모드 전환 daily→care", world_nothing, button_mode("care"), speak("케어 모드")),
-    Row("모드 전환 daily→travel", world_nothing, button_mode("travel"), speak("여행 모드"), same_question="destination"),
+    Row("모드 전환 daily→travel", world_nothing, button_mode("travel"), speak("여행 모드"), same_question="condition_value"),
     Row("모드 전환 care→travel(여행 이어서)", lambda: world_trip_in("care"), button_mode("travel"),
         speak("여행 모드 켜줘")),
     Row("같은 모드(변화 없음)", world_nothing, button_mode("daily"), speak("일상 모드로 바꿔줘")),
-    Row("여행 시작", world_nothing, button_start_trip, speak("여행 모드"), same_question="destination"),
+    Row("여행 시작", world_nothing, button_start_trip, speak("여행 모드"), same_question="condition_value"),
     Row("여행 종료", world_trip, button_end_trip, speak("여행 끝내줘")),
     Row("여행 모드 밖의 승인 거절", lambda: world_trip_in("daily"), button_approve,
         speak("응", seeing_open_proposal), refused=True),
@@ -307,6 +352,18 @@ ROWS = [
         speak_time(("arrive_by", "10:00", "pm"), ("return_by", "1:00", "am")), same_list=False),
     Row("시각 조건 arrive_by, 후보 목록·열린 코스 초안 있음", world_trip, button_time(("arrive_by", "15:00")),
         speak_time(("arrive_by", "3:00", "pm")), same_list=False),
+    # 1.5.3: 코스에 담을 수 있는 곳보다 많이 고르면 버튼(POST /v1/itineraries)과 음성 번호 선택이 같은 규칙
+    # (core.pick_limit)으로 VALIDATION_ERROR이고 상태는 그대로다. 목적지가 있으면 MAX_STOPS − 1곳까지.
+    Row("코스 초안 5곳 거절", world_trip_listed, button_pick(s.MAX_STOPS + 1), speak_pick(s.MAX_STOPS + 1),
+        refused=True, code=s.ErrorCode.VALIDATION_ERROR),
+    Row("목적지가 있으면 코스 초안 4곳 거절", world_trip_listed_with_destination, button_pick(s.MAX_STOPS),
+        speak_pick(s.MAX_STOPS), refused=True, code=s.ErrorCode.VALIDATION_ERROR),
+    # 1.5.3: 서버가 골라 둔 코스(RecommendResponse.course_pick)는 [코스 만들기] 버튼과 "코스 만들어 줘"가 같은 연산이다.
+    # 음성은 승인 질문("이 코스로 확정할까요?")을 응답에 싣고, 버튼은 화면이 승인 카드를 그린다.
+    Row("서버가 고른 코스([코스 만들기]·'코스 만들어 줘')", world_trip_listed, button_course_pick,
+        speak("코스 만들어 줘", seeing_list), same_question="approve_proposal"),
+    Row("목적지가 있을 때 서버가 고른 코스", world_trip_listed_with_destination, button_course_pick,
+        speak("코스 만들어 줘", seeing_list), same_question="approve_proposal"),
 ]
 
 
@@ -320,9 +377,9 @@ def test_button_and_voice_end_in_the_same_state(row):
     if row.refused:
         with pytest.raises(ApiError) as failed:
             row.button(button_core)
-        assert failed.value.code == s.ErrorCode.INVALID_STATE
+        assert failed.value.code == row.code
         row.voice(voice_core)
-        assert refusal(voice_core) == s.ErrorCode.INVALID_STATE.value
+        assert refusal(voice_core) == row.code.value
         assert snapshot(button_core) == before and snapshot(voice_core) == before  # 상태 불변
         return
 

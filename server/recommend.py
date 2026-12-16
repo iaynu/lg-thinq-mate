@@ -71,12 +71,15 @@ def check(
 
 def check_conditions(sets: Sequence[TripConditionInput], origin: Optional[str]) -> None:
     """저장하기 전 조건 값 검사(core가 부르는 선택 함수). 틀리면 VALIDATION_ERROR이고 원장은 바뀌지 않는다.
-    mood는 닫힌 목록(travel/taste.MOODS)만 받는다. 값 없이 "상관없음"(stated_unlimited)은 된다."""
+    mood는 닫힌 목록(travel/taste.MOODS)의 값 하나 또는 그 값들의 목록(1.5.3, 1개 이상)만 받는다.
+    값 없이 "상관없음"(stated_unlimited)은 된다."""
     for c in sets:
         if c.key != "mood" or (c.value is None and c.stated_unlimited):
             continue
-        if not isinstance(c.value, str) or c.value not in MOODS:
-            raise ApiError(ErrorCode.VALIDATION_ERROR, "mood는 {} 중 하나여야 합니다".format(", ".join(MOODS)), origin)
+        values = c.value if isinstance(c.value, list) and c.value else [c.value]
+        if not all(isinstance(v, str) and v in MOODS for v in values):
+            raise ApiError(ErrorCode.VALIDATION_ERROR,
+                           "mood는 {} 중 하나 또는 그 목록이어야 합니다".format(", ".join(MOODS)), origin)
 
 
 def similar(place: ExtractedPlace, keep_attrs: List[str], snapshot: ConditionLedger) -> List[Candidate]:

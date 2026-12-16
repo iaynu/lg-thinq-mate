@@ -27,7 +27,7 @@ TEMPLATES = {
     "error.ambiguous_target": "어느 변경안인지 알려 주세요.",
     "error.proposal_not_open": "그 변경안은 이미 처리됐어요.",
     "error.invalid_state": "지금은 그 요청을 할 수 없어요.",
-    "ack.start_travel": "여행 모드를 시작할게요. 어디로 가세요?",
+    "ack.start_travel": "여행 모드를 시작할게요. 누구와 함께 가세요?",
     "ack.end_trip": "여행을 마칠게요.",
     "ack.screen": "알겠어요.",  # ⑥ 화면 동작
     "error.screen_unavailable": "지금 화면에서는 할 수 없어요.",
@@ -74,19 +74,15 @@ TEMPLATES = {
     "cond.engine_failed": "조건은 반영했어요. 추천은 다시 요청해 주세요.",
     # 번호 선택의 코스 계산 실패. 변경안은 열지 않는다.
     "course.failed": "코스를 만들지 못했어요. 잠시 뒤 다시 말씀해 주세요.",
+    "course.too_many": "고른 곳이 너무 많아요. 코스에 담을 수 있는 만큼만 다시 골라 주세요.",
+    "clarify.no_course_pick": "지금 조건에 맞는 곳이 없어서 코스를 만들지 않았어요. 조건을 바꾸거나 직접 골라 주세요.",
     "dest.set": "목적지를 저장했어요.",
     "dest.not_found": "그 곳을 찾지 못해서 아무것도 저장하지 않았어요. 장소 이름을 다시 말씀해 주세요.",
     "dest.failed": "목적지를 저장하지 못했어요. 잠시 뒤 다시 말씀해 주세요.",
     "ack.start_travel.plain": "여행 모드를 시작할게요.",
     "dest.set.ask_arrive": "목적지를 저장했어요. 몇 시까지 도착하면 될까요?",
     "dest.which": "찾은 곳이 여럿이에요. 장소 이름으로 말씀해 주세요.",
-    "prep.no_destination": "알겠어요. 언제까지 집에 돌아오면 될까요?",
-    "prep.no_destination.plain": "알겠어요. 목적지 없이 둘러볼게요.",
-    "cond.applied.ask_mood": "조건을 반영했어요. 어떤 여행이 끌리세요?",
-    "cond.applied.time.ask_mood": "{readback}로 할게요. 어떤 여행이 끌리세요?",
-    "cond.applied.time.past.ask_mood": "{readback}로 할게요. 이미 지난 시각이라 다음에 오는 그 시각으로 볼게요. 어떤 여행이 끌리세요?",
-    "prep.mood.set.ask_companions": "좋아요. 누구와 함께 가세요?",
-    "prep.mood.skip.ask_companions": "알겠어요. 누구와 함께 가세요?",
+    "prep.no_destination": "알겠어요. 목적지 없이 둘러볼게요.",
     "prep.set": "좋아요, 반영했어요.",
     "prep.skip": "알겠어요, 건너뛸게요.",
 }
@@ -117,6 +113,12 @@ for _id in [t for t in list(TEMPLATES) if t.startswith(("rec.many", "rec.one", "
     for _kind in (".time", ".time_all"):
         TEMPLATES[_id + _kind] = "시각을 정했어요. " + TEMPLATES[_id]
         TEMPLATES[_id + _kind + ".past"] = "시각을 정했어요. 이미 지난 시각이라 다음에 오는 그 시각으로 볼게요. " + TEMPLATES[_id]
+# 준비 질문을 잇는 문장(app/prep.py CHAIN_IDS): 앞 문장 + 그 질문.
+for _base in ("prep.set", "prep.skip", "prep.no_destination", "cond.applied", "cond.applied.time", "cond.applied.time_all",
+              "cond.applied.time.past", "cond.applied.time_all.past"):
+    for _key, _ask in (("companions", "누구와 함께 가세요?"), ("mood", "어떤 여행이 끌리세요?"),
+                       ("return_by", "언제까지 집에 돌아오면 될까요?")):
+        TEMPLATES[_base + ".ask_" + _key] = TEMPLATES[_base] + " " + _ask
 
 
 def understand(text: str, ctx: UnderstandContext) -> Intent:

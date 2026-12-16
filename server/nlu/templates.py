@@ -10,18 +10,12 @@ _TEMPLATES: Dict[str, str] = {
     "need_trip": "먼저 여행 모드를 시작해 주세요.",
     "not_ready": "아직 그 요청은 처리할 수 없어요.",
     "sorry.retry": "죄송해요, 그사이 상황이 바뀌어서 처리하지 못했어요. 다시 말씀해 주세요.",
-    "ack.start_travel": "여행 모드를 시작할게요. 어디로 가세요?",
+    # 준비 질문(app/prep.py ORDER): 동행 → 분위기 → 귀가 시각. 목적지 우선 흐름은 목적지 → 도착 시각 → 동행 → 분위기.
+    "ack.start_travel": "여행 모드를 시작할게요. 누구와 함께 가세요?",
     "ack.start_travel.plain": "여행 모드를 시작할게요.",
-    # 준비 질문(app/prep.py): 목적지 → 도착 시각, 목적지 없음 → 귀가 시각
     "dest.set.ask_arrive": "{name}, 목적지로 저장했어요. 몇 시까지 도착하면 될까요?",
     "dest.which": "{name} 중 어디로 갈까요? 장소 이름으로 말씀해 주세요.",
-    "prep.no_destination": "알겠어요. 언제까지 집에 돌아오면 될까요?",
-    "prep.no_destination.plain": "알겠어요. 목적지 없이 둘러볼게요.",
-    "cond.applied.ask_mood": "조건을 반영했어요. 어떤 여행이 끌리세요?",
-    "cond.applied.time.ask_mood": "{readback}로 할게요. 어떤 여행이 끌리세요?",
-    "cond.applied.time.past.ask_mood": "{readback}로 할게요. 이미 지난 시각이라 다음에 오는 그 시각으로 볼게요. 어떤 여행이 끌리세요?",
-    "prep.mood.set.ask_companions": "좋아요. 누구와 함께 가세요?",
-    "prep.mood.skip.ask_companions": "알겠어요. 누구와 함께 가세요?",
+    "prep.no_destination": "알겠어요. 목적지 없이 둘러볼게요.",
     "prep.set": "좋아요, 반영했어요.",
     "prep.skip": "알겠어요, 건너뛸게요.",
     "ack.stop_suggestions": "추천을 멈출게요.",
@@ -61,6 +55,7 @@ _TEMPLATES: Dict[str, str] = {
     "clarify.unsupported_answer": "그 질문에는 다른 말로 답해 주세요.",
     "clarify.no_candidates": "고를 후보가 아직 없어요. 먼저 추천을 받아 볼까요?",
     "clarify.rank_out_of_range": "그 번호의 후보는 없어요. 다시 말씀해 주세요.",
+    "clarify.no_course_pick": "지금 조건에 맞는 곳이 없어서 코스를 만들지 않았어요. 조건을 바꾸거나 직접 골라 주세요.",
     "clarify.repeat": "다시 말씀해 주세요.",
     "ask.confirm_course": "이 코스로 확정할까요?",
     # 위반이 있는 안의 확정 질문(app/pipeline.py _confirm_template)
@@ -98,6 +93,7 @@ _TEMPLATES: Dict[str, str] = {
     "cond.engine_failed": "조건은 반영했어요. 추천은 다시 요청해 주세요.",
     # 번호 선택의 코스 계산 실패. 변경안은 열지 않는다.
     "course.failed": "코스를 만들지 못했어요. 잠시 뒤 다시 말씀해 주세요.",
+    "course.too_many": "고른 곳이 너무 많아요. 코스에 담을 수 있는 만큼만 다시 골라 주세요.",
     # 목적지 저장. 못 찾으면 함께 말한 조건도 저장하지 않는다.
     "dest.set": "{name}, 목적지로 저장했어요.",
     "dest.not_found": "그 곳을 찾지 못해서 아무것도 저장하지 않았어요. 장소 이름을 다시 말씀해 주세요.",
@@ -145,6 +141,13 @@ for _id in [t for t in list(_TEMPLATES) if t.startswith(("rec.many", "rec.one", 
     for _kind, _rest in ((".time", _only), (".time_all", _all)):
         _TEMPLATES[_id + _kind] = ("{readback}로 할게요. " + _rest).strip()
         _TEMPLATES[_id + _kind + ".past"] = ("{readback}로 할게요. " + _PAST + _rest).strip()
+
+# 준비 질문을 잇는 문장(app/prep.py CHAIN_IDS): 앞 문장 + ".ask_<키>" = 앞 문장 + 그 질문.
+PREP_ASK = {"companions": "누구와 함께 가세요?", "mood": "어떤 여행이 끌리세요?", "return_by": "언제까지 집에 돌아오면 될까요?"}
+for _base in ("prep.set", "prep.skip", "prep.no_destination", "cond.applied", "cond.applied.time", "cond.applied.time_all",
+              "cond.applied.time.past", "cond.applied.time_all.past"):
+    for _key, _ask in PREP_ASK.items():
+        _TEMPLATES[_base + ".ask_" + _key] = _TEMPLATES[_base] + " " + _ask
 
 TEMPLATE_IDS = tuple(_TEMPLATES)
 

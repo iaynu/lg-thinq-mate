@@ -259,7 +259,7 @@ def test_replan_and_revert_proposals_carry_place_names(http):
 def test_midnight_button_then_reorder_depart_and_nearby(http):
     """main의 새 길(준비 질문의 [자정], 순서 바꾸기, 출발, 근처 들르기)에서도 자정 귀가를 지키고 장소 이름이 남는다."""
     voice = Voice(http)
-    voice.start()
+    voice.start_with_destination()  # 목적지 우선 흐름(1.5.3: 말로 시작하면 동행을 먼저 묻는다)
     voice.say("양평")
     asked = voice.post("/v1/trips/%s/ask" % voice.trip_id, key="return_by")["reply"]["pending_question"]
     assert "00:00" in [c["value"] for c in asked["choices"]]

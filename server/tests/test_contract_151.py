@@ -217,7 +217,7 @@ def test_prep_question_values_are_fixed():
     def values(key):
         return [v for v, _label in PREP_QUESTIONS[key][3]]
     assert values("companions") == ["solo", "friends", "family", "skip"]
-    assert values("mood") == ["relaxed", "food", "culture", "skip"]  # UI 기준본 3개. view는 말로만
+    assert values("mood") == ["relaxed", "food", "culture", "view", "skip"]  # 1.5.3: view(경치)도 보기
     for key in ("companions", "mood"):
         assert [c.value for c in prep.question("tr-1", key).choices] == values(key)  # POST /ask가 거는 질문
     assert "alone" not in json.dumps(PREP_QUESTIONS, ensure_ascii=False)
@@ -228,7 +228,7 @@ def test_schema_documents_the_values():
     import schemas
     source = inspect.getsource(schemas)
     assert "relaxed(휴식)·food(맛집)·culture(문화: 전시·역사)·view(경치: 산책·공원·해변)" in source
-    assert "view는 말로만 받는다" in source
+    assert "view도 버튼이다" in source  # 1.5.3(전에는 "view는 말로만 받는다")
     assert "solo(혼자)·friends(친구·연인)·family(가족)" in source
 
 
