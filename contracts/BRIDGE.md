@@ -311,7 +311,7 @@ fakeBridge.fail("MIC_DENIED");          // error
 - **`GET /v1/speech/{speech_id}`**
   - 200: 소리 바이트, `Content-Type: audio/mpeg`. 응답이 여러 문장이면 문장 소리를 이어 붙인 하나다. 아직 만드는 중이면 서버가 최대 3.5초 기다렸다가 낸다.
   - 404 `NOT_FOUND`(`ErrorResponse`): 서버 TTS가 꺼져 있을 때(`TTS_ENGINE` 비움, 기본), 기다리는 3.5초 안에 만들지 못했거나 만들기에 실패한 소리, 모르는 ID, 캐시에서 밀려났거나 서버가 다시 시작해 없어진 소리. 소리는 서버 메모리에만 있으므로 화면은 `speech_id`를 받으면 바로 넘긴다.
-  - 서버 TTS가 꺼져 있으면 `speech_id`는 늘 null이다. 켜져 있으면 턴은 소리를 기다리지 않고 `speech_id`를 싣는다(아직 만드는 중일 수 있다). 하루 한도·글자 상한에 걸리면 null이다. `mode.changed`의 `announce`는 만들기를 시작하지 않으므로 소리가 캐시에 없으면 null이다. 소리는 늘 그 응답의 `text` 그대로다(들리는 문장 = 실린 질문). 설계: `docs/iaynu/tts-server-design.md`.
+  - 서버 TTS가 꺼져 있으면 `speech_id`는 늘 null이다. 켜져 있으면 턴은 소리를 기다리지 않고 `speech_id`를 싣는다(아직 만드는 중일 수 있다). 하루 한도·글자 상한에 걸리면 null이다. 소리 받기 시간 초과가 연달아 난 뒤 30초 동안은 캐시에 다 있는 응답에만 싣고 나머지는 null이다(시간 초과 쉼). `mode.changed`의 `announce`는 만들기를 시작하지 않으므로 소리가 캐시에 없으면 null이다. 소리는 늘 그 응답의 `text` 그대로다(들리는 문장 = 실린 질문). 설계: `docs/iaynu/tts-server-design.md`.
   - **클라이언트 의무**: ① 소리 받기(`GET /v1/speech/{speech_id}`)의 제한 시간은 서버가 기다리는 최대 3.5초(`TTS_GET_WAIT_S` 상한)보다 길게 둔다(Android 셸 4초). 짧으면 서버가 소리를 내기 전에 끊는다. ② `speech_id`가 있어도 소리가 아직 없을 수 있다(만드는 중이거나 실패). 404·시간 초과·받기 실패는 모두 기기 내장 TTS로 `text`를 읽는다.
 - 서버는 오디오와 받아쓴 글을 저장하거나 로그에 남기지 않는다(설계: `docs/iaynu/stt-server-design.md`).
 

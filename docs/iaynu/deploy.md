@@ -104,7 +104,9 @@ Fable 결정(2026-12-16). 코드 기본값은 바꾸지 않고 시연 서버의 
 | 이름 | 기본값 | 뜻 |
 |---|---|---|
 | `TTS_ENGINE` | 비움(꺼짐) | 비움·`none`=`speech_id` 없음, GET 404(지금과 같은 동작, 셸은 내장 TTS). `fake`=키 없이 무음 MP3(Android 왕복 확인용). `openai`=gpt-4o-mini-tts(`OPENAI_API_KEY`). `google`은 구현 전이라 꺼진 채 둔다(경고 한 번) |
-| `TTS_ENGINE_TIMEOUT_S` | 엔진별(fake 0.6, openai 1.5) | 턴이 소리를 기다리는 시간(0.1~1.5초). 넘으면 그 턴은 `speech_id` 없이 말하고, 호출은 4초까지 받아 캐시에 넣는다 |
+| `TTS_ENGINE_TIMEOUT_S` | 엔진별(fake 0.6, openai 1.5) | 호환용(읽기만 하고 쓰지 않는다). 턴은 소리를 기다리지 않는다(시연 음성 2단계) |
+| `TTS_GET_WAIT_S` | 3.5 | `GET /v1/speech`가 만드는 중인 소리를 기다리는 시간(0.1~3.5초). 넘으면 404(셸은 내장 TTS)이고, 호출은 풀에서 실제로 시작한 때부터 4초까지 받아 캐시에 넣는다. 문장 하나가 실패하면 기다리지 않고 바로 404 |
+| `TTS_TIMEOUT_REST` | `on` | 시간 초과 쉼. GET 시간 초과가 연속 3번이면 30초 동안 캐시에 다 있는 응답에만 `speech_id`를 준다(새 문장은 만들지 않고 셸이 바로 내장 TTS로 읽는다). `off`면 쉬지 않는다. 상태는 `metrics.tts.rest` |
 | `TTS_OPENAI_VOICE` / `TTS_OPENAI_INSTRUCTIONS` | `server/tts/tts_defaults.json` | OpenAI 음성·말투 지시문. 모델 이름은 그 파일에만 있다 |
 | `TTS_PREGEN_DIR` / `TTS_PREGEN_TEXTS` | 비움 | 미리 만든 소리 폴더와 더 올릴 글 목록 파일. 서버 시작 때 읽어 고정 소리로 올린다(엔진은 부르지 않는다). 만든 조건이 지금 설정과 다르면 올리지 않는다 |
 | `TTS_CACHE_MB` / `TTS_MAX_CHARS` | 16 / 300 | 메모리 캐시 크기 상한(넘으면 오래 안 쓴 소리부터 버림), 한 문장 글자 상한(넘으면 만들지 않음) |

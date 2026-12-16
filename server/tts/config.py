@@ -71,8 +71,15 @@ MIN_TIMEOUT_S = 0.05
 GET_WAIT_S = 3.5
 GET_WAIT_MAX_S = 3.5  # TTS_GET_WAIT_S 상한
 # 엔진 호출 하나의 마감(초). GET이 기다리기를 그만둬도 호출은 이 시각까지 끝까지 받아 캐시에 넣는다(스레드도 이때 끝난다).
+# 마감은 호출이 스레드 풀에서 실제로 시작한 때부터 잰다(줄 선 시간은 넣지 않는다, 3단계). 줄 서는 시간의 상한은 QUEUE_MAX_S.
 CALL_DEADLINE_S = 4.0
+QUEUE_MAX_S = 4.0  # 풀이 차서 이 시간 안에 시작하지 못한 호출은 시작하지 않고 실패(queue_timeout)로 둔다
 MEDIA_TYPE = "audio/mpeg"  # 계약 1.5.2의 선언
+# 시간 초과 쉼(시연 음성 3단계, LLM의 연속 실패 쉼 nlu/llm.py와 같은 방식). GET 대기 시간 초과가 연속 이만큼이면
+# REST_S초 동안 캐시에 다 있는 응답에만 speech_id를 준다(없는 문장은 만들지 않는다. 화면·셸은 바로 단말 TTS로 읽는다).
+# 켜고 끄기는 TTS_TIMEOUT_REST(on 기본 | off).
+REST_AFTER_TIMEOUTS = 3
+REST_S = 30.0
 
 
 def engine(env: Optional[Mapping[str, str]] = None) -> Optional[str]:
@@ -135,6 +142,18 @@ def engine_timeout_s(env: Optional[Mapping[str, str]] = None, engine_name: Optio
 def get_wait_s(env: Optional[Mapping[str, str]] = None) -> float:
     """GET이 만드는 중인 소리를 기다리는 시간(초). TTS_GET_WAIT_S(0.1~3.5초)가 있으면 그 값, 없으면 3.5초."""
     return number("TTS_GET_WAIT_S", GET_WAIT_S, 0.1, GET_WAIT_MAX_S, env)
+
+
+def timeout_rest(env: Optional[Mapping[str, str]] = None) -> bool:
+    """시간 초과 쉼을 켤지. TTS_TIMEOUT_REST가 off·false·0·no면 끈다. 비었거나 on·true·1·yes면 켠다(기본).
+    모르는 값이면 켠 채 두고 경고를 한 번 남긴다."""
+    raw = (_env(env).get("TTS_TIMEOUT_REST") or "").strip().lower()
+    if not raw or raw in ("on", "true", "1", "yes"):
+        return True
+    if raw in ("off", "false", "0", "no"):
+        return False
+    _warn_once("TTS_TIMEOUT_REST", raw, "TTS_TIMEOUT_REST 값을 몰라 시간 초과 쉼을 켠 채 둔다(on 또는 off)")
+    return True
 
 
 def openai_model() -> str:
