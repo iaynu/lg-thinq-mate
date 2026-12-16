@@ -490,7 +490,8 @@ def test_pregen_dry_run_counts_the_texts_file(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(engine.OpenAiTtsEngine, "synthesize", boom)
     assert pregen_tts.main(["--texts", str(DEMO_TEXTS), "--out", str(tmp_path)]) == 0
     out = capsys.readouterr().out
-    assert "글 목록 파일에서 3문장" in out and "대상 %d문장" % (len(fixed_texts()) + 3) in out
+    listed = len(pregen.read_texts(DEMO_TEXTS))  # 시연 대본이 바뀌면 줄 수도 바뀐다
+    assert "글 목록 파일에서 %d문장" % listed in out and "대상 %d문장" % (len(fixed_texts()) + listed) in out
     assert list(tmp_path.iterdir()) == []
 
 
@@ -515,7 +516,7 @@ def test_pregen_run_with_texts_writes_conditions_and_the_server_loads_it(openai_
     assert FAKE_KEY not in index_text and FAKE_KEY not in capsys.readouterr().out
     service = TtsService()
     result = pregen.load(service, out_dir, DEMO_TEXTS)
-    assert result["loaded"] == len(fake_engine.seen) == len(fixed_texts()) + 3 and result["missing"] == 0
+    assert result["loaded"] == len(fake_engine.seen) == len(fixed_texts()) + len(pregen.read_texts(DEMO_TEXTS)) and result["missing"] == 0
 
 
 def test_pregen_remakes_files_when_the_old_index_has_other_conditions(openai_on, tmp_path):

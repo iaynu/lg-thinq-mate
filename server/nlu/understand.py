@@ -78,7 +78,20 @@ def _select(norms, ctx: UnderstandContext) -> Optional[Intent]:
         if rank > len(ctx.candidate_ids):
             return _clarify("clarify.rank_out_of_range")
         return _rule(IntentType.SELECT_CANDIDATE, {"ranks": [rank]})
+    if any(n in rules.COURSE_PICK for n in norms):
+        return _course_pick(ctx)
     return None
+
+
+def _course_pick(ctx: UnderstandContext) -> Intent:
+    """"코스 만들어 줘" → 서버가 골라 둔 후보(ctx.course_pick, 계약 1.5.3)의 번호로 select_candidate. 말로 "1번 2번
+    3번으로 코스 짜줘"와 같은 연산이다. 고를 후보가 없으면 되묻고 코스를 만들지 않는다."""
+    if not ctx.candidate_ids:
+        return _clarify("clarify.no_candidates")
+    ranks = [ctx.candidate_ids.index(i) + 1 for i in ctx.course_pick if i in ctx.candidate_ids]
+    if not ranks:
+        return _clarify("clarify.no_course_pick")
+    return _rule(IntentType.SELECT_CANDIDATE, {"ranks": ranks})
 
 
 def _meridiem_answer(norms, pending: PendingQuestion) -> Optional[Intent]:

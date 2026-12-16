@@ -1,6 +1,6 @@
 """준비 질문 분위기(mood)·동행(companions)의 닫힌 말 답. 해당 질문이 걸려 있을 때만 규칙이다(질문 없이 "혼자"는 조건이 아니다).
 
-값은 보기 값(PendingQuestion.choices)과 같다: mood = relaxed·food·culture·view(view는 말로만), companions = solo·friends·family,
+값은 보기 값(PendingQuestion.choices)과 같다: mood = relaxed·food·culture·view(1.5.3부터 view도 보기), companions = solo·friends·family,
 건너뛰기 = skip. 처리는 app/prep.py(answer): 버튼 보기와 같은 길이다. 발화 전체가 목록과 같을 때만 맞는다.
 """
 

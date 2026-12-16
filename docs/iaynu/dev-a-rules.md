@@ -125,6 +125,9 @@ S1·S2 실험이 미달하면 C-4 대체 모드(음성 감지 즉시 중단 + �
 - 준비 질문에 답한 턴은 `pipeline._conditions`가 `prep.step`으로 다음 일을 정한다: 남은 질문이 있으면 조건만 반영하고 묻는다(추천은 미룬다), 없으면 그 턴에 바로 추천한다. 보통 흐름은 원장에 있는 키를 건너뛰고, 처음부터 다시는 건너뛰지 않는다. 열린 변경안이 있으면 잇지 않는다(질문을 실을 수 없다).
 - 목적지 우선 흐름(목적지 질문 → 도착 시각 → 동행 → 분위기)은 그대로 둔다. 도착 시각을 받았으면 귀가 시각은 묻지 않는다.
 - 코스 담기 상한은 `core.pick_limit` 한 곳이다(목적지와 합쳐 `MAX_STOPS`, 목적지가 있으면 하나 적게). 버튼 `POST /v1/itineraries`는 `VALIDATION_ERROR`, 음성 번호 선택은 계산 전에 같은 함수로 거절한다.
+- 서버가 골라 두는 코스(`RecommendResponse.course_pick`)는 `core.course_pick` 한 곳이다(위반 없는 후보를 취향 점수 순으로 `MAX_COURSE_PICK`곳). 추천 응답과 "코스 만들어 줘" 규칙의 문맥(`UnderstandContext.course_pick`)이 같이 쓴다. 말은 그 후보의 번호로 `select_candidate`가 되어 번호 선택과 같은 길(코스 초안)을 탄다.
+- `mood` 저장 모양은 `core.stored_value` 한 곳이다(목록은 중복 없이 `MOOD_VALUES` 순서, 1개면 문자열). `effective_change`가 부르므로 버튼과 음성이 같은 기준으로 "바뀌었는가"를 본다.
+- 화면이 조건을 저장하면(REST PATCH·목적지 확정) 그 키를 묻던 음성 질문을 `core._drop_answered_question`이 지운다. 음성 턴의 조건 변경은 지우지 않는다(턴이 자기 질문을 정한다). REST 조건 변경은 추천을 다시 계산하지 않는다.
 
 ## LLM 안전장치 (LLM PR 2)
 

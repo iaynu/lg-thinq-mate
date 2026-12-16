@@ -161,6 +161,14 @@ _RANK = re.compile(
 )
 
 
+# 번호 없이 "코스 만들어 줘": 서버가 골라 둔 코스 후보(RecommendResponse.course_pick, 계약 1.5.3)로 번호 선택과 같은
+# 연산(select_candidate → 코스 초안)을 한다. 화면의 [코스 만들기]가 같은 ID로 POST /v1/itineraries를 부른다.
+COURSE_PICK = {normalize(p) for p in (
+    "코스 만들어 줘", "코스 만들어 주세요", "코스 짜 줘", "코스 짜 주세요", "알아서 코스 짜 줘", "알아서 코스 만들어 줘",
+    "바로 코스 만들어 줘", "이대로 코스 만들어 줘",
+)}
+
+
 def match_rank(norm: str) -> Optional[int]:
     """"2번", "두 번째 거로 해줘" 같은 번호 선택. 꼬리 문구까지 모두 닫힌 목록과 맞을 때만 번호를 돌려준다."""
     m = _RANK.match(norm)

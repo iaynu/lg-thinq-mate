@@ -19,7 +19,7 @@ import pytest
 import nlu
 import schemas as s
 from app import clock
-from app.core import Core
+from app.core import Core, course_pick
 from app.errors import ApiError
 from app.events import EventBus
 from app.main import fixed_destination, fixed_plan, fixed_recommend, fixed_summary
@@ -178,6 +178,18 @@ def speak_pick(count: int) -> Callable[[Core], None]:
                           slots={"ranks": list(range(1, count + 1))})
         speak_intent(intent, lambda c: s.Observed(list_version=active_trip(c).trip.list_version))(core)
     return run
+
+
+def button_course_pick(core: Core) -> None:
+    """화면 [코스 만들기](1.5.3): 추천 응답의 course_pick ID 그대로 POST /v1/itineraries."""
+    record = active_trip(core)
+    asyncio.run(core.create_itinerary(s.ItineraryCreate(
+        request_id=rid("btn"), trip_id=record.trip.id, candidate_ids=course_pick(record.candidates),
+        list_version=record.trip.list_version), fixed_plan))
+
+
+def seeing_list(core: Core) -> s.Observed:
+    return s.Observed(list_version=active_trip(core).trip.list_version)
 
 
 def button_approve(core: Core) -> None:
@@ -346,6 +358,12 @@ ROWS = [
         refused=True, code=s.ErrorCode.VALIDATION_ERROR),
     Row("목적지가 있으면 코스 초안 4곳 거절", world_trip_listed_with_destination, button_pick(s.MAX_STOPS),
         speak_pick(s.MAX_STOPS), refused=True, code=s.ErrorCode.VALIDATION_ERROR),
+    # 1.5.3: 서버가 골라 둔 코스(RecommendResponse.course_pick)는 [코스 만들기] 버튼과 "코스 만들어 줘"가 같은 연산이다.
+    # 음성은 승인 질문("이 코스로 확정할까요?")을 응답에 싣고, 버튼은 화면이 승인 카드를 그린다.
+    Row("서버가 고른 코스([코스 만들기]·'코스 만들어 줘')", world_trip_listed, button_course_pick,
+        speak("코스 만들어 줘", seeing_list), same_question="approve_proposal"),
+    Row("목적지가 있을 때 서버가 고른 코스", world_trip_listed_with_destination, button_course_pick,
+        speak("코스 만들어 줘", seeing_list), same_question="approve_proposal"),
 ]
 
 

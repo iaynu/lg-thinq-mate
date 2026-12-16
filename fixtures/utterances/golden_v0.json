@@ -6564,6 +6564,10 @@
             "label": "문화·전시"
           },
           {
+            "value": "view",
+            "label": "경치"
+          },
+          {
             "value": "skip",
             "label": "건너뛰기"
           }
@@ -6605,6 +6609,10 @@
             "label": "문화·전시"
           },
           {
+            "value": "view",
+            "label": "경치"
+          },
+          {
             "value": "skip",
             "label": "건너뛰기"
           }
@@ -6644,6 +6652,10 @@
           {
             "value": "culture",
             "label": "문화·전시"
+          },
+          {
+            "value": "view",
+            "label": "경치"
           },
           {
             "value": "skip",

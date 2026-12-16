@@ -25,7 +25,8 @@ def test_candidate_count_constants():
 def test_keys_and_values_did_not_change():
     assert get_args(s.PrepQuestionKey) == ("destination", "arrive_by", "return_by", "companions", "mood")
     assert set(s.ItineraryCreate.model_fields) == {"request_id", "trip_id", "candidate_ids", "list_version"}
-    assert set(s.RecommendResponse.model_fields) == {"list_version", "condition_version", "candidates", "shortage", "themes"}
+    assert set(s.RecommendResponse.model_fields) == {"list_version", "condition_version", "candidates", "shortage", "themes",
+                                                       "course_pick"}
 
 
 def test_prep_order_is_one_list_in_the_server():

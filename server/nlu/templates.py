@@ -55,6 +55,7 @@ _TEMPLATES: Dict[str, str] = {
     "clarify.unsupported_answer": "그 질문에는 다른 말로 답해 주세요.",
     "clarify.no_candidates": "고를 후보가 아직 없어요. 먼저 추천을 받아 볼까요?",
     "clarify.rank_out_of_range": "그 번호의 후보는 없어요. 다시 말씀해 주세요.",
+    "clarify.no_course_pick": "지금 조건에 맞는 곳이 없어서 코스를 만들지 않았어요. 조건을 바꾸거나 직접 골라 주세요.",
     "clarify.repeat": "다시 말씀해 주세요.",
     "ask.confirm_course": "이 코스로 확정할까요?",
     # 위반이 있는 안의 확정 질문(app/pipeline.py _confirm_template)

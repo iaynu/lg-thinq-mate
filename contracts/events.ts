@@ -33,8 +33,10 @@ export interface CandidatesReadyData {
   /** 추천 후보(1.5.3). themes가 있으면 주제(theme)당 최대 MAX_CANDIDATES_PER_THEME(4)곳, 한 목록에 최대 MAX_THEMED_CANDIDATES(16)곳을 한 번에 준다(다음 추천은 서버에 다시 묻지 않고 화면이 주제를 넘긴다). themes가 없으면(목적지 흐름) 한 목록 최대 MAX_CANDIDATES(5)곳이다. 모자라면 실제 개수만 온다(채우지 않는다). 코스에 담을 수 있는 곳은 MAX_STOPS(4)곳이다(POST /v1/itineraries). */
   candidates: Candidate[];
   shortage?: boolean;
-  /** 둘러보기 추천 묶음 제목 목록(1.5, 화면 표시 순서). 후보의 theme가 이 중 하나다. */
+  /** 둘러보기 추천 묶음 제목 목록(1.5, 화면 표시 순서). 후보의 theme가 이 중 하나다. 1.5.3: 주제 순서는 서버 한 곳에서 정한다. 화면은 이 순서를 그대로 그리고 다시 정렬하지 않는다. */
   themes?: string[] | null;
+  /** 1.5.3. 서버가 골라 둔 코스 후보 ID(최대 MAX_COURSE_PICK(3)곳, 코스 순서). 이 목록의 후보 중 조건 위반(checks의 violated)이 없는 곳을 취향 점수(taste.score) 높은 순으로 고른다(같으면 rank 순). 모자라면 있는 만큼, 맞는 곳이 없으면 빈 목록이다(화면은 코스를 만들지 않고 안내한다). 화면은 이 ID 그대로 POST /v1/itineraries를 부른다(승인 흐름은 같다). 말로 "코스 만들어 줘"도 같은 후보로 같은 연산을 한다. */
+  course_pick?: string[];
   trip_id: string;
 }
 

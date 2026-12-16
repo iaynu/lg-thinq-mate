@@ -92,7 +92,14 @@ export interface ConditionLedger {
 }
 
 /** 응답은 ConditionLedger. 바뀐 조건만 보낸다. 원장 버전이 오르면 M6는
- * 열린 변경안을 stale로 돌린다. */
+ * 열린 변경안을 stale로 돌린다.
+ * 
+ * 1.5.3
+ * - 이 API는 추천을 다시 계산하지 않는다. 저장한 뒤 화면이 추천을 다시 불러야 한다(POST /v1/trips/{id}/recommend,
+ * base_version은 응답 원장의 version). 그 전의 후보 목록으로는 코스를 만들 수 없다(STALE_VERSION).
+ * - 여러 조건을 한 번에 저장할 수 있다(set 여러 개, 버전은 한 번 오른다). set에 있는 키를 묻던 음성 질문
+ * (condition_value, 준비 질문 포함)이 걸려 있으면 서버가 지운다. 화면이 답한 질문에 늦게 온 말이 답하지 않는다.
+ * - mood는 값 하나 또는 목록이다(ConditionKey 설명의 저장 규칙). */
 export interface ConditionPatch {
   request_id: string;
   base_version: number;
@@ -445,8 +452,10 @@ export interface RecommendResponse {
   /** 추천 후보(1.5.3). themes가 있으면 주제(theme)당 최대 MAX_CANDIDATES_PER_THEME(4)곳, 한 목록에 최대 MAX_THEMED_CANDIDATES(16)곳을 한 번에 준다(다음 추천은 서버에 다시 묻지 않고 화면이 주제를 넘긴다). themes가 없으면(목적지 흐름) 한 목록 최대 MAX_CANDIDATES(5)곳이다. 모자라면 실제 개수만 온다(채우지 않는다). 코스에 담을 수 있는 곳은 MAX_STOPS(4)곳이다(POST /v1/itineraries). */
   candidates: Candidate[];
   shortage?: boolean;
-  /** 둘러보기 추천 묶음 제목 목록(1.5, 화면 표시 순서). 후보의 theme가 이 중 하나다. */
+  /** 둘러보기 추천 묶음 제목 목록(1.5, 화면 표시 순서). 후보의 theme가 이 중 하나다. 1.5.3: 주제 순서는 서버 한 곳에서 정한다. 화면은 이 순서를 그대로 그리고 다시 정렬하지 않는다. */
   themes?: string[] | null;
+  /** 1.5.3. 서버가 골라 둔 코스 후보 ID(최대 MAX_COURSE_PICK(3)곳, 코스 순서). 이 목록의 후보 중 조건 위반(checks의 violated)이 없는 곳을 취향 점수(taste.score) 높은 순으로 고른다(같으면 rank 순). 모자라면 있는 만큼, 맞는 곳이 없으면 빈 목록이다(화면은 코스를 만들지 않고 안내한다). 화면은 이 ID 그대로 POST /v1/itineraries를 부른다(승인 흐름은 같다). 말로 "코스 만들어 줘"도 같은 후보로 같은 연산을 한다. */
+  course_pick?: string[];
 }
 
 /** POST /v1/trips/{id}/revert 본문. 응답은 ProposalResult(trigger="revert"). */

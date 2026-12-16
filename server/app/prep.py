@@ -25,7 +25,7 @@ from schemas import PendingQuestion, QuestionChoice, TripConditionInput
 # 준비 질문 키 → (질문 종류, 조건 키, 묻는 말, 보기). 보기 값 unlimited·skip·none은 약속한 값(PendingQuestion.choices).
 # 동행·무드 보기 값은 계약 1.5.1에서 확정했다(schemas.PrepQuestionKey 설명, 개발 C 엔진과 같은 값):
 # companions = solo·friends·family, mood = relaxed·food·culture·view. skip은 원장에 넣지 않는다.
-# 화면 버튼은 UI 기준본대로 분위기 3개(relaxed·food·culture)다. view(경치)는 말로만 받는다(계약 값 목록에는 있다).
+# 계약 1.5.3: 분위기 보기는 4개(relaxed·food·culture·view)다. 화면의 "즉흥"은 skip으로 보낸다(원장에 넣지 않는다).
 PREP_QUESTIONS: Dict[str, Tuple[str, Optional[str], str, List[Tuple[str, str]]]] = {
     "destination": ("destination", None, "어디로 가세요?", [("none", "정해진 곳 없어요")]),
     "arrive_by": ("condition_value", "arrive_by", "몇 시까지 도착하면 될까요?", [("unlimited", "상관없어요")]),
@@ -34,14 +34,13 @@ PREP_QUESTIONS: Dict[str, Tuple[str, Optional[str], str, List[Tuple[str, str]]]]
     "companions": ("condition_value", "companions", "누구와 함께 가세요?",
                    [("solo", "혼자"), ("friends", "친구·연인과"), ("family", "가족과"), ("skip", "건너뛰기")]),
     "mood": ("condition_value", "mood", "어떤 여행이 끌리세요?",
-             [("relaxed", "휴식"), ("food", "맛집"), ("culture", "문화·전시"), ("skip", "건너뛰기")]),
+             [("relaxed", "휴식"), ("food", "맛집"), ("culture", "문화·전시"), ("view", "경치"), ("skip", "건너뛰기")]),
 }
 
 ORDER: Tuple[str, ...] = ("companions", "mood", "return_by")  # ★ 준비 질문 순서(시작·처음부터 다시·음성 답이 같이 쓴다)
 AFTER_DESTINATION = "arrive_by"   # 목적지 질문에 장소로 답한 뒤의 질문(목적지 우선 흐름)
 TIME_KEYS = ("arrive_by", "return_by")  # 둘 중 하나를 받았으면 보통 흐름은 귀가 시각을 다시 묻지 않는다
 AGAIN = "again"                   # "처음부터 다시" 흐름의 표시(question_id 끝)
-EXTRA_VALUES = {"mood": ("view",)}  # 말로만 받는 보기 값
 
 START_PLAIN = "ack.start_travel.plain"      # 질문을 실을 수 없을 때의 여행 시작 문장
 DEST_ASK_ARRIVE = "dest.set.ask_arrive"     # "{name}, 목적지로 저장했어요. 몇 시까지 도착하면 될까요?"
@@ -208,7 +207,7 @@ def answer(intent: Any, ctx: Any, asked: PendingQuestion, value: str, conditions
     step으로 붙인다. 건너뛰기는 조건 변경이 없으므로 여기서 잇는다."""
     p = _pipeline()
     key = asked.condition_key
-    if value not in {c.value for c in asked.choices} | set(EXTRA_VALUES.get(key, ())) or ctx.trip is None:
+    if value not in {c.value for c in asked.choices} or ctx.trip is None:
         return p.Plan(p.CLARIFY_UNSUPPORTED, pending_question=p.KEEP, outcome="clarified")
     if value != "skip":
         return conditions(intent.model_copy(update={"type": p.IntentType.SET_CONDITION,

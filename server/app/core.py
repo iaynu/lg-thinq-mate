@@ -40,7 +40,7 @@ from app.events import EventBus, ws_event
 from app.metrics import MetricStore
 from app.store import Idempotent, SessionQuestion, SessionRecord, Store, TripRecord, TurnRecord
 from app.times import due_at, is_hhmm, ledger_order_violation
-from schemas import TIME_CONDITION_KEYS, UI_ACTIONS
+from schemas import MAX_COURSE_PICK, MOOD_VALUES, TIME_CONDITION_KEYS, UI_ACTIONS
 from schemas import (
     DEFAULT_MODE,
     Candidate,
@@ -763,9 +763,36 @@ def _same(current: Any, new: TripConditionInput) -> bool:
             and current.stated_unlimited == new.stated_unlimited and current.margin_min == new.margin_min)
 
 
+def stored_value(key: str, value: Any) -> Any:
+    """원장에 저장할 모양(1.5.3). mood 목록은 중복을 빼고 MOOD_VALUES 순서로(모르는 값은 뒤에, 검사는 M4가 한다),
+    1개짜리 목록은 문자열로 둔다. 그래서 버튼 1개 선택(["food"])과 말한 답("food")이 같은 원장이 되고, 순서만 다른
+    재전송은 같은 값이라 버전을 올리지 않는다. 빈 목록은 VALIDATION_ERROR(부르는 쪽이 origin을 붙인다)."""
+    if key != "mood" or not isinstance(value, list):
+        return value
+    if not value or not all(isinstance(v, str) for v in value):
+        raise ValueError("mood 목록은 문자열 1개 이상이어야 합니다")
+    order = {v: i for i, v in enumerate(MOOD_VALUES)}
+    unique = sorted(dict.fromkeys(value), key=lambda v: order.get(v, len(order)))
+    return unique[0] if len(unique) == 1 else unique
+
+
+def canonical_sets(sets: Sequence[TripConditionInput], origin: Optional[str]) -> List[TripConditionInput]:
+    """음성과 버튼이 같이 쓰는 저장 모양(stored_value). 값이 그대로면 같은 객체를 돌려준다."""
+    out = []
+    for c in sets:
+        try:
+            value = stored_value(c.key, c.value)
+        except ValueError as exc:
+            raise ApiError(ErrorCode.VALIDATION_ERROR, str(exc), origin) from exc
+        out.append(c if value is c.value else c.model_copy(update={"value": value}))
+    return out
+
+
 def effective_change(ledger: ConditionLedger, sets: Sequence[TripConditionInput],
-                     removes: Sequence[str]) -> Tuple[List[TripConditionInput], List[str]]:
-    """실제로 바뀌는 것만 남긴다: 같은 값을 다시 설정, 없는 키 삭제는 뺀다."""
+                     removes: Sequence[str], origin: Optional[str] = None
+                     ) -> Tuple[List[TripConditionInput], List[str]]:
+    """실제로 바뀌는 것만 남긴다: 같은 값을 다시 설정, 없는 키 삭제는 뺀다. 값은 저장 모양(canonical_sets)으로 비교한다."""
+    sets = canonical_sets(sets, origin)
     current = {c.key: c for c in ledger.conditions}
     set_keys = {c.key for c in sets}
     return ([c for c in sets if not _same(current.get(c.key), c)],
@@ -778,7 +805,7 @@ def _op_patch_conditions(w: Work, trip_id: str, base_version: int, sets: Sequenc
     _require_travel(w, record.trip.session_id, origin)
     if base_version != record.ledger.version:
         raise _stale(origin, record.ledger.version, "조건 원장")
-    sets, removes = effective_change(record.ledger, sets, removes)
+    sets, removes = effective_change(record.ledger, sets, removes, origin)
     if not sets and not removes:
         return record.ledger  # 바뀌는 것이 없다: 버전·변경안·후보 목록·이벤트 모두 그대로(음성 경로와 같은 기준)
     _check_values(sets, origin)
@@ -818,7 +845,8 @@ def _op_set_candidates(w: Work, trip_id: str, condition_version: int, candidates
     list_version = (record.trip.list_version or 0) + 1
     ranked = [c.model_copy(update={"list_version": list_version}) for c in candidates[:MAX_CANDIDATES]]
     response = RecommendResponse(list_version=list_version, condition_version=condition_version,
-                                 candidates=ranked, shortage=len(ranked) < MAX_CANDIDATES)
+                                 candidates=ranked, shortage=len(ranked) < MAX_CANDIDATES,
+                                 course_pick=course_pick(ranked))
     record.candidates = ranked
     record.candidates_condition_version = condition_version  # 이 목록을 계산한 조건 원장 버전
     _set_trip(w, record, list_version=list_version)
@@ -826,6 +854,14 @@ def _op_set_candidates(w: Work, trip_id: str, condition_version: int, candidates
         w.publish(record.trip.session_id, "candidates.ready",
                   {**response.model_dump(), "trip_id": trip_id}, origin)
     return response
+
+
+def course_pick(candidates: Sequence[Candidate]) -> List[str]:
+    """서버가 골라 두는 코스 후보(1.5.3, RecommendResponse.course_pick). 정하는 곳은 여기 한 곳이다(추천 응답과
+    "코스 만들어 줘" 규칙의 문맥이 같이 쓴다). 조건 위반(violated)이 하나라도 있는 후보는 빼고, 취향 점수가 높은
+    순(같으면 rank 순)으로 MAX_COURSE_PICK곳까지. 모자라면 있는 만큼, 없으면 빈 목록이다. 무작위로 채우지 않는다."""
+    fit = [c for c in candidates if not any(check.state == "violated" for check in c.checks)]
+    return [c.id for c in sorted(fit, key=lambda c: (-c.taste.score, c.rank))[:MAX_COURSE_PICK]]
 
 
 def list_matches_ledger(record: TripRecord) -> bool:
@@ -1140,6 +1176,23 @@ def _op_decide(w: Work, proposal_id: str, request_id: str, base_version: int, de
     if decision in DECISION_STATUS:
         w.put_idempotent("decision:" + proposal_id, Idempotent(decision, result))
     return result
+
+
+def _drop_answered_question(w: Work, trip_id: str, keys: Sequence[str]) -> None:
+    """화면이 조건을 저장해(REST PATCH·목적지 확정) 답한 음성 질문을 지운다(1.5.3). 걸린 질문이 저장한 키를 묻는
+    condition_value(준비 질문 포함)이거나, 목적지를 저장했는데 목적지를 묻는 질문이면 지운다. 다른 질문은 그대로다.
+    지운 뒤 그 질문에 늦게 온 말·버튼은 질문 없이 처리되고(clarify.question_gone 등), 화면은 추천을 다시 부른다."""
+    record = w.trip(trip_id)
+    if record is None:
+        return
+    session = w.session(record.trip.session_id)
+    asked = session.question.question if session.question is not None else None
+    if asked is None:
+        return
+    if (asked.kind == "condition_value" and asked.condition_key in keys) or \
+            (asked.kind == "destination" and "destination" in keys):
+        session.question = None
+        w.put_session(session)
 
 
 def _dismiss_question(w: Work, session_id: str, proposal_id: str) -> None:
@@ -1468,6 +1521,7 @@ class TurnContext:
             open_proposals=[ProposalSummary(id=p.id, trigger=p.trigger, reason=p.reason)
                             for p in self.open_proposals],
             candidate_ids=[c.id for c in self.candidates],
+            course_pick=course_pick(self.candidates),
             tts_active=self.barge_in,
             pending_question=self.pending_question,
             mode=self.mode,
@@ -1668,9 +1722,12 @@ class Core:
             return _require_trip(self._work(), trip_id, None, active=False).ledger
 
     def patch_conditions(self, trip_id: str, body: ConditionPatch) -> ConditionLedger:
-        return self._run(body.request_id, fingerprint("conditions.patch", body, trip_id=trip_id),
-                         lambda w: _op_patch_conditions(w, trip_id, body.base_version, body.set, body.remove,
-                                                        body.request_id))
+        def op(w: Work) -> ConditionLedger:
+            ledger = _op_patch_conditions(w, trip_id, body.base_version, body.set, body.remove, body.request_id)
+            _drop_answered_question(w, trip_id, [c.key for c in body.set])  # 같은 값을 다시 저장해도 답한 것이다
+            return ledger
+
+        return self._run(body.request_id, fingerprint("conditions.patch", body, trip_id=trip_id), op)
 
     def ask_prep(self, trip_id: str, body: Any, reply: TurnReply) -> Any:
         """준비 질문 걸기(POST /v1/trips/{id}/ask, app/prep.py). reply.pending_question을 턴 없이 세션 질문으로 건다
@@ -1697,6 +1754,7 @@ class Core:
                 return DestinationResult(status="not_found", ledger=record.ledger)
             destination = found.model_copy(update={"area": body.area})
             ledger = _op_set_destination(w, trip_id, body.base_version, destination, body.set, body.request_id)
+            _drop_answered_question(w, trip_id, ["destination", *(c.key for c in body.set)])
             return DestinationResult(status="set", ledger=ledger, destination=destination)
 
         return self._run(body.request_id, fingerprint("destination.set", body, trip_id=trip_id), op)

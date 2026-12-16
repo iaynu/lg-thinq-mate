@@ -75,11 +75,15 @@ place_type, walking, destination(C-12), mood·saved_places(1.5). 그 밖의 문�
   날짜를 말하거나 고르는 경우는 아직 다루지 않는다.
 - destination: 확정된 목적지만 들어간다. 값은 Destination 모양이고, 확정은 POST /v1/trips/{id}/destination으로 한다.
 - mood(1.5): 여행 취향. 후보 순서를 정하는 취향이다. place_type(꼭 지켜야 하는 장소 종류 조건)과 다르다.
-  값(1.5.1 확정): relaxed(휴식)·food(맛집)·culture(문화: 전시·역사)·view(경치: 산책·공원·해변) 중 하나.
-- companions(1.5.1 값 확정): solo(혼자)·friends(친구·연인)·family(가족) 중 하나.
-- mood·companions의 준비 질문(PrepQuestionKey) 보기와 화면 버튼은 이 값을 보낸다. 분위기 버튼은 relaxed·food·culture
-  3개이고 view는 말로만 받는다. 말로 온 답은 서버가 표로 이 값으로 바꾸고, 모르는 말이면 보기를 다시 묻는다.
-  건너뛰기(skip)는 원장에 넣지 않는다.
+  값(1.5.1 확정): relaxed(휴식)·food(맛집)·culture(문화: 전시·역사)·view(경치: 산책·공원·해변), 순서는 MOOD_VALUES.
+  1.5.3: 값은 이 중 하나(문자열) 또는 목록(화면에서 여러 개 고름, 1개 이상)이다. 서버는 목록을 저장할 때 중복을
+  빼고 MOOD_VALUES 순서로 정렬하며, 1개짜리 목록은 문자열로 저장한다(버튼 1개 선택과 말로 한 답이 같은 원장이 되고,
+  순서만 다른 재전송은 버전을 올리지 않는다). 말·LLM은 지금처럼 값 하나만 보낸다. 새 값은 없다: 화면의
+  "휴식"은 relaxed, "자연"은 view로 보내고, "즉흥"은 원장에 넣지 않는다(준비 질문 답이면 skip과 같다).
+- companions(1.5.1 값 확정): solo(혼자)·friends(친구·연인)·family(가족) 중 하나. 연인은 friends로 보낸다(1.5.3).
+- mood·companions의 준비 질문(PrepQuestionKey) 보기와 화면 버튼은 이 값을 보낸다. 분위기 보기는 relaxed·food·
+  culture·view 4개다(1.5.3: view도 버튼이다). 말로 온 답은 서버가 표로 이 값으로 바꾸고, 모르는 말이면 보기를 다시
+  묻는다. 건너뛰기(skip)는 원장에 넣지 않는다.
 - saved_places(1.5): 둘러보기 추천에 찜한 장소를 넣을지. 값은 "include"(찜 반영) 또는 "exclude"(찜 없이 보기)."""
 
 
@@ -90,6 +94,9 @@ KNOWN_CONDITION_KEYS = (
 )
 
 TIME_CONDITION_KEYS = ("return_by", "arrive_by")  # 값이 "HH:MM"(24시간)이고 margin_min을 쓰는 키
+
+MOOD_VALUES = ("relaxed", "food", "view", "culture")
+"""mood 값과 목록으로 저장할 때의 순서(1.5.3). 추천 취향 표(travel/taste.MOODS)와 같은 순서다."""
 
 
 class TripCondition(Contract):
@@ -713,6 +720,8 @@ class UnderstandContext(Contract):
         description="열린 변경안 요약(id, trigger, reason). 1.2의 open_proposal_ids를 대체한다.",
     )
     candidate_ids: List[ID] = Field(default_factory=list)  # 순위 순서
+    course_pick: List[ID] = Field(
+        default_factory=list, description="지금 목록의 RecommendResponse.course_pick(1.5.3). \"코스 만들어 줘\" 규칙이 쓴다.")
     tts_active: bool = False  # TTS 중 승인 발화는 중단 후 재확인(5장 7번). TurnCreate.barge_in으로 채운다
     pending_question: Optional[PendingQuestion] = None
     mode: Mode = Field(default="travel", description="지금 세션 모드(1.4). 필드가 없는 기존 값은 travel로 읽는다.")
@@ -893,7 +902,14 @@ class TripConditionInput(Contract):
 
 class ConditionPatch(Contract):
     """응답은 ConditionLedger. 바뀐 조건만 보낸다. 원장 버전이 오르면 M6는
-    열린 변경안을 stale로 돌린다."""
+    열린 변경안을 stale로 돌린다.
+
+    1.5.3
+    - 이 API는 추천을 다시 계산하지 않는다. 저장한 뒤 화면이 추천을 다시 불러야 한다(POST /v1/trips/{id}/recommend,
+      base_version은 응답 원장의 version). 그 전의 후보 목록으로는 코스를 만들 수 없다(STALE_VERSION).
+    - 여러 조건을 한 번에 저장할 수 있다(set 여러 개, 버전은 한 번 오른다). set에 있는 키를 묻던 음성 질문
+      (condition_value, 준비 질문 포함)이 걸려 있으면 서버가 지운다. 화면이 답한 질문에 늦게 온 말이 답하지 않는다.
+    - mood는 값 하나 또는 목록이다(ConditionKey 설명의 저장 규칙)."""
 
     request_id: ID
     base_version: int
@@ -912,6 +928,8 @@ MAX_CANDIDATES_PER_THEME = 4
 """둘러보기 추천(themes 있음)에서 주제 하나에 담는 후보 상한(1.5.3)."""
 MAX_THEMED_CANDIDATES = 16
 """둘러보기 추천 한 목록의 후보 상한(1.5.3, 주제 4개 × 4곳). 다음 추천은 서버 풀 없이 이 목록 안에서 화면이 주제를 넘긴다."""
+MAX_COURSE_PICK = 3
+"""서버가 골라 주는 코스 후보 수 상한(1.5.3, RecommendResponse.course_pick)."""
 
 
 class RecommendResponse(Contract):
@@ -924,7 +942,16 @@ class RecommendResponse(Contract):
                      "않는다). 코스에 담을 수 있는 곳은 MAX_STOPS(4)곳이다(POST /v1/itineraries)."))
     shortage: bool = False
     themes: Optional[List[str]] = Field(
-        default=None, description="둘러보기 추천 묶음 제목 목록(1.5, 화면 표시 순서). 후보의 theme가 이 중 하나다.")
+        default=None, description=("둘러보기 추천 묶음 제목 목록(1.5, 화면 표시 순서). 후보의 theme가 이 중 하나다. "
+                                   "1.5.3: 주제 순서는 서버 한 곳에서 정한다. 화면은 이 순서를 그대로 그리고 다시 "
+                                   "정렬하지 않는다."))
+    course_pick: List[ID] = Field(
+        default_factory=list,
+        description=("1.5.3. 서버가 골라 둔 코스 후보 ID(최대 MAX_COURSE_PICK(3)곳, 코스 순서). 이 목록의 후보 중 조건 "
+                     "위반(checks의 violated)이 없는 곳을 취향 점수(taste.score) 높은 순으로 고른다(같으면 rank 순). "
+                     "모자라면 있는 만큼, 맞는 곳이 없으면 빈 목록이다(화면은 코스를 만들지 않고 안내한다). 화면은 "
+                     "이 ID 그대로 POST /v1/itineraries를 부른다(승인 흐름은 같다). 말로 \"코스 만들어 줘\"도 같은 "
+                     "후보로 같은 연산을 한다."))
 
 
 class ItineraryCreate(Contract):
@@ -1161,9 +1188,9 @@ PrepQuestionKey = Literal["destination", "arrive_by", "return_by", "companions",
 return_by(귀가 시각). 여행은 목적지 없이 이 순서로 시작하고, 세 답이 모이면 서버가 바로 추천한다(동행·분위기는
 건너뛸 수 있다). 목적지 흐름은 따로 남는다: 목적지를 말하면 목적지를 확정하고, destination 질문에 답하면
 arrive_by(도착 시각)를 물은 뒤 companions → mood를 잇는다. 질문 종류는 1.4의 destination·condition_value다.
-보기 값(1.5.1 확정, PendingQuestion.choices): companions = solo·friends·family·skip, mood = relaxed·food·culture·skip
-(view는 계약 값 목록에는 있지만 버튼이 아니라 말로만 받는다). skip(건너뛰기)은 원장에 넣지 않는다. 화면 버튼도 같은
-값을 보낸다."""
+보기 값(1.5.1 확정, PendingQuestion.choices): companions = solo·friends·family·skip, mood = relaxed·food·culture·view·skip
+(1.5.3: view(경치)도 보기다). skip(건너뛰기)은 원장에 넣지 않는다. 화면 버튼도 같은 값을 보낸다. question_id는
+"prep:<여행ID>:<키>"이고 순서가 바뀌어도 그대로다."""
 
 
 class AskRequest(Contract):
