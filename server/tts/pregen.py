@@ -63,15 +63,23 @@ def read_texts(path: Path) -> List[str]:
     return list(seen)
 
 
-def sentences(texts: Sequence[str] = ()) -> List[Tuple[str, str]]:
-    """올릴(만들) 문장 전체: 고정 문장 + 글 목록(text.<번호>, 문장 단위로 자른 것). 같은 문장은 한 번만."""
-    items = fixed_sentences()
-    known = {text for _, text in items}
+def text_sentences(texts: Sequence[str]) -> List[Tuple[str, str]]:
+    """글 목록의 문장들(text.<번호>, 문장 단위로 자른 것). 같은 문장은 한 번만."""
+    found: Dict[str, Tuple[str, str]] = {}
     for number, text in enumerate(texts, 1):
         for label, sentence in units("text.%d" % number, text):
-            if sentence not in known:
-                known.add(sentence)
-                items.append((label, sentence))
+            found.setdefault(sentence, (label, sentence))
+    return list(found.values())
+
+
+def sentences(texts: Sequence[str] = ()) -> List[Tuple[str, str]]:
+    """올릴(만들) 문장 전체: 고정 문장 + 글 목록의 문장(text_sentences). 같은 문장은 한 번만."""
+    items = fixed_sentences()
+    known = {text for _, text in items}
+    for label, sentence in text_sentences(texts):
+        if sentence not in known:
+            known.add(sentence)
+            items.append((label, sentence))
     return items
 
 

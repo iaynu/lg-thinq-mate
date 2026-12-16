@@ -7,17 +7,23 @@
   두 번째 조각부터는 당연히 빼야 하고(중간에 정보 프레임이 끼면 디코더가 길이·여백을 잘못 읽는다), 첫 조각의 것도
   뺀다: 그 프레임 수·끝 여백은 첫 조각만 가리켜서, 남겨 두면 ffmpeg 계열 디코더(Chrome 등)가 첫 조각 길이에서
   소리를 잘라낼 수 있다. 정보 프레임이 없으면 디코더는 CBR로 보고 파일 끝까지 읽는다.
+- 첫 조각의 정보 프레임을 남기는 쪽(처음 설계: 두 번째 조각부터만 뺀다)으로 되돌리려면 KEEP_FIRST_INFO를 True로
+  바꾼다(한 줄). scripts/tts_splice_demo.py는 두 방식을 모두 써서 들어 볼 수 있게 한다.
 - 조각 하나면 손대지 않고 그대로 돌려준다.
 - 조각들의 형식(MPEG 판·샘플레이트·채널)이 다르거나 프레임으로 읽히지 않으면 Mp3Error. 부르는 쪽은 소리 없음(404)으로 다룬다.
 """
 
-from typing import List, Sequence, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 # (MPEG 판 비트) → 샘플레이트 표. 판 비트: 3 = MPEG-1, 2 = MPEG-2, 0 = MPEG-2.5(1은 예약).
 _SAMPLE_RATES = {3: (44100, 48000, 32000), 2: (22050, 24000, 16000), 0: (11025, 12000, 8000)}
 # Layer III 비트레이트(kbps): MPEG-1과 MPEG-2/2.5가 다르다.
 _BITRATES_V1 = (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320)
 _BITRATES_V2 = (0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160)
+
+
+# 둘 이상을 이을 때 첫 조각의 LAME 정보 프레임을 남기는가. False(기본): 모든 조각에서 뺀다. True: 두 번째부터만 뺀다.
+KEEP_FIRST_INFO = False
 
 
 class Mp3Error(ValueError):
@@ -97,21 +103,23 @@ def is_info_frame(data: bytes, frame: Frame) -> bool:
     return tag_at + 4 <= at + length and data[tag_at:tag_at + 4] in (b"Info", b"Xing")
 
 
-def join(parts: Sequence[bytes]) -> bytes:
-    """조각들을 순서대로 이어 소리 하나로. 조각 하나면 그대로, 둘 이상이면 정보 프레임과 ID3를 빼고 프레임만 잇는다."""
+def join(parts: Sequence[bytes], keep_first_info: Optional[bool] = None) -> bytes:
+    """조각들을 순서대로 이어 소리 하나로. 조각 하나면 그대로, 둘 이상이면 정보 프레임과 ID3를 빼고 프레임만 잇는다.
+    keep_first_info: 첫 조각의 정보 프레임을 남길지(주지 않으면 KEEP_FIRST_INFO)."""
+    keep_first = KEEP_FIRST_INFO if keep_first_info is None else keep_first_info
     if not parts:
         raise Mp3Error("empty")
     if len(parts) == 1:
         return bytes(parts[0])
     out = bytearray()
     first_format = None
-    for part in parts:
+    for number, part in enumerate(parts):
         found, fmt = frames(part)
         if first_format is None:
             first_format = fmt
         elif fmt != first_format:
             raise Mp3Error("format_differs")
-        if is_info_frame(part, found[0]):
+        if is_info_frame(part, found[0]) and not (keep_first and number == 0):
             found = found[1:]
         if found:
             out += part[found[0][0]:found[-1][0] + found[-1][1]]  # 프레임은 빈틈 없이 이어져 있다
