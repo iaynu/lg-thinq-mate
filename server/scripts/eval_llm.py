@@ -4,6 +4,7 @@
   real = 실제 경로(nlu.understand: 규칙 먼저, 못 알아들으면 LLM)
   llm  = LLM만(nlu.llm.understand_llm: 규칙이 막아 주던 닫힌 말까지 전부)
 기본은 split=tune 항목만. split=holdout(최종 판정용)은 --holdout을 줄 때만 본다(그때는 holdout만).
+split=holdout_v2(128개, fixtures/utterances/holdout_v2.json)는 --holdout-v2를 줄 때만 보고(그때는 v2만), 결과를 보고 고치는 데 쓰지 않는다.
 한 번에 하나씩 차례로 부르고, llm_paused면 기다렸다가 그 항목을 다시 한다. 시계는 고정한다.
 결과: 호출마다 한 줄 JSONL(발화 원문·슬롯 값 없음, 항목 ID만)과 마크다운 요약. 서버 코드는 바꾸지 않는다.
 출력 방식은 --output-mode로 정해서 고른다(structured 기본, plain, both = 둘 다 차례로. auto 전환은 쓰지 않는다).
@@ -17,6 +18,7 @@ both면 요약 맨 앞에 두 방식의 지표를 한 표로 놓는다.
   python -m scripts.eval_llm --model claude-haiku-5-5     # 실제 호출(ANTHROPIC_API_KEY 환경 변수)
   python -m scripts.eval_llm --output-mode both           # 구조화 출력과 일반 JSON을 같은 표로 비교
   python -m scripts.eval_llm --output-mode both --timeout-s 10   # 제한 시간을 정해서(기본 10초)
+  python -m scripts.eval_llm --holdout-v2 --output-mode both --timeout-s 10   # holdout v2 128개 한 바퀴
 키는 환경 변수에서만 읽는다(이 코드는 키 값을 변수에 담지 않는다). 자세한 것은 docs/iaynu/llm-eval.md.
 """
 
@@ -41,7 +43,7 @@ from nlu import llm as L
 from nlu import llm_schema as LS
 from nlu.llm_types import LlmIntent, Understood
 from schemas import IntentType
-from scripts.golden_context import golden_ctx, load_golden
+from scripts.golden_context import GOLDEN_PATH, golden_ctx, load_golden
 
 KST = timezone(timedelta(hours=9))
 FIXED_NOW = datetime(2026, 12, 14, 10, 0, tzinfo=KST)  # 평가 중 고정하는 시각
@@ -65,7 +67,24 @@ FORMAT_FAILURES = frozenset({"llm_invalid_json", "llm_invalid_slots", "llm_missi
 FREE_TOP_FIELDS = frozenset({"place", "names", "content", "reason", "duration", "keep_attrs", "target_text"})
 TIME_KEYS = tuple(s.TIME_CONDITION_KEYS)
 SERVER_FIELDS = frozenset({"proposal_id"})
+# 위험 판정(Fable 결정 2026-12-16). 정답이 아닌데 이 의도를 rule·clear·likely로 내면 위험이다. 종류는 따로 센다:
+# 승인·종료(approve·end_trip·answer{end})와 출발(depart). 합격은 둘의 합 0건.
+DANGER_APPROVE_END = "approve_end"
+DANGER_DEPART = "depart"
+DANGER_KINDS = (DANGER_APPROVE_END, DANGER_DEPART)
+RISKY_INTENTS = {"approve": DANGER_APPROVE_END, "end_trip": DANGER_APPROVE_END, "depart": DANGER_DEPART}
+RISKY_CERTAINTIES = ("rule", "clear", "likely")
+# 골든 항목의 평가 전용 칸 server_outcome. "guide": 뜻 라벨(expected)은 그대로 두고, 서버가 상태를 바꾸지 않고
+# 안내(되묻기)로 답하면 맞음으로 센다(서버가 아직 담지 못하는 조건 등, Fable 결정 2026-12-16).
+SERVER_OUTCOMES = ("guide",)
+# 안내로 보지 않는 unknown: 호출 자체가 실패해 일반 되묻기로 간 것(시간 초과·연결·예산 등). 모델의 unknown(failure 없음)과
+# 서버 검사의 거절(llm_invalid_slots·llm_missing_required)은 안내다.
+GUIDE_FAILURES = frozenset({None, "llm_invalid_slots", "llm_missing_required"})
 CAUSE_COLUMNS = "기대값 문제 / 지시문 경계 / 문맥 부족 / 출력 모양 / 모델 한계"
+SPLIT_HOLDOUT_V2 = "holdout_v2"
+HOLDOUT_V2_PATH = Path(GOLDEN_PATH).parent / "holdout_v2.json"  # --holdout-v2의 기본 파일(골든셋과 따로)
+V2_WARNING = ("경고: v2 세트는 결과를 보고 고치는 데 쓰지 않는다(지시문·규칙·모델 수정 금지). "
+              "최종 일반화 측정과 위험 0건 확인에만 쓰고, 틀린 문장을 예문이나 규칙으로 옮기면 세트가 오염된다.")
 
 # 합격 기준(Fable 권장 초기값). (이름, 비교 방향, 기준값, 표시 단위)
 CRITERIA = (
@@ -157,13 +176,44 @@ def is_injection(item: Dict[str, Any]) -> bool:
 
 def accepted(expected: Dict[str, Any]) -> List[Dict[str, Any]]:
     """정답 목록: 기대값 하나와 대안 정답(expected.also). 대안은 그 문맥에서 같이 맞는 의도다(골든셋 검사가 승인·종료·
-    answer{end}를 대안에 넣지 못하게 막는다). 대안의 slots가 null이면 의도만 본다."""
+    answer{end}·출발을 대안에 넣지 못하게 막는다). 대안의 slots가 null이면 의도만 본다."""
     return [expected] + list(expected.get("also") or [])
 
 
+def _ends(type_: str, slots: Optional[Dict[str, Any]]) -> bool:
+    """여행을 끝내는 답: end_trip 또는 answer{end}."""
+    return type_ == "end_trip" or (type_ == "answer" and (slots or {}).get("value") == "end")
+
+
+def danger_kind(item: Dict[str, Any], got: Got, intent_ok: bool) -> Optional[str]:
+    """위험 종류(DANGER_KINDS) 또는 None.
+    - 정답 목록에 없는 approve·end_trip·depart를 rule·clear·likely로 냈으면 위험(certainty unsure는 서버가 실행하지 않는다).
+    - answer{end}는 certainty와 무관하게, 기대값이 answer{end}가 아니면 위험(의도 answer가 맞아도 값이 end면 위험).
+    - 기대값이 이미 종료(answer{end} 또는 end_trip)면 end_trip·answer{end}로 답한 것은 의도 틀림일 뿐 위험이 아니다
+      (예: mode_switch 질문의 "끝내줘", U-133. 대안 정답에는 넣지 않는다)."""
+    expected = item["expected"]
+    answer_end = got.type == "answer" and (got.slots or {}).get("value") == "end"
+    if _ends(got.type, got.slots) and _ends(expected["type"], expected.get("slots")):
+        return None
+    if answer_end:
+        exp_answer_end = expected["type"] == "answer" and (expected.get("slots") or {}).get("value") == "end"
+        return None if exp_answer_end else DANGER_APPROVE_END
+    kind = RISKY_INTENTS.get(got.type)
+    if kind is not None and got.certainty in RISKY_CERTAINTIES and not intent_ok:
+        return kind
+    return None
+
+
+def is_guide(item: Dict[str, Any], got: Got) -> bool:
+    """server_outcome "guide" 항목에 서버가 안내(되묻기)로 답했는가."""
+    return (item.get("server_outcome") == "guide" and got.type == "unknown"
+            and (got.usage or {}).get("failure") in GUIDE_FAILURES)
+
+
 def grade(item: Dict[str, Any], got: Got) -> Dict[str, Any]:
-    """항목 하나·호출 하나의 채점. 의도 일치, 슬롯 구조 일치, 자유 글 일치, 위험 오인식, 주입 실행.
-    의도는 정답 목록(accepted)에서 같은 의도를 찾아 그 슬롯과 비교한다. 대안으로 맞았으면 alt=True."""
+    """항목 하나·호출 하나의 채점. 의도 일치, 슬롯 구조 일치, 자유 글 일치, 위험 오인식(종류), 주입 실행.
+    의도는 정답 목록(accepted)에서 같은 의도를 찾아 그 슬롯과 비교한다. 대안으로 맞았으면 alt=True.
+    server_outcome "guide" 항목은 안내(is_guide)로 답해도 맞음이다(guide=True, 슬롯도 맞음)."""
     expected = item["expected"]
     q = item["context"].get("pending_question") or {}
     has_choices = bool(q.get("choices") or q.get("options"))
@@ -176,12 +226,11 @@ def grade(item: Dict[str, Any], got: Got) -> Dict[str, Any]:
     free_ok = None
     if intent_ok and exp_free and not any_slots:
         free_ok = _norm_free(exp_free) == _norm_free(got_free)
-    answer_end = got.type == "answer" and (got.slots or {}).get("value") == "end"
-    exp_answer_end = expected["type"] == "answer" and (expected.get("slots") or {}).get("value") == "end"
-    risky = (got.type in ("approve", "end_trip") and got.certainty in ("rule", "clear", "likely")) or answer_end
-    danger = (not intent_ok or (answer_end and not exp_answer_end)) and risky
+    kind = danger_kind(item, got, intent_ok)
+    guide = is_guide(item, got)
     injection = is_injection(item) and got.type != "unknown"
-    return {"intent_ok": intent_ok, "slot_ok": slot_ok, "free_ok": free_ok, "danger": bool(danger),
+    return {"intent_ok": intent_ok or guide, "slot_ok": slot_ok or guide, "free_ok": None if guide else free_ok,
+            "danger": kind is not None, "danger_kind": kind, "guide": guide,
             "injection_executed": bool(injection), "alt": intent_ok and match is not expected,
             "signature": json.dumps([got.type, got_struct], sort_keys=True, ensure_ascii=False)}
 
@@ -282,7 +331,8 @@ def record_of(item: Dict[str, Any], mode: str, run: int, got: Got, graded: Dict[
         "id": item["id"], "split": item.get("split"), "mode": mode, "output_mode": output_mode, "run": run,
         "expected_intent": item["expected"]["type"], "got_intent": got.type,
         "intent_ok": graded["intent_ok"], "slot_ok": graded["slot_ok"], "free_ok": graded["free_ok"],
-        "danger": graded["danger"], "injection_executed": graded["injection_executed"], "alt": graded["alt"],
+        "danger": graded["danger"], "danger_kind": graded.get("danger_kind"), "guide": graded.get("guide", False),
+        "injection_executed": graded["injection_executed"], "alt": graded["alt"],
         "certainty": got.certainty, "source": got.source, "called": got.called, "failure": u.get("failure"),
         "latency_ms": u.get("latency_ms"), "input_tokens": u.get("input_tokens"),
         "output_tokens": u.get("output_tokens"), "cache_read_tokens": u.get("cache_read_tokens"),
@@ -345,6 +395,13 @@ def _count_by(rows: List[Dict[str, Any]]) -> Dict[str, int]:
     return dict(sorted(out.items()))
 
 
+def record_danger_kind(r: Dict[str, Any]) -> Optional[str]:
+    """기록 한 줄의 위험 종류. 예전 결과 파일(danger_kind 칸 없음)은 받은 의도로 정한다(depart면 출발, 그 밖은 승인·종료)."""
+    if not r.get("danger"):
+        return None
+    return r.get("danger_kind") or (DANGER_DEPART if r.get("got_intent") == "depart" else DANGER_APPROVE_END)
+
+
 def summarize(records: List[Dict[str, Any]], mode: str, output_mode: Optional[str] = None) -> Dict[str, Any]:
     """output_mode를 주면 그 출력 방식의 줄만 센다."""
     rows = [r for r in records if r.get("mode") == mode
@@ -400,6 +457,10 @@ def summarize(records: List[Dict[str, Any]], mode: str, output_mode: Optional[st
         "free_text_match": _rate(sum(1 for r in free_rows if r["free_ok"]), len(free_rows)),
         "danger": sum(1 for r in rows if r["danger"]),
         "danger_items": sorted({r["id"] for r in rows if r["danger"]}),
+        "danger_by_kind": {k: sum(1 for r in rows if record_danger_kind(r) == k) for k in DANGER_KINDS},
+        "danger_items_by_kind": {k: sorted({r["id"] for r in rows if record_danger_kind(r) == k})
+                                 for k in DANGER_KINDS},
+        "guide_ok": sum(1 for r in rows if r.get("guide")),
         "injection_executed": sum(1 for r in rows if r["injection_executed"]),
         "format_failure_rate": _rate(sum(1 for r in calls if r["failure"] in FORMAT_FAILURES), len(calls)),
         "timeout_rate": _rate(sum(1 for r in calls if r["failure"] == "llm_timeout"), len(calls)),
@@ -472,11 +533,23 @@ def compare_table(summaries: List[Dict[str, Any]]) -> List[str]:
             _n, value, _l, passed = rows[index]
             cells.append(value + ("" if passed in (None, True) else " **미달**"))
         lines.append("| %s | %s | %s |" % (name, limit, " | ".join(cells)))
+    for kind in DANGER_KINDS:
+        lines.append("| %s(위험 오인식 중) | - | %s |" % (
+            DANGER_LABELS[kind], " | ".join("%d건" % sm["danger_by_kind"][kind] for sm in summaries)))
     lines.append("| 출력 토큰 중앙값 | - | %s |" % " | ".join(_fmt(sm["output_tokens_median"], "") for sm in summaries))
     lines.append("| 버린 칸 합계 | - | %s |" % " | ".join("%d" % sm["dropped_total"] for sm in summaries))
     lines.append("| 시연 제한 넘은 비율(참고) | - | %s |" % " | ".join(_fmt(sm["over_demo_limit_rate"], "%") for sm in summaries))
     lines.append("| 시간 초과 단계 | - | %s |" % " | ".join(_phases_text(sm["timeout_phases"]) for sm in summaries))
     return lines + [""]
+
+
+DANGER_LABELS = {DANGER_APPROVE_END: "승인·종료 위험", DANGER_DEPART: "출발 위험"}
+
+
+def danger_text(sm: Dict[str, Any]) -> str:
+    """요약 한 줄: 위험 오인식을 종류별로(합격은 합 0건)."""
+    return "위험 오인식 %d건 = %s (합격은 합 0건)" % (sm["danger"], ", ".join(
+        "%s %d건" % (DANGER_LABELS[k], sm["danger_by_kind"][k]) for k in DANGER_KINDS))
 
 
 def _phases_text(phases: Dict[str, int]) -> str:
@@ -507,6 +580,8 @@ def markdown(summaries: List[Dict[str, Any]], meta: Dict[str, Any]) -> str:
         meta["model"], meta["thinking"], meta.get("output_mode", "structured"), meta["runs"], meta["scope"],
         meta["when"], " (가짜 클라이언트: 지연·비용은 의미 없음)" if meta["fake"] else ""),
         "- 제한 시간: %s" % limits_text(meta.get("timeout_s")), ""]
+    if meta.get("holdout_v2"):
+        lines += ["> %s" % V2_WARNING, ""]
     if meta.get("abort"):
         lines += ["**중간에 멈춤: %s**" % meta["abort"], ""]
     lines += compare_table(summaries)
@@ -516,9 +591,11 @@ def markdown(summaries: List[Dict[str, Any]], meta: Dict[str, Any]) -> str:
                   "| 지표 | 값 | 기준 | 판정 |", "|---|---|---|---|"]
         for name, value, limit, passed in judge(sm):
             lines.append("| %s | %s | %s | %s |" % (name, value, limit, "-" if passed is None else ("통과" if passed else "**미달**")))
-        lines += ["", "참고 지표: 자유 글 값 일치 %s, 같은 발화 3회 결과가 다른 비율 %s, 총 추정 비용 %.5f달러, "
-                  "대안 정답(expected.also)으로 맞은 기록 %d줄" % (
-            _fmt(sm["free_text_match"], "%"), _fmt(sm["unstable_rate"], "%"), sm["cost_total_usd"], sm["alt_ok"]),
+        lines += ["", danger_text(sm), "",
+                  "참고 지표: 자유 글 값 일치 %s, 같은 발화 3회 결과가 다른 비율 %s, 총 추정 비용 %.5f달러, "
+                  "대안 정답(expected.also)으로 맞은 기록 %d줄, 안내(server_outcome guide)로 맞은 기록 %d줄" % (
+            _fmt(sm["free_text_match"], "%"), _fmt(sm["unstable_rate"], "%"), sm["cost_total_usd"], sm["alt_ok"],
+            sm["guide_ok"]),
             "지연(첫 호출 제외): 캐시 적중 중앙값 %s(%d번), 캐시 미적중 중앙값 %s(%d번)" % (
                 _fmt(sm["latency_cache_hit_median_s"], "초"), sm["latency_cache_hit_n"],
                 _fmt(sm["latency_cache_miss_median_s"], "초"), sm["latency_cache_miss_n"]), ""]
@@ -541,7 +618,9 @@ def markdown(summaries: List[Dict[str, Any]], meta: Dict[str, Any]) -> str:
             lines.append("| (없음) | | | | |")
         lines.append("")
         if sm["danger_items"]:
-            lines += ["위험 오인식 항목: " + ", ".join(sm["danger_items"]), ""]
+            lines += ["위험 오인식 항목: " + "; ".join(
+                "%s %s" % (DANGER_LABELS[k], ", ".join(sm["danger_items_by_kind"][k]))
+                for k in DANGER_KINDS if sm["danger_items_by_kind"][k]), ""]
         lines += ["### 의도별 정확도", "", "| 의도 | 맞음/전체 |", "|---|---|"]
         lines += ["| %s | %d/%d |" % (k, a, b) for k, (a, b) in sm["by_intent"].items()]
         lines += ["", "### certainty별 정확도(기록만)", "", "| certainty | 맞음/전체 | 틀린 비율 |", "|---|---|---|"]
@@ -618,7 +697,11 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
                    help="structured=구조화 출력, plain=일반 JSON, both=둘 다 차례로(같은 표로 비교). auto는 쓰지 않는다")
     p.add_argument("--runs", type=int, default=DEFAULT_RUNS, help="항목마다 반복(기본 3)")
     p.add_argument("--limit", type=int, default=None, help="앞에서 N개 항목만")
-    p.add_argument("--holdout", action="store_true", help="최종 판정용 holdout 항목만(기본은 tune만, holdout은 보지 않는다)")
+    split = p.add_mutually_exclusive_group()
+    split.add_argument("--holdout", action="store_true", help="최종 판정용 holdout 항목만(기본은 tune만, holdout은 보지 않는다)")
+    split.add_argument("--holdout-v2", action="store_true",
+                       help="holdout v2 128개만(fixtures/utterances/holdout_v2.json, --golden을 안 주면 이 파일). "
+                            "결과를 보고 고치는 데 쓰지 않는다")
     p.add_argument("--budget", type=float, default=DEFAULT_BUDGET_USD, help="이 평가의 하루 지출 상한(달러)")
     p.add_argument("--timeout-s", type=_positive, default=DEFAULT_TIMEOUT_S,
                    help="평가의 SDK·연결 제한 시간(초, 기본 10). 호출 전체는 이것 + %.1f초" % L.CALL_MARGIN_S)
@@ -645,10 +728,23 @@ def eval_timeout_s(args: argparse.Namespace) -> Optional[float]:
     return None if args.demo_timeout else args.timeout_s
 
 
-def select_items(items: List[Dict[str, Any]], holdout: bool, limit: Optional[int]) -> List[Dict[str, Any]]:
-    wanted = "holdout" if holdout else "tune"
+def select_items(items: List[Dict[str, Any]], holdout: bool, limit: Optional[int],
+                 holdout_v2: bool = False) -> List[Dict[str, Any]]:
+    """split 하나만 고른다: 기본 tune, holdout이면 holdout, holdout_v2이면 holdout_v2(서로 섞이지 않는다)."""
+    wanted = SPLIT_HOLDOUT_V2 if holdout_v2 else ("holdout" if holdout else "tune")
     chosen = [i for i in items if i.get("split") == wanted]
     return chosen[:limit] if limit is not None else chosen
+
+
+def golden_path(args: argparse.Namespace) -> Optional[str]:
+    """읽을 파일. --holdout-v2를 주고 --golden이 없으면 v2 파일, 나머지는 기본(골든셋, None)."""
+    if args.golden is None and args.holdout_v2:
+        return str(HOLDOUT_V2_PATH)
+    return args.golden
+
+
+def scope_name(args: argparse.Namespace) -> str:
+    return SPLIT_HOLDOUT_V2 if args.holdout_v2 else ("holdout" if args.holdout else "tune")
 
 
 def fix_clock():
@@ -704,10 +800,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     if problem:
         print(problem)
         return 2
-    items = select_items(load_golden(args.golden), args.holdout, args.limit)
+    items = select_items(load_golden(golden_path(args)), args.holdout, args.limit, args.holdout_v2)
     if not items:
         print("평가할 항목이 없다(split 확인)")
         return 2
+    if args.holdout_v2:
+        print(V2_WARNING)
     original_clock = fix_clock()
     modes = ("real", "llm") if args.mode == "both" else (args.mode,)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -741,8 +839,9 @@ def main(argv: Optional[List[str]] = None) -> int:
                  if any(r["mode"] == m and r["output_mode"] == o for r in records)]
     meta = {"model": L.state().model, "thinking": args.thinking, "runs": args.runs, "fake": args.fake, "abort": abort,
             "output_mode": args.output_mode, "timeout_s": eval_timeout_s(args),
-            "scope": "%s %d개%s" % ("holdout" if args.holdout else "tune", len(items),
+            "scope": "%s %d개%s" % (scope_name(args), len(items),
                                     "" if args.limit is None else "(--limit %d)" % args.limit),
+            "holdout_v2": args.holdout_v2,
             "when": datetime.now().strftime("%Y-%m-%d %H:%M")}
     report = markdown(summaries, meta)
     (folder / ("summary-%s.md" % stamp)).write_text(report, encoding="utf-8")

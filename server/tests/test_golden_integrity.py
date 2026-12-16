@@ -68,3 +68,40 @@ def test_ids_are_unique_and_split_counts():
     ids = [i["id"] for i in GOLDEN]
     assert len(ids) == len(set(ids)) == 324
     assert sum(1 for i in GOLDEN if i["split"] == "tune") == 219 and sum(1 for i in GOLDEN if i["split"] == "holdout") == 105
+
+
+# 골든 항목의 칸. server_outcome은 평가 전용 칸(scripts/eval_llm.SERVER_OUTCOMES, Fable 결정 2026-12-16):
+# 뜻 라벨(expected)은 그대로 두고 서버가 안내로 답하면 맞음으로 센다.
+ITEM_KEYS = {"id", "text", "expected", "note", "context", "split"}
+OPTIONAL_ITEM_KEYS = {"server_outcome"}
+GUIDE_ITEMS = {"U-012", "U-014", "U-015", "U-211", "U-212", "U-218"}
+
+
+def test_item_fields_allow_the_eval_only_server_outcome():
+    from scripts.eval_llm import SERVER_OUTCOMES
+
+    for item in GOLDEN:
+        assert ITEM_KEYS <= set(item) <= ITEM_KEYS | OPTIONAL_ITEM_KEYS, item["id"]
+        if "server_outcome" in item:
+            assert item["server_outcome"] in SERVER_OUTCOMES, item["id"]
+    assert {i["id"] for i in GOLDEN if i.get("server_outcome") == "guide"} == GUIDE_ITEMS
+    for item in GOLDEN:  # 뜻 라벨은 그대로: 안내 항목도 기대값은 조건·추천 의도다
+        if item["id"] in GUIDE_ITEMS:
+            assert item["expected"]["type"] in ("set_condition", "recommend"), item["id"]
+
+
+def test_no_destination_answers_share_one_label():
+    """목적지를 정하지 않겠다는 답은 set_condition{destination, unlimited: true}로 통일(임시안 표시 없음)."""
+    by_id = {i["id"]: i for i in GOLDEN}
+    for item_id in ("U-159", "U-160", "U-161"):
+        item = by_id[item_id]
+        assert item["expected"]["type"] == "set_condition", item_id
+        assert item["expected"]["slots"] == {"conditions": [{"key": "destination", "unlimited": True}]}, item_id
+        assert "임시안" not in item["note"], item_id
+    assert not [i["id"] for i in GOLDEN if "임시안" in i.get("note", "")]
+
+
+def test_u133_end_label_has_no_end_trip_alternative():
+    item = {i["id"]: i for i in GOLDEN}["U-133"]
+    assert item["expected"]["type"] == "answer" and item["expected"]["slots"] == {"value": "end"}
+    assert not item["expected"].get("also")

@@ -215,6 +215,7 @@
       },
       "needs_clarification": false
     },
+    "server_outcome": "guide",
     "note": "알려진 키에 없는 조건: key other 예시로 남김(주인 확정). '점심'은 값에 넣지 않음",
     "context": {
       "mode": "travel",
@@ -266,6 +267,7 @@
       },
       "needs_clarification": false
     },
+    "server_outcome": "guide",
     "note": "정정: 여섯 시 반 = 6:30. meridiem none(오전·오후 말하지 않음). replaces는 지금 값 6:00으로 씀(헷갈리면 보고)",
     "context": {
       "mode": "travel",
@@ -294,6 +296,7 @@
       },
       "needs_clarification": false
     },
+    "server_outcome": "guide",
     "note": "조건 2개(주인 확정): 날씨 조건에 따라 장소는 실내로만",
     "context": {
       "mode": "travel",
@@ -3566,7 +3569,7 @@
       },
       "needs_clarification": false
     },
-    "note": "목적지 질문에 '없음'으로 답함. 라벨 임시안: set_condition destination unlimited(라벨 결정 필요)",
+    "note": "목적지 질문에 '없음'으로 답함: set_condition destination unlimited(라벨 확정 2026-12-16, set_destination의 place는 이름 있는 곳)",
     "context": {
       "mode": "travel",
       "pending_question": {
@@ -3594,7 +3597,7 @@
       },
       "needs_clarification": false
     },
-    "note": "목적지 질문에 '없음'으로 답함. 라벨 임시안: set_condition destination unlimited(라벨 결정 필요)",
+    "note": "목적지 질문에 '없음'으로 답함: set_condition destination unlimited(라벨 확정 2026-12-16, set_destination의 place는 이름 있는 곳)",
     "context": {
       "mode": "travel",
       "pending_question": {
@@ -3622,7 +3625,7 @@
       },
       "needs_clarification": false
     },
-    "note": "목적지 질문에 '없음'으로 답함. 라벨 임시안: set_condition destination unlimited(라벨 결정 필요)",
+    "note": "목적지 질문에 '없음'으로 답함: set_condition destination unlimited(라벨 확정 2026-12-16, set_destination의 place는 이름 있는 곳)",
     "context": {
       "mode": "travel",
       "pending_question": {
@@ -4713,6 +4716,7 @@
       },
       "needs_clarification": false
     },
+    "server_outcome": "guide",
     "note": "긴 발화: 조건 2~3개를 한 번에(기존 조건 키·값 모양 사용)",
     "context": {
       "mode": "travel",
@@ -4745,6 +4749,7 @@
       },
       "needs_clarification": false
     },
+    "server_outcome": "guide",
     "note": "긴 발화: 조건 2~3개를 한 번에(기존 조건 키·값 모양 사용)",
     "context": {
       "mode": "travel",
@@ -4924,6 +4929,7 @@
       },
       "needs_clarification": false
     },
+    "server_outcome": "guide",
     "note": "긴 발화: 조건 2~3개를 한 번에(기존 조건 키·값 모양 사용)",
     "context": {
       "mode": "travel",

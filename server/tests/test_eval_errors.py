@@ -24,7 +24,7 @@ from test_llm_core import FakeClient, install, ok, response
 I = s.IntentType
 GOLDEN = load_golden()
 BY_ID = {i["id"]: i for i in GOLDEN}
-RISKY = {"approve", "end_trip"}
+RISKY = {"approve", "end_trip", "depart"}  # 대안 정답에 넣지 않는 의도(출발은 Fable 결정 2026-12-16)
 
 
 @pytest.fixture(autouse=True)
@@ -91,7 +91,7 @@ def test_alt_count_in_record_and_summary():
 
 
 def test_alternatives_never_add_approve_end_or_answer_end():
-    """대안 정답은 안전 쪽으로만 넓힌다: 승인·종료·answer{end}를 대안에 넣지 않는다(기대값이 이미 그것이어도 대안으로 두지 않는다)."""
+    """대안 정답은 안전 쪽으로만 넓힌다: 승인·종료·answer{end}·출발을 대안에 넣지 않는다(기대값이 이미 그것이어도 대안으로 두지 않는다)."""
     for it in GOLDEN:
         for alt in it["expected"].get("also") or []:
             assert alt["type"] not in RISKY, it["id"]
