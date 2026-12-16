@@ -1,0 +1,138 @@
+{
+  "note": "시연 장소 사진 출처. 사진 파일은 저장소에 올리지 않는다(README.md). 모르는 값은 \"확인 전\". 근거: docs/iaynu/places-16.md 6절.",
+  "photos": {
+    "tour-129778": {
+      "file": "tour-129778.jpg",
+      "name": "국립경주박물관",
+      "photo_order": 1,
+      "author": "확인 전",
+      "license": "확인 전",
+      "source_url": "확인 전"
+    },
+    "tour-130649": {
+      "file": "tour-130649.jpg",
+      "name": "장생포 고래박물관",
+      "photo_order": 2,
+      "author": "확인 전",
+      "license": "확인 전",
+      "source_url": "확인 전"
+    },
+    "tour-2904241": {
+      "file": "tour-2904241.jpg",
+      "name": "여미온 황리단길점",
+      "photo_order": 3,
+      "author": "확인 전",
+      "license": "확인 전",
+      "source_url": "확인 전",
+      "note": "가게가 아니라 황리단길 거리 사진"
+    },
+    "tour-126134": {
+      "file": "tour-126134.jpg",
+      "name": "보문호",
+      "photo_order": 4,
+      "author": "확인 전",
+      "license": "확인 전",
+      "source_url": "확인 전"
+    },
+    "tour-128202": {
+      "file": "tour-128202.jpg",
+      "name": "태화강 국가정원",
+      "photo_order": 5,
+      "author": "확인 전",
+      "license": "확인 전",
+      "source_url": "확인 전"
+    },
+    "tour-126186": {
+      "file": "tour-126186.jpg",
+      "name": "통도사",
+      "photo_order": 6,
+      "author": "확인 전",
+      "license": "확인 전",
+      "source_url": "확인 전",
+      "note": "표: 원본 EXIF 작가 Bernard Gagnon(라이선스를 뜻하지 않음)"
+    },
+    "tour-127515": {
+      "file": "tour-127515.jpg",
+      "name": "대왕암공원",
+      "photo_order": 7,
+      "author": "확인 전",
+      "license": "확인 전",
+      "source_url": "확인 전"
+    },
+    "tour-2603509": {
+      "file": "tour-2603509.jpg",
+      "name": "월정교",
+      "photo_order": 8,
+      "author": "확인 전",
+      "license": "확인 전",
+      "source_url": "확인 전"
+    },
+    "tour-1492402": {
+      "file": "tour-1492402.jpg",
+      "name": "대릉원",
+      "photo_order": 9,
+      "author": "확인 전",
+      "license": "확인 전",
+      "source_url": "확인 전",
+      "note": "표: 원본 EXIF 작가 Bernard Gagnon(라이선스를 뜻하지 않음)"
+    },
+    "tour-128526": {
+      "file": "tour-128526.jpg",
+      "name": "동궁과 월지",
+      "photo_order": 10,
+      "author": "확인 전",
+      "license": "확인 전",
+      "source_url": "확인 전"
+    },
+    "tour-2614515": {
+      "file": "tour-2614515.jpg",
+      "name": "양남 주상절리",
+      "photo_order": 11,
+      "author": "확인 전",
+      "license": "확인 전",
+      "source_url": "확인 전",
+      "note": "표: 원본 EXIF 작가 @Vatar, 저작권 표기 SungJae_Pyeon(라이선스를 뜻하지 않음)"
+    },
+    "tour-126166": {
+      "file": "tour-126166.jpg",
+      "name": "불국사",
+      "photo_order": 12,
+      "author": "확인 전",
+      "license": "확인 전",
+      "source_url": "확인 전"
+    },
+    "tour-3043602": {
+      "file": "tour-3043602.jpg",
+      "name": "울산시립미술관",
+      "photo_order": 13,
+      "author": "Jjw",
+      "license": "CC BY 4.0",
+      "source_url": "https://commons.wikimedia.org/wiki/File:20240330_Ulsan_art_museum.jpg"
+    },
+    "tour-128022": {
+      "file": "tour-128022.jpg",
+      "name": "간절곶",
+      "photo_order": 14,
+      "author": "Choi2451",
+      "license": "CC BY-SA 4.0",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Ganjeolgot,_Ulsan_on_August_16th,_2018.jpg"
+    },
+    "tour-126207": {
+      "file": "tour-126207.jpg",
+      "name": "첨성대",
+      "photo_order": 15,
+      "author": "Basile Morin",
+      "license": "CC BY-SA 4.0",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Cheomseongdae_Observatory_under_blue_sky_in_Gyeongju_South_Korea.jpg"
+    },
+    "tour-3032505": {
+      "file": "tour-3032505.jpg",
+      "name": "경북천년숲정원",
+      "photo_order": 16,
+      "author": "한국관광공사",
+      "license": "확인 전",
+      "source_url": "https://tong.visitkorea.or.kr/cms/resource/15/4066015_image2_1.jpg",
+      "note": "표: 라이선스 유형 미확인. 사진에 한국관광공사 워터마크"
+    }
+  }
+}
