@@ -10,7 +10,7 @@ from app.core import Core
 from app.events import EventBus
 from app.main import fixed_plan
 from app.metrics import MetricStore
-from app.pipeline import CONFIRM_COURSE, NAME_AMBIGUOUS, NAME_NOT_IN_LIST, REREAD_LIST, ranks_from_names
+from app.pipeline import CONFIRM_COURSE, COURSE_TOO_MANY, NAME_AMBIGUOUS, NAME_NOT_IN_LIST, REREAD_LIST, ranks_from_names
 from app.store import MemoryStore
 from nlu import place_names
 from nlu.understand import understand_rules
@@ -194,7 +194,21 @@ def test_names_need_the_seen_list_like_numbers():
     assert core.store.proposals_for_trip(trip.id) == []
 
 
-def test_more_than_four_places_are_passed_on_unchanged():
-    """4곳 넘게 고르는 것을 막는 일은 담기 상한 작업(prep-flow) 몫이다. 이름 경로는 고른 곳을 그대로 넘긴다."""
-    assert ranks_from_names(["불국사", "첨성대", "대릉원", "월정교", "통도사"], candidates()) == ([8, 9, 5, 4, 12], None)
-    assert rule("불국사 첨성대 대릉원 월정교 통도사 골라줘")[1] == {"names": ["불국사", "첨성대", "대릉원", "월정교", "통도사"]}
+def test_too_many_names_are_refused_where_numbers_are():
+    """이름 경로도 번호로 바꾼 뒤 같은 상한(core.pick_limit, 1.5.3)에서 거절한다. 목록이 5곳(목적지 흐름)이라 5곳을 고른다."""
+    five = ["국립경주박물관", "황리단길 맛집", "보문호", "월정교", "대릉원"]
+    assert ranks_from_names(five, candidates()) == ([1, 2, 3, 4, 5], None)
+    for slots in ({"names": five}, {"ranks": [1, 2, 3, 4, 5]}):
+        core, trip = listed()
+        reply = say(core, FixedM2(intent(I.SELECT_CANDIDATE, slots=slots)), observed=SEEN).reply
+        assert reply.template_id == COURSE_TOO_MANY and core.store.proposals_for_trip(trip.id) == []
+
+
+@pytest.mark.parametrize("text", ["코스 만들어 줘", "코스 짜 줘", "알아서 코스 짜 줘", "그 외 장소 보여줘"])
+def test_pick_rule_leaves_main_rules_alone(text):
+    """계약 1.5.3의 course_pick 문구·화면 문구는 고르기 규칙(match_pick)에 걸리지 않는다."""
+    from nlu import rules
+    from nlu.normalize import normalize
+    assert rules.match_pick(normalize(text)) is None
+    found = understand_rules(text, ctx())
+    assert found is None or found.slots.get("names") is None
