@@ -13,12 +13,12 @@
 | answer | 8 |
 | approve | 5 |
 | ask_status | 5 |
-| depart | 4 |
+| depart | 3 |
 | edit_plan | 4 |
 | end_trip | 3 |
 | find_similar | 3 |
 | forget | 3 |
-| hold | 4 |
+| hold | 5 |
 | more_details | 3 |
 | recommend | 5 |
 | reject | 4 |
@@ -48,7 +48,7 @@
 
 ## 문맥 분포
 
-승인 질문(approve_proposal) 중 문장 28개, 걸린 질문 없는 문장 89개, 나머지는 mode_switch·condition_value·rating·place_confirm·destination_choice 질문 중 문장이다. 모드는 travel·daily·care가 있고 화면 동작 문장은 `ui_actions` 묶음을 함께 가진다.
+승인 질문(approve_proposal) 중 문장 28개, 걸린 질문 없는 문장 89개, 나머지는 mode_switch·condition_value·rating·place_confirm·destination_choice 질문 중 문장이다. 모드는 travel 123개·daily 5개이고(care 없음) 화면 동작 문장은 `ui_actions` 묶음을 함께 가진다.
 
 ## 대안 정답(expected.also) 4개
 
@@ -75,8 +75,12 @@ H2-011, 015, 021, 100 (2026-12-16 확정 뒤). 대안에는 승인·종료·answ
 
 ## 평가 도구로 읽기
 
-- `golden_context.load_golden(경로)`와 `golden_ctx`는 128개 전부 읽는다. `eval_llm --golden fixtures/utterances/holdout_v2.json`도 파일은 읽는다.
-- **그러나 `select_items`가 split이 `holdout`·`tune`인 항목만 고르므로 split `holdout_v2`는 0개가 되어 "평가할 항목이 없다"로 끝난다.** 도구를 쓰려면 코드 변경(예: `--split` 옵션이나 `holdout_v2` 인식)이 필요하다. 이번 작업에서는 도구를 바꾸지 않았다. (split만 `holdout`으로 바꾼 임시 사본으로 가짜 모드 실행은 통과했다.)
+- `golden_context.load_golden(경로)`와 `golden_ctx`는 128개 전부 읽는다.
+- 이 PR에서 `eval_llm`에 `--holdout-v2` 옵션을 넣었다. 이 옵션을 주면 split `holdout_v2` 128개만 고르고(tune·holdout과 섞이지 않는다), `--golden`을 주지 않으면 `fixtures/utterances/holdout_v2.json`을 읽는다. 예: `python -m scripts.eval_llm --holdout-v2 --output-mode both --timeout-s 10`. 옵션을 주지 않으면 기존대로 tune만(또는 `--holdout`이면 holdout만) 본다. `--holdout`과 `--holdout-v2`는 함께 쓸 수 없다.
+
+## 기록
+
+- 2026-12-16 22:23~22:32 측정은 **확정 전 라벨 파일**로 돌았다. 결과 파일에는 H2-015 기대값이 unknown, H2-050이 depart로 찍혀 있다. 확정 라벨(H2-015 hold, H2-050 unknown)로 다시 채점해도 세 항목(H2-015·017·050)은 모두 맞음 그대로라 수치는 같다.
 
 ## 중복 점검 (공백·문장부호를 뺀 정규화 비교)
 
