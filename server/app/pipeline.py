@@ -31,6 +31,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import stubs
+from nlu import place_names
 from nlu.llm_types import M2_LIMIT_S, LlmIntent, Understood, cap_llm_confidence, llm_metrics, to_intent
 from app import clock
 from app.approval import DECISION_INTENTS, resolve_decision_target, seen_situation_no
@@ -91,6 +92,8 @@ CANNOT_NOW = "error.invalid_state"           # "지금은 그 요청을 할 수 
 PRESS_CONFIRM = "ask.press_confirm"          # 같은 대상 재확인 반복(본 것 다름·빔): "화면에서 확정을 눌러 주세요."
 AFTER_QUESTION = "ask.after_question"        # 같은 대상 재확인 반복(끼어들기): "질문이 끝난 뒤에 말씀해 주세요."
 REREAD_LIST = "clarify.reread_list"          # 번호 선택인데 본 목록 버전이 다르거나 빔: 목록을 다시 보게 한다
+NAME_NOT_IN_LIST = "clarify.name_not_in_list"  # 이름 선택인데 지금 목록에서 찾지 못한 이름이 있다: 아무 곳도 고르지 않는다
+NAME_AMBIGUOUS = "clarify.name_ambiguous"      # 한 이름이 목록의 두 곳 이상에 맞는다: 번호로 되묻는다
 CLARIFY_DECISION = "clarify.decision"        # 확신도 낮은 거절·보류: 어떻게 할지 확실하지 않다
 # 세션 모드(계약 1.4). 모드 검사의 진짜 규칙은 core(_require_travel)에 있고, 여기서는 말만 고른다.
 TRAVEL_ONLY = "error.travel_only"            # "그건 여행 모드에서 할 수 있어요. '여행 모드'라고 말해 주세요."(refused)
@@ -168,7 +171,8 @@ TIME_TEMPLATE_IDS = (ASK_TIME_CHOICE, CLARIFY_TIME_CHOICE, CLARIFY_TIME_NOON, CO
                        for kind in (TIME_READBACK, TIME_READBACK_ALL) for past in ("", TIME_PAST)))
 TEMPLATE_IDS = (CLARIFY_UNKNOWN, NEED_TRIP, NOT_READY, SORRY_RETRY, CLARIFY_REPEAT, CLARIFY_NO_QUESTION,
                 CONFIRM_COURSE, CONFIRM_VIOLATION, *CONFIRM_WARNED.values(), ASK_WHICH, ALREADY_DONE, CANNOT_NOW,
-                PRESS_CONFIRM, AFTER_QUESTION, REREAD_LIST, CLARIFY_DECISION, STALE_CLOSED, COURSE_FAILED, COURSE_TOO_MANY,
+                PRESS_CONFIRM, AFTER_QUESTION, REREAD_LIST, NAME_NOT_IN_LIST, NAME_AMBIGUOUS, CLARIFY_DECISION, STALE_CLOSED,
+                COURSE_FAILED, COURSE_TOO_MANY,
                 TRAVEL_ONLY, ACK_START_TRAVEL, ACK_END_TRIP, *ACK_MODE.values(),
                 *DESTINATION_TEMPLATE_IDS, *ACK.values(), *CONDITION_TEMPLATE_IDS, ASK_MODE_SWITCH, ACK_TRIP_KEPT,
                 *RESUME_IDS, *LEAVE_ASK.values(), *LEAVE_KEPT.values(), ASK_END_AGAIN, CLARIFY_UNSUPPORTED,
@@ -705,11 +709,38 @@ def _destination_reply(chained: Chained, ctx: TurnContext, place: str, area: str
 # --- 번호 선택 → 코스 초안 ------------------------------------------------------
 
 
+def ranks_from_names(names: Any, ranked: Sequence[Any]) -> Tuple[Optional[List[int]], Optional[str]]:
+    """말한 장소 이름(names)을 지금 목록(rank 순서)의 번호로 바꾼다. (번호들, 되묻기 문장 ID) 중 하나만 채운다.
+    이름은 띄어쓰기·문장부호를 빼고 정확히 같을 때만 맞는다(별칭 표: nlu/place_names.py). "1번"처럼 번호로 말한 것은
+    번호 그대로 둔다(범위 검사는 번호 경로가 한다). 하나라도 못 찾으면 아무 곳도 고르지 않고, 한 이름이 목록의 두 곳에
+    맞으면 어느 곳인지 번호로 되묻는다."""
+    if not isinstance(names, list) or not names or not all(isinstance(n, str) for n in names):
+        return None, NAME_NOT_IN_LIST
+    keys = [(i, place_names.match_keys(c.place.name)) for i, c in enumerate(ranked, 1) if c.place is not None]
+    ranks: List[int] = []
+    for name in names:
+        rank = place_names.spoken_rank(name)
+        if rank is None:
+            forms = place_names.spoken_forms(name)
+            found = next((hits for hits in ([i for i, k in keys if form in k] for form in forms) if hits), [])
+            if len(found) > 1:
+                return None, NAME_AMBIGUOUS
+            if not found:
+                return None, NAME_NOT_IN_LIST
+            rank = found[0]
+        ranks.append(rank)
+    return ranks, None
+
+
 def _course(intent: Intent, ctx: TurnContext) -> Plan:
-    """말한 번호(1부터)를 지금 목록의 장소로 바꿔 코스 초안을 만든다. 초안일 뿐이고 확정은 승인 관문이 한다.
-    본 목록 검사는 route가 끝냈다."""
+    """말한 번호(1부터)나 장소 이름을 지금 목록의 장소로 바꿔 코스 초안을 만든다. 초안일 뿐이고 확정은 승인 관문이 한다.
+    본 목록 검사는 route가 끝냈다. 이름은 번호로 바꾼 뒤 번호 경로를 그대로 탄다(버튼 경로와 같은 core 연산)."""
     ranked = sorted(ctx.candidates, key=lambda c: c.rank)
     ranks = intent.slots.get("ranks")
+    if ranks is None and "names" in intent.slots:
+        ranks, asking = ranks_from_names(intent.slots.get("names"), ranked)
+        if asking is not None:
+            return Plan(asking, pending_question=KEEP, outcome="clarified")
     if not isinstance(ranks, list) or not ranks or not all(type(r) is int and 1 <= r <= len(ranked) for r in ranks):
         return Plan(REREAD_LIST, pending_question=KEEP, outcome="clarified")
     picked = [ranked[r - 1] for r in dict.fromkeys(ranks)]  # 말한 순서, 같은 번호는 한 번

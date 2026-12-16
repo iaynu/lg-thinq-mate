@@ -59,6 +59,8 @@ TEMPLATES = {
     "ask.press_confirm": "화면에서 확정을 눌러 주세요.",
     "ask.after_question": "질문이 끝난 뒤에 말씀해 주세요.",
     "clarify.reread_list": "목록이 바뀌었을 수 있어요. 화면의 목록을 다시 보고 번호를 말씀해 주세요.",
+    "clarify.name_not_in_list": "목록에서 찾지 못한 곳이 있어요. 화면의 목록을 다시 보고 이름이나 번호로 말씀해 주세요.",
+    "clarify.name_ambiguous": "그 이름의 곳이 목록에 여럿 있어요. 번호로 말씀해 주세요.",
     "clarify.decision": "어떻게 할지 확실히 알아듣지 못했어요. 한 번 더 말씀해 주세요.",
     # 조건 변경·추천(stub은 값을 끼우지 않는다)
     "ack.already_set": "이미 그렇게 되어 있어요.",
