@@ -3,6 +3,7 @@
 - 턴은 소리를 기다리지 않는다. GET이 기다리는 시간(config.get_wait_s, 3.5초)은 service가 건다. 호출 자체의 마감은
   config.CALL_DEADLINE_S(4초)다: GET이 기다리기를 그만둬도 호출은 그때까지 받아 캐시에 넣는다. OpenAI 어댑터는 스레드
   풀에서 표준 라이브러리로 부르고, 스레드 안에서도 그 마감 시각까지만 읽는다(stt/engine.py와 같은 방식, 통합 규칙 14).
+  마감은 풀에서 실제로 시작한 때부터 재고, 줄 서는 시간은 config.QUEUE_MAX_S까지다(3단계).
 - 만든 조건(conditions: 엔진·모델·음성·지시문 해시·발음 규칙 해시)이 같아야 같은 소리다. speech_id와 미리 만든 소리
   (tts/pregen.py)의 index.json이 이 조건을 쓴다.
 - 엔진에 보내는 글은 발음 표기 변환(speak.py)을 거친 글이다. 원문 text는 캐시 키·로그에 그대로 쓴다.
@@ -25,7 +26,9 @@ from tts import config, speak
 OPENAI_HOST, OPENAI_PATH = "api.openai.com", "/v1/audio/speech"
 OPENAI_KEY_ENV = "OPENAI_API_KEY"
 MAX_AUDIO_BYTES = 4 * 1024 * 1024  # 문장 하나의 소리 상한(300자 MP3는 수백 KB 안이다)
-POOL_SIZE = 4  # 응답의 문장들을 동시에 만들고 안내 문장 데우기와 겹쳐도 줄 서다 마감을 넘기지 않게(2 → 4, 2026-12-17)
+# 응답의 문장들을 동시에 만들고 안내 문장 데우기와 겹쳐도 줄 서다 마감을 넘기지 않게(2 → 4, 2026-12-17).
+# 데우기(service.warm_soon)는 한 번에 하나만 돌아 풀을 하나 넘게 차지하지 않는다(3단계).
+POOL_SIZE = 4
 
 _POOL = ThreadPoolExecutor(max_workers=POOL_SIZE, thread_name_prefix="tts")
 
@@ -171,27 +174,51 @@ class OpenAiTtsEngine:
     """OpenAI gpt-4o-mini-tts(음성·말투 지시문은 설정). 키는 환경 변수 OPENAI_API_KEY에서만 읽는다.
 
     post: 테스트에서 가짜 호출로 바꾼다. timeout_s: 호출 하나의 마감(초). 기본은 config.CALL_DEADLINE_S(4초)다.
-    GET이 기다리는 시간은 service가 따로 건다(그 시간을 넘겨도 호출은 이 마감까지 받아 캐시에 넣는다).
+    마감은 스레드 풀에서 **실제로 시작한 때부터** 잰다(3단계: 풀이 차서 줄 선 시간 때문에 마감을 넘기지 않게).
+    줄 서는 시간은 queue_max_s(기본 config.QUEUE_MAX_S, 4초)까지이고, 그 안에 시작하지 못하면 부르지 않고
+    queue_timeout이다. GET이 기다리는 시간은 service가 따로 건다(그 시간을 넘겨도 호출은 이 마감까지 받아 캐시에 넣는다).
     """
 
     name = "openai"
 
-    def __init__(self, post: Optional[PostFn] = None, timeout_s: Optional[float] = None) -> None:
+    def __init__(self, post: Optional[PostFn] = None, timeout_s: Optional[float] = None,
+                 queue_max_s: Optional[float] = None) -> None:
         self._post = post
         self._timeout = timeout_s
+        self._queue_max = queue_max_s
 
     async def synthesize(self, text: str) -> bytes:
         key = _key()
         if not key:
             raise TtsEngineError("no_key")
         timeout = self._timeout if self._timeout is not None else config.CALL_DEADLINE_S
+        queue_max = self._queue_max if self._queue_max is not None else config.QUEUE_MAX_S
         body = build_body(speak.to_speech_text(text), config.openai_voice(), config.openai_instructions())
         post = self._post or _post_http
-        future = _POOL.submit(post, body, key, time.monotonic() + timeout)
+        loop = asyncio.get_running_loop()
+        started = asyncio.Event()
+
+        def run() -> bytes:
+            try:
+                loop.call_soon_threadsafe(started.set)
+            except RuntimeError:
+                pass  # 이벤트 루프가 이미 닫혔다(서버 종료). 호출은 마감까지만 돈다
+            return post(body, key, time.monotonic() + timeout)  # 마감은 여기, 실제로 시작한 때부터
+
+        future = _POOL.submit(run)
+        try:
+            await asyncio.wait_for(started.wait(), queue_max)
+        except asyncio.TimeoutError:
+            if future.cancel():
+                raise TtsEngineError("queue_timeout") from None  # 풀이 차서 시작하지 못했다(부르지 않았다)
+            # 막 시작했다: 아래에서 마감까지 기다린다
+        except asyncio.CancelledError:
+            future.cancel()  # 아직 줄 서 있으면 부르지 않는다(이미 시작했으면 마감까지 돈다)
+            raise
         try:
             raw = await asyncio.wait_for(asyncio.wrap_future(future), timeout + 0.2)
         except asyncio.TimeoutError:
-            raise TtsEngineError("timeout") from None  # 줄을 서서 마감 시각까지 시작하지 못한 경우
+            raise TtsEngineError("timeout") from None
         return check_audio(raw)
 
 
