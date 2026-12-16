@@ -5211,6 +5211,7 @@
           "shortage": {
             "type": "boolean",
             "title": "Shortage",
+            "description": "후보가 상한(themes가 있으면 MAX_THEMED_CANDIDATES(16)곳, 없으면 MAX_CANDIDATES(5)곳)보다 적을 때 true(R-16, 오류가 아니다).",
             "default": false
           },
           "themes": {

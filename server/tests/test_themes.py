@@ -329,3 +329,25 @@ def test_card_number_picks_the_place_at_that_position_of_the_themed_list(gyeongj
     assert reply.template_id == "ask.confirm_course", reply.template_id
     [draft] = open_proposals(gyeongju)
     assert [x.place_id for x in draft.proposed.stops] == [listed["candidates"][6]["place_id"]]
+
+
+def test_spoken_best_place_is_card_one_even_when_the_engine_output_is_messy():
+    """계산 결과를 받을 때 shape_candidates를 한 번 거친다: 말("가장 잘 맞는 곳")과 저장되는 1번 카드가 같다.
+    엔진 출력에 주제 없는 후보·중복 장소·상한 초과가 섞이고 rank가 어긋나 있어도 그렇다. 두 번 거쳐도 결과가 같다."""
+    import asyncio
+    from app import pipeline
+    from test_pipeline_3b3 import fresh_core
+
+    rows = ([candidate("no-theme", None, rank=1), candidate("a0", "A", rank=9), candidate("a0", "B", rank=2)]
+            + [candidate("a%d" % i, "A", rank=10 + i) for i in range(1, 6)]
+            + [candidate("b%d" % i, "B", rank=3 + i) for i in range(1, 3)])
+    core, trip = fresh_core()
+    chained = asyncio.run(pipeline.recommend_compute(core.get_ledger(trip.id), lambda ledger: list(rows))(None))
+    kept = list(chained.candidates)
+    assert [c.place_id for c in kept] == ["a0", "a1", "a2", "a3", "b1", "b2"]   # 주제 없는 후보·중복·A의 5번째 이후가 빠진다
+    assert [c.rank for c in kept] == [1, 2, 3, 4, 5, 6]
+    assert core_module.shape_candidates(kept)[0] == kept                       # 두 번 거쳐도 같다
+    ranked = sorted(kept, key=lambda c: c.rank)
+    assert pipeline._spoken_name(ranked[0]) == pipeline._spoken_name(kept[0])
+    saved, themes, _ = core_module.shape_candidates(rows)
+    assert [c.place_id for c in saved] == [c.place_id for c in kept] and themes == ["A", "B"]

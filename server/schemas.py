@@ -940,7 +940,9 @@ class RecommendResponse(Contract):
                      "MAX_THEMED_CANDIDATES(16)곳을 한 번에 준다(다음 추천은 서버에 다시 묻지 않고 화면이 주제를 넘긴다). "
                      "themes가 없으면(목적지 흐름) 한 목록 최대 MAX_CANDIDATES(5)곳이다. 모자라면 실제 개수만 온다(채우지 "
                      "않는다). 코스에 담을 수 있는 곳은 MAX_STOPS(4)곳이다(POST /v1/itineraries)."))
-    shortage: bool = False
+    shortage: bool = Field(
+        default=False, description=("후보가 상한(themes가 있으면 MAX_THEMED_CANDIDATES(16)곳, 없으면 MAX_CANDIDATES(5)곳)보다 "
+                                    "적을 때 true(R-16, 오류가 아니다)."))
     themes: Optional[List[str]] = Field(
         default=None, description=("둘러보기 추천 묶음 제목 목록(1.5, 화면 표시 순서). 후보의 theme가 이 중 하나다. "
                                    "1.5.3: 주제 순서는 서버 한 곳에서 정한다. 화면은 이 순서를 그대로 그리고 다시 "
