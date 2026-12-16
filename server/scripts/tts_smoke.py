@@ -1,8 +1,9 @@
 """서버 TTS 실제 호출 시험. `python -m scripts.tts_smoke` (server/ 에서).
 
 - 기본은 호출 없이 계획과 비용 어림만 보여 준다. 실제로 OpenAI를 부르려면 --run을 준다.
-  --timeout-s로 턴이 소리를 기다리는 시간을 고른다(0.1~1.5초, 기본은 OpenAI 엔진 기본값 1.5초). 시간을 넘긴 호출도
-  뒤에서 끝까지 받아 캐시에 넣는다(마감 4초). 시험 끝에 진행 중 호출이 끝나기를 잠깐 기다린다.
+  턴은 소리를 기다리지 않는다(speech_id를 바로 준다). --timeout-s로 소리 받기(GET)가 만드는 중인 소리를 기다리는
+  시간을 고른다(0.1~4.0초, 기본 3.5초, TTS_GET_WAIT_S). 시간을 넘긴 호출도 뒤에서 끝까지 받아 캐시에 넣는다(마감
+  4초). 시험 끝에 진행 중 호출이 끝나기를 잠깐 기다린다.
 - OpenAI 호출마다 연결 시간(TCP+TLS)과 전체 시간을 따로 찍는다(연결 재사용이 필요한지 정하려는 측정, engine.timing_hook).
 - 키는 환경 변수 OPENAI_API_KEY에서만 읽는다. 값은 어디에도 출력·저장하지 않고, 있는지만 말한다.
 - 시험은 서버 경로 그대로다: 앱을 이 프로세스 안에서 TestClient로 띄우고(TTS_ENGINE=openai), 세션마다
@@ -42,7 +43,7 @@ DEFAULT_REPEAT = 5
 MAX_REPEAT = 20
 MAX_USD = 0.05  # 이보다 비싸게 어림되면 --run을 거절한다(몇 센트 이하)
 WAIT_S = 15.0  # 턴 하나가 처리 중인 상태를 기다리는 최대 시간
-DRAIN_S = 5.0  # 시험 끝에 진행 중 TTS 호출(턴이 기다리기를 그만둔 것)이 끝나기를 기다리는 최대 시간
+DRAIN_S = 5.0  # 시험 끝에 진행 중 TTS 호출(GET이 기다리기를 그만둔 것)이 끝나기를 기다리는 최대 시간
 PASS_TEXT = "통과"
 
 
@@ -55,13 +56,13 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser.add_argument("--repeat", type=int, default=DEFAULT_REPEAT,
                         help="고정 대사 반복 횟수(1~%d, 기본 %d)" % (MAX_REPEAT, DEFAULT_REPEAT))
     parser.add_argument("--timeout-s", type=float, default=None,
-                        help="턴이 소리를 기다리는 시간(초, 0.1~1.5). 주지 않으면 OpenAI 기본값 1.5초")
+                        help="소리 받기(GET)가 만드는 중인 소리를 기다리는 시간(초, 0.1~4.0). 주지 않으면 3.5초")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="저장 폴더(기본 server/tts_smoke_out)")
     args = parser.parse_args(argv)
     if not 1 <= args.repeat <= MAX_REPEAT:
         parser.error("--repeat는 1~%d 사이여야 합니다" % MAX_REPEAT)
-    if args.timeout_s is not None and not 0.1 <= args.timeout_s <= 1.5:
-        parser.error("--timeout-s는 0.1~1.5 사이여야 합니다")
+    if args.timeout_s is not None and not 0.1 <= args.timeout_s <= 4.0:
+        parser.error("--timeout-s는 0.1~4.0 사이여야 합니다")
     return args
 
 
@@ -74,11 +75,11 @@ def worst_estimate(repeat: int) -> Dict[str, float]:
 def plan_lines(repeat: int, timeout_s: Optional[float], out_dir: Path, key_present: bool) -> List[str]:
     est = worst_estimate(repeat)
     fixed_n, place_n = len(split_sentences(EXPECTED_FIXED)), len(split_sentences(EXPECTED_PLACE))
-    shown_timeout = config.default_timeout_s("openai") if timeout_s is None else timeout_s
+    shown_timeout = config.GET_WAIT_S if timeout_s is None else timeout_s
     return [
         "서버 TTS 실제 호출 시험 계획(아직 아무것도 부르지 않았다)",
         "엔진: OpenAI 음성 %s" % config.openai_voice(),
-        "턴이 기다리는 시간: %.1f초%s (넘긴 호출도 마감 %.0f초까지 받아 캐시에 넣는다)" % (
+        "소리 받기(GET)가 기다리는 시간: %.1f초%s (턴은 기다리지 않는다. 넘긴 호출도 마감 %.0f초까지 받아 캐시에 넣는다)" % (
             shown_timeout, " (기본)" if timeout_s is None else " (--timeout-s)", config.CALL_DEADLINE_S),
         "키(OPENAI_API_KEY): %s" % ("있음(값은 보지도 출력하지도 않는다)" if key_present
                                   else "없음. --run을 주어도 실행하지 않고 멈춘다"),
@@ -176,16 +177,20 @@ def _send(http, main, session: str, text: str, capture: _Capture) -> Dict[str, A
         row["reason"] = _reason(delta, capture.messages[mark:])
         return row
     got_started = time.perf_counter()
-    got = http.get("/v1/speech/" + reply.speech_id)
+    got = http.get("/v1/speech/" + reply.speech_id)  # 만드는 중이면 GET이 기다린다(턴은 기다리지 않는다)
     row.update(get_status=got.status_code, get_ms=(time.perf_counter() - got_started) * 1000.0,
-               content_type=got.headers.get("content-type"), audio=got.content)
+               content_type=got.headers.get("content-type"), audio=got.content if got.status_code == 200 else None)
+    after = main.tts_service.stats
+    row.update({key: after[key] - before.get(key, 0) for key in after})  # GET에서 센 시간 초과·이어 붙이기 포함
+    if got.status_code != 200:
+        row["reason"] = _reason(row, capture.messages[mark:])
     return row
 
 
 def run_smoke(repeat: int, timeout_s: Optional[float]) -> Dict[str, Any]:
     """서버를 띄우고 턴을 보낸다. 실제 OpenAI 호출은 여기서만 일어난다."""
-    changes: Dict[str, Optional[str]] = {"TTS_ENGINE": "openai", "STUB_MODE": STUB_MODE_VALUE,
-                                         "TTS_ENGINE_TIMEOUT_S": None if timeout_s is None else repr(timeout_s)}
+    changes: Dict[str, Optional[str]] = {"TTS_ENGINE": "openai", "STUB_MODE": STUB_MODE_VALUE, "TTS_ENGINE_TIMEOUT_S": None,
+                                         "TTS_GET_WAIT_S": None if timeout_s is None else repr(timeout_s)}
     changes.update({name: None for name in OFF_NAMES})
     with _environment(changes):
         from fastapi.testclient import TestClient  # 환경 변수를 정한 뒤에 앱을 가져온다
@@ -210,10 +215,10 @@ def run_smoke(repeat: int, timeout_s: Optional[float]) -> Dict[str, Any]:
                     sessions.append(session)
                     fixed_rows.append(_send(http, main, session, FIXED_TURN, capture))
                 place_row = _send(http, main, sessions[-1], PLACE_TURN, capture)
-                until = time.monotonic() + DRAIN_S  # 턴이 기다리기를 그만둔 호출도 끝나야 시간이 찍힌다
+                until = time.monotonic() + DRAIN_S  # GET이 기다리기를 그만둔 호출도 끝나야 시간이 찍힌다
                 while main.tts_service.summary()["inflight"] and time.monotonic() < until:
                     time.sleep(0.01)
-            effective = config.engine_timeout_s()
+            effective = config.get_wait_s()
             stats = dict(main.tts_service.stats)
         finally:
             tts_engine.timing_hook = old_hook
@@ -266,24 +271,24 @@ def summary_lines(result: Dict[str, Any]) -> List[str]:
 
     lines = [
         "서버 TTS 실제 호출 시험 결과",
-        "엔진 OpenAI, 엔진 제한 시간 %.1f초, 고정 대사 %d번, 장소 대사 1번" % (timeout_s, repeat),
+        "엔진 OpenAI, 소리 받기 대기 %.1f초, 고정 대사 %d번, 장소 대사 1번" % (timeout_s, repeat),
         "",
         "① 응답 소리 번호(speech_id)",
         "   고정 대사: %d/%d번 채워짐" % (ids_ok, repeat),
         "   장소 대사: %s" % ("채워짐" if place.get("speech_id") else "비어 있음(이유: %s)" % place.get("reason")),
-        "② 소리 받기(GET /v1/speech/번호)",
+        "② 소리 받기(GET /v1/speech/번호, 만드는 중이면 기다린다)",
         "   고정 대사 첫 번째: %s" % _describe_get(first),
         "   장소 대사: %s" % _describe_get(place),
-        "③ 턴 접수부터 응답 상태까지 걸린 시간(소리 만들기 포함, 휴대폰 왕복·재생 제외)",
+        "③ 턴 접수부터 응답 상태까지 걸린 시간(턴은 소리를 기다리지 않는다, 휴대폰 왕복·재생 제외)",
         "   고정 대사 첫 번째(처음 호출): %s (새로 만듦 %d번, 캐시 적중 %d번)" % (
             _fmt_ms(first.get("turn_ms")), first.get("made", 0), first.get("hit", 0)),
         "   고정 대사 두 번째 이후: 중앙값 %s, 최댓값 %s (캐시 적중 %d/%d번)" % (
             _fmt_ms(_median(later_ms)), _fmt_ms(max(later_ms) if later_ms else None), later_hits, len(later)),
         "   소리 받기(GET) 시간, 고정 대사: 중앙값 %s, 최댓값 %s" % (
             _fmt_ms(_median(later_get)), _fmt_ms(max(later_get) if later_get else None)),
-        "   장소 대사: %s (새로 만듦 %d번, 캐시 적중 %d번)" % (
-            _fmt_ms(place.get("turn_ms")), place.get("made", 0), place.get("hit", 0)),
-        "④ 턴 대기 시간 초과: %d번(턴 대기 %.1f초), 하루 한도 %d번, 실패 %d번%s" % (
+        "   장소 대사: %s (새로 만듦 %d번, 캐시 적중 %d번), 소리 받기 %s" % (
+            _fmt_ms(place.get("turn_ms")), place.get("made", 0), place.get("hit", 0), _fmt_ms(place.get("get_ms"))),
+        "④ 소리 받기 대기 시간 초과: %d번(GET 대기 %.1f초), 하루 한도 %d번, 실패 %d번%s" % (
             totals["timeout"], timeout_s, totals["limit"], totals["failed"],
             " (이유: %s)" % ", ".join(reasons) if reasons else ""),
         "   서비스 셈(시험 끝, 뒤에서 끝까지 받은 호출 포함): 만듦 %d, 진행 중 호출에 합침 %d, 실패 %d" % (

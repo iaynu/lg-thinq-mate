@@ -67,6 +67,17 @@ def run(coro):
     return asyncio.run(coro)
 
 
+def say(service, text, report=None):
+    """턴처럼 speech_id를 받고(만들기만 시작) GET처럼 소리를 기다린다(같은 이벤트 루프). speech_id를 돌려준다."""
+    async def turn_then_get():
+        speech_id = await service.speech_for(text, report=report)
+        if speech_id:
+            await service.audio_wait(speech_id)
+        return speech_id
+
+    return run(turn_then_get())
+
+
 # --- 1. 문장 자르기 ------------------------------------------------------------------------------
 
 
@@ -175,7 +186,7 @@ def test_all_sentences_cached_gives_an_id_without_waiting_or_calling(fake, monke
     pin_all(service, TEXT, sounds.get)
     report = {}
     started = time.perf_counter()
-    speech_id = run(service.speech_for(TEXT, report=report))
+    speech_id = run(service.speech_for(TEXT, report=report))  # 모두 캐시에 있다: 만들 것이 없다
     assert time.perf_counter() - started < 0.2
     assert speech_id and calls == []
     assert report == {"sentences": 3, "hit": 3, "miss": 0}
@@ -191,14 +202,14 @@ def test_only_missing_sentences_are_made(fake, monkeypatch):
     service.pin("fake", first, clip(1))
     service.pin("fake", third, clip(3))
     report = {}
-    speech_id = run(service.speech_for(TEXT, report=report))
+    speech_id = say(service, TEXT, report=report)
     assert calls == [second]  # 없는 문장만 불렀다
     assert report == {"sentences": 3, "hit": 2, "miss": 1}
     assert service.audio(speech_id) == audio_frame(1) + audio_frame(9) + audio_frame(3)
     assert service.stats["made"] == 1 and service.stats["sentence_hit"] == 2 and service.stats["sentence_miss"] == 1
     # 다른 응답이 같은 문장을 쓰면 캐시에서 찾는다(응답 전체가 달라도)
     other = second + " 다음은 어디로 갈까요?"
-    run(service.speech_for(other))
+    say(service, other)
     assert calls == [second, "다음은 어디로 갈까요?"]
 
 
@@ -206,7 +217,7 @@ def test_missing_sentences_are_made_in_parallel(fake, monkeypatch):
     monkeypatch.setenv("TTS_FAKE_DELAY_MS", "300")
     service = TtsService()
     started = time.perf_counter()
-    assert run(service.speech_for(TEXT))  # 셋 다 없어도 한 문장 시간(0.3초)이면 끝난다(제한 0.6초)
+    assert say(service, TEXT)  # 셋 다 없어도 한 문장 시간(0.3초)이면 끝난다(동시에 만든다)
     assert time.perf_counter() - started < 0.55
     assert service.stats["made"] == 3
 
@@ -214,14 +225,14 @@ def test_missing_sentences_are_made_in_parallel(fake, monkeypatch):
 def test_same_sentence_twice_in_one_reply_is_made_once(fake, monkeypatch):
     calls = engine_calls(monkeypatch)
     service = TtsService()
-    speech_id = run(service.speech_for("알겠어요. 알겠어요."))
+    speech_id = say(service, "알겠어요. 알겠어요.")
     assert calls == ["알겠어요."] and service.stats["joined"] == 0
     assert service.audio(speech_id) == engine.silent_mp3(5) * 2
 
 
 def test_single_sentence_reply_uses_the_sentence_id(fake):
     service = TtsService()
-    speech_id = run(service.speech_for("여행을 마칠게요."))
+    speech_id = say(service, "여행을 마칠게요.")
     assert speech_id == service.speech_id("fake", "여행을 마칠게요.")
     assert service.audio(speech_id) == engine.silent_mp3(len("여행을 마칠게요."))
     assert service.stats["spliced"] == 0
@@ -232,23 +243,24 @@ def test_daily_limit_on_a_missing_sentence_gives_no_id(fake, monkeypatch):
     monkeypatch.setenv("TTS_DAILY_CALLS", "1")
     service = TtsService()
     service.pin("fake", first, engine.silent_mp3(1))
-    assert run(service.speech_for(TEXT)) is None  # 둘째는 만들기 시작했지만 셋째가 한도에 닿았다
+    assert say(service, TEXT) is None  # 둘째는 만들기 시작했지만 셋째가 한도에 닿았다
     assert service.stats["limit"] == 1
 
 
-def test_a_failed_sentence_gives_no_id(fake, monkeypatch):
+def test_a_failed_sentence_gives_404(fake, monkeypatch):
     monkeypatch.setenv("TTS_FAKE_RESULT", "failed")
     service = TtsService()
-    assert run(service.speech_for(TEXT)) is None
+    speech_id = say(service, TEXT)  # 턴은 실패를 모른다(만들기만 시작했다)
+    assert speech_id and service.audio(speech_id) is None
     assert service.stats["failed"] == 3
 
 
 def test_get_is_404_when_a_sentence_was_dropped_from_the_cache(fake, monkeypatch):
     monkeypatch.setenv("TTS_CACHE_MB", "0.1")  # 104857바이트
     service = TtsService()
-    speech_id = run(service.speech_for(TEXT))
+    speech_id = say(service, TEXT)
     assert service.audio(speech_id) is not None
-    run(service.speech_for("가" * 120 + "."))  # (4+242)×417바이트: 앞 문장들을 밀어낸다
+    say(service, "가" * 120 + ".")  # (4+242)×417바이트: 앞 문장들을 밀어낸다
     assert service.audio(speech_id) is None
 
 
@@ -258,14 +270,14 @@ def test_splice_of_different_formats_is_404_not_a_broken_sound(fake, monkeypatch
     service.pin("fake", first, clip(1))
     service.pin("fake", second, clip(2))
     service.pin("fake", third, engine.silent_mp3(1))  # 44.1kHz 조각이 섞였다
-    speech_id = run(service.speech_for(TEXT))
+    speech_id = run(service.speech_for(TEXT))  # 모두 고정 소리다
     assert speech_id and service.audio(speech_id) is None
     assert service.stats["failed"] == 1
 
 
 def test_reset_forgets_the_recipes(fake):
     service = TtsService()
-    speech_id = run(service.speech_for(TEXT))
+    speech_id = say(service, TEXT)
     service.reset()
     assert service.audio(speech_id) is None
 
@@ -275,7 +287,7 @@ def test_recipes_are_bounded(fake, monkeypatch):
 
     monkeypatch.setattr(service_module, "RECIPES_MAX", 2)
     service = TtsService()
-    ids = [run(service.speech_for("문장 %d이에요. 끝이에요." % n)) for n in range(3)]
+    ids = [say(service, "문장 %d이에요. 끝이에요." % n) for n in range(3)]
     assert service.audio(ids[0]) is None and service.audio(ids[2]) is not None
 
 
@@ -294,7 +306,7 @@ def test_warm_soon_makes_each_sentence_once(fake, monkeypatch):
 
 def test_get_route_serves_the_spliced_sound(fake):
     with TestClient(main.app) as http:
-        speech_id = run(main.tts_service.speech_for(TEXT))
+        speech_id = say(main.tts_service, TEXT)
         response = http.get("/v1/speech/" + speech_id)
     assert response.status_code == 200 and response.headers["content-type"] == "audio/mpeg"
     expected = b"".join(engine.silent_mp3(len(sentence)) for sentence in split_sentences(TEXT))

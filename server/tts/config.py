@@ -60,11 +60,15 @@ def _load_defaults() -> Dict[str, str]:
 
 _DEFAULTS = _load_defaults()
 
-ENGINE_TIMEOUT_S = 0.6  # 턴이 소리를 기다리는 시간의 기본값(가짜 엔진). 넘으면 이번 턴은 speech_id 없이 말한다
-# 엔진별 기본값. OpenAI는 첫 호출 연결(TLS)까지 포함해 0.6초로는 거의 넘으므로 1.5초(Fable 결정, 2026-12-16).
+# 턴이 소리를 기다리던 시간(fake 0.6초, openai 1.5초). 시연 음성 2단계(2026-12-17)부터 턴은 소리를 기다리지 않는다.
+# 기다림은 GET이 맡는다(get_wait_s). TTS_ENGINE_TIMEOUT_S와 engine_timeout_s는 예전 설정을 읽는 호환용으로만 남긴다.
+ENGINE_TIMEOUT_S = 0.6
 ENGINE_TIMEOUTS = {"fake": ENGINE_TIMEOUT_S, "openai": 1.5}
-MIN_TIMEOUT_S = 0.05  # 턴에 남은 시간이 이보다 적으면 부르지 않는다
-# 엔진 호출 하나의 마감(초). 턴이 기다리기를 그만둬도 호출은 이 시각까지 끝까지 받아 캐시에 넣는다(스레드도 이때 끝난다).
+MIN_TIMEOUT_S = 0.05
+# GET /v1/speech/{id}가 만드는 중인 소리를 기다리는 시간(초). 넘으면 404이고 화면·셸은 단말 TTS로 읽는다.
+# OpenAI 새 문장은 2.7~3.7초 걸려 3.5초(주인 결정 2026-12-17: 같은 목소리를 위해 기다린다). TTS_GET_WAIT_S(0.1~4.0초).
+GET_WAIT_S = 3.5
+# 엔진 호출 하나의 마감(초). GET이 기다리기를 그만둬도 호출은 이 시각까지 끝까지 받아 캐시에 넣는다(스레드도 이때 끝난다).
 CALL_DEADLINE_S = 4.0
 MEDIA_TYPE = "audio/mpeg"  # 계약 1.5.2의 선언
 
@@ -119,10 +123,16 @@ def default_timeout_s(engine_name: Optional[str]) -> float:
 
 
 def engine_timeout_s(env: Optional[Mapping[str, str]] = None, engine_name: Optional[str] = None) -> float:
-    """턴이 소리를 기다리는 시간(초). TTS_ENGINE_TIMEOUT_S(0.1~1.5초)가 있으면 그 값, 없으면 엔진별 기본값.
+    """(호환용) 예전에 턴이 소리를 기다리던 시간(초). 지금 턴은 기다리지 않는다(get_wait_s를 본다).
+    TTS_ENGINE_TIMEOUT_S(0.1~1.5초)가 있으면 그 값, 없으면 엔진별 기본값.
     engine_name을 주지 않으면 지금 고른 엔진(TTS_ENGINE)의 기본값이다."""
     name = engine_name if engine_name is not None else engine(env)
     return number("TTS_ENGINE_TIMEOUT_S", default_timeout_s(name), 0.1, 1.5, env)
+
+
+def get_wait_s(env: Optional[Mapping[str, str]] = None) -> float:
+    """GET이 만드는 중인 소리를 기다리는 시간(초). TTS_GET_WAIT_S(0.1~4.0초)가 있으면 그 값, 없으면 3.5초."""
+    return number("TTS_GET_WAIT_S", GET_WAIT_S, 0.1, 4.0, env)
 
 
 def openai_model() -> str:

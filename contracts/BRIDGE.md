@@ -309,9 +309,9 @@ fakeBridge.fail("MIC_DENIED");          // error
   - **`speech_id`가 있을 때**: 화면이 API 주소 + `/v1/speech/{speech_id}`로 `speech_url`을 만들어 `speak(text, turn_id, {speech_url})`로 넘긴다. 셸은 그 주소에서 소리를 받아 응답의 Content-Type대로 재생한다(지금 선언은 `audio/mpeg`). 404거나 받지 못하면 기기 내장 TTS로 `text`를 읽는다.
   - **`speech_id`가 없을 때(null)**: 화면은 지금처럼 `speak(text, turn_id)`를 부르고, 셸은 기기 내장 TTS로 `text`를 읽는다.
 - **`GET /v1/speech/{speech_id}`**
-  - 200: 소리 바이트, `Content-Type: audio/mpeg`.
-  - 404 `NOT_FOUND`(`ErrorResponse`): 서버 TTS가 꺼져 있을 때(`TTS_ENGINE` 비움, 기본), 모르는 ID, 캐시에서 밀려났거나 서버가 다시 시작해 없어진 소리. 소리는 서버 메모리에만 있으므로 화면은 `speech_id`를 받으면 바로 넘긴다.
-  - 서버 TTS가 꺼져 있으면 `speech_id`는 늘 null이다. 켜져 있어도 소리를 제한 시간 안에 만들지 못했거나 실패·하루 한도·글자 상한에 걸리면 null이다(설계: `docs/iaynu/tts-server-design.md`).
+  - 200: 소리 바이트, `Content-Type: audio/mpeg`. 응답이 여러 문장이면 문장 소리를 이어 붙인 하나다. 아직 만드는 중이면 서버가 최대 3.5초 기다렸다가 낸다.
+  - 404 `NOT_FOUND`(`ErrorResponse`): 서버 TTS가 꺼져 있을 때(`TTS_ENGINE` 비움, 기본), 기다리는 3.5초 안에 만들지 못했거나 만들기에 실패한 소리, 모르는 ID, 캐시에서 밀려났거나 서버가 다시 시작해 없어진 소리. 소리는 서버 메모리에만 있으므로 화면은 `speech_id`를 받으면 바로 넘긴다.
+  - 서버 TTS가 꺼져 있으면 `speech_id`는 늘 null이다. 켜져 있으면 턴은 소리를 기다리지 않고 `speech_id`를 싣는다(아직 만드는 중일 수 있다). 하루 한도·글자 상한에 걸리면 null이다. 소리는 늘 그 응답의 `text` 그대로다(들리는 문장 = 실린 질문). 셸이 소리 받기를 기다리는 시간(Android 4초)은 서버의 3.5초보다 길어야 한다(설계: `docs/iaynu/tts-server-design.md`).
 - 서버는 오디오와 받아쓴 글을 저장하거나 로그에 남기지 않는다(설계: `docs/iaynu/stt-server-design.md`).
 
 ## 확인 필요

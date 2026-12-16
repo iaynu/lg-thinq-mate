@@ -6,7 +6,7 @@
 
 1. 서버가 응답 문장을 만들면(`pipeline._render`, 모드 안내 `core._set_mode`, 준비 질문 `POST /v1/trips/{id}/ask`) 응답을 **문장 하나 단위**로 잘라(`tts.sentences.split_sentences`) 문장마다 캐시에서 찾고, 없는 문장만 (동시에) 만든다. 모든 문장이 캐시에 있으면 기다리지 않는다.
 2. 소리가 있으면 `TurnReply.speech_id`를 채운다. 화면은 `speech_url`을 만들어 `speak()`에 넘기고, 셸이 `GET /v1/speech/{speech_id}`로 받아 재생한다.
-3. 소리가 없으면(꺼짐·턴 대기 시간 초과·실패·한도·글자 상한) `speech_id`는 null이고 지금처럼 단말 TTS로 읽는다. GET은 캐시에 없으면 404 NOT_FOUND다.
+3. **턴은 소리를 기다리지 않는다**(2단계, 2026-12-17). 캐시에 없는 문장은 만들기를 시작만 하고 `speech_id`를 바로 싣는다. 소리는 상태가 아니라서 반영(`commit_turn`, 승인 게이트) 전에 시작해도 된다. 턴이 취소되면 그 소리는 하루 한도만 쓰고 캐시에 남는다. `GET /v1/speech/{speech_id}`가 진행 중인 호출을 최대 3.5초(`TTS_GET_WAIT_S`) 기다렸다가 다 되면 내고, 넘거나 실패하면 404 NOT_FOUND다(셸은 단말 TTS로 읽는다, Android 셸은 4초까지 기다린다). `speech_id`가 null인 것은 꺼짐·하루 한도·글자 상한뿐이다. 준비 질문(`POST /v1/trips/{id}/ask`)도 같다.
 4. 응답이 문장 둘 이상이면 GET은 문장 소리를 바이트로 이어 붙여(`tts.mp3.join`) 하나로 낸다(계약 그대로: speech_id 하나, audio/mpeg). 문장이 하나면 그 문장 소리 그대로다.
 
 ### 문장 자르기와 이어 붙이기
@@ -31,9 +31,9 @@
 | 항목 | 값 |
 |---|---|
 | 켜기 | `TTS_ENGINE` 비움·`none`(기본)=꺼짐: 지금과 같다(speech_id null, GET 404). `fake`=무음 MP3. `openai`=gpt-4o-mini-tts. `google`은 이름만 있고 꺼진 채 둔다 |
-| 턴 대기 시간 | 엔진별 기본값: `fake` 0.6초, `openai` 1.5초. `TTS_ENGINE_TIMEOUT_S`(0.1~1.5초)가 있으면 그 값. 턴 경로는 min(대기 시간, 턴에 남은 시간 − 0.1초), 0.05초 미만이면 부르지 않는다 |
-| 시간 초과 | 턴은 대기 시간까지만 기다리고, 넘으면 이번 턴은 speech_id null이다. 호출은 끊지 않고 마감(`CALL_DEADLINE_S` 4초, 스레드도 이때 끝난다)까지 받아 캐시에 넣는다. 다음에 같은 문장이 오면 캐시에서 준다. 재시도 없음 |
-| 합치기 | 같은 speech_id를 만드는 중이면 새로 부르지 않고 그 호출을 함께 기다린다(턴 취소·시간 초과로 기다리기를 그만둬도 호출은 계속된다) |
+| GET 대기 시간 | `TTS_GET_WAIT_S`(0.1~4.0초, 기본 3.5초). 턴은 기다리지 않는다. 예전 턴 대기(`TTS_ENGINE_TIMEOUT_S`, fake 0.6초·openai 1.5초)는 읽기만 하는 호환용이고 쓰지 않는다 |
+| 시간 초과 | GET이 대기 시간까지만 기다리고 넘으면 404다(셈 `timeout`). 호출은 끊지 않고 마감(`CALL_DEADLINE_S` 4초, 스레드도 이때 끝난다)까지 받아 캐시에 넣는다. 다음에 같은 문장이 오면 캐시에서 준다. 재시도 없음 |
+| 합치기 | 같은 문장 speech_id를 만드는 중이면 새로 부르지 않고 그 호출에 합친다. 다른 응답이 같은 문장을 쓰면 그 문장도 합친다. GET이 기다리기를 그만둬도(시간 초과·요청 끊김) 호출은 계속된다 |
 | 하루 한도(KST) | 호출 수 `TTS_DAILY_CALLS`(2000)·글자 수 `TTS_DAILY_CHARS`(100000). 호출을 시작할 때 한 번만 센다(합친 호출·캐시 적중은 세지 않는다). 먼저 닿는 쪽에서 그날은 만들지 않는다(로그 한 줄) |
 | 문장 글자 상한 | `TTS_MAX_CHARS`(300). 넘으면 만들지 않는다 |
 | 미리 만든 소리 | `TTS_PREGEN_DIR`(폴더), `TTS_PREGEN_TEXTS`(더 올릴 글 목록 파일). 비우면 안 읽는다. 시연 조합 전체는 `TTS_CACHE_MB=128` |
@@ -47,16 +47,16 @@
 
 ## 5. 엔진
 
-- 인터페이스: `TtsEngine.synthesize(text) -> MP3 바이트`(`server/tts/engine.py`). 턴 대기 시간은 서비스가, 호출 마감은 엔진이 건다.
+- 인터페이스: `TtsEngine.synthesize(text) -> MP3 바이트`(`server/tts/engine.py`). GET 대기 시간은 서비스가, 호출 마감은 엔진이 건다.
 - 가짜(`fake`): 글자 수에 비례하는 무음 MP3(MPEG-1 Layer III 프레임). `TTS_FAKE_RESULT=ok|failed`, `TTS_FAKE_DELAY_MS`.
-- OpenAI gpt-4o-mini-tts(`OpenAiTtsEngine`): 스레드 풀(2개)에서 표준 라이브러리로 한 번 부른다(재시도 없음, 리다이렉트 안 따름). 엔진에 보내는 글은 발음 표기(`tts/speak.py`, `speak_rules.json`)를 거친다. 시각 낱말은 되읽기(`app/times.label`)와 같다(00:00 자정, 12:00 정오, 00:MM 밤 열두 시, 12:MM 낮 열두 시). **문서상 2027-01-06 종료 예정**이다. [확인 필요] 장기 대체 모델.
+- OpenAI gpt-4o-mini-tts(`OpenAiTtsEngine`): 스레드 풀(4개: 응답의 문장들을 동시에 만들고 안내 문장 데우기와 겹쳐도 줄 서다 마감을 넘기지 않게)에서 표준 라이브러리로 한 번 부른다(재시도 없음, 리다이렉트 안 따름). 엔진에 보내는 글은 발음 표기(`tts/speak.py`, `speak_rules.json`)를 거친다. 시각 낱말은 되읽기(`app/times.label`)와 같다(00:00 자정, 12:00 정오, 00:MM 밤 열두 시, 12:MM 낮 열두 시). **문서상 2027-01-06 종료 예정**이다. [확인 필요] 장기 대체 모델.
 - Google Chirp 3 HD(`GoogleChirpEngine`): 구현 전.
 - 미리 만들기: `python -m scripts.pregen_tts`(기본은 호출 없이 어림, `--run`일 때만 부름, `--texts 파일`로 글 추가). `index.json`에 만든 조건을 적고, 옛 조건과 다르면 있는 파일도 다시 만든다.
 - 실제 호출 시험: `python -m scripts.tts_smoke`(기본은 계획만, `--run`일 때만 부름). 호출마다 연결 시간(TCP+TLS)과 전체 시간을 따로 찍는다(연결 재사용이 필요한지 정하는 측정, 재사용은 아직 구현하지 않음).
 
 ## 6. 남은 것
 
-- [확인 필요] 계약 문구: `schemas.TurnReply.speech_id` 설명("아직 서버가 채우지 않는다, 늘 null")과 `GET /v1/speech` 응답 설명("아직 구현 전이라 늘 NOT_FOUND"), `BRIDGE.md`의 "지금 서버는 speech_id를 채우지 않고"는 고치지 않았다(계약 변경 금지 범위). 다음 계약 정리 때 "TTS_ENGINE이 켜졌을 때만 채운다"로 고친다.
-- 턴 지연: 캐시에 없는 문장은 턴 응답이 최대 1.5초(OpenAI) 늦어진다. 고정 문장과 시연 대본 문장은 미리 만든 파일로 0초다. smoke 측정 뒤 다시 정한다.
+- 계약 문구: `schemas.TurnReply.speech_id`, `GET /v1/speech` 응답 설명, `BRIDGE.md`를 2단계 동작(턴은 기다리지 않음, GET이 3.5초 기다림, 이어 붙인 소리)으로 고쳤다(설명만, 모양 변경 없음).
+- 턴 지연: 턴은 소리를 기다리지 않는다. 캐시에 없는 문장(OpenAI 새 문장 2.7~3.7초)은 GET이 기다리는 만큼 첫 소리가 늦다. 고정 문장과 미리 만든 조합은 0초다. 턴 지표 `turn_completed.payload.tts`에 `template_id`·문장 수·캐시 적중·누락·speech_id 여부가 있다(글 없음).
 - 연결 재사용: smoke의 연결 몫을 보고 정한다.
 - 여러 서버를 띄우면 하루 한도·캐시가 서버마다 따로다(지금은 1개 전제).

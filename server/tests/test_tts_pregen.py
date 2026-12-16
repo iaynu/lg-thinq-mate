@@ -253,13 +253,14 @@ def test_startup_log_has_counts_only(fake, monkeypatch, tmp_path, caplog):
 
 def test_timed_out_call_is_received_to_the_end_and_cached(fake, monkeypatch):
     monkeypatch.setenv("TTS_FAKE_DELAY_MS", "300")
-    monkeypatch.setenv("TTS_ENGINE_TIMEOUT_S", "0.1")
+    monkeypatch.setenv("TTS_GET_WAIT_S", "0.1")
     service = TtsService()
 
     async def scenario():
         first = await service.speech_for(SECRET)
-        assert first is None and service.stats["timeout"] == 1
+        assert first and await service.audio_wait(first) is None and service.stats["timeout"] == 1
         await asyncio.sleep(0.4)
+        assert await service.audio_wait(first) is not None  # GET이 그만둔 호출도 끝까지 받아 캐시에 넣었다
         return await service.speech_for(SECRET)
 
     speech_id = asyncio.run(scenario())
@@ -267,13 +268,14 @@ def test_timed_out_call_is_received_to_the_end_and_cached(fake, monkeypatch):
 
 
 def test_openai_call_keeps_its_own_4_second_deadline(openai_on, monkeypatch):
-    monkeypatch.setenv("TTS_ENGINE_TIMEOUT_S", "0.1")
+    monkeypatch.setenv("TTS_GET_WAIT_S", "0.1")
     rec = Recorder(delay=0.3)
     monkeypatch.setattr(engine, "_post_http", rec)
     service = TtsService()
 
     async def scenario():
-        assert await service.speech_for("느린 문장") is None  # 턴은 0.1초만 기다린다
+        first = await service.speech_for("느린 문장")
+        assert first and await service.audio_wait(first) is None  # GET은 0.1초만 기다린다
         await asyncio.sleep(0.5)
         return await service.speech_for("느린 문장")
 
@@ -307,7 +309,12 @@ def test_same_sentence_in_flight_is_called_once(fake, monkeypatch):
         return await asyncio.gather(*(service.speech_for(text) for text in ["가는 길", "오는 길", "가는 길",
                                                                             "오는 길", "가는 길"]))
 
-    ids = asyncio.run(scenario())
+    async def and_get():
+        ids = await scenario()
+        await asyncio.gather(*(service.audio_wait(speech_id) for speech_id in ids))  # GET이 기다린다
+        return ids
+
+    ids = asyncio.run(and_get())
     assert all(ids) and ids[0] == ids[2] == ids[4] and ids[1] == ids[3] and ids[0] != ids[1]
     assert sorted(calls) == ["가는 길", "오는 길"]
     assert service.stats["joined"] == 3 and service.stats["made"] == 2
@@ -316,18 +323,17 @@ def test_same_sentence_in_flight_is_called_once(fake, monkeypatch):
 
 def test_turn_after_a_timeout_joins_the_running_call(fake, monkeypatch):
     monkeypatch.setenv("TTS_FAKE_DELAY_MS", "300")
-    monkeypatch.setenv("TTS_ENGINE_TIMEOUT_S", "0.1")
     calls = count_fake_calls(monkeypatch)
     service = TtsService()
 
     async def scenario():
         first = await service.speech_for(SECRET)
-        monkeypatch.setenv("TTS_ENGINE_TIMEOUT_S", "1.0")
-        second = await service.speech_for(SECRET)  # 아직 만드는 중: 새로 부르지 않고 함께 기다린다
-        return first, second
+        timed_out = await service.audio_wait(first, wait_s=0.1)
+        second = await service.speech_for(SECRET)  # 아직 만드는 중: 새로 부르지 않고 그 호출에 합친다
+        return timed_out, second, await service.audio_wait(second, wait_s=1.0)
 
-    first, second = asyncio.run(scenario())
-    assert first is None and second is not None
+    timed_out, second, audio = asyncio.run(scenario())
+    assert timed_out is None and second is not None and audio is not None
     assert len(calls) == 1 and service.stats["joined"] == 1
     assert service.summary()["calls_today"] == 1
 
@@ -353,8 +359,10 @@ def test_reset_while_a_call_runs_does_not_cache_the_old_sound(fake, monkeypatch)
     service = TtsService()
 
     async def scenario():
-        assert await service.speech_for(SECRET) is None
+        old = await service.speech_for(SECRET)
+        assert old
         service.reset()  # 새 비밀값: 진행 중이던 호출의 소리는 옛 ID라 넣지 않는다
+        assert await service.audio_wait(old) is None  # 재설정 뒤의 GET은 옛 ID를 모른다(404)
         await asyncio.sleep(0.3)
 
     asyncio.run(scenario())
@@ -476,9 +484,9 @@ def test_demo_texts_file_is_what_the_demo_says(monkeypatch):
     said = []
     real = main.core.speech_for
 
-    async def recorded(text, left_s=None):
+    async def recorded(text, left_s=None, report=None):
         said.append(text)
-        return await real(text, left_s)
+        return await real(text, left_s, report)
 
     monkeypatch.setattr(main.core, "speech_for", recorded)
     with TestClient(main.app) as http:

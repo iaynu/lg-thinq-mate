@@ -1038,6 +1038,8 @@ class _Run:
     # KEEP이면 유지, 질문이면 묻기(같은 대상 재확인도 묻기), None이면 없음. 반영 때 그대로 넘긴다.
     question_action: Optional[str] = None
     ui_actions_dropped: int = 0  # observed.ui_actions에서 카탈로그에 없어 버린 이름 수(1.5, 이름은 싣지 않는다)
+    # 서버 TTS: 마지막 응답의 template_id와 문장 수·캐시 적중·누락, speech_id를 줬는지(글 없음). TTS가 꺼졌으면 None
+    tts: Optional[Dict[str, Any]] = None
 
     def add(self, stage: str, start: float) -> None:
         self.stage_ms[stage] = (self.stage_ms[stage] or 0) + clock.elapsed_ms(start)
@@ -1275,7 +1277,11 @@ class Pipeline:
         question = question_for(plan.pending_question, ctx)
         run.question_action = (NO_QUESTION if question is None
                                else KEEP_QUESTION if plan.pending_question == KEEP else ASK_QUESTION)
-        speech_id = await self.core.speech_for(text, remaining_s()) if self.core.speech_for else None  # 서버 TTS
+        # 서버 TTS: 캐시에 없는 문장은 만들기를 시작만 하고 기다리지 않는다(소리는 GET이 기다린다). 소리는 상태가
+        # 아니라서 반영(commit_turn·승인 게이트) 전에 시작해도 된다. 턴이 취소되면 그 소리는 하루 한도만 쓴다.
+        tts_report: Dict[str, Any] = {}
+        speech_id = await self.core.speech_for(text, remaining_s(), tts_report) if self.core.speech_for else None
+        run.tts = {"template_id": template_id, **tts_report, "speech": speech_id is not None} if tts_report else None
         return TurnReply(template_id=template_id, values=plan.values, text=text, pending_question=question,
                          ui_action=plan.ui_action, speech_id=speech_id)
 
@@ -1334,6 +1340,8 @@ class Pipeline:
         }
         if run.ui_actions_dropped:  # 버린 화면 동작 이름이 있을 때만 수를 싣는다(1.5)
             payload["ui_actions_dropped"] = run.ui_actions_dropped
+        if run.tts is not None:  # 서버 TTS가 켜졌을 때만: template_id, 문장 수·캐시 적중·누락, speech_id 여부
+            payload["tts"] = dict(run.tts)
         self.core.metrics.add(MetricEvent(
             session_id=turn.session_id, request_id=turn.request_id, type="turn_completed",
             input_mode=turn.input_mode, simulated=False, result=result,

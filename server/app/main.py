@@ -289,9 +289,10 @@ STT_REQUEST_BODY = {
     "content": {"audio/wav": {"schema": {"type": "string", "format": "binary"}}},
 }
 SPEECH_RESPONSES = {
-    200: {"description": "응답 문장의 소리(1.5.2). audio/mpeg 바이트다. 셸은 응답의 Content-Type을 보고 재생한다.",
+    200: {"description": "응답 문장의 소리(1.5.2). audio/mpeg 바이트다(여러 문장이면 문장 소리를 이어 붙인 하나). "
+                         "아직 만드는 중이면 최대 3.5초 기다렸다가 낸다. 셸은 응답의 Content-Type을 보고 재생한다.",
           "content": {"audio/mpeg": {"schema": {"type": "string", "format": "binary"}}}},
-    404: {"description": "NOT_FOUND. 서버 TTS가 꺼져 있을 때(TTS_ENGINE 비움, 기본), 모르는 ID, 캐시에서 밀려났거나 서버가 다시 시작해 없어진 소리. 셸은 단말 TTS로 text를 읽는다.", "model": ErrorResponse},
+    404: {"description": "NOT_FOUND. 서버 TTS가 꺼져 있을 때(TTS_ENGINE 비움, 기본), 기다리는 3.5초 안에 만들지 못했거나 만들기에 실패한 소리, 모르는 ID, 캐시에서 밀려났거나 서버가 다시 시작해 없어진 소리. 셸은 단말 TTS로 text를 읽는다.", "model": ErrorResponse},
 }
 
 
@@ -329,9 +330,11 @@ async def session_stt(session_id: str, request: Request) -> SttResult:
 
 @app.get("/v1/speech/{speech_id}", responses=SPEECH_RESPONSES, response_class=Response)
 async def get_speech(speech_id: str):
-    # 캐시에 있는 소리를 audio/mpeg로 내준다. TTS가 꺼졌거나(기본) 캐시에 없으면(만료·재시작·모르는 ID) 404이고
-    # 셸은 내장 TTS로 text를 읽는다. 소리는 메모리 캐시에만 있다(server/tts/). 독스트링은 openapi에 실리므로 주석으로 둔다.
-    audio = tts_service.audio(speech_id)
+    # 소리를 audio/mpeg로 내준다(응답이 여러 문장이면 문장 소리를 이어 붙여서). 턴은 소리를 기다리지 않으므로 아직
+    # 만드는 중이면 여기서 최대 3.5초(tts.config.get_wait_s) 기다린다. TTS가 꺼졌거나(기본) 그 안에 못 만들었거나
+    # 캐시에 없으면(실패·만료·재시작·모르는 ID) 404이고 셸은 내장 TTS로 text를 읽는다. 소리는 메모리 캐시에만 있다
+    # (server/tts/). 독스트링은 openapi에 실리므로 주석으로 둔다.
+    audio = await tts_service.audio_wait(speech_id)
     if audio is None:
         raise ApiError(ErrorCode.NOT_FOUND, "그 응답 소리가 없습니다")
     return Response(content=audio, media_type=tts_config.MEDIA_TYPE)
@@ -366,7 +369,7 @@ async def ask_prep_question(trip_id: str, body: AskRequest):
     text = prep.text(key)
     reply = TurnReply(template_id="ask.prep." + key, text=text,
                       pending_question=prep.question(trip_id, key, again=body.key is None),
-                      speech_id=await tts_service.speech_for(text))  # 서버 TTS(꺼졌으면 None)
+                      speech_id=await tts_service.speech_for(text))  # 서버 TTS: 만들기만 시작하고 기다리지 않는다(꺼졌으면 None)
     return core.ask_prep(trip_id, body, reply)
 
 
