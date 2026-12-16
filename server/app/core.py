@@ -40,7 +40,7 @@ from app.events import EventBus, ws_event
 from app.metrics import MetricStore
 from app.store import Idempotent, SessionQuestion, SessionRecord, Store, TripRecord, TurnRecord
 from app.times import due_at, is_hhmm, ledger_order_violation
-from schemas import MAX_COURSE_PICK, MOOD_VALUES, TIME_CONDITION_KEYS, UI_ACTIONS
+from schemas import MAX_CANDIDATES, MAX_COURSE_PICK, MOOD_VALUES, TIME_CONDITION_KEYS, UI_ACTIONS
 from schemas import (
     DEFAULT_MODE,
     Candidate,
@@ -92,7 +92,6 @@ log = logging.getLogger(__name__)
 
 LIVE_TURN_STATES = ("processing", "speaking")
 DECISION_STATUS = {"approve": "approved", "reject": "rejected"}
-MAX_CANDIDATES = 5
 NO_PROPOSAL_REASONS = ("no_violation", "no_solution")  # M5 NoProposal.reason: 상황은 봤고 낼 변경안이 없다
 
 Maybe = Union[Any, Awaitable[Any]]

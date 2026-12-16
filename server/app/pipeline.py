@@ -874,8 +874,10 @@ def _conditions(intent: Intent, ctx: TurnContext) -> Plan:
                  or (bool(ctx.candidates) and ctx.itinerary_version == 0))
     if not recompute:
         template_id = COND_KEPT_ITINERARY if ctx.itinerary_version else COND_APPLIED
-        return _read_back(Plan(_closed(template_id, closed), apply=conditions_only_apply(projection)),
+        plan = _read_back(Plan(_closed(template_id, closed), apply=conditions_only_apply(projection)),
                           told, others, past)
+        resumed = _resume_prep(plan, ctx, following, template_id == COND_APPLIED and not closed)
+        return resumed if resumed is not None else plan
     if projection is not None:
         compute, apply = chain_compute(projection, m4_recommend), chain_apply(projection)
     else:
@@ -884,6 +886,20 @@ def _conditions(intent: Intent, ctx: TurnContext) -> Plan:
     return Plan(NOT_READY, compute=compute, apply=apply,
                 respond=lambda chained: _read_back(_recommend_reply(chained, changed, closed, apply, answered),
                                                    told, others, past))
+
+
+def _resume_prep(plan: Plan, ctx: TurnContext, following: Optional[str], plain: bool) -> Optional[Plan]:
+    """준비 질문(3질문 흐름)이 걸린 채 그 질문과 다른 조건만 말했으면("비 오면 실내로") 조건을 반영한 뒤 같은 질문을
+    다시 잇는다("조건을 반영했어요. 누구와 함께 가세요?"). 걸린 질문이 그 흐름의 준비 질문 그대로일 때만(오전·오후
+    되묻기 질문은 아니다), 열린 변경안이 없을 때만. 같은 질문이라 처음 물은 시각(60초)은 이어받는다. 아니면 None."""
+    prep = importlib.import_module("app.prep")
+    flow = prep.flow_of(ctx.pending_question)
+    if (not plain or following is not None or flow is None or flow.key not in prep.ORDER or ctx.trip is None
+            or ctx.open_proposals):
+        return None
+    if ctx.pending_question.question_id != prep.question(ctx.trip.id, flow.key, flow.again).question_id:
+        return None
+    return prep.chain(plan, ctx.trip.id, flow.key, flow.again)
 
 
 def recommend_after_prep(ctx: TurnContext) -> Plan:
