@@ -28,6 +28,7 @@ from typing import Any, Dict, Iterator, List, Optional, Sequence
 
 from scripts import pregen_tts  # 비용 어림의 단가를 같이 쓴다(단가는 [확인 필요])
 from tts import config, engine as tts_engine
+from tts.sentences import split_sentences
 
 DEFAULT_OUT = Path(__file__).resolve().parent.parent / "tts_smoke_out"
 FIXED_TURN = "여행 모드"  # 장소 이름이 없는 고정 대사가 나온다
@@ -72,6 +73,7 @@ def worst_estimate(repeat: int) -> Dict[str, float]:
 
 def plan_lines(repeat: int, timeout_s: Optional[float], out_dir: Path, key_present: bool) -> List[str]:
     est = worst_estimate(repeat)
+    fixed_n, place_n = len(split_sentences(EXPECTED_FIXED)), len(split_sentences(EXPECTED_PLACE))
     shown_timeout = config.default_timeout_s("openai") if timeout_s is None else timeout_s
     return [
         "서버 TTS 실제 호출 시험 계획(아직 아무것도 부르지 않았다)",
@@ -81,7 +83,8 @@ def plan_lines(repeat: int, timeout_s: Optional[float], out_dir: Path, key_prese
         "키(OPENAI_API_KEY): %s" % ("있음(값은 보지도 출력하지도 않는다)" if key_present
                                   else "없음. --run을 주어도 실행하지 않고 멈춘다"),
         "보낼 턴: 고정 대사 '%s' %d번(세션마다 새로), 장소 대사 '%s' 1번" % (FIXED_TURN, repeat, PLACE_TURN),
-        "실제 OpenAI 호출: 최대 %d번(캐시가 맞으면 2번: 고정 대사 1번, 장소 대사 1번)" % (repeat + 1),
+        "실제 OpenAI 호출(문장 단위): 최대 %d번(캐시가 맞으면 %d번: 고정 대사 %d문장, 장소 대사 %d문장)" % (
+            repeat * fixed_n + place_n, fixed_n + place_n, fixed_n, place_n),
         "비용 어림: 최대 %.4f달러(약 %.1f센트). 단가 %s달러/분은 [확인 필요]" % (
             est["usd"], est["usd"] * 100, pregen_tts.USD_PER_MINUTE),
         "저장 폴더: %s (fixed.mp3, place.mp3, summary.txt)" % out_dir,
