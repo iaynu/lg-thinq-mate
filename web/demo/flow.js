@@ -166,7 +166,9 @@
   }
 
   // --- 사진 ---------------------------------------------------------------
-  // assets/places/<DB번호>_<이름>.jpg. DB번호는 place_id 끝의 숫자(tour-3367497 → 3367497)와 맞춘다.
+  // assets/places/<place_id>.jpg(tour-<contentid>.jpg, places-16 이름 규칙)를 먼저 찾는다. 없으면 예전 이름
+  // <DB번호>_<이름>.jpg(DB번호 = place_id 끝의 숫자, tour-3367497 → 3367497), 그다음 이름으로 찾는다.
+  // 사진은 저장소에 없다(.gitignore). 아무것도 없으면 기본 그림을 쓴다.
 
   /** http.server 폴더 목록 HTML이나 index.json(파일명 배열)에서 사진 파일명을 뽑는다. */
   function photoFiles(text) {
@@ -186,14 +188,23 @@
 
   function squash(text) { return String(text || "").replace(/\s+/g, "").normalize("NFC"); }
 
-  /** 후보·정류지의 사진 파일명. 번호가 맞으면 그것, 아니면 이름이 같은 것, 없으면 null(자리 표시). */
+  var ID_FILE = /^[a-z]+-\d+\.[^.]+$/i; // place_id 이름의 사진(tour-126166.jpg). 이름 맞추기에서는 뺀다.
+
+  /**
+   * 후보·정류지의 사진 파일명. <place_id>.jpg가 있으면 그것, 아니면 DB번호가 맞는 것, 아니면 이름이 같은 것,
+   * 없으면 null(기본 그림).
+   */
   function photoFor(placeId, name, files) {
-    var num = (String(placeId || "").match(/(\d+)$/) || [])[1];
+    files = files || [];
+    var id = String(placeId || "");
+    if (id && files.indexOf(id + ".jpg") >= 0) return id + ".jpg";
+    var num = (id.match(/(\d+)$/) || [])[1];
     var hit = null;
     if (num) hit = files.filter(function (f) { return f.indexOf(num + "_") === 0; })[0];
     if (!hit && name) {
       var target = squash(name);
       hit = files.filter(function (f) {
+        if (ID_FILE.test(f)) return false;
         var bare = squash(f.replace(/\.[^.]+$/, "").replace(/^\d+_/, ""));
         return bare && (bare === target || target.indexOf(bare) >= 0 || bare.indexOf(target) >= 0);
       })[0];

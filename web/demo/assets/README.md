@@ -8,4 +8,4 @@
 | `slogan.png` | 홈 카드의 "Life's Good." 글자 | 시제품 그림(LG 브랜드) |
 | `fonts/PretendardVariable.woff2` | Pretendard Variable | SIL Open Font License 1.1, <https://github.com/orioncactus/pretendard> |
 
-장소 사진은 `places/<DB번호>_<이름>.jpg`로 둡니다(`../README.md` 참고). 이 폴더에는 없습니다.
+장소 사진은 `places/<place_id>.jpg`(`tour-<contentid>.jpg`)로 둡니다(`places/README.md`, `../README.md` 참고). 사진 파일은 저장소에 올리지 않습니다.
