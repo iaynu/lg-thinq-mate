@@ -73,7 +73,9 @@ def test_run_without_a_key_stops_and_calls_nothing(mock_openai, capsys, tmp_path
 
 def test_bad_options_are_refused_before_anything_runs(key, mock_openai, capsys):
     with pytest.raises(SystemExit):
-        smoke.main(["--timeout-s", "5"])  # GET 대기는 0.1~4.0초
+        smoke.main(["--timeout-s", "5"])  # GET 대기는 0.1~3.5초
+    with pytest.raises(SystemExit):
+        smoke.main(["--timeout-s", "3.8"])  # 상한 3.5초를 넘는다
     with pytest.raises(SystemExit):
         smoke.main(["--repeat", "0"])
     with pytest.raises(SystemExit):

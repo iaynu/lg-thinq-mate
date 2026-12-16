@@ -1,8 +1,8 @@
 """미리 만든 소리(scripts/pregen_tts.py가 만든 폴더)를 서버 시작 때 메모리에 올린다. 엔진은 부르지 않는다.
 
 - 폴더: TTS_PREGEN_DIR(비우면 올리지 않는다). 파일 이름은 글의 SHA-256 앞 16자 + ".mp3"다.
-- 서버는 올릴 글을 안다: nlu.templates의 자리표시 없는 문장 + 모드 안내 문장(app.core.ANNOUNCE_TEXT)
-  + TTS_PREGEN_TEXTS 파일의 글(시연 대본의 동적 문장, pregen_tts --texts에 준 파일). 글마다 파일 이름을 서버가
+- 서버는 올릴 글을 안다: nlu.templates의 자리표시 없는 문장(템플릿을 문장으로 자른 뒤 자리표시 없는 조각)
+  + 모드 안내 문장(app.core.ANNOUNCE_TEXT) + 준비 질문(app.prep.PREP_QUESTIONS) + TTS_PREGEN_TEXTS 파일의 글(시연 대본의 동적 문장, pregen_tts --texts에 준 파일). 글마다 파일 이름을 서버가
   계산해서 그 파일만 읽는다. index.json의 파일 이름은 믿지 않는다(경로를 따라가지 않는다).
 - 소리 단위는 **문장 하나**다(tts.sentences.split_sentences로 자른 조각). 서버는 응답을 같은 함수로 잘라 문장마다
   캐시에서 찾고 이어 붙인다(tts/service.py). 그래서 여기 목록도, 파일 이름도 자른 문장 기준이다.
@@ -38,18 +38,25 @@ def units(label: str, text: str) -> List[Tuple[str, str]]:
 
 
 def fixed_sentences() -> List[Tuple[str, str]]:
-    """(template_id, 문장). 자리표시가 없는 템플릿과 모드 안내를 문장 단위로 자른 것. 같은 문장은 처음 것만."""
+    """(이름표, 문장). 템플릿·모드 안내·준비 질문을 문장 단위로 자른 뒤 자리표시({…})가 없는 조각만 고른다.
+    먼저 자르므로 자리표시가 든 템플릿의 고정 문장("{name}, 목적지로 저장했어요. 몇 시까지 도착하면 될까요?"의
+    뒤 문장)도 들어간다. 같은 문장은 처음 것만."""
     from nlu import templates  # 지연 가져오기: 시험 모듈이 필요 없을 때 무거운 가져오기를 피한다
-    from app import core
+    from app import core, prep
 
     found: Dict[str, Tuple[str, str]] = {}
+
+    def add(label: str, text: str) -> None:
+        for unit_label, sentence in units(label, text):
+            if "{" not in sentence:
+                found.setdefault(sentence, (unit_label, sentence))
+
     for template_id, text in templates._TEMPLATES.items():  # TEMPLATE_IDS는 글을 주지 않아 내부 사전을 읽기만 한다
-        if "{" not in text:
-            for label, sentence in units(template_id, text):
-                found.setdefault(sentence, (label, sentence))
+        add(template_id, text)
     for key, text in core.ANNOUNCE_TEXT.items():
-        for label, sentence in units("announce." + str(key), text):
-            found.setdefault(sentence, (label, sentence))
+        add("announce." + str(key), text)
+    for key in prep.PREP_QUESTIONS:  # 준비 질문(버튼 POST /ask가 그대로 읽는다). 템플릿 표에 없는 것이 있어 따로 더한다
+        add("ask.prep." + key, prep.text(key))
     return list(found.values())
 
 

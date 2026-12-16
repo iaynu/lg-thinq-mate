@@ -66,8 +66,10 @@ ENGINE_TIMEOUT_S = 0.6
 ENGINE_TIMEOUTS = {"fake": ENGINE_TIMEOUT_S, "openai": 1.5}
 MIN_TIMEOUT_S = 0.05
 # GET /v1/speech/{id}가 만드는 중인 소리를 기다리는 시간(초). 넘으면 404이고 화면·셸은 단말 TTS로 읽는다.
-# OpenAI 새 문장은 2.7~3.7초 걸려 3.5초(주인 결정 2026-12-17: 같은 목소리를 위해 기다린다). TTS_GET_WAIT_S(0.1~4.0초).
+# OpenAI 새 문장은 2.7~3.7초 걸려 3.5초(주인 결정 2026-12-17: 같은 목소리를 위해 기다린다). TTS_GET_WAIT_S(0.1~3.5초).
+# 상한 3.5초는 셸의 소리 받기 제한(4초)보다 짧아야 404를 받고 단말 TTS로 넘어갈 수 있어서다.
 GET_WAIT_S = 3.5
+GET_WAIT_MAX_S = 3.5  # TTS_GET_WAIT_S 상한
 # 엔진 호출 하나의 마감(초). GET이 기다리기를 그만둬도 호출은 이 시각까지 끝까지 받아 캐시에 넣는다(스레드도 이때 끝난다).
 CALL_DEADLINE_S = 4.0
 MEDIA_TYPE = "audio/mpeg"  # 계약 1.5.2의 선언
@@ -131,8 +133,8 @@ def engine_timeout_s(env: Optional[Mapping[str, str]] = None, engine_name: Optio
 
 
 def get_wait_s(env: Optional[Mapping[str, str]] = None) -> float:
-    """GET이 만드는 중인 소리를 기다리는 시간(초). TTS_GET_WAIT_S(0.1~4.0초)가 있으면 그 값, 없으면 3.5초."""
-    return number("TTS_GET_WAIT_S", GET_WAIT_S, 0.1, 4.0, env)
+    """GET이 만드는 중인 소리를 기다리는 시간(초). TTS_GET_WAIT_S(0.1~3.5초)가 있으면 그 값, 없으면 3.5초."""
+    return number("TTS_GET_WAIT_S", GET_WAIT_S, 0.1, GET_WAIT_MAX_S, env)
 
 
 def openai_model() -> str:

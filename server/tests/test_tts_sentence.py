@@ -111,6 +111,20 @@ def test_pregen_units_use_the_same_split():
     assert all(split_sentences(text) == [text] for text in texts)  # 목록의 글은 모두 문장 하나
 
 
+def test_fixed_sentences_keep_placeholder_free_pieces_of_placeholder_templates():
+    # 자리표시가 든 템플릿도 먼저 자른 뒤 자리표시 없는 조각은 고정 문장이다(예전에는 템플릿째 건너뛰어 빠졌다)
+    texts = [text for _, text in pregen.fixed_sentences()]
+    for sentence in ("몇 시까지 도착하면 될까요?",                       # dest.set.ask_arrive의 뒤 문장
+                     "장소 이름으로 말씀해 주세요.",                      # dest.which의 뒤 문장
+                     "다만 조건에 맞지 않는 점이 있어요.",                 # rec.violated의 뒤 문장
+                     "다만 확인이 필요한 조건이 있어요.",                  # rec.unknown의 뒤 문장
+                     "이미 지난 시각이라 다음에 오는 그 시각으로 볼게요.",   # *.time.past의 앞 문장
+                     "어디로 가세요?"):                                   # 준비 질문(POST /ask, 템플릿 표에 없다)
+        assert sentence in texts, sentence
+    assert all("{" not in text and "}" not in text for text in texts)
+    assert len(texts) == len(set(texts)) == 97
+
+
 # --- 2. MP3 이어 붙이기 ---------------------------------------------------------------------------
 
 

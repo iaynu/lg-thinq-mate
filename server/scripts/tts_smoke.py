@@ -2,7 +2,7 @@
 
 - 기본은 호출 없이 계획과 비용 어림만 보여 준다. 실제로 OpenAI를 부르려면 --run을 준다.
   턴은 소리를 기다리지 않는다(speech_id를 바로 준다). --timeout-s로 소리 받기(GET)가 만드는 중인 소리를 기다리는
-  시간을 고른다(0.1~4.0초, 기본 3.5초, TTS_GET_WAIT_S). 시간을 넘긴 호출도 뒤에서 끝까지 받아 캐시에 넣는다(마감
+  시간을 고른다(0.1~3.5초, 기본 3.5초, TTS_GET_WAIT_S). 시간을 넘긴 호출도 뒤에서 끝까지 받아 캐시에 넣는다(마감
   4초). 시험 끝에 진행 중 호출이 끝나기를 잠깐 기다린다.
 - OpenAI 호출마다 연결 시간(TCP+TLS)과 전체 시간을 따로 찍는다(연결 재사용이 필요한지 정하려는 측정, engine.timing_hook).
 - 키는 환경 변수 OPENAI_API_KEY에서만 읽는다. 값은 어디에도 출력·저장하지 않고, 있는지만 말한다.
@@ -56,13 +56,13 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser.add_argument("--repeat", type=int, default=DEFAULT_REPEAT,
                         help="고정 대사 반복 횟수(1~%d, 기본 %d)" % (MAX_REPEAT, DEFAULT_REPEAT))
     parser.add_argument("--timeout-s", type=float, default=None,
-                        help="소리 받기(GET)가 만드는 중인 소리를 기다리는 시간(초, 0.1~4.0). 주지 않으면 3.5초")
+                        help="소리 받기(GET)가 만드는 중인 소리를 기다리는 시간(초, 0.1~3.5). 주지 않으면 3.5초")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="저장 폴더(기본 server/tts_smoke_out)")
     args = parser.parse_args(argv)
     if not 1 <= args.repeat <= MAX_REPEAT:
         parser.error("--repeat는 1~%d 사이여야 합니다" % MAX_REPEAT)
-    if args.timeout_s is not None and not 0.1 <= args.timeout_s <= 4.0:
-        parser.error("--timeout-s는 0.1~4.0 사이여야 합니다")
+    if args.timeout_s is not None and not 0.1 <= args.timeout_s <= config.GET_WAIT_MAX_S:
+        parser.error("--timeout-s는 0.1~3.5 사이여야 합니다")
     return args
 
 

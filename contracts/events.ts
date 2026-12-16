@@ -341,7 +341,7 @@ export interface TurnReply {
   ui_action?: UiActionSlots | null;
   /** 지금 할 수 있는 말 예시(1.5). 화면은 버튼으로 보이고, 누르면 그 글을 텍스트 턴으로 보낸다(음성과 같은 길). */
   suggestions?: string[] | null;
-  /** 서버가 만든 이 응답의 소리(1.5.2). 있으면 화면이 speech_url을 만들어 speak(text, turn_id, {speech_url})로 넘긴다(speech_url = GET /v1/speech/{speech_id}). M1이 그 주소로 받아 재생하고, 404거나 받지 못하면 단말 TTS로 text를 읽는다. 서버 TTS가 켜졌을 때(TTS_ENGINE) 채운다(꺼져 있거나 하루 한도·글자 상한이면 null). 턴은 소리를 기다리지 않으므로 아직 만드는 중일 수 있다: GET이 최대 3.5초 기다렸다가 내거나 404다. 소리는 늘 이 응답의 text 그대로다(들리는 문장 = 실린 질문). 없으면 지금처럼 단말 TTS로 text를 읽는다. */
+  /** 서버가 만든 이 응답의 소리(1.5.2). 있으면 화면이 speech_url을 만들어 speak(text, turn_id, {speech_url})로 넘긴다(speech_url = GET /v1/speech/{speech_id}). M1이 그 주소로 받아 재생하고, 404거나 받지 못하면 단말 TTS로 text를 읽는다. 서버 TTS가 켜졌을 때(TTS_ENGINE) 채운다(꺼져 있거나 하루 한도·글자 상한이면 null). mode.changed의 announce는 만들기를 시작하지 않아, 소리가 캐시에 없으면 null이다. 턴은 소리를 기다리지 않으므로 아직 만드는 중일 수 있다: GET이 최대 3.5초 기다렸다가 내거나 404다(speech_id가 있어도 소리가 아직 없을 수 있다. 클라이언트의 소리 받기 제한은 3.5초보다 길어야 한다). 소리는 늘 이 응답의 text 그대로다(들리는 문장 = 실린 질문). 없으면 지금처럼 단말 TTS로 text를 읽는다. */
   speech_id?: string | null;
 }
 

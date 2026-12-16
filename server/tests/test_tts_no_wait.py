@@ -96,8 +96,12 @@ def test_get_wait_env_is_bounded(monkeypatch):
     assert config.get_wait_s() == 3.5
     monkeypatch.setenv("TTS_GET_WAIT_S", "1.2")
     assert config.get_wait_s() == 1.2
+    monkeypatch.setenv("TTS_GET_WAIT_S", "3.5")
+    assert config.get_wait_s() == 3.5  # 상한(3.5초)은 받는다
+    monkeypatch.setenv("TTS_GET_WAIT_S", "3.6")
+    assert config.get_wait_s() == 3.5  # 상한을 넘으면 기본값(셸 소리 받기 제한 4초보다 짧아야 한다)
     monkeypatch.setenv("TTS_GET_WAIT_S", "9")
-    assert config.get_wait_s() == 3.5  # 범위(0.1~4.0) 밖이면 기본값
+    assert config.get_wait_s() == 3.5  # 범위(0.1~3.5) 밖이면 기본값
 
 
 def test_old_engine_timeout_setting_no_longer_makes_the_turn_wait(fake, monkeypatch):
