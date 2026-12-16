@@ -11,7 +11,9 @@
   var COMPANIONS = [["solo", "혼자"], ["pet", "반려동물"]];
   var AVOID_RAIN = { avoid: "rain" };
   var MOODS = [["relaxed", "느긋한 휴식"], ["food", "맛집"], ["view", "풍경·산책"], ["culture", "전시·역사"]];
-  var CHOICES = { companions: COMPANIONS, mood: MOODS };
+  // 준비 질문에 답하면 서버가 저장하는 동행 값(계약 1.5.1). 엔진이 아직 거르지 못해 조건 버튼은 만들지 않고 이름만 보인다.
+  var ANSWERED_COMPANIONS = [["friends", "친구·연인"], ["family", "가족"]];
+  var CHOICES = { companions: COMPANIONS.concat(ANSWERED_COMPANIONS), mood: MOODS };
 
   function avoidsRain(value) { // 엔진은 "avoid_rain" 문자열도 읽는다
     return value === "avoid_rain" || !!(value && value.avoid === "rain");

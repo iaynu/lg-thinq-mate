@@ -20,7 +20,7 @@
   var SOURCE_LABEL = { video: "영상 분석", team: "팀 등록", kto: "한국관광공사", kakao: "카카오 장소 검색" };
   var TRIGGER_LABEL = {
     user: "코스 초안", rain: "비 상황", delay: "지연 상황", hours: "영업 시간 상황",
-    rest: "휴식 제안", revert: "이전 코스로 되돌리기",
+    rest: "휴식 제안", revert: "이전 코스로 되돌리기", nearby: "근처 들르기 제안",
   };
   // 외부 AI 안내·동의 문구. 확정 전 초안이며 화면의 문구는 여기서만 바꾼다(README '남은 확인거리').
   var CONSENT_TEXT = {
@@ -291,6 +291,13 @@
       state.list.condition_version === state.ledger.version);
   }
 
+  /** 코스에 든 장소 이름(계약 1.5.1 Stop.place)을 이름표에 더한다. 추천에 없던 곳(근처 제안, 경유지)도 이름이 보인다. */
+  function noteStopNames(state, itinerary) {
+    ((itinerary && itinerary.stops) || []).forEach(function (stop) {
+      if (stop.place && stop.place.name) state.names[stop.place_id] = stop.place.name;
+    });
+  }
+
   function applyProposal(state, proposal) {
     if (!proposal || !sameTrip(state, proposal.trip_id) || proposal.status !== "open") return false;
     if (state.closed.indexOf(proposal.id) >= 0) return false;
@@ -299,6 +306,7 @@
     var known = state.proposals.some(function (p) { return p.id === proposal.id; });
     if (!known) {
       state.proposals.push(proposal);
+      noteStopNames(state, proposal.proposed);
       state.frontId = proposal.id;
     }
     return true;
@@ -309,6 +317,7 @@
     if (itinerary.version < state.itineraryVersion) return false;
     state.itinerary = itinerary;
     state.itineraryVersion = itinerary.version;
+    noteStopNames(state, itinerary);
     pruneProposals(state);
     return true;
   }
@@ -384,6 +393,11 @@
     return state.trip && state.trip.status === "active" ? "ended" : null;
   }
 
+  /** 화면이 보여 줄 질문(PendingQuestion). 없거나 모르는 종류면 null. */
+  function knownQuestion(question) {
+    return question && QUESTION_KINDS.indexOf(question.kind) >= 0 ? question : null;
+  }
+
   var api = {
     CONSENT_TEXT: CONSENT_TEXT, canSendWords: canSendWords, canSendDestination: canSendDestination,
     hasRecord: hasRecord, freshRecord: freshRecord, endTrips: endTrips,
@@ -397,7 +411,7 @@
     markSituation: markSituation, situationMayHaveApplied: situationMayHaveApplied, noteRequest: noteRequest,
     listBeforeSituation: listBeforeSituation,
     applyProposal: applyProposal, applyItinerary: applyItinerary, applyEvent: applyEvent,
-    applyDecisionScreen: applyDecisionScreen, needsSessionSync: needsSessionSync, tripChange: tripChange,
+    applyDecisionScreen: applyDecisionScreen, needsSessionSync: needsSessionSync, tripChange: tripChange, knownQuestion: knownQuestion,
     noteItineraryVersion: noteItineraryVersion, frontProposal: frontProposal, closeProposal: close,
   };
 

@@ -431,6 +431,30 @@ test("서버 세션과 비교: 끝난 여행은 끝내고, 없던 여행만 열�
   assert.strictEqual(L.tripChange(L.emptyState(), session(null, "daily")), null);
 });
 
+test("서버 세션의 질문: 말로 시작한 여행의 목적지 질문은 보이고, 모르는 종류는 보이지 않는다", () => {
+  const asked = { question_id: "prep:t1:destination", kind: "destination", choices: [{ value: "none", label: "정해진 곳 없어요" }] };
+  assert.strictEqual(L.knownQuestion(asked), asked);
+  for (const none of [null, undefined, { kind: "새 종류", choices: [] }]) assert.strictEqual(L.knownQuestion(none), null);
+});
+
+test("근처 제안: 제목이 있고, 추천에 없던 곳도 코스에 실린 이름으로 보인다", () => {
+  const stop = (place_id, name) => ({ place_id, arrive: null, depart: null, place: name ? { name } : null });
+  const state = onTrip();
+  state.names = { a: "가상 전시관" };
+  const near = { id: "p9", trip_id: "t1", status: "open", trigger: "nearby", base_version: 0, condition_version: 1,
+    proposed: { stops: [stop("a", null), stop("b", "가상 소금빵 빵집")] } };
+  assert.strictEqual(L.applyProposal(state, near), true);
+  assert.deepStrictEqual(state.names, { a: "가상 전시관", b: "가상 소금빵 빵집" });
+  assert.strictEqual(L.TRIGGER_LABEL.nearby, "근처 들르기 제안");
+  L.applyItinerary(state, { version: 1, status: "confirmed", stops: [stop("c", "가상 강변 산책로")] });
+  assert.strictEqual(state.names.c, "가상 강변 산책로");
+});
+
+test("동행: 준비 질문에 답한 값(친구·연인, 가족)도 영문 값이 아니라 이름으로 보인다", () => {
+  assert.deepStrictEqual(["solo", "pet", "friends", "family"].map((value) => X.valueText({ key: "companions", value })),
+    ["혼자", "반려동물", "친구·연인", "가족"]);
+});
+
 const listed = (list_version) => ({ list_version, condition_version: 1, candidates: [] });
 const withList = () => {
   const state = onTrip();
