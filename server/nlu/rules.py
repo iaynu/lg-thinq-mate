@@ -6,9 +6,9 @@ approve/reject/hold{proposal_id?}.
 """
 
 import re
-from typing import Dict, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
-from nlu import mode_phrases
+from nlu import mode_phrases, place_names
 from nlu import common_rules
 from nlu.normalize import normalize
 from schemas import IntentType
@@ -176,3 +176,31 @@ def match_rank(norm: str) -> Optional[int]:
     if not m:
         return None
     return _ORDINALS[m.group("ord")] if m.group("ord") else int(m.group("num"))
+
+
+# --- 여러 곳 고르기(이름·번호) -------------------------------------------------------
+# "월정교랑 대릉원으로 코스 짜줘", "1번이랑 3번 골라줘", "1번이랑 월정교 담아줘". 고를 것(장소 이름이나 번호)을
+# 잇는 말로 이어 말하고 선택 동사로 끝나는 문장 전체만 맞는다. 장소 이름은 별칭 표(nlu/place_names.py)에 있는 말만
+# 알아본다. 이름이 지금 목록에 있는지는 서버가 본다(없으면 아무 곳도 고르지 않는다). "가자"는 목적지 말이라 넣지 않는다.
+
+_PICK_ITEM = re.compile(r"(?:%s|%s)" % (place_names.RANK_WORD, "|".join(re.escape(k) for k in place_names.KNOWN)))
+_PICK_JOIN = re.compile(r"(?:이랑|랑|하고|그리고|과|와)?")
+_PICK_TAIL = r"(?:(?:으로|로|을|를)?고를게|(?:을|를)?골라줘|(?:으로|로)해줘|(?:으로|로)?코스짜줘|(?:을|를|도)?담아줘|(?:으로|로)갈래)"
+_PICK = re.compile(r"^(?P<items>.+?)" + _PICK_TAIL + r"$")
+
+
+def match_pick(norm: str) -> Optional[List[str]]:
+    """고른 것들(말한 순서, 정규화한 글자: "월정교", "1번"). 이 모양의 문장이 아니면 None."""
+    m = _PICK.match(norm)
+    if not m:
+        return None
+    items, pos, text = [], 0, m.group("items")
+    while pos < len(text):
+        item = _PICK_ITEM.match(text, pos)
+        if item is None:
+            return None
+        items.append(item.group(0))
+        pos = _PICK_JOIN.match(text, item.end()).end()
+        if pos == len(text) and pos != item.end():
+            return None  # 잇는 말로 끝났다("월정교랑 골라줘")
+    return items or None

@@ -1,4 +1,4 @@
-"""understand(text, ctx) -> Intent. 고정 문구 규칙 → 짧은 답 조합(nlu/replies.py) → 일상 모드로(nlu/modes.py)
+"""understand(text, ctx) -> Intent. 고정 문구 규칙(여러 곳 고르기 포함: 이름·번호, nlu/place_names.py) → 짧은 답 조합(nlu/replies.py) → 일상 모드로(nlu/modes.py)
 → 처음 코스로 되돌리기(nlu/reverts.py) → 비 피하기 조건(nlu/weather.py) → 짧은 추천 요청(nlu/recommends.py)
 → 시각 규칙(nlu/times.py) → LLM 해석(nlu/llm.py).
 
@@ -10,7 +10,7 @@
 
 from typing import Any, Dict, Optional
 
-from nlu import drive, prep_answers, rules, screen_actions
+from nlu import drive, place_names, prep_answers, rules, screen_actions
 from nlu.destinations import destination_answer
 from nlu.edits import edit_op
 from nlu.llm import understand_llm
@@ -94,6 +94,27 @@ def _course_pick(ctx: UnderstandContext) -> Intent:
     return _rule(IntentType.SELECT_CANDIDATE, {"ranks": ranks})
 
 
+def _pick(norms, ctx: UnderstandContext) -> Optional[Intent]:
+    """여러 곳 고르기(rules.match_pick): 번호만이면 ranks, 장소 이름이 섞이면 names(번호는 "1번" 그대로).
+    목록이 없거나 목적지를 묻고 있으면 이름 문장은 규칙이 아니다(목적지 말 등은 다음 단계로 간다)."""
+    for n in norms:
+        items = rules.match_pick(n)
+        if items is None:
+            continue
+        ranks = [place_names.spoken_rank(item) for item in items]
+        if all(r is not None for r in ranks):
+            if not ctx.candidate_ids:
+                return _clarify("clarify.no_candidates")
+            if max(ranks) > len(ctx.candidate_ids):
+                return _clarify("clarify.rank_out_of_range")
+            return _rule(IntentType.SELECT_CANDIDATE, {"ranks": ranks})
+        asked_where = ctx.pending_question is not None and ctx.pending_question.kind == "destination"
+        if not ctx.candidate_ids or asked_where:  # "어디로 가세요?"의 답은 목적지다(nlu/destinations.py)
+            return None
+        return _rule(IntentType.SELECT_CANDIDATE, {"names": items})
+    return None
+
+
 def _meridiem_answer(norms, pending: PendingQuestion) -> Optional[Intent]:
     """보기 있는 시각 질문의 "오전"·"오후" 한마디 답: 걸린 질문의 choices에 있는 값만 고른다(없거나 모호하면 None)."""
     hours = {}
@@ -169,6 +190,9 @@ def understand_rules(text: str, ctx: UnderstandContext) -> Optional[Intent]:
     screen = screen_actions.match(text, norms)  # ⑥ 화면 동작(닫힌 문구)
     if screen is not None:
         return _rule(IntentType.UI_ACTION, screen[1])
+    picked = _pick(norms, ctx)  # 여러 곳 고르기(주행·목적지 말보다 먼저. "가자"는 맞지 않는다)
+    if picked is not None:
+        return picked
     driving = drive.match(norms, ctx)  # ⑧ 주행: 다음 목적지로 가자·들렀다 가자·다음에 갈게
     if driving is not None:
         return driving
