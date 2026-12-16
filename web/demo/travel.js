@@ -10,6 +10,7 @@
   var L = window.MateLogic;
   var X = window.MateExplain;
   var F = window.MateFlow;
+  var M = window.MateMap;
   var HTTP_TIMEOUT_MS = 8000;
   var root = document.getElementById("lg-mate-gyeongju");
 
@@ -555,6 +556,36 @@
         }, { cls: "gm-secondary ltm-btn ltm-btn--ghost ltm-btn--block", disabled: !active() })));
   }
 
+  // 지도 -----------------------------------------------------------------------
+  // 지도 자료(map-data.json, 약 1MB)는 처음 한 번 읽는다. 읽기 전·실패해도 바탕색 위에 점과 선은 그린다.
+  var mapData = null;
+  var mapToDraw = null; // 이번 render()가 만든 지도 칸과 그릴 것
+  function mapCard(opts) {
+    var mdl = M.model(opts);
+    var canvas = h("canvas", { class: "gm-map", role: "img", "aria-label": opts.view === "places"
+      ? "출발지와 후보 장소 지도" : "출발지와 방문 순서를 이은 지도" });
+    mapToDraw = { canvas: canvas, model: mdl };
+    var legend = opts.view === "places"
+      ? h("div", { class: "ltm-route-legend ltm-glass" }, h("span", {}, h("i", { class: "tm-key tm-key--start" }), "출발"),
+        h("span", {}, h("i", { class: "tm-key tm-key--cand" }), "추천 장소(번호)"), h("span", {}, h("i", { class: "tm-key tm-key--picked" }), "담은 곳"))
+      : h("div", { class: "ltm-route-legend ltm-glass" }, h("span", {}, h("i", { class: "tm-key tm-key--start" }), "출발·귀가"),
+        h("span", {}, h("i", { class: "tm-key " + (opts.view === "review" ? "tm-key--draft" : "tm-key--picked") }),
+          opts.view === "review" ? "승인 대기 코스(순서)" : "확정 코스(순서)"));
+    return h("section", { class: "ltm-card ltm-card--map gm-map-view", "aria-label": "지도" }, canvas,
+      mdl.missing ? h("p", { class: "tm-map-note ltm-glass", role: "status" }, "지도에 위치가 없는 곳 " + mdl.missing + "곳") : null,
+      legend, h("span", { class: "gm-attribution" }, M.ATTRIBUTION));
+  }
+  function drawMap() {
+    if (!mapToDraw || !mapToDraw.canvas.isConnected) return;
+    M.draw(mapToDraw.canvas, mapData, mapToDraw.model, root);
+  }
+  function loadMap() {
+    fetch("map-data.json").then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
+      mapData = data;
+      drawMap();
+    }, function () { /* 지도 자료가 없으면 바탕색 위에 점과 선만 */ });
+  }
+
   // 후보 ---------------------------------------------------------------------
   function placeCard(c, limit) {
     var place = c.place || {};
@@ -619,7 +650,7 @@
       current ? null : btn("추천 다시 받기", function () { act(recommend); }, { cls: "gm-secondary ltm-btn" }),
       btn("맞춤 코스 만들기", function () { makeCourse(picks); }, { cls: "gm-secondary ltm-btn ltm-btn--outline", glyph: "sparkles", disabled: !current || !list }),
       primary("코스 확인하기", function () { makeCourse(state.selected); }, { disabled: !current || !state.selected.length }));
-    return h("section", { class: "ltm-main tm-split" },
+    return h("section", { class: "ltm-main tm-split tm-split--map" },
       h("div", { class: "ltm-sheet gm-places" }, steps(1), head,
         h("div", { class: "gm-places-tools" }, tabs, contextBadges()), outdated,
         h("div", { class: "ltm-sheet__body gm-scroll" },
@@ -627,6 +658,7 @@
             : shown.length ? h("ul", { class: "gm-cards" }, shown.map(function (c) { return placeCard(c, limit); }))
               : h("p", { class: "gm-empty" }, list.candidates.length ? "여기에 맞는 장소가 아직 없어요." : "조건에 맞는 곳이 없어요. 조건을 바꿔 보세요.")),
         foot),
+      mapCard({ view: "places", candidates: shown, all: list ? list.candidates : [], picked: state.selected }),
       talkCard());
   }
 
@@ -669,25 +701,27 @@
     if (!p) return viewCourse();
     ui.shownProposalId = p.id;
     var title = p.trigger === "user" ? "이 코스로 가볼까요?" : (L.TRIGGER_LABEL[p.trigger] || "변경안");
-    return h("section", { class: "ltm-main tm-split" },
+    return h("section", { class: "ltm-main tm-split tm-split--map" },
       h("aside", { class: "ltm-sheet gm-review", "aria-label": "코스 확인" }, steps(2),
         courseBody(p.proposed, title, h("span", { class: "ltm-badge ltm-badge--warn" }, icon("circle-help"), "승인 대기")),
         h("p", { class: "gm-foot-note" }, state.itineraryVersion ? "승인하기 전에는 지금 코스가 그대로예요." : "승인하기 전에는 아무것도 확정되지 않아요."),
         h("div", { class: "ltm-sheet__foot" },
           btn("다시 고르기", function () { decide(p, "reject"); }, { cls: "gm-secondary ltm-btn ltm-btn--lg" }),
           primary("승인하고 출발", function () { decide(p, "approve"); }))),
+      mapCard({ view: "review", stops: p.proposed.stops, names: state.names }),
       talkCard());
   }
 
   function viewCourse() {
     var it = state.itinerary;
-    return h("section", { class: "ltm-main tm-split" },
+    return h("section", { class: "ltm-main tm-split tm-split--map" },
       h("aside", { class: "ltm-sheet gm-review", "aria-label": "확정 코스" }, steps(3),
         it ? courseBody(it, "코스를 확정했어요", h("span", { class: "ltm-badge ltm-badge--ok" }, icon("circle-check"), "확정 v" + it.version))
           : h("p", { class: "gm-empty" }, state.itineraryVersion ? "확정 코스(v" + state.itineraryVersion + ")가 있어요." : "확정한 코스가 없어요."),
         h("div", { class: "ltm-sheet__foot" },
           btn("장소 다시 보기", function () { go("places"); }, { cls: "gm-secondary ltm-btn ltm-btn--lg", disabled: !state.list }),
           primary("여행 끝내기", endTrip, { disabled: !active() }))),
+      mapCard({ view: "course", stops: it ? it.stops : null, names: state.names }),
       talkCard());
   }
 
@@ -764,7 +798,9 @@
     var scroll = document.querySelector(".gm-scroll");
     var top = scroll ? scroll.scrollTop : 0;
     var page = ui.view + ui.tab + ui.page;
+    mapToDraw = null;
     $("content").replaceChildren((VIEWS[ui.view] || viewHome)());
+    drawMap();
     var next = document.querySelector(".gm-scroll");
     if (next && page === render.page) next.scrollTop = top;
     render.page = page;
@@ -1024,7 +1060,7 @@
       save();
     };
     root.querySelectorAll(".gm-themes [data-theme]").forEach(function (b) {
-      b.onclick = function () { ui.theme = b.dataset.theme; renderChrome(); save(); };
+      b.onclick = function () { ui.theme = b.dataset.theme; render(); }; // 지도 색도 테마를 따른다
     });
     $("say").onsubmit = function (e) {
       e.preventDefault();
@@ -1058,6 +1094,7 @@
     render();
     connect();
     loadPhotos();
+    loadMap();
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);

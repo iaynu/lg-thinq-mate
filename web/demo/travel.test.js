@@ -291,3 +291,76 @@ test("글로 말하기: 읽는 중이면 먼저 멈추고 speech_start → stt_f
   assert.strictEqual(events[0].turn_id, "turn-1");
   made.bridge.cancelSpeech();
 });
+
+// --- 지도(map.js) -----------------------------------------------------------
+
+const MAP = require("./map.js");
+const DEMO16 = ["tour-129778", "tour-130649", "tour-2904241", "tour-126134", "tour-128202", "tour-126186", "tour-127515",
+  "tour-2603509", "tour-1492402", "tour-128526", "tour-2614515", "tour-126166", "tour-3043602", "tour-128022",
+  "tour-126207", "tour-3032505"];
+
+test("지도: 16곳 좌표가 모두 있고, 간절곶만 지도 자료 범위(위도 35.42) 밖이다", () => {
+  const outside = DEMO16.filter((id) => {
+    const xy = MAP.placeXY(id, null);
+    assert.ok(xy, id + " 좌표 없음");
+    return !MAP.inBounds(xy);
+  });
+  assert.deepStrictEqual(outside, ["tour-128022"]);
+  assert.ok(MAP.inBounds(MAP.START.xy));
+  assert.deepStrictEqual(MAP.START.xy, [129.35327, 35.53867]); // 울산 태화강역
+});
+
+test("지도: 서버가 place.location을 주면 표보다 먼저 쓰고, 둘 다 없으면 null", () => {
+  assert.deepStrictEqual(MAP.placeXY("tour-129778", { location: { lat: 35.1, lng: 129.1 } }), [129.1, 35.1]);
+  assert.strictEqual(MAP.placeXY("tour-없음", { name: "x" }), null);
+});
+
+test("지도: 투영은 점들을 칸 안에 넣고, 동쪽은 오른쪽·북쪽은 위로, invert는 되돌린다", () => {
+  const pts = [MAP.START.xy].concat(DEMO16.map((id) => MAP.placeXY(id)));
+  const box = [70, 80, 530, 620];
+  const p = MAP.fit(pts, box);
+  pts.forEach((xy) => {
+    const [x, y] = p(xy);
+    assert.ok(x >= box[0] - 1e-6 && x <= box[2] + 1e-6 && y >= box[1] - 1e-6 && y <= box[3] + 1e-6, JSON.stringify(xy));
+  });
+  const gyeongju = p(MAP.placeXY("tour-126207")), ulsan = p(MAP.START.xy), daewangam = p(MAP.placeXY("tour-127515"));
+  assert.ok(gyeongju[1] < ulsan[1], "경주가 울산보다 위");
+  assert.ok(daewangam[0] > ulsan[0], "대왕암이 태화강역보다 오른쪽");
+  const back = p.invert(p([129.2, 35.8]));
+  assert.ok(Math.abs(back[0] - 129.2) < 1e-9 && Math.abs(back[1] - 35.8) < 1e-9);
+});
+
+test("지도: 점이 한 곳이거나 몰려 있어도 최소 폭까지만 확대한다", () => {
+  const one = MAP.fit([[129.21, 35.83]], [0, 0, 600, 600], 0.06);
+  const left = one([129.18, 35.83]), right = one([129.24, 35.83]);
+  assert.ok(Math.abs(right[0] - left[0] - 600) < 1, "0.06도가 칸 폭");
+});
+
+test("지도: 가까운 번호는 벌리고, 고정한 점(출발지)은 움직이지 않는다", () => {
+  const out = MAP.spread([[100, 100], [101, 100], [102, 101]], 30, [0]);
+  assert.deepStrictEqual(out[0], [100, 100]);
+  for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length; j++) {
+    assert.ok(Math.hypot(out[i][0] - out[j][0], out[i][1] - out[j][1]) >= 29.9);
+  }
+});
+
+test("지도 모델: 후보 화면은 출발지 + 보이는 후보(번호=rank), 담은 곳은 탭 밖이어도 이름과 함께", () => {
+  const c = (id, place_id, rank, name) => ({ id, place_id, rank, place: { name } });
+  const all = [c("c1", "tour-129778", 1, "국립경주박물관"), c("c2", "tour-126134", 2, "보문호"), c("c3", "tour-없음", 3, "모름")];
+  const m = MAP.model({ view: "places", candidates: [all[0], all[2]], all, picked: ["c2"] });
+  assert.deepStrictEqual(m.pins.map((p) => [p.kind, p.number || null, p.name]),
+    [["start", null, "울산 태화강역"], ["cand", 1, ""], ["picked", 2, "보문호"]]);
+  assert.strictEqual(m.missing, 1);
+  assert.strictEqual(m.route, null);
+  assert.strictEqual(m.region.length, 3);
+});
+
+test("지도 모델: 코스 화면은 출발 → 정류지 순서 → 귀가로 선을 잇고, 초안(review)은 draft", () => {
+  const stops = [{ place_id: "tour-126207", place: { name: "첨성대" } }, { place_id: "tour-126134" }];
+  const m = MAP.model({ view: "review", stops, names: { "tour-126134": "보문호" } });
+  assert.strictEqual(m.draft, true);
+  assert.deepStrictEqual(m.route, [MAP.START.xy, MAP.placeXY("tour-126207"), MAP.placeXY("tour-126134"), MAP.START.xy]);
+  assert.deepStrictEqual(m.pins.slice(1).map((p) => [p.number, p.name]), [[1, "첨성대"], [2, "보문호"]]);
+  assert.strictEqual(MAP.model({ view: "course", stops }).draft, false);
+  assert.strictEqual(MAP.model({ view: "course", stops: [{ place_id: "tour-없음" }] }).route, null);
+});

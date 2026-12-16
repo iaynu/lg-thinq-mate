@@ -724,3 +724,11 @@ body{margin:0;background:light-dark(#fff,#131213)}
 .tm-consent__row{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
 .tm-consent__btn{min-height:48px;padding:0 18px;border-radius:12px;border:1px solid rgba(255,255,255,.2);background:#1b1827;color:inherit;font:inherit;font-weight:700;cursor:pointer}
 .tm-consent__btn--primary{background:#7a45f0;border-color:#7a45f0}
+/* 지도(map.js): 후보·코스 화면은 목록 | 지도 | 대화 세 칸 */
+#lg-mate-gyeongju .tm-split--map{grid-template-columns:600px minmax(0,1fr) 360px}
+#lg-mate-gyeongju .tm-map-note{position:absolute;z-index:2;left:18px;top:18px;margin:0;padding:8px 14px;border-radius:var(--ltm-r-md,10px);font-size:13px;color:var(--ltm-muted)}
+#lg-mate-gyeongju .tm-key{display:inline-block;width:16px;height:16px;border-radius:50%}
+#lg-mate-gyeongju .tm-key--start{background:var(--ltm-inverse-bg);border:2px solid var(--ltm-surface)}
+#lg-mate-gyeongju .tm-key--cand{background:var(--ltm-surface);border:2px solid var(--ltm-map-label)}
+#lg-mate-gyeongju .tm-key--picked{background:var(--ltm-route);border:2px solid var(--ltm-pin-border)}
+#lg-mate-gyeongju .tm-key--draft{background:var(--ltm-route-proposed);border:2px solid var(--ltm-pin-border)}
