@@ -688,12 +688,19 @@
     var outdated = list && !current ? h("p", { class: "ltm-alert ltm-alert--warn", role: "status" },
       "조건이 바뀌어 이 목록은 옛 것이에요. 추천을 다시 받아 주세요.") : null;
     var picks = F.coursePick(list);
-    var foot = h("div", { class: "ltm-sheet__foot" },
-      h("div", { class: "gm-pick-summary", role: "status" }, h("strong", {}, state.selected.length + "/" + limit + "곳 담음"),
-        h("span", {}, state.selected.length ? "담은 곳으로 코스를 확인해요." : "번호를 말하거나 담기를 눌러 고르세요.")),
-      current ? null : btn("추천 다시 받기", function () { act(recommend); }, { cls: "gm-secondary ltm-btn" }),
-      btn("맞춤 코스 만들기", function () { makeCourse(picks); }, { cls: "gm-secondary ltm-btn ltm-btn--outline", glyph: "sparkles", disabled: !current || !list }),
-      primary("코스 확인하기", function () { makeCourse(state.selected); }, { disabled: !current || !state.selected.length }));
+    // 승인 대기 중인 초안이 있으면 새 코스를 만들지 않는다: 초안을 보러 가고, 바꾸려면 거기서 [다시 고르기](거절)를 거친다.
+    var draft = L.frontProposal(state);
+    var foot = draft
+      ? h("div", { class: "ltm-sheet__foot" },
+        h("div", { class: "gm-pick-summary", role: "status" }, h("strong", {}, "승인 대기 중인 코스가 있어요"),
+          h("span", {}, "코스를 바꾸려면 그 화면에서 [다시 고르기]를 눌러 주세요.")),
+        primary("승인 대기 중인 코스 보기", function () { state.frontId = draft.id; go("review"); }, { glyph: "route" }))
+      : h("div", { class: "ltm-sheet__foot" },
+        h("div", { class: "gm-pick-summary", role: "status" }, h("strong", {}, state.selected.length + "/" + limit + "곳 담음"),
+          h("span", {}, state.selected.length ? "담은 곳으로 코스를 확인해요." : "번호를 말하거나 담기를 눌러 고르세요.")),
+        current ? null : btn("추천 다시 받기", function () { act(recommend); }, { cls: "gm-secondary ltm-btn" }),
+        btn("맞춤 코스 만들기", function () { makeCourse(picks); }, { cls: "gm-secondary ltm-btn ltm-btn--outline", glyph: "sparkles", disabled: !current || !list }),
+        primary("코스 확인하기", function () { makeCourse(state.selected); }, { disabled: !current || !state.selected.length }));
     return h("section", { class: "ltm-main tm-split tm-split--map" },
       h("div", { class: "ltm-sheet gm-places" }, steps(1), head,
         h("div", { class: "gm-places-tools" }, tabs, contextBadges()), outdated,
