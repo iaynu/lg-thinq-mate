@@ -95,7 +95,8 @@ class TtsService:
         if speech_id in self.cache:
             self._count("hit")
             return speech_id
-        timeout = config.ENGINE_TIMEOUT_S if left_s is None else min(config.ENGINE_TIMEOUT_S, left_s - 0.1)
+        limit = config.engine_timeout_s()
+        timeout = limit if left_s is None else min(limit, left_s - 0.1)
         if timeout < config.MIN_TIMEOUT_S:
             self._count("timeout")
             return None

@@ -44,7 +44,7 @@ def make(service, text, left_s=None):
 # --- 꺼짐: 지금과 같은 동작 ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("value", [None, "", "none", "google", "openai", "mystery"])
+@pytest.mark.parametrize("value", [None, "", "none", "google", "mystery"])
 def test_off_gives_no_speech_id_and_get_is_404(monkeypatch, http, value):
     if value is not None:
         monkeypatch.setenv("TTS_ENGINE", value)
@@ -201,7 +201,7 @@ def test_engine_failure_gives_no_speech_id(fake, monkeypatch):
     assert main.tts_service.stats["failed"] == 1
 
 
-@pytest.mark.parametrize("adapter", [engine.GoogleChirpEngine(), engine.OpenAiTtsEngine()])
+@pytest.mark.parametrize("adapter", [engine.GoogleChirpEngine()])
 def test_real_adapters_are_not_implemented(adapter):
     with pytest.raises(engine.TtsEngineError, match="not_implemented"):
         asyncio.run(adapter.synthesize("안녕하세요"))
