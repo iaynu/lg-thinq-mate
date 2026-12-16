@@ -178,7 +178,7 @@ Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.
   - [승인하고 출발]·[여행 끝내기] 같은 상태 버튼은 화면 동작으로 만들지 않는다. 상태를 바꾸는 버튼은 지금처럼 REST 경로나 터치 턴으로 보낸다.
   - 안내 멈춤·현 위치·전체 코스는 화면 일이라 서버 연결이 끊겨도 동작해야 한다.
 - `reply.suggestions`(선택 칸): 지금 할 수 있는 말 예시 목록이다. 버튼으로 보이고, 누르면 그 글을 텍스트 턴(`input_mode: text`, `text`)으로 보낸다(음성과 같은 길).
-- 준비 질문 걸기: `POST /v1/trips/{id}/ask`는 `key`(`destination`·`arrive_by`·`return_by`·`companions`·`mood`)가 있으면 그 질문 하나를 다시 걸고, `key`가 없으면 처음부터 다시 묻는다(첫 질문부터, 이미 아는 답도 다시 물어 덮어쓴다). 응답 `AskResult`는 읽어 줄 문장 `reply` 하나이고, 건 질문은 `reply.pending_question`에 있다. 질문 종류는 1.4의 `destination`·`condition_value`이고, 약속한 보기 값은 `unlimited`(상관없어요·제한 없음), `skip`(건너뛰기), `none`(정해진 곳 없어요)이다. 답은 1.4대로 보기 버튼(터치 턴 `choice`)이나 말로 한다.
+- 준비 질문 걸기: `POST /v1/trips/{id}/ask`는 `key`(`destination`·`arrive_by`·`return_by`·`companions`·`mood`)가 있으면 그 질문 하나를 다시 걸고, `key`가 없으면 처음부터 다시 묻는다(첫 질문부터, 이미 아는 답도 다시 물어 덮어쓴다. 질문 순서는 아래 "계약 1.5.3"). 응답 `AskResult`는 읽어 줄 문장 `reply` 하나이고, 건 질문은 `reply.pending_question`에 있다. 질문 종류는 1.4의 `destination`·`condition_value`이고, 약속한 보기 값은 `unlimited`(상관없어요·제한 없음), `skip`(건너뛰기), `none`(정해진 곳 없어요)이다. 답은 1.4대로 보기 버튼(터치 턴 `choice`)이나 말로 한다.
 - 조건 키 `mood`(취향: 순서를 정한다. `place_type`처럼 꼭 지키는 조건이 아니다)와 `saved_places`(`include` 찜 반영 / `exclude` 찜 없이 보기)가 늘었다. 조건 PATCH로 보낸다.
 - 둘러보기 추천: 후보 `theme`(묶음 제목)과 추천 응답·`candidates.ready`의 `themes`(묶음 제목 목록, 표시 순서). 묶음 회전·이름 검색은 받은 목록 안에서 화면이 한다. 장소를 고르는 중간 상태는 화면만 갖고, 다 고르면 `POST /v1/itineraries`로 보낸다. 말로 이름을 대면 `select_candidate{names}`가 된다.
 - 코스 초안 고치기: [순서 바꾸기]·경유 추가/취소는 `POST /v1/proposals/{id}/revise`(`op`: `reorder`·`add_stop`·`remove_stop`, `place_id` 또는 `rank` 중 하나. 둘 다 넣으면 422. 둘 다 없으면 `add_stop`은 첫 경유 후보를 더하고 `remove_stop`은 409)로 보낸다. 응답은 새 초안(`ProposalResult`)이다. 옛 초안은 `proposal.resolved`(`status: stale`, `replaced_by`: 새 초안 ID)로 닫히고, 옛 초안에 대한 승인은 받지 않는다. 경유 후보는 `proposal.via_options`(장소, 운전 추가 분, 귀가 예정)이다. 방문지는 최대 `MAX_STOPS`(4)곳이다(목적지 포함 `stops` 길이. 출발지·귀가는 세지 않는다).
@@ -186,6 +186,15 @@ Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.
 - 시연 주입 `kind`에 `nearby`가 늘었다.
 - 호환 순서: 서버를 먼저 배포한다. 새 화면이 옛 서버(1.4)에 새 모드 값·`observed.ui_actions`를 보내면 422(1.4 서버는 `observed.ui_actions`를 모르는 칸으로 거절한다), 새 경로 3개는 404가 난다. 옛 화면은 새 칸이 모두 선택 칸이라 그대로 동작한다.
 - 아직 고정 응답: `POST /v1/trips/{id}/ask`, `POST /v1/proposals/{id}/revise`, `POST /v1/trips/{id}/depart`는 계약 모양만 선언했고 상태를 바꾸지 않는다(여행·변경안 ID도 확인하지 않는다). `ui_action`·`edit_plan`·`depart` 발화도 아직 "준비 중"으로 답한다. 실제 동작은 후속 서버 PR에서 붙는다.
+
+## 계약 1.5.3 (3질문 시작·후보 개수·담기 상한)
+
+- **여행은 목적지 없이 3질문으로 시작한다.** 순서는 동행(`companions`) → 분위기(`mood`) → 귀가 시각(`return_by`)이고 서버(`app/prep.py`의 `ORDER`) 한 곳에서 정한다. 말로 여행을 시작하면("여행 모드") 응답이 첫 질문(동행)을 싣고, 버튼으로 시작한 화면은 `POST /v1/trips/{id}/ask`(`key` 없음 또는 `companions`)로 같은 질문을 건다. 답은 1.4대로 보기 버튼(터치 턴 `choice` + `observed.question_id`)이나 말로 한다. 답하면 다음 질문이 응답의 `reply.pending_question`으로 오고, 이미 아는 답(원장에 있는 키)은 건너뛴다. 세 답이 모이면 그 턴에 바로 추천하고(`candidates.ready`) 질문은 없다. 이 흐름은 도착 시각(`arrive_by`)을 묻지 않는다. 화면은 순서를 따로 갖지 않고 받은 `pending_question`만 그린다.
+- 처음부터 다시(`key` 없음)는 아는 답도 다시 묻는다. 이 흐름의 질문 ID는 끝에 `:again`이 붙는다(화면은 질문 ID를 해석하지 않고 `observed.question_id`에 그대로 넣는다). 귀가 시각 답이 애매해 오전·오후를 되물으면(`ask.time_choice`) 그 질문도 흐름을 이어, 답하면 바로 추천한다.
+- 목적지 우선 흐름은 그대로 남는다: 목적지 질문(`ask` `key=destination`)에 장소로 답하면 도착 시각을 묻고, 그 뒤 동행 → 분위기를 잇고 추천한다(귀가 시각은 묻지 않는다). [정해진 곳 없어요](`none`)는 3질문 흐름의 첫 질문으로 간다.
+- 추천 후보 개수: `themes`가 있으면 주제당 최대 `MAX_CANDIDATES_PER_THEME`(4)곳, 한 목록 최대 `MAX_THEMED_CANDIDATES`(16)곳을 한 번에 준다. "다음 추천"은 서버에 다시 묻지 않고 화면이 받은 목록 안에서 주제를 넘긴다(쪽 나누기 칸 없음). `themes`가 없으면(목적지 흐름) 한 목록 최대 `MAX_CANDIDATES`(5)곳이다. 후보 `rank`는 목록 전체에서 1부터 이어지는 번호이고, 카드 번호와 말로 고르는 번호("2번")가 이것이다.
+- 담기 상한: `POST /v1/itineraries`의 `candidate_ids`는 목적지와 합쳐 `MAX_STOPS`(4)곳 이하다. 목적지가 정해져 있으면 목적지가 마지막 방문지로 붙으므로 3곳까지다. 넘으면 422 `VALIDATION_ERROR`(`message`는 사람이 읽는 안내 문장)이고 아무것도 바뀌지 않는다. 화면도 담기 버튼을 그 수에서 막는다. 말로 여러 번호를 골라도 같은 규칙으로 거절한다.
+- 화면 동작 문구(UI 1216: [전체 / 영상 찜 / 맞춤 추천] 탭, 주제 화살표): "그 외 장소들로 가자"·"그 외 장소 보여줘"·"전체 장소 보여줘"는 `show_all_places`([전체] 탭), "다음 추천"·"다른 추천 보여줘"는 `next_recommendation`(다음 주제)이다.
 
 ## 이벤트 순서도
 

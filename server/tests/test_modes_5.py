@@ -29,8 +29,8 @@ def test_voice_and_button_give_the_same_session(mode, text, template_id):
     change(button, "s", mode)
     asked = reply.pending_question
     assert reply.template_id == template_id
-    # 여행을 새로 시작하는 말만 준비 질문 "어디로 가세요?"를 건다(app/prep.py)
-    assert (asked.kind if asked else None) == ("destination" if mode == "travel" else None)
+    # 여행을 새로 시작하는 말만 첫 준비 질문 "누구와 함께 가세요?"를 건다(계약 1.5.3, app/prep.py ORDER)
+    assert (asked.condition_key if asked else None) == ("companions" if mode == "travel" else None)
     assert snapshot(voice) == snapshot(button) and snapshot(voice)[0] == mode
 
 
@@ -40,8 +40,8 @@ def test_other_mode_sentences_name_the_mode_and_say_it_is_not_ready(mode, text, 
     assert "아직 준비 중" in reply.text
 
 
-def test_starting_travel_asks_for_the_destination_first():
-    assert say(new_core(), "여행 모드").text.endswith("어디로 가세요?")
+def test_starting_travel_asks_companions_first():
+    assert say(new_core(), "여행 모드").text.endswith("누구와 함께 가세요?")
 
 
 @pytest.mark.parametrize("mode, text", [(m, t) for m, t, _ in CASES[:3]])

@@ -1,4 +1,4 @@
-"""Travel 모드 스키마 원본 (contract v1.5.2 초안).
+"""Travel 모드 스키마 원본 (contract v1.5.3 초안).
 
 - 이 파일이 팀 전체 데이터 계약의 유일한 원본이다. openapi.json과 types.ts / events.ts는
   여기서 자동 생성한다. 손으로 고치지 않는다.
@@ -17,7 +17,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "1.5.2-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
+CONTRACT_VERSION = "1.5.3-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
 
 ID = str
 
@@ -221,7 +221,9 @@ class Candidate(Contract):
     id: ID
     list_version: int
     place_id: str  # 장소 검색 결과에 있는 실제 장소만(R-16). 접두어는 PLACE_ID_PREFIXES
-    rank: int
+    rank: int = Field(description=(
+        "목록 전체에서 1부터 이어지는 번호(주제가 바뀌어도 다시 1부터 세지 않는다). 화면 카드의 번호와 말로 고르는 "
+        "번호(\"2번\", select_candidate.ranks)가 이것이다(1.5.3)."))
     origin: Literal[
         "saved_exact",       # 찜한 장소 그대로
         "preference",        # 취향 기반
@@ -904,19 +906,34 @@ class RecommendRequest(Contract):
     base_version: int  # 조건 원장 버전
 
 
+MAX_CANDIDATES = 5
+"""주제 없는 추천 목록(목적지 흐름)의 후보 상한(1.5.3). RecommendResponse.candidates 설명."""
+MAX_CANDIDATES_PER_THEME = 4
+"""둘러보기 추천(themes 있음)에서 주제 하나에 담는 후보 상한(1.5.3)."""
+MAX_THEMED_CANDIDATES = 16
+"""둘러보기 추천 한 목록의 후보 상한(1.5.3, 주제 4개 × 4곳). 다음 추천은 서버 풀 없이 이 목록 안에서 화면이 주제를 넘긴다."""
+
+
 class RecommendResponse(Contract):
     list_version: int
     condition_version: int  # 계산에 쓴 조건 원장 버전
-    candidates: List[Candidate]  # 최대 5개, 모자라면 실제 개수만
+    candidates: List[Candidate] = Field(
+        description=("추천 후보(1.5.3). themes가 있으면 주제(theme)당 최대 MAX_CANDIDATES_PER_THEME(4)곳, 한 목록에 최대 "
+                     "MAX_THEMED_CANDIDATES(16)곳을 한 번에 준다(다음 추천은 서버에 다시 묻지 않고 화면이 주제를 넘긴다). "
+                     "themes가 없으면(목적지 흐름) 한 목록 최대 MAX_CANDIDATES(5)곳이다. 모자라면 실제 개수만 온다(채우지 "
+                     "않는다). 코스에 담을 수 있는 곳은 MAX_STOPS(4)곳이다(POST /v1/itineraries)."))
     shortage: bool = False
     themes: Optional[List[str]] = Field(
         default=None, description="둘러보기 추천 묶음 제목 목록(1.5, 화면 표시 순서). 후보의 theme가 이 중 하나다.")
 
 
 class ItineraryCreate(Contract):
+    """POST /v1/itineraries 본문(코스 초안 만들기). 고른 곳은 1곳 이상, 목적지와 합쳐 MAX_STOPS(4)곳 이하다(1.5.3).
+    목적지가 정해져 있으면 목적지가 마지막 방문지로 붙으므로 고를 수 있는 곳은 3곳이다. 넘으면 VALIDATION_ERROR."""
+
     request_id: ID
     trip_id: ID
-    candidate_ids: List[ID]
+    candidate_ids: List[ID] = Field(description="고른 후보 ID(고른 순서). 목적지와 합쳐 MAX_STOPS(4)곳 이하(1.5.3).")
     list_version: int
 
 
@@ -1140,8 +1157,10 @@ class DepartRequest(Contract):
 
 
 PrepQuestionKey = Literal["destination", "arrive_by", "return_by", "companions", "mood"]
-"""준비 질문 키(1.5). 서버가 순서대로 묻고 아는 것은 건너뛴다: destination → arrive_by(목적지 있음) 또는
-return_by(목적지 없음) → companions → mood(뒤 둘은 건너뛸 수 있다). 질문 종류는 1.4의 destination·condition_value다.
+"""준비 질문 키(1.5). 서버가 순서대로 묻고 아는 것은 건너뛴다(1.5.3): companions(동행) → mood(분위기) →
+return_by(귀가 시각). 여행은 목적지 없이 이 순서로 시작하고, 세 답이 모이면 서버가 바로 추천한다(동행·분위기는
+건너뛸 수 있다). 목적지 흐름은 따로 남는다: 목적지를 말하면 목적지를 확정하고, destination 질문에 답하면
+arrive_by(도착 시각)를 물은 뒤 companions → mood를 잇는다. 질문 종류는 1.4의 destination·condition_value다.
 보기 값(1.5.1 확정, PendingQuestion.choices): companions = solo·friends·family·skip, mood = relaxed·food·culture·skip
 (view는 계약 값 목록에는 있지만 버튼이 아니라 말로만 받는다). skip(건너뛰기)은 원장에 넣지 않는다. 화면 버튼도 같은
 값을 보낸다."""
@@ -1149,8 +1168,10 @@ return_by(목적지 없음) → companions → mood(뒤 둘은 건너뛸 수 있
 
 class AskRequest(Contract):
     """POST /v1/trips/{id}/ask 본문(1.5, 준비 질문 걸기). 응답은 AskResult.
-    - key가 있으면 그 질문 하나만 다시 건다.
-    - key가 없으면 "처음부터 다시"(\"조건 다시 고를게\"): 첫 질문부터 다시 묻고, 이미 아는 답도 다시 물어 덮어쓴다."""
+    - key가 있으면 그 질문 하나를 다시 건다. 답하면 순서(PrepQuestionKey)대로 남은 질문 중 아직 모르는 것을 잇고,
+      없으면 바로 추천한다(1.5.3).
+    - key가 없으면 "처음부터 다시"(\"조건 다시 고를게\"): 첫 질문(companions)부터 순서대로 다시 묻고, 이미 아는 답도
+      다시 물어 덮어쓴다. 마지막 답 뒤에 바로 추천한다(1.5.3)."""
 
     request_id: ID
     key: Optional[PrepQuestionKey] = Field(default=None, description="다시 걸 질문. 없으면 처음부터 다시.")

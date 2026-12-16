@@ -33,7 +33,7 @@ def clean():
 
 
 def test_version():
-    assert s.CONTRACT_VERSION == "1.5.2-draft"
+    assert s.CONTRACT_VERSION >= "1.5.2-draft"  # 1.5.3부터는 test_contract_153
 
 
 def test_stt_result_shape():
@@ -125,7 +125,7 @@ def test_openapi_declares_both_routes():
 
 def test_generated_contracts_have_new_fields():
     types = (ROOT / "contracts" / "types.ts").read_text(encoding="utf-8")
-    assert "1.5.2-draft" in types and "stt_id?:" in types and "speech_id?:" in types
+    assert "stt_id?:" in types and "speech_id?:" in types
     assert '"STT_NOISY" | "STT_EMPTY" | "STT_USE_TOUCH" | "STT_FAILED"' in types
     openapi = json.loads((ROOT / "contracts" / "openapi.json").read_text(encoding="utf-8"))
     assert "SttResult" in openapi["components"]["schemas"]

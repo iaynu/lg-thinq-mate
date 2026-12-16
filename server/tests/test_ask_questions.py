@@ -1,5 +1,5 @@
 """POST /v1/trips/{id}/ask가 준비 질문을 세션에 건다(서버 ③): 버튼으로 시작한 여행도 말로 시작한 여행과 같은 질문
-흐름(목적지 → 도착 시각, 목적지 없음 → 귀가 시각)을 탄다.
+흐름(1.5.3: 동행 → 분위기 → 귀가 시각, 목적지 질문은 목적지 → 도착 시각 → 동행 → 분위기)을 탄다.
 
 STUB_MODE=m3,m7(실제 말 이해 규칙과 엔진, fixture 데이터), TRAVEL_SIM_START 2026-12-19 10:00. LLM 키는 없다."""
 
@@ -64,16 +64,17 @@ def test_ask_sets_the_session_question_the_reply_shows(http):
 
 def test_button_started_trip_gets_the_same_flow_as_a_voice_start(http):
     screen, voice = Demo(http), Voice(http)
-    asked = ask(screen).json()["reply"]["pending_question"]  # key 없음: 처음부터(목적지)
+    asked = ask(screen).json()["reply"]["pending_question"]  # key 없음: 처음부터(동행, again 표시)
     voice_reply = voice.start()
     assert asked == voice_reply.pending_question.model_dump(mode="json") | {
-        "question_id": "prep:%s:destination" % screen.trip_id}
+        "question_id": "prep:%s:companions:again" % screen.trip_id}
 
     for demo in (screen, voice):
-        reply = demo.say("양평")
-        assert reply.template_id == "dest.set.ask_arrive"
-        assert waiting(demo).question_id == "prep:%s:arrive_by" % demo.trip_id
-        demo.say("3시까지")
+        assert demo.say("가족이랑").template_id == "prep.set.ask_mood"
+        assert demo.say("여유롭게").template_id == "prep.set.ask_return_by"
+        assert waiting(demo).condition_key == "return_by"
+        assert demo.say("여섯 시까지 돌아와야 해").template_id.startswith("rec.")  # 세 답이 모이면 바로 추천
+        assert waiting(demo) is None
     assert stored(screen) == stored(voice)
 
 
@@ -81,15 +82,15 @@ def test_no_destination_button_on_a_button_started_trip(http):
     screen = Demo(http)
     asked = ask(screen, "destination").json()["reply"]["pending_question"]
     reply = press(screen, "none", asked["question_id"])
-    assert reply.template_id == "prep.no_destination"
-    assert waiting(screen).question_id == "prep:%s:return_by" % screen.trip_id
+    assert reply.template_id == "prep.no_destination.ask_companions"
+    assert waiting(screen).question_id == "prep:%s:companions" % screen.trip_id
 
 
 def test_unlimited_arrival_button_after_ask(http):
     screen = Demo(http)
     asked = ask(screen, "arrive_by").json()["reply"]["pending_question"]
     press(screen, "unlimited", asked["question_id"])
-    assert waiting(screen).condition_key == "mood"  # 도착 시각 뒤 분위기 질문이 이어진다
+    assert waiting(screen).condition_key == "companions"  # 도착 시각 뒤 동행 질문이 이어진다(귀가 시각은 묻지 않는다)
     [arrive] = [c for c in screen.ledger()["conditions"] if c["key"] == "arrive_by"]
     assert arrive["stated_unlimited"] is True
 
@@ -114,7 +115,7 @@ def test_old_question_button_after_a_new_ask_is_not_taken(http):
     ask(screen, "arrive_by")
     before = stored(screen)
     reply = press(screen, "none", old["question_id"])
-    assert reply.template_id != "prep.no_destination"
+    assert not reply.template_id.startswith("prep.no_destination")
     assert waiting(screen).condition_key == "arrive_by" and stored(screen) == before
 
 

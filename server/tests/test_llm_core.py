@@ -205,7 +205,7 @@ def _strip_non_time_meridiem(slots):
 
 def test_golden_round_trip_through_llm_shape():
     items = golden()
-    assert len(items) == 324  # 골든셋 항목 수(바뀌면 이 줄을 고친다)
+    assert len(items) == 327  # 골든셋 항목 수(바뀌면 이 줄을 고친다)
     checked = 0
     time_items = 0
     for item in items:

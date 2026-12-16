@@ -7739,5 +7739,98 @@
       "open_proposal_count": 0
     },
     "split": "holdout"
+  },
+  {
+    "id": "U-325",
+    "text": "그 외 장소들로 가자",
+    "expected": {
+      "type": "ui_action",
+      "slots": {
+        "action": "show_all_places"
+      },
+      "needs_clarification": false
+    },
+    "note": "화면 동작 show_all_places: [전체] 탭(UI 1216). '…로 가자'지만 출발이 아니다",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0,
+      "ui_actions": [
+        "show_current_location",
+        "show_overview",
+        "pause_guidance",
+        "show_all_places",
+        "show_recommended",
+        "next_recommendation",
+        "prev_recommendation",
+        "search_places",
+        "show_map",
+        "mute_voice"
+      ]
+    },
+    "split": "tune"
+  },
+  {
+    "id": "U-326",
+    "text": "전체 장소 보여줘",
+    "expected": {
+      "type": "ui_action",
+      "slots": {
+        "action": "show_all_places"
+      },
+      "needs_clarification": false
+    },
+    "note": "화면 동작 show_all_places: [전체] 탭(UI 1216)",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0,
+      "ui_actions": [
+        "show_current_location",
+        "show_overview",
+        "pause_guidance",
+        "show_all_places",
+        "show_recommended",
+        "next_recommendation",
+        "prev_recommendation",
+        "search_places",
+        "show_map",
+        "mute_voice"
+      ]
+    },
+    "split": "tune"
+  },
+  {
+    "id": "U-327",
+    "text": "다른 추천 보여줘",
+    "expected": {
+      "type": "ui_action",
+      "slots": {
+        "action": "next_recommendation"
+      },
+      "needs_clarification": false
+    },
+    "note": "화면 동작 next_recommendation: 주제 화살표(다음 추천, UI 1216)",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0,
+      "ui_actions": [
+        "show_current_location",
+        "show_overview",
+        "pause_guidance",
+        "show_all_places",
+        "show_recommended",
+        "next_recommendation",
+        "prev_recommendation",
+        "search_places",
+        "show_map",
+        "mute_voice"
+      ]
+    },
+    "split": "tune"
   }
 ]

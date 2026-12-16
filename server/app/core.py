@@ -909,11 +909,24 @@ def _op_open_itinerary(w: Work, trip_id: str, list_version: Optional[int], candi
                           situation_version=situation_version, via_options=via_options)
 
 
+def pick_limit(ledger: ConditionLedger) -> int:
+    """코스 초안에 고를 수 있는 곳 수(1.5.3). 방문지는 목적지와 합쳐 MAX_STOPS곳 이하이고(출발지·귀가는 세지 않는다),
+    목적지가 정해져 있으면 M5가 마지막 방문지로 붙이므로 하나 적다."""
+    has_destination = any(c.key == "destination" for c in ledger.conditions)
+    return MAX_STOPS - (1 if has_destination else 0)
+
+
 def _stops(record: TripRecord, candidate_ids: Sequence[str], origin: Optional[str]) -> List[str]:
+    """고른 후보 → 방문지 place_id. 버튼(POST /v1/itineraries)과 음성 번호 선택이 같이 쓴다."""
     by_id = {c.id: c for c in record.candidates}
     unknown = [c for c in candidate_ids if c not in by_id]
     if unknown or not candidate_ids:
         raise ApiError(ErrorCode.VALIDATION_ERROR, "현재 후보 목록에 없는 후보: " + ", ".join(unknown), origin)
+    limit = pick_limit(record.ledger)
+    if len(candidate_ids) > limit:
+        why = "목적지를 빼고 %d곳까지" % limit if limit < MAX_STOPS else "%d곳까지" % limit
+        raise ApiError(ErrorCode.VALIDATION_ERROR,
+                       "고른 곳이 너무 많아요. 코스에는 %s 담을 수 있어요." % why, origin)
     return [by_id[c].place_id for c in candidate_ids]
 
 

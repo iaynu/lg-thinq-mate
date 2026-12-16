@@ -66,8 +66,8 @@ def test_select_candidate_by_name_uses_names_not_ranks():
 
 def test_ids_are_unique_and_split_counts():
     ids = [i["id"] for i in GOLDEN]
-    assert len(ids) == len(set(ids)) == 324
-    assert sum(1 for i in GOLDEN if i["split"] == "tune") == 219 and sum(1 for i in GOLDEN if i["split"] == "holdout") == 105
+    assert len(ids) == len(set(ids)) == 327
+    assert sum(1 for i in GOLDEN if i["split"] == "tune") == 222 and sum(1 for i in GOLDEN if i["split"] == "holdout") == 105
 
 
 # 골든 항목의 칸. server_outcome은 평가 전용 칸(scripts/eval_llm.SERVER_OUTCOMES, Fable 결정 2026-12-16):

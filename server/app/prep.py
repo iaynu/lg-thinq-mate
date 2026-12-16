@@ -1,20 +1,24 @@
-"""준비 질문(계약 1.5 PrepQuestionKey)의 음성 쪽: 목적지 → 도착 시각(목적지 없음이면 귀가 시각).
+"""준비 질문(계약 1.5.3 PrepQuestionKey)의 순서와 음성·버튼 공통 처리.
 
-버튼 흐름은 POST /v1/trips/{id}/ask(app/main.py)가 같은 질문(question)을 걸고, 목적지는 POST /v1/trips/{id}/destination,
-시각은 조건 변경으로 받는다. 음성도 같은 질문 모양·같은 core 연산을 쓴다.
-- 여행을 새로 시작하는 응답("여행 모드를 시작할게요. 어디로 가세요?")이 목적지 질문을 건다(question_id는 버튼과 같은
-  "prep:<여행ID>:destination"이라 여행 ID를 미리 정한다).
-- 목적지 질문에 장소 이름으로 답하면 set_destination 길(pipeline._destination, core set_destination 연산)을 타고,
-  저장하면 이어서 도착 시각 질문(prep:<여행ID>:arrive_by)을 건다. 함께 말한 조건이 있으면 묻지 않는다.
-- 찾은 목적지가 여럿이면 어느 곳인지 되묻고(목적지 질문은 그대로 둔다), 못 찾으면 기존 dest.not_found로 다시 묻는다.
-- "정해진 곳 없어요"(보기 none)는 원장에 아무것도 넣지 않고 귀가 시각 질문(prep:<여행ID>:return_by)으로 넘어간다.
+질문 순서는 이 파일의 ORDER 하나로 정한다: 동행(companions) → 분위기(mood) → 귀가 시각(return_by).
+- 여행 시작 응답("여행 모드를 시작할게요. 누구와 함께 가세요?")이 ORDER의 첫 질문을 건다(question_id는 버튼과 같은
+  "prep:<여행ID>:<키>"라 여행 ID를 미리 정한다). 목적지 없이 시작한다.
+- POST /v1/trips/{id}/ask(app/main.py)는 key가 없으면 "처음부터 다시"로 ORDER의 첫 질문을 건다. 이 흐름의 질문은
+  question_id 끝에 ":again"을 붙여, 이미 아는 답도 다시 묻는다(덮어쓴다). 흐름의 종류는 여행에 저장하지 않고 걸린
+  질문에만 싣는다.
+- 준비 질문에 답하면(말·보기 버튼 같은 길) 다음 질문을 잇는다(next_key). 보통 흐름은 원장에 이미 있는 키를 건너뛴다.
+  더 물을 것이 없으면 그 턴에 바로 추천한다(app/pipeline.py가 추천 계산을 붙인다). 이 흐름은 도착 시각(arrive_by)을
+  묻지 않는다.
+- 목적지 우선 흐름은 그대로 둔다: "경주 가자"는 기존 목적지 확정 길(pipeline._destination)을 탄다. 목적지 질문
+  (POST /ask key=destination)에 장소로 답하면 도착 시각(arrive_by)을 묻고, 그 답 뒤로는 ORDER를 이어 묻는다(귀가 시각은
+  도착 시각을 이미 받았으므로 건너뛴다). "정해진 곳 없어요"(none)는 원장을 그대로 두고 ORDER의 첫 질문으로 간다.
 - 시각 답("3시까지", "오후 두 시")은 이미 있는 condition_value 길(nlu._typed_answer → 조건 변경)이 받는다.
   날짜 없는 시각은 지금 이후 처음 오는 그 시각이다(app/times.py).
 """
 
-import dataclasses
 import importlib
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from dataclasses import dataclass, replace
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from schemas import PendingQuestion, QuestionChoice, TripConditionInput
 
@@ -22,7 +26,6 @@ from schemas import PendingQuestion, QuestionChoice, TripConditionInput
 # 동행·무드 보기 값은 계약 1.5.1에서 확정했다(schemas.PrepQuestionKey 설명, 개발 C 엔진과 같은 값):
 # companions = solo·friends·family, mood = relaxed·food·culture·view. skip은 원장에 넣지 않는다.
 # 화면 버튼은 UI 기준본대로 분위기 3개(relaxed·food·culture)다. view(경치)는 말로만 받는다(계약 값 목록에는 있다).
-# TBD: 귀가 보기 시각은 서버 ③에서 확정한다. 말로 온 답의 변환표도 서버 ③(contract-1.5.1-notes.md 남은 일).
 PREP_QUESTIONS: Dict[str, Tuple[str, Optional[str], str, List[Tuple[str, str]]]] = {
     "destination": ("destination", None, "어디로 가세요?", [("none", "정해진 곳 없어요")]),
     "arrive_by": ("condition_value", "arrive_by", "몇 시까지 도착하면 될까요?", [("unlimited", "상관없어요")]),
@@ -34,29 +37,44 @@ PREP_QUESTIONS: Dict[str, Tuple[str, Optional[str], str, List[Tuple[str, str]]]]
              [("relaxed", "휴식"), ("food", "맛집"), ("culture", "문화·전시"), ("skip", "건너뛰기")]),
 }
 
+ORDER: Tuple[str, ...] = ("companions", "mood", "return_by")  # ★ 준비 질문 순서(시작·처음부터 다시·음성 답이 같이 쓴다)
+AFTER_DESTINATION = "arrive_by"   # 목적지 질문에 장소로 답한 뒤의 질문(목적지 우선 흐름)
+TIME_KEYS = ("arrive_by", "return_by")  # 둘 중 하나를 받았으면 보통 흐름은 귀가 시각을 다시 묻지 않는다
+AGAIN = "again"                   # "처음부터 다시" 흐름의 표시(question_id 끝)
+EXTRA_VALUES = {"mood": ("view",)}  # 말로만 받는 보기 값
+
 START_PLAIN = "ack.start_travel.plain"      # 질문을 실을 수 없을 때의 여행 시작 문장
 DEST_ASK_ARRIVE = "dest.set.ask_arrive"     # "{name}, 목적지로 저장했어요. 몇 시까지 도착하면 될까요?"
 DEST_WHICH = "dest.which"                   # "{name} 중 어디로 갈까요?"(name에 이름 여럿을 쉼표로)
-NO_DEST_ASK_RETURN = "prep.no_destination"  # "알겠어요. 언제까지 집에 돌아오면 될까요?"
-NO_DEST_PLAIN = "prep.no_destination.plain"
-# 시각 답 뒤에 분위기 질문을 잇는 문장(원래 문장 + ".ask_mood"), 분위기·동행 답의 문장
-ASK_MOOD = ".ask_mood"
-CHAIN_BASES = ("cond.applied", "cond.applied.time", "cond.applied.time.past")
-MOOD_SET_ASK = "prep.mood.set.ask_companions"    # "좋아요. 누구와 함께 가세요?"
-MOOD_SKIP_ASK = "prep.mood.skip.ask_companions"  # "알겠어요. 누구와 함께 가세요?"
-PREP_SET = "prep.set"                            # "좋아요, 반영했어요."
-PREP_SKIP = "prep.skip"                          # "알겠어요, 건너뛸게요."
-NEXT_KEY = {"mood": "companions"}                # 분위기 → 동행
-EXTRA_VALUES = {"mood": ("view",)}               # 말로만 받는 보기 값
-TEMPLATE_IDS = (START_PLAIN, DEST_ASK_ARRIVE, DEST_WHICH, NO_DEST_ASK_RETURN, NO_DEST_PLAIN,
-                *(base + ASK_MOOD for base in CHAIN_BASES), MOOD_SET_ASK, MOOD_SKIP_ASK, PREP_SET, PREP_SKIP)
+NO_DEST = "prep.no_destination"             # "알겠어요. 목적지 없이 둘러볼게요."
+PREP_SET = "prep.set"                       # "좋아요, 반영했어요."
+PREP_SKIP = "prep.skip"                     # "알겠어요, 건너뛸게요."
+# 다음 질문을 잇는 문장 = 앞 문장 + ".ask_<키>"(예: "prep.set.ask_mood" = "좋아요, 반영했어요. 어떤 여행이 끌리세요?").
+# 앞 문장은 답의 종류(보기 답·건너뛰기·목적지 없음·조건 반영·시각 되읽기)로 정한다. 문장은 nlu/templates.py가 만든다.
+ASK_PREFIX = ".ask_"
+CHAIN_BASES = (PREP_SET, PREP_SKIP, NO_DEST, "cond.applied", "cond.applied.time", "cond.applied.time_all",
+               "cond.applied.time.past", "cond.applied.time_all.past")
+CHAIN_IDS = tuple(base + ASK_PREFIX + key for base in CHAIN_BASES for key in ORDER)
+TEMPLATE_IDS = (START_PLAIN, DEST_ASK_ARRIVE, DEST_WHICH, NO_DEST, PREP_SET, PREP_SKIP, *CHAIN_IDS)
 WHICH_MAX = 3  # 되물을 때 읽어 주는 목적지 수
 
 
-def question(trip_id: str, key: str) -> PendingQuestion:
+@dataclass(frozen=True)
+class Flow:
+    """걸린 준비 질문 하나가 가진 흐름 정보. 여행에 저장하지 않고 question_id에서 읽는다."""
+
+    key: str
+    again: bool  # "처음부터 다시": 이미 아는 답도 다시 묻는다
+
+
+END = "end"  # next_key 결과: 더 물을 것이 없다(바로 추천)
+
+
+def question(trip_id: str, key: str, again: bool = False) -> PendingQuestion:
     """준비 질문 하나. 버튼(POST /ask)과 음성이 같은 모양을 쓴다."""
     kind, condition_key, _text, choices = PREP_QUESTIONS[key]
-    return PendingQuestion(question_id="prep:%s:%s" % (trip_id, key), kind=kind, condition_key=condition_key,
+    question_id = "prep:%s:%s" % (trip_id, key) + (":" + AGAIN if again else "")
+    return PendingQuestion(question_id=question_id, kind=kind, condition_key=condition_key,
                            choices=[QuestionChoice(value=value, label=label) for value, label in choices])
 
 
@@ -64,14 +82,75 @@ def text(key: str) -> str:
     return PREP_QUESTIONS[key][2]
 
 
+def flow_of(asked: Optional[PendingQuestion]) -> Optional[Flow]:
+    """걸린 질문이 준비 질문이면 그 흐름 정보. 오전·오후를 되묻는 시각 질문(time_question_id)도 흐름을 잇는다."""
+    if asked is None or not asked.question_id.startswith("prep:"):
+        return None
+    parts = asked.question_id.split(":")
+    key = asked.condition_key or (parts[2] if len(parts) > 2 else None)
+    if key not in PREP_QUESTIONS:
+        return None
+    return Flow(key=key, again=AGAIN in parts[3:])
+
+
+def time_question_id(ctx: Any, key: str, default: str) -> str:
+    """오전·오후를 되묻는 시각 질문의 ID. 같은 키의 준비 질문에 답하다 되묻는 것이면 흐름 표시를 이어
+    ("prep:<여행ID>:<키>[:again]:meridiem") 그 답 뒤에도 다음 준비 질문을 잇는다. 아니면 default."""
+    flow = flow_of(ctx.pending_question)
+    if flow is None or flow.key != key or ctx.trip is None:
+        return default
+    return question(ctx.trip.id, key, flow.again).question_id + ":meridiem"
+
+
+def known_keys(conditions: Iterable[Any]) -> set:
+    return {c.key for c in conditions}
+
+
+def next_key(answered: str, known: set, again: bool) -> str:
+    """answered에 답한 뒤 물을 다음 준비 질문 키, 없으면 END. 보통 흐름은 원장에 있는 키(known)를 건너뛴다.
+    목적지 우선 흐름: destination → arrive_by → ORDER(귀가 시각 제외)."""
+    if answered == "destination":
+        return AFTER_DESTINATION
+    if answered == "arrive_by":
+        rest = tuple(k for k in ORDER if k != "return_by")
+    elif answered in ORDER:
+        rest = ORDER[ORDER.index(answered) + 1:]
+    else:
+        return END
+    for key in rest:
+        if again or not _known(key, known):
+            return key
+    return END
+
+
+def first_key(known: set, again: bool = False) -> str:
+    """ORDER에서 처음 물을 키(보통 흐름은 아는 키를 건너뛴다), 없으면 END."""
+    for key in ORDER:
+        if again or not _known(key, known):
+            return key
+    return END
+
+
+def _known(key: str, known: set) -> bool:
+    if key == "return_by":  # 도착 시각을 받은 목적지 흐름이면 귀가 시각은 묻지 않는다
+        return bool(known & set(TIME_KEYS))
+    return key in known
+
+
+def chain(plan: Any, trip_id: str, key: str, again: bool) -> Any:
+    """plan의 문장 뒤에 다음 준비 질문을 잇는다. 질문을 실을 수 없으면(열린 변경안) 원래 문장만 말한다."""
+    return replace(plan, template_id=plan.template_id + ASK_PREFIX + key, template_without_question=plan.template_id,
+                   pending_question=question(trip_id, key, again))
+
+
 def _pipeline() -> Any:
     return importlib.import_module("app.pipeline")  # pipeline이 이 파일을 부를 때 읽는다(순환 가져오기 없이)
 
 
 def start_travel(trip_id: str, apply: Any) -> Any:
-    """새 여행 시작 응답: 목적지 질문을 건다."""
+    """새 여행 시작 응답: ORDER의 첫 질문(동행)을 건다. 새 여행의 원장은 비어 있어 건너뛸 것이 없다."""
     p = _pipeline()
-    return p.Plan(p.ACK_START_TRAVEL, pending_question=question(trip_id, "destination"),
+    return p.Plan(p.ACK_START_TRAVEL, pending_question=question(trip_id, ORDER[0]),
                   template_without_question=START_PLAIN, apply=apply)
 
 
@@ -86,8 +165,9 @@ def after_destination(plan: Any, ctx: Any, sets: Sequence[TripConditionInput]) -
     p = _pipeline()
     if not asked_destination(ctx) or sets or plan.template_id != p.DEST_SET or ctx.trip is None:
         return plan
-    return p.replace(plan, template_id=DEST_ASK_ARRIVE, template_without_question=plan.template_id,
-                     pending_question=question(ctx.trip.id, "arrive_by"))
+    flow = flow_of(ctx.pending_question)
+    return replace(plan, template_id=DEST_ASK_ARRIVE, template_without_question=plan.template_id,
+                   pending_question=question(ctx.trip.id, AFTER_DESTINATION, flow.again))
 
 
 def which_destination(found: Sequence[dict]) -> Optional[Any]:
@@ -101,39 +181,43 @@ def which_destination(found: Sequence[dict]) -> Optional[Any]:
 
 
 def no_destination(ctx: Any) -> Any:
-    """목적지 질문에 "정해진 곳 없어요"(none): 원장은 그대로 두고 귀가 시각을 묻는다."""
+    """목적지 질문에 "정해진 곳 없어요"(none): 원장은 그대로 두고 ORDER의 첫 질문으로 간다(아는 키는 건너뛴다)."""
     p = _pipeline()
-    return p.Plan(NO_DEST_ASK_RETURN, pending_question=question(ctx.trip.id, "return_by"),
-                  template_without_question=NO_DEST_PLAIN)
+    flow = flow_of(ctx.pending_question)
+    again = flow is not None and flow.again
+    key = first_key(known_keys(ctx.basis.ledger.conditions), again)
+    if key == END:
+        return p.recommend_after_prep(ctx)
+    plan = p.Plan(NO_DEST)
+    return plan if ctx.open_proposals else chain(plan, ctx.trip.id, key, again)
 
 
-def after_time(plan: Any, ctx: Any, answered_keys: Any) -> Any:
-    """도착(귀가) 시각 준비 질문에 시각으로 답한 응답이면 이어서 분위기를 묻는다(버튼 흐름의 순서: 목적지 → 도착 시각
-    → 분위기 → 동행). 묻지 않는 경우: 그 질문이 아니거나, 그 키를 이번에 바꾸지 않았거나, 문장이 시각 답이 아니다."""
-    asked = ctx.pending_question
-    if (asked is None or not asked.question_id.startswith("prep:") or asked.kind != "condition_value"
-            or asked.condition_key not in ("arrive_by", "return_by") or asked.condition_key not in answered_keys
-            or plan.pending_question is not None or plan.template_id not in CHAIN_BASES or ctx.trip is None):
-        return plan
-    return dataclasses.replace(plan, template_id=plan.template_id + ASK_MOOD, template_without_question=plan.template_id,
-                               pending_question=question(ctx.trip.id, "mood"))
+def step(ctx: Any, answered: set, known: set) -> Optional[str]:
+    """이 턴이 걸린 준비 질문에 답했으면 다음에 할 일(다음 키 또는 END), 아니면 None.
+    answered는 이번 말이 값을 준 키(바뀌지 않은 같은 값 포함), known은 반영 뒤 원장의 키.
+    열린 변경안이 있으면 질문을 실을 수 없으므로 잇지 않는다(None: 원래 조건 변경 규칙대로)."""
+    flow = flow_of(ctx.pending_question)
+    if flow is None or flow.key not in answered or ctx.trip is None or ctx.open_proposals:
+        return None
+    return next_key(flow.key, known, flow.again)
 
 
 def answer(intent: Any, ctx: Any, asked: PendingQuestion, value: str, conditions: Any) -> Any:
     """분위기·동행 질문의 답(말과 보기 버튼 같은 길). 값은 원장에 그대로 저장하고(PATCH 조건과 같은 키·값),
-    건너뛰기(skip)는 원장에 넣지 않는다. 이어서 다음 준비 질문(분위기 → 동행)을 건다."""
+    건너뛰기(skip)는 원장에 넣지 않는다. 다음 질문 잇기와 마지막 답 뒤의 추천은 조건 변경 길(pipeline._conditions)이
+    step으로 붙인다. 건너뛰기는 조건 변경이 없으므로 여기서 잇는다."""
     p = _pipeline()
     key = asked.condition_key
     if value not in {c.value for c in asked.choices} | set(EXTRA_VALUES.get(key, ())) or ctx.trip is None:
         return p.Plan(p.CLARIFY_UNSUPPORTED, pending_question=p.KEEP, outcome="clarified")
-    following = question(ctx.trip.id, NEXT_KEY[key]) if key in NEXT_KEY else None
-    if value == "skip":
-        return p.Plan(MOOD_SKIP_ASK if following else PREP_SKIP, pending_question=following,
-                      template_without_question=PREP_SKIP)
-    plan = conditions(intent.model_copy(update={"type": p.IntentType.SET_CONDITION,
-                                                "slots": {"conditions": [{"key": key, "value": value}]}}), ctx)
-    if plan.compute is not None or plan.respond is not None or plan.template_id not in (
-            p.COND_APPLIED, p.COND_KEPT_ITINERARY, p.ALREADY_SET):
-        return plan  # 추천을 다시 계산하는 길이거나 받지 못한 답: 그대로 둔다
-    return dataclasses.replace(plan, template_id=MOOD_SET_ASK if following else PREP_SET, pending_question=following,
-                               template_without_question=PREP_SET)
+    if value != "skip":
+        return conditions(intent.model_copy(update={"type": p.IntentType.SET_CONDITION,
+                                                    "slots": {"conditions": [{"key": key, "value": value}]}}), ctx)
+    following = step(ctx, {key}, known_keys(ctx.basis.ledger.conditions))
+    plan = p.Plan(PREP_SKIP)
+    if following is None:
+        return plan
+    if following == END:
+        return p.recommend_after_prep(ctx)
+    flow = flow_of(asked)
+    return chain(plan, ctx.trip.id, following, flow is not None and flow.again)

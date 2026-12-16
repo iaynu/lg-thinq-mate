@@ -1,5 +1,5 @@
 // 자동 생성: server/ 에서 `python -m scripts.export_contracts`. 손으로 고치지 않는다.
-// contract_version: 1.5.2-draft
+// contract_version: 1.5.3-draft
 
 /** origin은 왜 추천했나, area는 어디에 있나, place.data_source는 정보가 어디서 왔나.
  * 1.4의 새 칸(place, travel_min, detour_min, area)은 모두 선택 칸이다. 숫자는 M4만 채운다(통합 규칙 4).
@@ -8,6 +8,7 @@ export interface Candidate {
   id: string;
   list_version: number;
   place_id: string;
+  /** 목록 전체에서 1부터 이어지는 번호(주제가 바뀌어도 다시 1부터 세지 않는다). 화면 카드의 번호와 말로 고르는 번호("2번", select_candidate.ranks)가 이것이다(1.5.3). */
   rank: number;
   /** 왜 추천했나. 1.5에서 discover(목적지 없이 고른 둘러보기 추천)가 늘었다. 화면 규칙: 모르는 값은 기본 모양으로 그린다. */
   origin: "saved_exact" | "preference" | "similar_to" | "destination_area" | "preloaded" | "discover";
@@ -29,6 +30,7 @@ export interface Candidate {
 export interface CandidatesReadyData {
   list_version: number;
   condition_version: number;
+  /** 추천 후보(1.5.3). themes가 있으면 주제(theme)당 최대 MAX_CANDIDATES_PER_THEME(4)곳, 한 목록에 최대 MAX_THEMED_CANDIDATES(16)곳을 한 번에 준다(다음 추천은 서버에 다시 묻지 않고 화면이 주제를 넘긴다). themes가 없으면(목적지 흐름) 한 목록 최대 MAX_CANDIDATES(5)곳이다. 모자라면 실제 개수만 온다(채우지 않는다). 코스에 담을 수 있는 곳은 MAX_STOPS(4)곳이다(POST /v1/itineraries). */
   candidates: Candidate[];
   shortage?: boolean;
   /** 둘러보기 추천 묶음 제목 목록(1.5, 화면 표시 순서). 후보의 theme가 이 중 하나다. */

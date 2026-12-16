@@ -35,34 +35,58 @@ def status(demo, proposal_id):
 
 
 def started(http):
-    """1~3단계: 여행 모드로 가자 → 목적지 → 도착 시간 → 돌아올 시각."""
+    """1~3단계(계약 1.5.3 새 흐름): 여행 모드로 가자 → 누구와(혼자) → 분위기(여유롭게) → 귀가 시각 → 바로 추천."""
     voice = Voice(http)
     reply = voice.start()
-    assert (reply.template_id, reply.pending_question.kind) == ("ack.start_travel", "destination")
-    reply = voice.say("양평")
-    assert (reply.template_id, reply.pending_question.condition_key) == ("dest.set.ask_arrive", "arrive_by")
-    reply = voice.say("열한 시까지")  # 도착 시각 뒤에 분위기 → 동행 질문이 이어진다
-    assert (reply.template_id, reply.pending_question.condition_key) == ("cond.applied.time.ask_mood", "mood")
+    assert (reply.template_id, reply.pending_question.condition_key) == ("ack.start_travel", "companions")
+    reply = voice.say("혼자")
+    assert (reply.template_id, reply.pending_question.condition_key) == ("prep.set.ask_mood", "mood")
     reply = voice.say("여유롭게")
-    assert (reply.template_id, reply.pending_question.condition_key) == ("prep.mood.set.ask_companions", "companions")
-    assert voice.say("혼자").template_id == "prep.set"
-    assert voice.say("여섯 시까지 돌아와야 해").template_id == "cond.applied.time"
-    assert voice.say("비 오면 실내로").template_id == "cond.applied"
+    assert (reply.template_id, reply.pending_question.condition_key) == ("prep.set.ask_return_by", "return_by")
+    reply = voice.say("여섯 시까지 돌아와야 해")  # 세 답이 모였다: 되읽기 + 바로 추천
+    assert reply.template_id.startswith("rec.") and reply.template_id.endswith(".time") and reply.pending_question is None
+    assert voice.say("비 오면 실내로").template_id.startswith("rec.")  # 후보 목록이 있어 조건 변경은 다시 추천한다
     keys = {c["key"] for c in voice.ledger()["conditions"]}
-    assert {"destination", "arrive_by", "return_by"} <= keys
+    assert {"companions", "mood", "return_by"} <= keys and not {"destination", "arrive_by"} & keys
     return voice
 
 
-def with_draft(voice, names=("fx-gallery", "fx-riverwalk")):
-    """4단계: 추천 → 코스 초안(버튼. 여러 곳 고르기는 규칙이 없다, 막힌 단계 참고)."""
+def started_with_destination(http):
+    """목적지 우선 흐름(그대로 남김): 목적지 질문(POST /ask destination) → 양평 → 도착 시각 → 동행 → 분위기 → 추천."""
+    voice = Voice(http)
+    voice.start_with_destination()
+    reply = voice.say("양평")
+    assert (reply.template_id, reply.pending_question.condition_key) == ("dest.set.ask_arrive", "arrive_by")
+    reply = voice.say("열한 시까지")  # 도착 시각 뒤에 동행 → 분위기 질문이 이어진다(귀가 시각은 묻지 않는다)
+    assert (reply.template_id, reply.pending_question.condition_key) == ("cond.applied.time.ask_companions", "companions")
+    reply = voice.say("혼자")
+    assert (reply.template_id, reply.pending_question.condition_key) == ("prep.set.ask_mood", "mood")
+    reply = voice.say("여유롭게")
+    assert reply.template_id.startswith("rec.") and reply.pending_question is None
+    assert voice.say("여섯 시까지 돌아와야 해").template_id.startswith("rec.")
+    assert voice.say("비 오면 실내로").template_id.startswith("rec.")
+    keys = {c["key"] for c in voice.ledger()["conditions"]}
+    assert {"destination", "arrive_by", "return_by", "companions", "mood"} <= keys
+    return voice
+
+
+def with_draft(voice, names=None):
+    """4단계: 추천 → 코스 초안(버튼. 여러 곳 고르기는 규칙이 없다, 막힌 단계 참고). names가 없으면 앞의 두 곳."""
     listed = voice.post("/v1/trips/%s/recommend" % voice.trip_id, base_version=voice.ledger()["version"])
-    ids = {c["place_id"]: c["id"] for c in listed["candidates"]}
-    return voice.draft([ids[n] for n in names], listed["list_version"]), listed
+    ranked = sorted(listed["candidates"], key=lambda c: c["rank"])
+    ids = {c["place_id"]: c["id"] for c in ranked}
+    picked = [ids[n] for n in names] if names else [c["id"] for c in ranked[:2]]
+    return voice.draft(picked, listed["list_version"]), listed
+
+
+OUTDOOR_COURSE = ("fx-gallery", "fx-riverwalk")  # 비 변경안이 생기는 코스(야외 강변 산책로 포함)
 
 
 def confirmed(http):
-    voice = started(http)
-    draft, _ = with_draft(voice)
+    """확정된 코스. 비·근처 변경안을 보려면 야외 장소가 코스에 있어야 하는데, 목적지 없는 시연 데이터의 후보는
+    실내 두 곳(가상 소금빵 빵집·가상 전시관)뿐이라 목적지 우선 흐름으로 만든다(막힌 단계 5)."""
+    voice = started_with_destination(http)
+    draft, _ = with_draft(voice, OUTDOOR_COURSE)
     voice.say("순서 바꿔줘", proposal_id=draft["id"])  # 엔진 초안은 야외(강변 산책로)가 먼저라 실내(전시관)가 먼저가 되게 바꾼다
     [draft] = [p for p in open_proposals(voice)]
     assert [x.place_id for x in draft.proposed.stops] == ["fx-gallery", "fx-riverwalk"]
@@ -74,9 +98,11 @@ def confirmed(http):
 # --- 본 흐름 ---------------------------------------------------------------------------------------------
 
 
-def test_main_flow_from_start_to_end(http):
-    voice = started(http)
-    draft, listed = with_draft(voice)
+@pytest.mark.parametrize("start, names", [(started, None), (started_with_destination, OUTDOOR_COURSE)],
+                         ids=["three_questions", "destination_first"])
+def test_main_flow_from_start_to_end(http, start, names):
+    voice = start(http)
+    draft, listed = with_draft(voice, names)
     first_order = [x["place_id"] for x in draft["proposed"]["stops"]]
     assert draft["status"] == "open" and itinerary_version(voice) == 0  # 초안은 승인 전이다
 
@@ -103,12 +129,15 @@ def test_main_flow_from_start_to_end(http):
     trip = main.core.store.get_trip(voice.trip_id).trip
     assert (trip.progress.stop_index, itinerary_version(voice)) == (1, 1)
 
-    # 비 상황 주입 → 변경안 → 거절
+    # 비 상황 주입 → 변경안 → 거절(야외 장소가 있는 코스만. 새 흐름의 시연 데이터 코스는 실내뿐: 막힌 단계 5)
     assert inject(voice).status_code == 200
-    [rain] = open_proposals(voice)
-    assert rain.trigger == "rain" and itinerary_version(voice) == 1
-    assert voice.say("아니", proposal_id=rain.id).template_id.startswith("ack.")
-    assert (status(voice, rain.id), itinerary_version(voice)) == ("rejected", 1)
+    if names == OUTDOOR_COURSE:
+        [rain] = open_proposals(voice)
+        assert rain.trigger == "rain" and itinerary_version(voice) == 1
+        assert voice.say("아니", proposal_id=rain.id).template_id.startswith("ack.")
+        assert (status(voice, rain.id), itinerary_version(voice)) == ("rejected", 1)
+    else:
+        assert open_proposals(voice) == [] and itinerary_version(voice) == 1
 
     # 모드 전환: 케어 모드로 → 여행 유지 질문 한 번 → 유지
     reply = voice.say("케어 모드로 바꿔줘")
@@ -201,8 +230,16 @@ def test_ending_through_the_mode_question_ends_the_trip(http):
 @pytest.mark.xfail(strict=True, reason="막힘: fixture 목적지가 '양평' 하나뿐이라 시연 목적지 '경주'를 못 찾는다(dest.not_found)")
 def test_blocked_gyeongju_destination(http):
     voice = Voice(http)
-    voice.start()
+    voice.start_with_destination()
     assert voice.say("경주").template_id == "dest.set.ask_arrive"
+
+
+@pytest.mark.xfail(strict=True, reason="막힘: 목적지 없는 시연 데이터의 후보가 실내 두 곳뿐이라(둘러보기 discover 후보는 "
+                                      "주제 채우기 작업 몫) 새 흐름 코스에 야외 장소가 없고 비 변경안이 생기지 않는다")
+def test_blocked_rain_proposal_on_a_three_question_course(http):
+    voice = started(http)
+    listed = voice.post("/v1/trips/%s/recommend" % voice.trip_id, base_version=voice.ledger()["version"])
+    assert "fx-riverwalk" in [c["place_id"] for c in listed["candidates"]]
 
 
 @pytest.mark.xfail(strict=True, reason="막힘: 여러 곳을 한 번에 고르는 말('1번 2번')의 규칙이 없다(번호 하나만 규칙). LLM 몫이라 이 테스트에선 못 간다")

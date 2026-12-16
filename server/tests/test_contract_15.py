@@ -387,7 +387,9 @@ def test_ask_without_key_starts_over():
     response = client.post("/v1/trips/%s/ask" % trip_id, json={"request_id": "ask-all" + trip_id})
     assert response.status_code == 200, response.text
     question = s.AskResult.model_validate(response.json()).reply.pending_question
-    assert question.kind == "destination" and question.question_id == "prep:%s:destination" % trip_id
+    # 1.5.3: 처음부터 다시는 첫 준비 질문(동행)부터, 아는 답도 다시 묻는 표시(again)를 단다(app/prep.py ORDER)
+    assert (question.kind, question.condition_key) == ("condition_value", "companions")
+    assert question.question_id == "prep:%s:companions:again" % trip_id
     assert s.AskRequest(request_id="r").key is None
     with pytest.raises(ValidationError):
         s.AskResult(question=question, reply=s.TurnReply(template_id="t", text="x"))  # question 칸은 없다

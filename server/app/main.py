@@ -354,15 +354,18 @@ async def set_destination(trip_id: str, body: DestinationSet):
 # 준비 질문은 진행 중 여행의 세션 질문으로 건다(동행·무드 답의 변환은 서버 ③ 남은 일). 초안 고치기는 서버 ⑦,
 # 출발은 서버 ⑧.
 
-# 준비 질문 표(PREP_QUESTIONS)와 질문 모양은 app/prep.py에 있다(음성 시작·목적지 답이 같은 질문을 쓴다).
+# 준비 질문 표(PREP_QUESTIONS)·순서(ORDER)·질문 모양은 app/prep.py에 있다(음성 시작·음성 답이 같은 것을 쓴다).
 
 
 @app.post("/v1/trips/{trip_id}/ask", response_model=AskResult)
 async def ask_prep_question(trip_id: str, body: AskRequest):
-    key = body.key or "destination"  # key가 없으면 처음부터 다시(첫 질문부터, 아는 답도 다시 묻는다)
-    # 질문을 세션에 건다(음성 시작이 거는 질문과 같다): 보기 버튼(choice)과 말 답이 이 질문에 묶인다.
+    # key가 없으면 처음부터 다시: 준비 질문 순서(prep.ORDER)의 첫 질문부터, 아는 답도 다시 묻는다(질문의 again 표시).
+    # 질문을 세션에 건다(음성 시작이 거는 질문과 같다): 보기 버튼(choice)과 말 답이 이 질문에 묶이고, 답하면
+    # 음성과 같은 순서로 다음 질문을 잇는다(app/prep.py).
+    key = body.key or prep.ORDER[0]
     text = prep.text(key)
-    reply = TurnReply(template_id="ask.prep." + key, text=text, pending_question=prep.question(trip_id, key),
+    reply = TurnReply(template_id="ask.prep." + key, text=text,
+                      pending_question=prep.question(trip_id, key, again=body.key is None),
                       speech_id=await tts_service.speech_for(text))  # 서버 TTS(꺼졌으면 None)
     return core.ask_prep(trip_id, body, reply)
 
