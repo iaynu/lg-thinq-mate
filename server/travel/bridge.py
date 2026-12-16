@@ -222,7 +222,8 @@ def to_candidate(c: e.Candidate, place: e.PlaceInfo, detour_known: bool, mood: A
         origin=ORIGINS.get(c.origin, c.origin), area=AREAS.get(c.origin), similar_to=c.similar_to,
         checks=[to_check(x) for x in c.checks],
         taste=s.Taste(score=c.taste.score, reasons=taste.describe(c.taste.reasons, mood)),
-        place=_summary(place), travel_min=minutes(c.drive_s), detour_min=minutes(c.detour_s) if detour_known else None)
+        place=_summary(place), travel_min=minutes(c.drive_s), detour_min=minutes(c.detour_s) if detour_known else None,
+        theme=c.theme)
 
 
 def _stop_place(place: Optional[e.PlaceInfo]) -> Optional[s.PlaceSummary]:

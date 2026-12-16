@@ -79,6 +79,7 @@ def with_draft(voice, names=None):
     return voice.draft(picked, listed["list_version"]), listed
 
 
+INDOOR_COURSE = ("fx-bakery", "fx-gallery")  # 둘러보기 목록에서 실내 두 곳(1순위는 느긋한 휴식의 산책로라 이름으로 고른다)
 OUTDOOR_COURSE = ("fx-gallery", "fx-riverwalk")  # 비 변경안이 생기는 코스(야외 강변 산책로 포함)
 
 
@@ -98,7 +99,7 @@ def confirmed(http):
 # --- 본 흐름 ---------------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("start, names", [(started, None), (started_with_destination, OUTDOOR_COURSE)],
+@pytest.mark.parametrize("start, names", [(started, INDOOR_COURSE), (started_with_destination, OUTDOOR_COURSE)],
                          ids=["three_questions", "destination_first"])
 def test_main_flow_from_start_to_end(http, start, names):
     voice = start(http)
@@ -234,9 +235,8 @@ def test_blocked_gyeongju_destination(http):
     assert voice.say("경주").template_id == "dest.set.ask_arrive"
 
 
-@pytest.mark.xfail(strict=True, reason="막힘: 목적지 없는 시연 데이터의 후보가 실내 두 곳뿐이라(둘러보기 discover 후보는 "
-                                      "주제 채우기 작업 몫) 새 흐름 코스에 야외 장소가 없고 비 변경안이 생기지 않는다")
-def test_blocked_rain_proposal_on_a_three_question_course(http):
+# 둘러보기 주제 목록이 생겨(discover 후보) 새 흐름 목록에도 야외 장소가 있다(예전 막힘 5 해소)
+def test_rain_course_place_is_in_the_three_question_list(http):
     voice = started(http)
     listed = voice.post("/v1/trips/%s/recommend" % voice.trip_id, base_version=voice.ledger()["version"])
     assert "fx-riverwalk" in [c["place_id"] for c in listed["candidates"]]

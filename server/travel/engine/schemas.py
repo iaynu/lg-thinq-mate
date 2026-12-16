@@ -13,7 +13,8 @@ from pydantic import AwareDatetime, BaseModel, Field
 CheckState = Literal["met", "violated", "unknown", "not_applicable"]
 ClockKind = Literal["sim", "real"]
 FactSource = Literal["api", "team_survey", "injected", "preloaded", "none"]
-CandidateOrigin = Literal["saved_exact", "preference", "similar_to", "destination_search", "preloaded", "route_corridor"]
+CandidateOrigin = Literal["saved_exact", "preference", "similar_to", "destination_search", "preloaded", "route_corridor",
+                          "discover"]   # discover: 목적지 없이 출발 위치 주변에서 찾은 둘러보기 후보(계약 1.5)
 
 
 class GeoPoint(BaseModel):
@@ -149,6 +150,7 @@ class Candidate(BaseModel):
     detour_s: Optional[int] = None
     same_attrs: list[str] = Field(default_factory=list)
     diff_attrs: list[str] = Field(default_factory=list)
+    theme: Optional[str] = None              # 둘러보기 묶음 제목(policy.THEMES의 title). 묶음 없는 목록은 None
 
 
 # ---- 일정 ----------------------------------------------------------------------

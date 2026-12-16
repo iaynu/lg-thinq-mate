@@ -40,7 +40,8 @@ from app.events import EventBus, ws_event
 from app.metrics import MetricStore
 from app.store import Idempotent, SessionQuestion, SessionRecord, Store, TripRecord, TurnRecord
 from app.times import due_at, is_hhmm, ledger_order_violation
-from schemas import MAX_CANDIDATES, MAX_COURSE_PICK, MOOD_VALUES, TIME_CONDITION_KEYS, UI_ACTIONS
+from schemas import (MAX_CANDIDATES, MAX_CANDIDATES_PER_THEME, MAX_COURSE_PICK, MAX_THEMED_CANDIDATES, MOOD_VALUES,
+                     TIME_CONDITION_KEYS, UI_ACTIONS)
 from schemas import (
     DEFAULT_MODE,
     Candidate,
@@ -834,6 +835,44 @@ def _op_set_destination(w: Work, trip_id: str, base_version: int, destination: D
                                 [k for k in removes if k != "destination"], origin)
 
 
+def shape_candidates(candidates: Sequence[Candidate]) -> Tuple[List[Candidate], Optional[List[str]], bool]:
+    """(남길 후보, 주제 제목 목록, shortage). 계산이 낸 목록에 상한을 걸고 rank를 목록 전체 1..n으로 다시 매기는
+    곳은 여기 한 곳이다(카드 번호 약속: 번호 선택·코스 만들기가 쓰는 번호 = 목록에 놓인 순서). 지어내거나 순서를 바꾸지 않는다.
+
+    - 주제 없는 목록(theme가 모두 비어 있음, 목적지 흐름): 앞에서 MAX_CANDIDATES(5)곳. themes는 None, 모자라면 shortage.
+    - 주제 목록(theme가 하나라도 있음): 주제는 처음 나온 순서로 MAX_THEMED_CANDIDATES // MAX_CANDIDATES_PER_THEME(4)개까지,
+      주제마다 MAX_CANDIDATES_PER_THEME(4)곳까지. 같은 장소는 처음 한 번만 남기고 theme가 빈 후보는 뺀다.
+      같은 주제끼리 모아(주제 순서 → 주제 안 순서) 번호를 매긴다. shortage는 주제가 4개보다 적거나 덜 찬 주제가 있을 때다.
+    """
+    if not any(c.theme for c in candidates):
+        kept = list(candidates[:MAX_CANDIDATES])
+        return _renumbered(kept), None, len(kept) < MAX_CANDIDATES
+    max_themes = MAX_THEMED_CANDIDATES // MAX_CANDIDATES_PER_THEME
+    themes: List[str] = []
+    counts: Dict[str, int] = {}
+    seen: set = set()
+    kept = []
+    for c in candidates:
+        if not c.theme or c.place_id in seen:
+            continue
+        if c.theme not in themes:
+            if len(themes) >= max_themes:
+                continue
+            themes.append(c.theme)
+        if counts.get(c.theme, 0) >= MAX_CANDIDATES_PER_THEME:
+            continue
+        counts[c.theme] = counts.get(c.theme, 0) + 1
+        seen.add(c.place_id)
+        kept.append(c)
+    kept.sort(key=lambda c: themes.index(c.theme))  # 같은 주제끼리 모은다(안정 정렬이라 주제 안 순서는 그대로)
+    shortage = len(themes) < max_themes or any(n < MAX_CANDIDATES_PER_THEME for n in counts.values())
+    return _renumbered(kept), themes, shortage
+
+
+def _renumbered(candidates: Sequence[Candidate]) -> List[Candidate]:
+    return [c.model_copy(update={"rank": rank}) for rank, c in enumerate(candidates, start=1)]
+
+
 def _op_set_candidates(w: Work, trip_id: str, condition_version: int, candidates: Sequence[Candidate],
                        origin: str, publish: bool) -> RecommendResponse:
     """condition_version은 계산이 읽은 원장 버전. 그사이 원장이 바뀌었으면 반영하지 않는다."""
@@ -842,9 +881,10 @@ def _op_set_candidates(w: Work, trip_id: str, condition_version: int, candidates
     if condition_version != record.ledger.version:
         raise _stale(origin, record.ledger.version, "조건 원장")
     list_version = (record.trip.list_version or 0) + 1
-    ranked = [c.model_copy(update={"list_version": list_version}) for c in candidates[:MAX_CANDIDATES]]
+    kept, themes, shortage = shape_candidates(candidates)
+    ranked = [c.model_copy(update={"list_version": list_version}) for c in kept]
     response = RecommendResponse(list_version=list_version, condition_version=condition_version,
-                                 candidates=ranked, shortage=len(ranked) < MAX_CANDIDATES,
+                                 candidates=ranked, shortage=shortage, themes=themes,
                                  course_pick=course_pick(ranked))
     record.candidates = ranked
     record.candidates_condition_version = condition_version  # 이 목록을 계산한 조건 원장 버전

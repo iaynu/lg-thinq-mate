@@ -3,5 +3,5 @@
 # 쓰는 법: python -m scripts.pregen_tts --run --texts tts/pregen_texts_demo.txt
 #          서버에는 TTS_PREGEN_DIR=tts_pregen, TTS_PREGEN_TEXTS=tts/pregen_texts_demo.txt
 # 한 줄에 한 문장. 빈 줄과 #으로 시작하는 줄은 건너뛴다. 대본이 바뀌면 tests/test_tts_pregen.py가 알려 준다.
-돌아오는 시각은 오후 6시까지로 할게요. 가장 잘 맞는 곳은 가상 소금빵 빵집, 그다음은 가상 전시관이에요.
-가장 잘 맞는 곳은 가상 소금빵 빵집, 그다음은 가상 전시관이에요.
+돌아오는 시각은 오후 6시까지로 할게요. 가장 잘 맞는 곳은 가상 강변 산책로, 그다음은 가상 전시관이에요.
+가장 잘 맞는 곳은 가상 강변 산책로, 그다음은 가상 전시관이에요.
