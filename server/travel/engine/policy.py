@@ -43,6 +43,10 @@ class TravelPolicy:
         "식당": DwellDefault(50, 80, "[C제안] 임시"),
         "마트": DwellDefault(8, 15, "[길목 목업]"),
         "시장": DwellDefault(30, 60, "[C제안] 임시"),
+        "관광지": DwellDefault(60, 90, "[임시] 주인 결정 2026-12-16, 시연 뒤 조정"),
+        "문화시설": DwellDefault(40, 60, "[임시] 주인 결정 2026-12-16, 시연 뒤 조정"),
+        "레포츠": DwellDefault(60, 120, "[임시] 주인 결정 2026-12-16, 시연 뒤 조정"),
+        "쇼핑": DwellDefault(30, 60, "[임시] 주인 결정 2026-12-16, 시연 뒤 조정"),
     })
 
     def dwell_for(self, category: str | None) -> DwellDefault | None:
