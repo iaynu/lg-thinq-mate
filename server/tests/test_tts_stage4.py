@@ -1,5 +1,6 @@
-"""시연 음성 4단계: 쉼이 풀린 뒤 첫 결과로 다시 쉬기(probation), 같은 speech_id의 시간 초과는 한 번만 세기,
-기다려서 받은 GET 수(waited), 응답 호출이 도는 동안 데우기를 시작하지 않기. 순서 뒤섞기·늦은 응답·동시 도착을 함께 본다.
+"""시연 음성 4단계: 쉼이 풀린 뒤 첫 결과로 다시 쉬기(probation), 같은 speech_id의 시간 초과는 한 번만 세기와 센 ID의
+수명(counted_window_s, 그 뒤 같은 ID의 새 호출은 새로 센다), 기다려서 받은 GET 수(waited), 응답 호출이 도는 동안 데우기를
+시작하지 않기. 순서 뒤섞기·늦은 응답·동시 도착을 함께 본다.
 실제 OpenAI는 부르지 않는다(가짜 엔진만)."""
 
 import asyncio
@@ -11,7 +12,7 @@ from fastapi.testclient import TestClient
 from app import main
 from test_tts_stage3 import WARM, Clock, settle, time_out_once, tracked_engine
 from tts import config
-from tts.service import TIMED_OUT_MAX, TtsService
+from tts.service import TIMED_OUT_MAX, TtsService, counted_window_s
 
 
 @pytest.fixture(autouse=True)
@@ -215,22 +216,95 @@ def test_a_success_forgets_the_counted_ids(slow, monkeypatch):
     assert asyncio.run(scenario()) == 1
 
 
-def test_the_same_id_after_the_rest_does_not_rest_again(slow, monkeypatch):
-    """쉬기 전에 센 ID를 풀린 뒤 다시 받다가 시간 초과 나도 새 신호가 아니다(바로 다시 쉬지 않는다)."""
-    monkeypatch.setenv("TTS_FAKE_DELAY_MS", "1500")
+def test_a_new_call_for_the_same_text_after_the_rest_rests_again_at_once(slow, monkeypatch):
+    """풀린 뒤 같은 글의 새 호출이 시간 초과면 새 신호다: 쉬기 전에 센 ID여도 바로 다시 쉰다(probation).
+    엔진이 마감을 넘겨 실패하면 캐시에 들어가지 않으므로 같은 글의 다음 응답은 같은 ID로 새 호출을 한다."""
+    texts = ["앞 문장 %d번이에요." % n for n in range(3)]
+    tracked_engine(monkeypatch, default=0.6, fail=texts)  # 세 GET(0.1초씩)보다 늦게 실패한다: 캐시에 못 들어간다
     clock = Clock()
     service = TtsService(monotonic=clock)
 
     async def scenario():
-        ids = [await service.speech_for("앞 문장 %d번이에요." % n) for n in range(3)]
+        ids = [await service.speech_for(text) for text in texts]
         for speech_id in ids:
             assert await service.audio_wait(speech_id) is None
+        assert service.resting()
+        await settle(service)
         clock.now += config.REST_S + 0.1
-        assert await service.audio_wait(ids[0]) is None
+        again = await service.speech_for(texts[0])
+        assert again == ids[0] and service.summary()["inflight"] == 1  # 같은 ID의 새 호출
+        assert await service.audio_wait(again) is None
         return service.summary()["rest"]
 
     rest = asyncio.run(scenario())
-    assert rest["resting"] is False and rest["probation"] is True and service.stats["rests"] == 1
+    assert rest["resting"] is True and rest["probation"] is True and service.stats["rests"] == 2
+
+
+def test_the_same_reply_timing_out_on_every_new_call_still_rests(slow, monkeypatch):
+    """같은 응답이 6번 모두 새 호출로 시간 초과다(엔진이 계속 마감을 넘긴다). 셋째에 쉬고, 쉬는 동안은 speech_id를 주지
+    않으며, 풀린 뒤 첫 시간 초과에 바로 다시 쉰다. 차례 사이는 센 ID의 수명보다 길다."""
+    text = "계속 느린 문장이에요."
+    tracked_engine(monkeypatch, default=0.3, fail=[text])
+    clock = Clock()
+    service = TtsService(monotonic=clock)
+    step = config.REST_S / 2 + 1.0
+    assert step > counted_window_s()
+
+    async def scenario():
+        given = []
+        for _ in range(6):
+            speech_id = await service.speech_for(text)
+            given.append(speech_id is not None)
+            if speech_id is not None:
+                assert await service.audio_wait(speech_id) is None
+            await settle(service)
+            clock.now += step
+        return given
+
+    given = asyncio.run(scenario())
+    # 1·2·3: 시간 초과 셋 → 쉼, 4: 쉬는 중, 5: 풀린 뒤 첫 시간 초과 → 바로 다시 쉼, 6: 쉬는 중
+    assert given == [True, True, True, False, True, False]
+    assert service.stats["timeout"] == 4 and service.stats["rests"] == 2 and service.stats["rested"] == 2
+
+
+def test_the_same_id_counts_once_only_within_its_window(slow):
+    """센 지 counted_window_s() 안의 같은 ID는 이미 셈, 그보다 늦으면 새로 센다. 지난 항목은 지운다."""
+    clock = Clock()
+    service = TtsService(monotonic=clock)
+    window = counted_window_s()
+    service._after_get("sp-a", timed_out=True)
+    clock.now += window - 0.1
+    service._after_get("sp-a", timed_out=True)  # 같은 호출을 다시 받으려던 GET
+    assert service.summary()["rest"]["timeouts_in_row"] == 1
+    service._after_get("sp-b", timed_out=True)
+    clock.now += 0.2  # sp-a는 센 지 window를 넘었고 sp-b는 아직 안이다
+    service._after_get("sp-a", timed_out=True)  # 새 호출
+    service._after_get("sp-b", timed_out=True)  # 아직 같은 호출
+    assert service.stats["rests"] == 1 and service.resting()
+    assert list(service._timed_out) == ["sp-b", "sp-a"]
+    clock.now += window + 0.1
+    service._after_get("sp-c", timed_out=True)
+    assert list(service._timed_out) == ["sp-c"]  # 지난 항목을 지워서 한도에 닿지 않는다
+
+
+def test_concurrent_gets_of_a_new_call_after_the_window_count_once(slow, monkeypatch):
+    """수명이 지난 ID의 새 호출을 두 곳에서 동시에 받다 시간 초과 나도 한 번만 센다."""
+    text = "두 곳에서 다시 받는 문장이에요."
+    tracked_engine(monkeypatch, default=0.3, fail=[text])
+    clock = Clock()
+    service = TtsService(monotonic=clock)
+
+    async def scenario():
+        first = await service.speech_for(text)
+        assert await service.audio_wait(first) is None
+        await settle(service)
+        clock.now += counted_window_s() + 0.1
+        again = await service.speech_for(text)
+        results = await asyncio.gather(*(service.audio_wait(again) for _ in range(3)))
+        return results
+
+    assert asyncio.run(scenario()) == [None] * 3
+    assert service.summary()["rest"]["timeouts_in_row"] == 2 and service.stats["timeout"] == 4
 
 
 def test_counted_ids_are_bounded(slow):

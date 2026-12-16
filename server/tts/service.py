@@ -22,8 +22,11 @@
   config.REST_S(30초) 동안 캐시에 다 있는 응답에만 speech_id를 준다(없는 문장은 만들지 않고 None, 데우기도 쉰다).
   연속 수는 기다린 GET이 소리를 다 받으면 0으로 돌아가고 쉬기를 시작할 때도 0이 된다. 엔진 실패(404)는 세지도 되돌리지도
   않는다. 30초가 지나면 저절로 풀린다. TTS_TIMEOUT_REST=off면 쉬지 않는다(연속 수는 센다).
-  4단계: 같은 speech_id의 GET 시간 초과는 연속 수에 한 번만 센다(셈 timeout은 GET마다). 쉼이 풀린 뒤 기다린 GET의 첫
-  결과가 시간 초과면 셋을 기다리지 않고 바로 다시 쉬고, 소리를 다 받았으면 평소처럼 3번으로 돌아간다(probation).
+  4단계: 같은 speech_id의 GET 시간 초과는 연속 수에 한 번만 센다(셈 timeout은 GET마다). 다만 센 뒤
+  counted_window_s()(QUEUE_MAX_S + CALL_DEADLINE_S + 0.5초, 호출 하나가 살 수 있는 가장 긴 시간) 안의 재수신만 "이미 셈"
+  이다. 그 뒤의 같은 ID는 새 호출(엔진이 마감을 넘겨 캐시에 못 들어간 같은 글의 다음 응답)이라서 새로 센다. 쉼이 풀린 뒤
+  기다린 GET의 첫 결과가 시간 초과면 셋을 기다리지 않고 바로 다시 쉬고, 소리를 다 받았으면 평소처럼 3번으로 돌아간다
+  (probation).
 - 문장 글과 만든 소리는 로그·지표에 남기지 않는다. 로그는 이유 코드만. 소리는 메모리 캐시(크기 상한)에만 둔다.
 """
 
@@ -54,6 +57,13 @@ STAT_KEYS = ("made", "hit", "timeout", "failed", "limit", "too_long", "joined", 
              "spliced", "failed_fast", "warmed", "rests", "rested", "waited")
 RECIPES_MAX = 4096  # 응답 ID → 문장 ID들(조립표)을 기억하는 수. 넘으면 가장 오래 안 쓴 것부터 버린다
 TIMED_OUT_MAX = 256  # 연속 수에 이미 센 speech_id를 기억하는 수(소리를 받으면 비운다). 넘으면 오래된 것부터 버린다
+
+
+def counted_window_s() -> float:
+    """센 speech_id를 "이미 셈"으로 보는 시간(초). 호출 하나가 줄 서고(QUEUE_MAX_S) 엔진 마감(CALL_DEADLINE_S)까지 도는
+    가장 긴 시간에 바깥 안전 마감의 여유 0.5초를 더한 것(_make의 wait_for와 같다). 이 안의 시간 초과는 같은 호출을 다시
+    받으려던 GET이고, 이보다 늦은 같은 ID는 새 호출이다."""
+    return config.QUEUE_MAX_S + config.CALL_DEADLINE_S + 0.5
 
 
 class TtsService:
@@ -87,7 +97,8 @@ class TtsService:
             self._chars = 0
             self._limit_logged = False
             self._timeouts_in_row = 0
-            self._timed_out: "OrderedDict[str, None]" = OrderedDict()  # 이번 연속에서 이미 센 speech_id
+            # 이번 연속에서 이미 센 speech_id → 센 시각(단조 시계). 센 순서대로 쌓이고 counted_window_s()가 지나면 지운다.
+            self._timed_out: "OrderedDict[str, float]" = OrderedDict()
             self._rest_until: Optional[float] = None
             self._probation = False  # 쉬기를 시작했고, 그 뒤 기다린 GET이 아직 소리를 다 받지 못했다
             self.stats: Dict[str, int] = {key: 0 for key in STAT_KEYS}
@@ -144,7 +155,8 @@ class TtsService:
 
     def _after_get(self, speech_id: str, timed_out: bool) -> None:
         """진행 중 호출을 기다린 GET의 결과를 센다. 소리를 다 받았으면 연속 수·센 ID·풀린 뒤 시험(probation)을 지운다.
-        시간 초과면 그 speech_id를 이번 연속에서 처음 볼 때만 센다(같은 ID의 GET 여러 번은 한 번). 쉼이 풀린 뒤의 첫
+        시간 초과면 그 speech_id를 이번 연속에서 처음 볼 때만 센다(같은 ID의 GET 여러 번은 한 번). 단 센 지
+        counted_window_s()가 지난 같은 ID는 새 호출의 시간 초과라 새로 센다(지난 항목은 지운다). 쉼이 풀린 뒤의 첫
         시간 초과면(probation) 셋을 기다리지 않고 바로 다시 쉰다. 쉬는 동안의 시간 초과는 평소처럼 센다."""
         started = None
         with self._lock:
@@ -154,12 +166,15 @@ class TtsService:
                 self._probation = False
                 self.stats["waited"] += 1
                 return
+            now = self._monotonic()
+            window = counted_window_s()
+            while self._timed_out and now - next(iter(self._timed_out.values())) > window:
+                self._timed_out.popitem(last=False)  # 센 지 오래된 ID: 그 호출은 이미 끝났다
             if speech_id in self._timed_out:
-                return  # 이미 센 ID(같은 응답 소리를 다시 받으려던 GET)
-            self._timed_out[speech_id] = None
+                return  # 이미 센 ID(같은 호출의 소리를 다시 받으려던 GET)
+            self._timed_out[speech_id] = now
             while len(self._timed_out) > TIMED_OUT_MAX:
                 self._timed_out.popitem(last=False)
-            now = self._monotonic()
             rest_on = config.timeout_rest()
             if (rest_on and self._probation and self._rest_until is not None and now >= self._rest_until):
                 started = "again"
