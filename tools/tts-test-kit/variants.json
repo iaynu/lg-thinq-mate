@@ -1,0 +1,29 @@
+{
+  "_설명": "OpenAI 말투·표기 변형. 문구는 여기서 고친다. instructions=말투 지시문(빈 값이면 보내지 않음), use_speak=true면 lines.json의 speak(없으면 text)를 읽는다. 지시문 효과는 [확인 필요: 청취로 검증].",
+  "variants": [
+    {
+      "id": "v0",
+      "label": "기준(지시문 없음, text 그대로)",
+      "instructions": "",
+      "use_speak": false
+    },
+    {
+      "id": "v1",
+      "label": "지시문만",
+      "instructions": "차분하고 또렷한 한국어 차량 내비게이션 안내 톤으로, 천천히 또박또박 읽어 주세요. 장소 이름은 한국어 발음으로 읽으세요.",
+      "use_speak": false
+    },
+    {
+      "id": "v2",
+      "label": "발음 표기만(speak)",
+      "instructions": "",
+      "use_speak": true
+    },
+    {
+      "id": "v3",
+      "label": "지시문 + 발음 표기",
+      "instructions": "차분하고 또렷한 한국어 차량 내비게이션 안내 톤으로, 천천히 또박또박 읽어 주세요. 장소 이름은 한국어 발음으로 읽으세요.",
+      "use_speak": true
+    }
+  ]
+}

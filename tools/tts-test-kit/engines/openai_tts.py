@@ -30,7 +30,7 @@ def build_request(text: str, voice: str, key: str, instructions: str = INSTRUCTI
     return URL, headers, json.dumps(body, ensure_ascii=False).encode("utf-8")
 
 
-def synth(transport, text: str, voice: str, key: str) -> Tuple[float, float, bytes]:
-    """(첫 조각까지 초, 끝까지 초, 소리 바이트)."""
-    url, headers, body = build_request(text, voice, key)
+def synth(transport, text: str, voice: str, key: str, instructions: str = INSTRUCTIONS) -> Tuple[float, float, bytes]:
+    """(첫 조각까지 초, 끝까지 초, 소리 바이트). instructions를 안 주면 기본 지시문(변형을 안 쓸 때의 기존 동작), 빈 값이면 지시문을 보내지 않는다."""
+    url, headers, body = build_request(text, voice, key, instructions)
     return common.timed_post(transport, url, headers, body)
