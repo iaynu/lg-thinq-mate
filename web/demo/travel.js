@@ -482,7 +482,7 @@
           btn("조건 한 화면에서 고르기", function () { go("plan"); }, { cls: "ltm-btn ltm-btn--ghost" })));
     } else {
       body = h("div", { class: "gm-ask" }, h("span", { class: "ltm-eyebrow" }, "여행 준비"),
-        h("h1", { class: "ltm-sheet__title" }, view.ask || ui.question.question_id),
+        h("h1", { class: "ltm-sheet__title" }, view.ask || lastMateText() || "답을 골라 주세요."),
         h("div", { class: "gm-ask-listen" },
           h("button", { type: "button", class: "gm-ask-mic ltm-btn ltm-btn--outline ltm-btn--lg cursor-interaction",
             "aria-pressed": String(ui.listening), disabled: !canSendWords(), onclick: toggleMic },
@@ -497,6 +497,12 @@
       h("div", { class: "ltm-sheet gm-setup" }, steps(0), answeredLog(), body,
         h("div", { class: "ltm-sheet__foot" }, h("p", { class: "gm-foot-note" }, "출발 위치 · 시연 설정의 집"))),
       talkCard());
+  }
+
+  /** 서버 라벨로 그리는 질문의 제목: 메이트가 방금 한 말(질문 문장). */
+  function lastMateText() {
+    var last = log.filter(function (m) { return m.who === "mate"; }).slice(-1)[0];
+    return last ? last.text : "";
   }
 
   /** 보기 버튼: 터치 턴(choice + observed.question_id). PATCH로 보내면 다음 질문·추천이 이어지지 않는다(1.5.3). */

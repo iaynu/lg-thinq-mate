@@ -43,6 +43,20 @@ test("준비 질문이 아닌 질문은 서버 라벨 그대로, 질문이 없�
   assert.strictEqual(F.questionView(null), null);
 });
 
+test("준비 질문이라도 서버 보기가 하나라도 화면 표에 없으면 서버 라벨 그대로(오전·오후 되묻기)", () => {
+  const noonMidnight = prep("return_by", [["12:00", "정오"], ["00:00", "자정"]]);
+  assert.deepStrictEqual(F.questionView(noonMidnight).options.map((o) => [o.label, o.value]), [["정오", "12:00"], ["자정", "00:00"]]);
+  assert.strictEqual(F.questionView(noonMidnight).ask, null);
+  const amPm = prep("return_by", [["07:00", "오전 7시"], ["19:00", "오후 7시"]]);
+  assert.deepStrictEqual(F.questionView(amPm).options.map((o) => [o.label, o.value]), [["오전 7시", "07:00"], ["오후 7시", "19:00"]]);
+  assert.strictEqual(F.questionView(amPm).questionId, "prep:t1:return_by");
+  // 모두 표에 있으면 새 UI 버튼(라벨은 화면 말)
+  assert.deepStrictEqual(F.questionView(prep("return_by", [["21:00", "밤 9시"], ["skip", "건너뛰기"]])).options.map((o) => o.label),
+    ["밤 9시까지", "건너뛰기"]);
+  // 보기가 없으면 버튼 없음(서버 라벨 길)
+  assert.deepStrictEqual(F.questionView(prep("mood", [])).options, []);
+});
+
 // --- 조건 한 화면(PATCH) ----------------------------------------------------
 
 test("조건 수정: 연인과=friends, 분위기 여러 개는 목록, 하나는 문자열, 귀가 아무 때나는 제한 없음", () => {

@@ -44,7 +44,12 @@
     if (!question || !question.question_id) return null;
     var values = (question.choices || []).map(function (c) { return c.value; });
     var prep = question.kind === "condition_value" && PREP[question.condition_key];
-    if (!prep) {
+    var rows = prep ? prep.rows.slice() : [];
+    if (values.indexOf("skip") >= 0 && !rows.some(function (r) { return r[4] === "skip"; })) rows.push(SKIP_ROW);
+    // 서버 보기가 모두 화면 표에 있을 때만 새 UI 버튼. 하나라도 없으면(예: 오전·오후를 되묻는 [정오, 자정]) 서버 라벨 그대로.
+    // 질문 ID는 해석하지 않는다.
+    var known = !!prep && values.length > 0 && values.every(function (v) { return rows.some(function (r) { return r[4] === v; }); });
+    if (!known) {
       return {
         key: question.condition_key || question.kind, ask: null, hint: "", questionId: question.question_id,
         options: (question.choices || []).map(function (c) {
@@ -52,8 +57,6 @@
         }),
       };
     }
-    var rows = prep.rows.slice();
-    if (values.indexOf("skip") >= 0 && !rows.some(function (r) { return r[4] === "skip"; })) rows.push(SKIP_ROW);
     return {
       key: question.condition_key, ask: prep.ask, hint: prep.hint, questionId: question.question_id,
       options: rows.filter(function (r) { return values.indexOf(r[4]) >= 0; }).map(function (r) {
