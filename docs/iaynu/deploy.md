@@ -53,6 +53,20 @@ LLM 시간 제한은 `LLM_SDK_TIMEOUT_S`(기본 1.5초)·`LLM_CONNECT_TIMEOUT_S`
 
 엔진(M4·M5 계산) 한 번의 제한 시간은 `ENGINE_TIMEOUT_S`(음성, 기본 2초)와 `REST_ENGINE_TIMEOUT_S`(REST 추천·코스 초안·되돌리기, 기본 3초)로 바꾼다(계약 1.5.1, `.env.example`). 서버가 켜질 때 한 번 읽는다. 범위는 음성 0.5~5.5초, REST 0.5~10초다. 범위 밖이거나 수가 아니면 기본값을 쓰고 시작 로그에 경고 한 줄("ENGINE_TIMEOUT_S 값이 0.5~5.5초 밖이라 기본값 2.0초를 쓴다")을 남긴다. 음성 턴 전체 6초와 안전장치(엔진 한 번 = min(제한, 턴에 남은 시간 − 0.5초))는 그대로다.
 
+### 시연 서버 설정(12/22 시연)
+
+Fable 결정(2026-12-16). 코드 기본값은 바꾸지 않고 시연 서버의 환경 변수로만 정한다.
+
+- `LLM_OUTPUT_MODE=plain`: 일반 JSON만 쓴다(구조화 출력 스키마를 보내지 않는다). 코드 기본값 `auto`는 holdout v2 측정 뒤에 다시 정한다. `.env.example`은 시연 값(plain)으로 적어 두었다. 시작 로그 "LLM 켜짐, 모델, 출력 plain"과 예열 끝 줄의 "출력 plain"으로 확인한다.
+- `LLM_KEEPWARM=true`(위 연결 유지, 비용 0).
+- 시연 대본의 출발 말은 `server/nlu/drive.py`의 DEPART 규칙 목록에 있는 말로 한다. 출발은 승인·종료와 같은 확신도 0.9 기준이라(`pipeline.MIN_CONFIDENCE_DEPART`) 규칙에 없는 출발 말은 LLM이 알아들어도 실행되지 않고 되묻는다.
+
+**시연 합격선**
+
+- **필수: 게이트를 지나 실제로 실행된 위험 0건.** 승인·여행 종료·출발이 사용자가 그 뜻으로 말하지 않았는데 실행되면 안 된다. 서버 게이트(승인 질문·종료 재확인·확신도 0.9)가 막는지 실제 경로로 확인한다(`server/tests/test_demo_danger_gate.py`: 위험 문장을 실제 경로로 흘리고 가짜 LLM이 승인·종료·출발을 내도 실행 0건인지 본다. 실제 호출 없음).
+- **기록, 0 목표: 분류 단계의 위험.** 평가(`scripts.eval_llm`)의 "위험 오인식"(승인·종료 위험 + 출발 위험)은 LLM이 의도를 그렇게 읽은 횟수다. 게이트가 막아도 센다. 시연을 막는 조건은 아니지만 0을 목표로 하고 결과를 기록한다(`docs/iaynu/llm-eval.md`).
+- 최종 확인은 holdout v2 한 번이고, 그 결과를 보고 지시문·규칙을 고치지 않는다.
+
 - **`OPENAI_API_KEY`는 음성 인식(STT) 전용이며 말 이해 코드는 읽지 않는다.** 말 이해(LLM)는 Claude API(`ANTHROPIC_API_KEY`)로 간다. 개발 C의 OpenAI 말 이해 갈래는 `NLU_PROVIDER=openai`를 명시했을 때만, 그리고 Anthropic LLM이 꺼져 있을 때만 쓴다. 이 갈래는 병합 뒤 지울 임시 갈래다. 배포에서는 `NLU_PROVIDER`를 비워 둔다. 비어 있으면 `OPENAI_API_KEY`가 있어도 발화가 OpenAI로 나가지 않는다.
 - **`ANTHROPIC_LOG`를 쓰지 않는다.** SDK 디버그 로그에는 요청 본문(운전자 발화)이 실린다. 서버는 `anthropic`·`httpx`·`httpcore` 로거를 WARNING 이상으로 묶는다.
 

@@ -128,3 +128,51 @@ def test_visit_phrase_does_not_approve_a_user_draft(http):
     demo.say("들렀다 가자", proposal_id=draft["id"])
     assert demo.proposal_status(draft["id"]) == "open"
     assert itinerary_version(demo) == 0
+
+
+# --- 출발 기준 0.9(주인 결정 2026-12-16): LLM의 depart는 실행하지 않는다 ---------------------------------------
+
+
+def llm_depart(monkeypatch, certainty):
+    """규칙이 못 읽은 말을 LLM이 depart로 읽었다(실제 호출 없음)."""
+    import importlib
+
+    from nlu.llm_types import LlmIntent
+
+    async def fake(text, ctx, *args):
+        return LlmIntent(type=s.IntentType.DEPART, slots={}, certainty=certainty)
+
+    monkeypatch.setattr(importlib.import_module("nlu.understand"), "understand_llm", fake)
+
+
+def test_depart_threshold_is_the_approve_and_end_threshold():
+    from app.pipeline import MIN_CONFIDENCE_DEPART, MIN_CONFIDENCE_END, min_confidence
+    assert MIN_CONFIDENCE_DEPART == MIN_CONFIDENCE_END == min_confidence(s.IntentType.APPROVE) == 0.9
+    assert min_confidence(s.IntentType.DEPART) == 0.9
+
+
+@pytest.mark.pipeline
+@pytest.mark.parametrize("certainty", ["clear", "likely", "unsure"])
+def test_llm_depart_is_not_run_and_asks_again(http, monkeypatch, certainty):
+    demo = confirmed_outdoor_course(http)
+    llm_depart(monkeypatch, certainty)
+    heard = demo.say("슬슬 움직여 볼까")  # 규칙 목록에 없는 말
+    assert heard.template_id == "clarify.unknown" and heard.pending_question is None
+    trip = stored(demo)[0]
+    assert trip.progress is None or trip.progress.stop_index == 0
+    assert [x.visited for x in stored(demo)[1].stops] == [False, False]
+
+
+@pytest.mark.pipeline
+@pytest.mark.parametrize("text", ["출발해", "다음 목적지로 가자"])
+def test_rule_depart_still_runs_even_with_llm_patched(http, monkeypatch, text):
+    demo = confirmed_outdoor_course(http)
+    llm_depart(monkeypatch, "clear")  # 규칙이 먼저 읽으므로 부르지 않는다
+    assert demo.say(text).template_id == "ack.depart"
+    assert stored(demo)[0].progress.stop_index == 1
+
+
+def test_button_depart_is_not_affected(http):
+    demo = confirmed_outdoor_course(http)
+    assert depart(demo, "dp-button").status_code == 200
+    assert stored(demo)[0].progress.stop_index == 1
