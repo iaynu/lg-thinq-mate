@@ -186,6 +186,9 @@ MIN_CONFIDENCE_END = 0.9      # 여행 종료(말로 하는 end_trip, mode_switc
 # 말로 하는 end_trip을 종료 재확인 질문으로 받는 가장 낮은 확신도. 이보다 낮으면(LLM unsure 0.3) "잘 못 알아들었어요",
 # 이상이고 MIN_CONFIDENCE_END 미만이면(LLM likely 0.6·clear 0.8) 종료 재확인 질문을 건다.
 MIN_CONFIDENCE_END_ASK = 0.5
+# 출발(depart). 주행을 시작하고 방문 표시를 남겨 되돌리기 어렵다: 승인·종료와 같은 기준. 규칙의 닫힌 말("출발해" 등, 1.0)과
+# 버튼은 지나가고, LLM의 depart(clear 0.8 이하)는 실행하지 않고 되묻는다(주인 결정 2026-12-16, 출발 확인 질문은 시연 뒤).
+MIN_CONFIDENCE_DEPART = 0.9
 READ_INTENTS = (IntentType.RECOMMEND, IntentType.MORE_DETAILS, IntentType.FIND_SIMILAR, IntentType.REQUEST_REST)
 
 # 반영(commit_turn) 중 오류를 말로 바꾸는 표. 아무것도 반영하지 않고 한 번 말한다. (템플릿, 직전 질문 유지)
@@ -202,6 +205,8 @@ PREP_CHOICE_KEYS = ("mood", "companions")  # 보기로 답하는 준비 질문�
 def min_confidence(intent_type: IntentType) -> float:
     if intent_type == IntentType.APPROVE:
         return MIN_CONFIDENCE_APPROVE
+    if intent_type == IntentType.DEPART:
+        return MIN_CONFIDENCE_DEPART
     if intent_type in READ_INTENTS:
         return MIN_CONFIDENCE_READ
     return MIN_CONFIDENCE_CHANGE
