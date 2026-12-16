@@ -129,6 +129,21 @@ def test_openai_is_selectable_and_not_planned(monkeypatch, caplog):
     assert "구현 전" not in caplog.text
 
 
+def test_engine_timeout_default_is_per_engine(monkeypatch):
+    assert config.engine_timeout_s(engine_name="fake") == 0.6
+    assert config.engine_timeout_s(engine_name="openai") == 1.5
+    monkeypatch.setenv("TTS_ENGINE", "openai")
+    assert config.engine_timeout_s() == 1.5  # 지금 고른 엔진의 기본값
+    monkeypatch.setenv("TTS_ENGINE_TIMEOUT_S", "0.4")
+    assert config.engine_timeout_s() == 0.4  # 환경 변수가 있으면 그 값이 먼저다
+
+
+def test_model_name_comes_from_the_defaults_file():
+    data = json.loads(config.DEFAULTS_PATH.read_text(encoding="utf-8"))
+    assert config.openai_model() == data["openai_model"] == "gpt-4o-mini-tts"
+    assert not hasattr(engine, "OPENAI_MODEL")  # 코드 상수는 없다
+
+
 def test_engine_timeout_from_env_with_range(monkeypatch):
     assert config.engine_timeout_s() == 0.6
     monkeypatch.setenv("TTS_ENGINE_TIMEOUT_S", "0.3")
@@ -224,8 +239,13 @@ def test_check_audio_accepts_mp3_shapes_only():
     ("CUBE 카페", "CUBE 카페"),
     ("14:30", "오후 두 시 삼십 분"),
     ("09:00", "오전 아홉 시"),
-    ("00:05", "오전 열두 시 오 분"),
-    ("12:00", "오후 열두 시"),
+    ("00:05", "밤 열두 시 오 분"),
+    ("00:00", "자정"),
+    ("12:00", "정오"),
+    ("12:30", "낮 열두 시 삼십 분"),
+    ("도착은 오후 3시 30분까지", "도착은 오후 세 시 삼십 분까지"),
+    ("오전 11시요", "오전 열한 시요"),
+    ("3시간 걸려요", "3시간 걸려요"),
     ("23:45", "오후 열한 시 사십오 분"),
     ("7-Eleven", "세븐일레븐"),
     ("안녕하세요", "안녕하세요"),

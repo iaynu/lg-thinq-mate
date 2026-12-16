@@ -54,13 +54,18 @@ OPENAI_INSTRUCTIONS_MAX = 1000  # 말투 지시문 글자 상한(넘으면 기�
 
 def _load_defaults() -> Dict[str, str]:
     data = json.loads(DEFAULTS_PATH.read_text(encoding="utf-8"))
-    return {"openai_voice": str(data["openai_voice"]), "openai_instructions": str(data["openai_instructions"])}
+    return {"openai_model": str(data["openai_model"]), "openai_voice": str(data["openai_voice"]),
+            "openai_instructions": str(data["openai_instructions"])}
 
 
 _DEFAULTS = _load_defaults()
 
-ENGINE_TIMEOUT_S = 0.6  # 엔진 한 번의 제한 시간. 넘으면 speech_id를 주지 않는다(지연 예산 TTS 첫 음 0.5초 + 여유)
+ENGINE_TIMEOUT_S = 0.6  # 턴이 소리를 기다리는 시간의 기본값(가짜 엔진). 넘으면 이번 턴은 speech_id 없이 말한다
+# 엔진별 기본값. OpenAI는 첫 호출 연결(TLS)까지 포함해 0.6초로는 거의 넘으므로 1.5초(Fable 결정, 2026-12-16).
+ENGINE_TIMEOUTS = {"fake": ENGINE_TIMEOUT_S, "openai": 1.5}
 MIN_TIMEOUT_S = 0.05  # 턴에 남은 시간이 이보다 적으면 부르지 않는다
+# 엔진 호출 하나의 마감(초). 턴이 기다리기를 그만둬도 호출은 이 시각까지 끝까지 받아 캐시에 넣는다(스레드도 이때 끝난다).
+CALL_DEADLINE_S = 4.0
 MEDIA_TYPE = "audio/mpeg"  # 계약 1.5.2의 선언
 
 
@@ -108,9 +113,33 @@ def fake_delay_s(env: Optional[Mapping[str, str]] = None) -> float:
     return number("TTS_FAKE_DELAY_MS", 0.0, 0.0, 10000.0, env) / 1000.0
 
 
-def engine_timeout_s(env: Optional[Mapping[str, str]] = None) -> float:
-    """엔진 한 번의 제한 시간(초). 기본 0.6초(지연 예산). TTS_ENGINE_TIMEOUT_S로 0.1~1.5초 사이에서 바꾼다."""
-    return number("TTS_ENGINE_TIMEOUT_S", ENGINE_TIMEOUT_S, 0.1, 1.5, env)
+def default_timeout_s(engine_name: Optional[str]) -> float:
+    """엔진별 기본 제한 시간(fake 0.6초, openai 1.5초). 모르는 이름·꺼짐은 0.6초."""
+    return ENGINE_TIMEOUTS.get(engine_name or "", ENGINE_TIMEOUT_S)
+
+
+def engine_timeout_s(env: Optional[Mapping[str, str]] = None, engine_name: Optional[str] = None) -> float:
+    """턴이 소리를 기다리는 시간(초). TTS_ENGINE_TIMEOUT_S(0.1~1.5초)가 있으면 그 값, 없으면 엔진별 기본값.
+    engine_name을 주지 않으면 지금 고른 엔진(TTS_ENGINE)의 기본값이다."""
+    name = engine_name if engine_name is not None else engine(env)
+    return number("TTS_ENGINE_TIMEOUT_S", default_timeout_s(name), 0.1, 1.5, env)
+
+
+def openai_model() -> str:
+    """OpenAI TTS 모델 이름. 설정 파일(tts_defaults.json)에만 둔다(코드 상수·환경 변수 없음)."""
+    return _DEFAULTS["openai_model"]
+
+
+def pregen_dir(env: Optional[Mapping[str, str]] = None) -> Optional[Path]:
+    """미리 만든 소리 폴더(TTS_PREGEN_DIR, scripts/pregen_tts.py의 --out). 비우면(기본) 시작 때 아무것도 올리지 않는다."""
+    raw = (_env(env).get("TTS_PREGEN_DIR") or "").strip()
+    return Path(raw) if raw else None
+
+
+def pregen_texts(env: Optional[Mapping[str, str]] = None) -> Optional[Path]:
+    """고정 문장 말고 더 올릴 글 목록 파일(TTS_PREGEN_TEXTS, pregen_tts.py --texts에 준 파일과 같은 것). 비우면 없음."""
+    raw = (_env(env).get("TTS_PREGEN_TEXTS") or "").strip()
+    return Path(raw) if raw else None
 
 
 def openai_voice(env: Optional[Mapping[str, str]] = None) -> str:

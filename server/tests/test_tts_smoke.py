@@ -89,9 +89,9 @@ def test_plan_shows_the_timeout_you_chose_and_the_call_count(key):
     assert "있음(값은 보지도 출력하지도 않는다)" in text
 
 
-def test_default_timeout_is_the_design_value():
+def test_default_timeout_is_the_openai_default():
     text = "\n".join(smoke.plan_lines(5, None, smoke.DEFAULT_OUT, False))
-    assert "0.6초 (기본)" in text
+    assert "1.5초 (기본)" in text and "마감 4초" in text
     assert "없음" in text
 
 
@@ -116,7 +116,7 @@ def test_summary_lines_have_the_five_parts_and_medians():
     fixed = [_row(1200, made=1), _row(5, hit=1), _row(7, hit=1)]
     place = _row(300, made=1, text="양평, 목적지로 저장했어요. 몇 시까지 도착하면 될까요?")
     text = "\n".join(smoke.summary_lines({"repeat": 3, "timeout_s": 0.6, "fixed": fixed, "place": place}))
-    for label in ("① 응답 소리 번호", "② 소리 받기", "③ 턴 접수부터", "④ 제한 시간 초과"):
+    for label in ("① 응답 소리 번호", "② 소리 받기", "③ 턴 접수부터", "④ 턴 대기 시간 초과", "⑤ OpenAI 호출 시간"):
         assert label in text
     assert "3/3번 채워짐" in text
     assert "캐시 적중 2/2번" in text  # 두 번째 이후 두 번은 모두 캐시에서
@@ -131,7 +131,7 @@ def test_summary_names_the_reason_when_no_sound_comes():
     text = "\n".join(smoke.summary_lines({"repeat": 1, "timeout_s": 0.6, "fixed": fixed, "place": place}))
     assert "고정 대사: 0/1번 채워짐" in text
     assert "비어 있음(이유: timeout)" in text
-    assert "제한 시간 초과: 2번" in text
+    assert "턴 대기 시간 초과: 2번" in text
     assert "판정: 실패" in text
 
 
@@ -161,12 +161,14 @@ def test_run_walks_the_server_path_with_a_mock_engine(key, mock_openai, tmp_path
 
 @pytest.mark.pipeline
 def test_slow_engine_is_counted_as_a_timeout_and_gives_no_sound(key, monkeypatch, tmp_path, capsys):
-    slow = Recorder(delay=0.8)  # 제한 시간 0.6초보다 길다
+    slow = Recorder(delay=0.8)  # 턴 대기 0.6초보다 길다
     monkeypatch.setattr(engine, "_post_http", slow)
-    rc = smoke.main(["--run", "--repeat", "1", "--out", str(tmp_path)])
+    rc = smoke.main(["--run", "--repeat", "1", "--timeout-s", "0.6", "--out", str(tmp_path)])
     out = capsys.readouterr().out
     assert rc == 1
     assert "(이유: timeout)" in out and "판정: 실패" in out
+    # 턴은 소리 없이 지나가도 호출은 뒤에서 끝까지 받아 캐시에 넣었다(시험 끝에 기다린다)
+    assert "만듦 2, 진행 중 호출에 합침 0, 실패 0" in out
     assert not (tmp_path / "fixed.mp3").exists()
     assert FAKE_KEY not in out
 

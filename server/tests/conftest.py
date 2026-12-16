@@ -25,6 +25,8 @@ def no_real_llm(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("STT_ENGINE", raising=False)  # 서버 STT는 테스트가 직접 켠다(기본은 꺼짐)
     monkeypatch.delenv("TRAVEL_FIXTURE", raising=False)  # 셸에서 고른 지역 파일이 테스트에 섞이지 않게
+    monkeypatch.delenv("TTS_PREGEN_DIR", raising=False)  # 셸의 미리 만든 소리 폴더가 테스트에 올라오지 않게
+    monkeypatch.delenv("TTS_PREGEN_TEXTS", raising=False)
     monkeypatch.setattr(http.client.HTTPSConnection, "connect", blocked)
     yield
     assert attempts == [], "테스트가 실제 API에 연결하려 했다"

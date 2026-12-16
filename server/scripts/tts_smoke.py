@@ -1,12 +1,15 @@
 """서버 TTS 실제 호출 시험. `python -m scripts.tts_smoke` (server/ 에서).
 
 - 기본은 호출 없이 계획과 비용 어림만 보여 준다. 실제로 OpenAI를 부르려면 --run을 준다.
-  --timeout-s로 엔진 제한 시간을 고른다(0.1~1.5초, 기본 0.6초). 0.6초와 1.0초로 각각 돌려 비교한다.
+  --timeout-s로 턴이 소리를 기다리는 시간을 고른다(0.1~1.5초, 기본은 OpenAI 엔진 기본값 1.5초). 시간을 넘긴 호출도
+  뒤에서 끝까지 받아 캐시에 넣는다(마감 4초). 시험 끝에 진행 중 호출이 끝나기를 잠깐 기다린다.
+- OpenAI 호출마다 연결 시간(TCP+TLS)과 전체 시간을 따로 찍는다(연결 재사용이 필요한지 정하려는 측정, engine.timing_hook).
 - 키는 환경 변수 OPENAI_API_KEY에서만 읽는다. 값은 어디에도 출력·저장하지 않고, 있는지만 말한다.
 - 시험은 서버 경로 그대로다: 앱을 이 프로세스 안에서 TestClient로 띄우고(TTS_ENGINE=openai), 세션마다
   고정 대사가 나오는 턴("여행 모드")을 --repeat번 보내고, 장소 이름이 들어가는 턴("양평")을 한 번 보낸다.
   턴의 speech_id, GET /v1/speech/{id}의 응답, 턴 접수부터 응답 상태까지 걸린 시간, 캐시 적중을 잰다.
 - LLM은 켜지 않는다(ANTHROPIC_API_KEY·LLM_ENABLED·NLU_PROVIDER·STT_ENGINE을 이 프로세스에서만 지운다).
+  미리 만든 소리(TTS_PREGEN_DIR)도 이 시험에서는 올리지 않는다(처음 호출을 재려고).
   말 이해는 규칙이 맡는다. 외부 호출은 TTS 하나다(STUB_MODE=m3,m7: 영상·장소 외부 연결은 stub).
 - 결과는 --out 폴더(기본 server/tts_smoke_out, .gitignore 대상)에 fixed.mp3·place.mp3·summary.txt로 남긴다.
 """
@@ -32,11 +35,13 @@ PLACE_TURN = "양평"  # 장소 이름이 들어간 대사가 나온다(목적�
 EXPECTED_FIXED = "여행 모드를 시작할게요. 어디로 가세요?"  # 비용 어림용(실제 글은 서버가 정한다)
 EXPECTED_PLACE = "양평, 목적지로 저장했어요. 몇 시까지 도착하면 될까요?"
 STUB_MODE_VALUE = "m3,m7"  # 영상(m3)·장소(m7)의 외부 연결은 stub. 말 이해(m2)는 규칙으로 돈다
-OFF_NAMES = ("ANTHROPIC_API_KEY", "LLM_ENABLED", "NLU_PROVIDER", "STT_ENGINE")  # LLM·OpenAI 말 이해·서버 STT를 끈다
+OFF_NAMES = ("ANTHROPIC_API_KEY", "LLM_ENABLED", "NLU_PROVIDER", "STT_ENGINE",  # LLM·OpenAI 말 이해·서버 STT를 끈다
+             "TTS_PREGEN_DIR", "TTS_PREGEN_TEXTS")  # 미리 만든 소리도 올리지 않는다(처음 호출을 잰다)
 DEFAULT_REPEAT = 5
 MAX_REPEAT = 20
 MAX_USD = 0.05  # 이보다 비싸게 어림되면 --run을 거절한다(몇 센트 이하)
 WAIT_S = 15.0  # 턴 하나가 처리 중인 상태를 기다리는 최대 시간
+DRAIN_S = 5.0  # 시험 끝에 진행 중 TTS 호출(턴이 기다리기를 그만둔 것)이 끝나기를 기다리는 최대 시간
 PASS_TEXT = "통과"
 
 
@@ -49,7 +54,7 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser.add_argument("--repeat", type=int, default=DEFAULT_REPEAT,
                         help="고정 대사 반복 횟수(1~%d, 기본 %d)" % (MAX_REPEAT, DEFAULT_REPEAT))
     parser.add_argument("--timeout-s", type=float, default=None,
-                        help="엔진 제한 시간(초, 0.1~1.5). 주지 않으면 기본 0.6초")
+                        help="턴이 소리를 기다리는 시간(초, 0.1~1.5). 주지 않으면 OpenAI 기본값 1.5초")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="저장 폴더(기본 server/tts_smoke_out)")
     args = parser.parse_args(argv)
     if not 1 <= args.repeat <= MAX_REPEAT:
@@ -67,11 +72,12 @@ def worst_estimate(repeat: int) -> Dict[str, float]:
 
 def plan_lines(repeat: int, timeout_s: Optional[float], out_dir: Path, key_present: bool) -> List[str]:
     est = worst_estimate(repeat)
-    shown_timeout = config.ENGINE_TIMEOUT_S if timeout_s is None else timeout_s
+    shown_timeout = config.default_timeout_s("openai") if timeout_s is None else timeout_s
     return [
         "서버 TTS 실제 호출 시험 계획(아직 아무것도 부르지 않았다)",
         "엔진: OpenAI 음성 %s" % config.openai_voice(),
-        "엔진 제한 시간: %.1f초%s" % (shown_timeout, " (기본)" if timeout_s is None else " (--timeout-s)"),
+        "턴이 기다리는 시간: %.1f초%s (넘긴 호출도 마감 %.0f초까지 받아 캐시에 넣는다)" % (
+            shown_timeout, " (기본)" if timeout_s is None else " (--timeout-s)", config.CALL_DEADLINE_S),
         "키(OPENAI_API_KEY): %s" % ("있음(값은 보지도 출력하지도 않는다)" if key_present
                                   else "없음. --run을 주어도 실행하지 않고 멈춘다"),
         "보낼 턴: 고정 대사 '%s' %d번(세션마다 새로), 장소 대사 '%s' 1번" % (FIXED_TURN, repeat, PLACE_TURN),
@@ -187,6 +193,9 @@ def run_smoke(repeat: int, timeout_s: Optional[float]) -> Dict[str, Any]:
         old_level = logger.level
         logger.addHandler(capture)
         logger.setLevel(logging.INFO)
+        timings: List[Dict[str, float]] = []
+        old_hook = tts_engine.timing_hook
+        tts_engine.timing_hook = timings.append  # 호출마다 연결·첫 바이트·전체 시간(숫자만)
         try:
             main.state.clear()
             main.tts_service.reset()
@@ -198,11 +207,17 @@ def run_smoke(repeat: int, timeout_s: Optional[float]) -> Dict[str, Any]:
                     sessions.append(session)
                     fixed_rows.append(_send(http, main, session, FIXED_TURN, capture))
                 place_row = _send(http, main, sessions[-1], PLACE_TURN, capture)
+                until = time.monotonic() + DRAIN_S  # 턴이 기다리기를 그만둔 호출도 끝나야 시간이 찍힌다
+                while main.tts_service.summary()["inflight"] and time.monotonic() < until:
+                    time.sleep(0.01)
             effective = config.engine_timeout_s()
+            stats = dict(main.tts_service.stats)
         finally:
+            tts_engine.timing_hook = old_hook
             logger.removeHandler(capture)
             logger.setLevel(old_level)
-    return {"repeat": repeat, "timeout_s": effective, "fixed": fixed_rows, "place": place_row}
+    return {"repeat": repeat, "timeout_s": effective, "fixed": fixed_rows, "place": place_row,
+            "timings": list(timings), "stats": stats}
 
 
 # --- 결과 글 -----------------------------------------------------------------------------------
@@ -265,12 +280,31 @@ def summary_lines(result: Dict[str, Any]) -> List[str]:
             _fmt_ms(_median(later_get)), _fmt_ms(max(later_get) if later_get else None)),
         "   장소 대사: %s (새로 만듦 %d번, 캐시 적중 %d번)" % (
             _fmt_ms(place.get("turn_ms")), place.get("made", 0), place.get("hit", 0)),
-        "④ 제한 시간 초과: %d번(엔진 제한 %.1f초), 하루 한도 %d번, 실패 %d번%s" % (
+        "④ 턴 대기 시간 초과: %d번(턴 대기 %.1f초), 하루 한도 %d번, 실패 %d번%s" % (
             totals["timeout"], timeout_s, totals["limit"], totals["failed"],
             " (이유: %s)" % ", ".join(reasons) if reasons else ""),
+        "   서비스 셈(시험 끝, 뒤에서 끝까지 받은 호출 포함): 만듦 %d, 진행 중 호출에 합침 %d, 실패 %d" % (
+            (result.get("stats") or {}).get("made", 0), (result.get("stats") or {}).get("joined", 0),
+            (result.get("stats") or {}).get("failed", 0)),
         "   실제로 OpenAI를 부른 횟수: %d번(글자 %d자, 약 %.4f달러 어림)" % (len(attempted), chars, usd),
+    ] + timing_lines(result.get("timings") or []) + [
         "판정: %s" % (PASS_TEXT if passed(result) else "실패(위 ①·②에서 빈 곳을 본다)"),
     ]
+    return lines
+
+
+def timing_lines(timings: List[Dict[str, float]]) -> List[str]:
+    """⑤ OpenAI 호출마다 연결(TCP+TLS)·첫 바이트·전체 시간. 연결 몫이 크면 연결 재사용을 검토한다(구현은 아직 안 함)."""
+    lines = ["⑤ OpenAI 호출 시간(호출마다 새 연결, 성공한 호출 %d번)" % len(timings)]
+    for number, row in enumerate(timings, 1):
+        lines.append("   %d번째: 연결 %s, 첫 바이트 %s, 전체 %s" % (
+            number, _fmt_ms(row.get("connect_ms")), _fmt_ms(row.get("first_byte_ms")), _fmt_ms(row.get("total_ms"))))
+    if timings:
+        connect = [row["connect_ms"] for row in timings]
+        total = [row["total_ms"] for row in timings]
+        lines.append("   중앙값: 연결 %s, 전체 %s (연결 몫 %.0f%%)" % (
+            _fmt_ms(_median(connect)), _fmt_ms(_median(total)),
+            100.0 * (_median(connect) or 0.0) / (_median(total) or 1.0)))
     return lines
 
 

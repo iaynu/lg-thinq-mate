@@ -1,5 +1,6 @@
 {
-  "_설명": "서버 TTS(OpenAI 엔진)의 기본값. 환경 변수 TTS_OPENAI_VOICE·TTS_OPENAI_INSTRUCTIONS가 있으면 그 값을 쓴다. 문구는 여기서 고친다(코드 상수로 박지 않는다). 말투 지시문은 청취 테스트 v3(tools/tts-test-kit/variants.json) 문구이고, 효과는 [확인 필요: 청취로 검증].",
+  "_설명": "서버 TTS(OpenAI 엔진)의 기본값. 모델 이름은 여기에만 둔다(코드 상수·환경 변수 없음). 환경 변수 TTS_OPENAI_VOICE·TTS_OPENAI_INSTRUCTIONS가 있으면 그 값을 쓴다. 문구는 여기서 고친다(코드 상수로 박지 않는다). 모델·음성·지시문을 바꾸면 미리 만든 소리(tts_pregen)는 조건이 달라져 올라가지 않으니 pregen_tts --run으로 다시 만든다. 말투 지시문은 청취 테스트 v3(tools/tts-test-kit/variants.json) 문구이고, 효과는 [확인 필요: 청취로 검증].",
+  "openai_model": "gpt-4o-mini-tts",
   "openai_voice": "cedar",
   "openai_instructions": "차분하고 또렷한 한국어 차량 내비게이션 안내 톤으로, 천천히 또박또박 읽어 주세요. 장소 이름은 한국어 발음으로 읽으세요."
 }

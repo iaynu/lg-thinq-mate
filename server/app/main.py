@@ -35,7 +35,7 @@ from app.middleware import ContractMiddleware
 from stt import config as stt_config, engine as stt_engine, wav as stt_wav
 from stt.service import SttService
 from app import core as core_module
-from tts import config as tts_config
+from tts import config as tts_config, pregen as tts_pregen
 from tts.service import TtsService
 from schemas import (
     CONTRACT_VERSION,
@@ -112,6 +112,8 @@ async def lifespan(_app: FastAPI):
         logging.getLogger("nlu.llm").warning(nlu_llm.limits_text(M2_TIMEOUT_S))
     nlu_llm.start_warm_up()
     nlu_llm.start_keep_warm()
+    # 서버 TTS: 미리 만든 고정 소리(TTS_PREGEN_DIR)를 메모리에 올린다. 엔진은 부르지 않는다. 로그는 올린 수·없는 수만.
+    tts_pregen.load(tts_service, tts_config.pregen_dir(), tts_config.pregen_texts())
     yield
     await nlu_llm.stop()  # 예열·데우기를 멈추고 연결을 닫는다
     # 서버 종료 때 엔진 전용 스레드 풀을 정리한다(줄 선 계산은 취소, 도는 스레드는 기다리지 않는다).
@@ -337,7 +339,9 @@ async def get_speech(speech_id: str):
 
 @app.put("/v1/sessions/{session_id}/mode", response_model=ModeChangeResult)
 async def change_mode(session_id: str, body: ModeChange):
-    await tts_service.warm(core_module.ANNOUNCE_TEXT.values())  # 안내 고정 문장의 소리(첫 요청 때 한 번, 꺼졌으면 아무것도 안 함)
+    # 안내 고정 문장의 소리: 미리 만든 파일로 올라와 있지 않으면 뒤에서 만들기 시작만 한다(기다리지 않는다.
+    # 이번 안내는 캐시에 있을 때만 speech_id가 붙는다). 꺼졌으면 아무것도 안 함.
+    tts_service.warm_soon(core_module.ANNOUNCE_TEXT.values())
     return core.change_mode(session_id, body)
 
 
@@ -543,7 +547,9 @@ async def metric_summary():
     summary = load("metrics_summary", MetricsSummary)
     # metrics.llm: 버린 M2 호출 수(llm_stats)와 LLM 상태(켜짐·멈춤·쉬는 중·오늘 추정 지출. 키는 싣지 않는다)
     llm = {**llm_stats(), **nlu_llm_status()}
-    return summary.model_copy(update={"metrics": {**summary.metrics, "engine": engine_stats(), "llm": llm}})
+    # metrics.tts: 서버 TTS 켜짐·엔진·셈(made·hit·timeout·failed·limit…)·오늘 호출 수·고정 소리 수(문장 글·키 없음)
+    return summary.model_copy(update={"metrics": {**summary.metrics, "engine": engine_stats(), "llm": llm,
+                                                  "tts": tts_service.summary()}})
 
 
 @app.post("/v1/metrics/device-logs", response_model=DeviceLogAck)
