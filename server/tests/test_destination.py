@@ -69,11 +69,15 @@ def test_screen_and_voice_store_the_same_ledger(http, monkeypatch):
     assert stored(voice)[0] == 2
 
 
-def test_recommendation_finds_more_after_the_destination(http):
+def test_recommendation_switches_from_themes_to_a_plain_list_after_the_destination(http):
+    """목적지가 없으면 둘러보기 묶음 목록(themes), 목적지를 정하면 묶음 없는 목록(최대 5곳)이다."""
     demo = Demo(http)
-    assert len(recommend(demo)["candidates"]) == 2
+    roaming = recommend(demo)
+    assert roaming["themes"] and all(c["theme"] in roaming["themes"] for c in roaming["candidates"])
     assert put(demo).json()["status"] == "set"
-    assert len(recommend(demo)["candidates"]) > 2
+    listed = recommend(demo)
+    assert listed["themes"] is None and all(c["theme"] is None for c in listed["candidates"])
+    assert 2 < len(listed["candidates"]) <= 5
 
 
 @pytest.mark.parametrize("query", ["부산", "", "  ", "가", "양", "가상"])

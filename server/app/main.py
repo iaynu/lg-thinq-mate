@@ -264,7 +264,7 @@ async def patch_conditions(trip_id: str, body: ConditionPatch):
 
 @app.post("/v1/trips/{trip_id}/recommend", response_model=RecommendResponse)
 async def recommend(trip_id: str, body: RecommendRequest):
-    # 5개 미만이어도 오류가 아니라 shortage=true(R-16).
+    # 상한(묶음 없는 목록 5곳, 둘러보기 묶음 4개×4곳)보다 적어도 오류가 아니라 shortage=true(R-16).
     return await core.recommend(trip_id, body, fixed_recommend)
 
 

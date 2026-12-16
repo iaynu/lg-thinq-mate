@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import timedelta
 from itertools import permutations
 from math import ceil
@@ -13,7 +14,7 @@ from ..providers.interface import Area, ProviderError, Providers, RouteCell
 from .conditions import check
 from .planner import ITINERARY_KEYS, plan
 from .policy import DEFAULT_POLICY, TravelPolicy
-from .recommend import recommend, similar
+from .recommend import recommend, recommend_themed, similar
 from .schemas import (Candidate, CandidateInput, CheckTarget, ConditionCheck, CoursePlan, Dwell, EngineError,
                       EngineSnapshot, Geometry, GeoPoint, Itinerary, PlaceInfo, PlanDiff, PlanLegInput,
                       PlanRequest, PlanStopInput, ProposalDraft, TasteProfile, TripPosition)
@@ -71,6 +72,7 @@ class TravelEngine:
         """찜 + 목적지 기준 검색 결과에 이동 값을 붙인다. 검색 실패는 경고로 남기고 찜만으로 계속한다.
 
         area: near_destination(목적지 주변), on_route(가는 길, 우회 한도 안), both(둘 다). 이름 없는 장소는 뺀다.
+        목적지가 없으면 출발 위치(origin) 주변 policy.discover_radius_m 안을 찾는다(둘러보기, 출처 discover).
         """
         warnings, entries = [], {}
         for place in saved:
@@ -80,6 +82,8 @@ class TravelEngine:
             searches.append(("destination_search", Area(center=destination, radius_m=self.policy.destination_radius_m)))
         if destination is not None and area in ("on_route", "both"):
             searches.append(("route_corridor", Area(path=[origin, destination], buffer_m=self.policy.corridor_buffer_m)))
+        if destination is None:
+            searches.append(("discover", Area(center=origin, radius_m=self.policy.discover_radius_m)))
         for kind, where in searches:
             try:
                 hits = self.providers.search_places(query, where)
@@ -161,11 +165,15 @@ class TravelEngine:
         return recommend(snapshot, pool, prefs, list_version, self.policy), []
 
     def recommend_for(self, snapshot, origin, home, saved, prefs: TasteProfile, destination=None,
-                      list_version: int = 1, area: str = "near_destination") -> tuple[list[Candidate], list[CandidateInput], list[str]]:
+                      list_version: int = 1, area: str = "near_destination",
+                      mood: str | Iterable[str] | None = None) -> tuple[list[Candidate], list[CandidateInput], list[str]]:
+        """목적지가 있으면 묶음 없는 목록(최대 policy.max_candidates), 없으면 둘러보기 묶음 목록(recommend_themed)."""
         pool, warnings = self.build_pool(snapshot, origin, home, saved, destination, area=area)
         if not pool and warnings:
             raise EngineError("PLACE_SEARCH_FAIL", warnings[0])   # 후보를 지어내지 않는다
-        return recommend(snapshot, pool, prefs, list_version, self.policy), pool, warnings
+        if destination is not None:
+            return recommend(snapshot, pool, prefs, list_version, self.policy), pool, warnings
+        return recommend_themed(snapshot, pool, prefs, list_version, self.policy, mood=mood), pool, warnings
 
     # ---- 코스 (FR-11) --------------------------------------------------------
     def plan_best(self, stops: list[PlanStopInput], position: TripPosition, home: GeoPoint, snapshot: EngineSnapshot,

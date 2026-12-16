@@ -99,9 +99,13 @@ def test_on_route_area_uses_corridor_only():
     assert check_of(found["fx-cafe"], "return_by").state == "unknown"  # 코스에 넣기 전에는 귀가 시각을 모른다
 
 
-def test_without_destination_only_saved_and_no_detour():
+def test_without_destination_saved_and_discover_in_themes_and_no_detour():
+    """목적지가 없으면 찜 + 출발 위치 주변 검색(discover)을 묶음(theme)으로 낸다. 우회·위치 구분은 없다."""
     found = recommend(ledger())
-    assert {c.place_id for c in found} == {"fx-bakery", "fx-gallery"}
+    origins = {c.place_id: c.origin for c in found}
+    assert {p for p, o in origins.items() if o != "discover"} == {"fx-bakery", "fx-gallery"}
+    assert set(origins.values()) == {"saved_exact", "preloaded", "discover"}  # 전시관은 사전 적재(찜)다
+    assert all(c.theme for c in found)
     assert all(c.detour_min is None and c.area is None for c in found)
 
 
@@ -110,14 +114,18 @@ def test_saved_argument_replaces_context_saved():
         return s.ExtractedPlace(id="x-" + place_id, content_ids=[], status=status, place_id=place_id, name="이름",
                                 method="auto")
     found = recommend(ledger(), [place("fx-cafe"), place("fx-museum", "rejected"), place("없는-곳")])
-    assert [(c.place_id, c.origin, c.place.data_source) for c in found] == [("fx-cafe", "saved_exact", "video")]
+    saved = [(c.place_id, c.origin, c.place.data_source) for c in found if c.origin == "saved_exact"]
+    assert saved == [("fx-cafe", "saved_exact", "video")]   # 문맥의 찜(빵집·전시관)은 찜이 아니라 검색으로만 나온다
+    assert {c.origin for c in found if c.place_id in ("fx-bakery", "fx-gallery", "fx-museum")} == {"discover"}
 
 
 def test_nameless_place_is_not_recommended():
     trip = ledger()
     places = contexts.get(trip.trip_id).places
     contexts.add_places(trip.trip_id, [places["fx-bakery"].model_copy(update={"name": None})])
-    assert [c.place_id for c in recommend(trip)] == ["fx-gallery"]
+    contexts.get(trip.trip_id).providers.place("fx-bakery").name = None  # 검색 결과도 이름이 없다
+    found = [c.place_id for c in recommend(trip)]
+    assert "fx-bakery" not in found and "fx-gallery" in found
 
 
 def test_detour_is_null_once_a_course_was_drafted():
@@ -432,7 +440,7 @@ def test_eight_threads_do_not_mix_trips():
 
     def work(n):
         i = n % 8
-        [candidate] = recommend(trips[i])
+        [candidate] = [c for c in recommend(trips[i]) if c.origin in ("saved_exact", "preloaded")]
         course = planner().plan([candidate.place_id], trips[i])
         return i, candidate, course
 

@@ -30,7 +30,7 @@ log = logging.getLogger(__name__)
 def recommend(
     snapshot: ConditionLedger, saved: List[ExtractedPlace], prefs: List[MemoryItem]
 ) -> List[Candidate]:
-    """최대 5개. list_version은 M6가 매긴다.
+    """목적지가 있으면 최대 5곳(주제 없음), 없으면 둘러보기 주제 4개 × 최대 4곳(theme). list_version은 M6가 매긴다.
 
     prefs(문장 기억)를 취향 점수로 바꾸는 규칙이 아직 없어 문맥의 취향에 조건의 분위기(mood)를 더해 쓴다.
     경로 조회에 실패한 후보는 travel_min이 None이다. 검색이 실패했고 낼 후보가 없으면 ApiError다."""
@@ -40,7 +40,7 @@ def recommend(
     with call.errors():
         found, pool, warnings = call.engine.recommend_for(
             call.snapshot, call.ctx.position, call.ctx.home, saved_places(call, saved), call.prefs,
-            destination=call.destination, area=call.area)
+            destination=call.destination, area=call.area, mood=call.mood)
     if warnings:
         log.warning("추천 %s: 일부 후보가 빠졌습니다 %s", snapshot.trip_id, warnings)
     places = {item.place.place_id: item.place for item in pool}

@@ -36,7 +36,7 @@ from app import clock
 from app.approval import DECISION_INTENTS, resolve_decision_target, seen_situation_no
 from app.core import (  # noqa: F401 (effective_change: 테스트가 여기서 가져온다)
     Core, Projection, TurnContext, TurnOps, _call, call_engine, call_llm, effective_change, env_seconds,
-    new_proposal_id, new_trip_id, pick_destination, pick_limit,
+    new_proposal_id, new_trip_id, pick_destination, pick_limit, shape_candidates,
 )
 from app.core import (
     ACK_TRIP_KEPT, ASK_MODE_SWITCH, ASK_QUESTION, KEEP_QUESTION, NO_QUESTION, RESUME_TRAVEL, QuestionGone,
@@ -572,7 +572,10 @@ def recommend_compute(ledger: ConditionLedger, recommend: Callable[[ConditionLed
     - 그 밖의 예외(TypeError 등)는 코드 잘못이라 삼키지 않고 그대로 올린다(턴은 failed).
     - 작업 취소(CancelledError)도 그대로 올린다.
     """
-    return _engine_compute(recommend, (ledger,), lambda found: Chained(candidates=tuple(found)), timeout_s)
+    # 엔진이 낸 목록은 core가 저장하기 전에 쓰는 것과 같은 규칙(shape_candidates: 상한·중복·주제 없는 후보·번호)을
+    # 먼저 거친다. 그래야 "가장 잘 맞는 곳" 문장이 저장되는 1번 카드와 같다(두 번 거쳐도 결과가 같다).
+    return _engine_compute(recommend, (ledger,), lambda found: Chained(candidates=tuple(shape_candidates(found)[0])),
+                           timeout_s)
 
 
 def course_compute(stops: Sequence[str], ledger: ConditionLedger) -> Callable[[TurnContext], Any]:
