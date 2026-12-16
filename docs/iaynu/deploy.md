@@ -103,14 +103,18 @@ Fable 결정(2026-12-16). 코드 기본값은 바꾸지 않고 시연 서버의 
 
 | 이름 | 기본값 | 뜻 |
 |---|---|---|
-| `TTS_ENGINE` | 비움(꺼짐) | 비움·`none`=`speech_id` 없음, GET 404(지금과 같은 동작, 셸은 내장 TTS). `fake`=키 없이 무음 MP3(Android 왕복 확인용). `google`·`openai`는 구현 전이라 꺼진 채 둔다(경고 한 번) |
+| `TTS_ENGINE` | 비움(꺼짐) | 비움·`none`=`speech_id` 없음, GET 404(지금과 같은 동작, 셸은 내장 TTS). `fake`=키 없이 무음 MP3(Android 왕복 확인용). `openai`=gpt-4o-mini-tts(`OPENAI_API_KEY`). `google`은 구현 전이라 꺼진 채 둔다(경고 한 번) |
+| `TTS_ENGINE_TIMEOUT_S` | 엔진별(fake 0.6, openai 1.5) | 턴이 소리를 기다리는 시간(0.1~1.5초). 넘으면 그 턴은 `speech_id` 없이 말하고, 호출은 4초까지 받아 캐시에 넣는다 |
+| `TTS_OPENAI_VOICE` / `TTS_OPENAI_INSTRUCTIONS` | `server/tts/tts_defaults.json` | OpenAI 음성·말투 지시문. 모델 이름은 그 파일에만 있다 |
+| `TTS_PREGEN_DIR` / `TTS_PREGEN_TEXTS` | 비움 | 미리 만든 소리 폴더와 더 올릴 글 목록 파일. 서버 시작 때 읽어 고정 소리로 올린다(엔진은 부르지 않는다). 만든 조건이 지금 설정과 다르면 올리지 않는다 |
 | `TTS_CACHE_MB` / `TTS_MAX_CHARS` | 16 / 300 | 메모리 캐시 크기 상한(넘으면 오래 안 쓴 소리부터 버림), 한 문장 글자 상한(넘으면 만들지 않음) |
 | `TTS_DAILY_CALLS` / `TTS_DAILY_CHARS` | 2000 / 100000 | 하루(KST) 엔진 호출 수·보낸 글자 수 한도. 닿으면 그날은 만들지 않는다(로그 한 줄). 캐시 적중은 세지 않는다 |
 | `TTS_FAKE_RESULT` / `TTS_FAKE_DELAY_MS` | `ok` / 0 | `fake` 엔진 조절(결과 ok·failed, 지연) |
 
-- 엔진 제한 시간은 0.6초로 고정이다(설정 아님). 넘으면 그 응답에는 `speech_id`를 주지 않는다.
+- 같은 문장을 만드는 중이면 새로 부르지 않고 그 호출을 함께 기다린다. 하루 한도는 호출을 시작할 때 한 번만 센다. 셈과 상태는 `GET /v1/metrics/summary`의 `metrics.tts`에 있다.
 - 문장 글과 만든 소리는 로그·지표에 남기지 않는다. 소리는 메모리 캐시에만 있고 재시작하면 사라진다(옛 `speech_id`는 404).
-- 실제 엔진 키(`GOOGLE_API_KEY`·`OPENAI_API_KEY`)는 어댑터를 구현할 때 환경 변수로만 읽는다. 지금은 읽지 않는다.
+- 키는 환경 변수 `OPENAI_API_KEY`로만 읽는다.
+- 미리 만들기: `python -m scripts.pregen_tts --run --texts tts/pregen_texts_demo.txt`(server/에서, 비용 발생). 그 뒤 `TTS_PREGEN_DIR=tts_pregen`, `TTS_PREGEN_TEXTS=tts/pregen_texts_demo.txt`로 서버를 띄운다. Docker 이미지는 `server/tts_pregen`을 `/srv/server/tts_pregen`으로 함께 복사하므로 그 경로를 준다(폴더는 저장소에 올리지 않는다).
 
 ## 상태 확인
 

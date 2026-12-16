@@ -2,11 +2,13 @@
 범위 밖이거나 수가 아니면 기본값을 쓰고, 같은 잘못된 값에는 경고 로그를 한 번만 남긴다. 키 값은 읽지도 로그에 남기지도 않는다
 (실제 엔진 어댑터가 생길 때 그 어댑터가 환경 변수에서 읽는다)."""
 
+import json
 import logging
 import math
 import os
 import threading
-from typing import Mapping, Optional, Set, Tuple
+from pathlib import Path
+from typing import Dict, Mapping, Optional, Set, Tuple
 
 log = logging.getLogger("travel_mate.tts")
 _warned: Set[Tuple[str, str]] = set()
@@ -39,13 +41,31 @@ def number(name: str, default: float, low: float, high: float, env: Optional[Map
     return value
 
 
-ENGINE_ENV = "TTS_ENGINE"  # fake | none. 비었거나 none이면 꺼짐(speech_id 없음, GET 404)
-ENGINES = ("fake",)
+ENGINE_ENV = "TTS_ENGINE"  # fake | openai | none. 비었거나 none이면 꺼짐(speech_id 없음, GET 404)
+ENGINES = ("fake", "openai")
 # 이름만 정해 둔 실제 엔진(구현 전). 고르면 경고 한 번 남기고 꺼진 채 둔다. engine.py의 어댑터 참고.
-PLANNED_ENGINES = ("google", "openai")
+PLANNED_ENGINES = ("google",)
 
-ENGINE_TIMEOUT_S = 0.6  # 엔진 한 번의 제한 시간. 넘으면 speech_id를 주지 않는다(지연 예산 TTS 첫 음 0.5초 + 여유)
+# OpenAI 엔진 설정의 기본값은 설정 파일(tts_defaults.json)에 둔다. 환경 변수가 있으면 그 값을 쓴다.
+DEFAULTS_PATH = Path(__file__).resolve().parent / "tts_defaults.json"
+OPENAI_VOICES = ("alloy", "ash", "ballad", "coral", "echo", "fable", "onyx", "nova", "sage", "shimmer", "verse", "marin", "cedar")
+OPENAI_INSTRUCTIONS_MAX = 1000  # 말투 지시문 글자 상한(넘으면 기본값)
+
+
+def _load_defaults() -> Dict[str, str]:
+    data = json.loads(DEFAULTS_PATH.read_text(encoding="utf-8"))
+    return {"openai_model": str(data["openai_model"]), "openai_voice": str(data["openai_voice"]),
+            "openai_instructions": str(data["openai_instructions"])}
+
+
+_DEFAULTS = _load_defaults()
+
+ENGINE_TIMEOUT_S = 0.6  # 턴이 소리를 기다리는 시간의 기본값(가짜 엔진). 넘으면 이번 턴은 speech_id 없이 말한다
+# 엔진별 기본값. OpenAI는 첫 호출 연결(TLS)까지 포함해 0.6초로는 거의 넘으므로 1.5초(Fable 결정, 2026-12-16).
+ENGINE_TIMEOUTS = {"fake": ENGINE_TIMEOUT_S, "openai": 1.5}
 MIN_TIMEOUT_S = 0.05  # 턴에 남은 시간이 이보다 적으면 부르지 않는다
+# 엔진 호출 하나의 마감(초). 턴이 기다리기를 그만둬도 호출은 이 시각까지 끝까지 받아 캐시에 넣는다(스레드도 이때 끝난다).
+CALL_DEADLINE_S = 4.0
 MEDIA_TYPE = "audio/mpeg"  # 계약 1.5.2의 선언
 
 
@@ -91,3 +111,57 @@ def fake_result(env: Optional[Mapping[str, str]] = None) -> str:
 
 def fake_delay_s(env: Optional[Mapping[str, str]] = None) -> float:
     return number("TTS_FAKE_DELAY_MS", 0.0, 0.0, 10000.0, env) / 1000.0
+
+
+def default_timeout_s(engine_name: Optional[str]) -> float:
+    """엔진별 기본 제한 시간(fake 0.6초, openai 1.5초). 모르는 이름·꺼짐은 0.6초."""
+    return ENGINE_TIMEOUTS.get(engine_name or "", ENGINE_TIMEOUT_S)
+
+
+def engine_timeout_s(env: Optional[Mapping[str, str]] = None, engine_name: Optional[str] = None) -> float:
+    """턴이 소리를 기다리는 시간(초). TTS_ENGINE_TIMEOUT_S(0.1~1.5초)가 있으면 그 값, 없으면 엔진별 기본값.
+    engine_name을 주지 않으면 지금 고른 엔진(TTS_ENGINE)의 기본값이다."""
+    name = engine_name if engine_name is not None else engine(env)
+    return number("TTS_ENGINE_TIMEOUT_S", default_timeout_s(name), 0.1, 1.5, env)
+
+
+def openai_model() -> str:
+    """OpenAI TTS 모델 이름. 설정 파일(tts_defaults.json)에만 둔다(코드 상수·환경 변수 없음)."""
+    return _DEFAULTS["openai_model"]
+
+
+def pregen_dir(env: Optional[Mapping[str, str]] = None) -> Optional[Path]:
+    """미리 만든 소리 폴더(TTS_PREGEN_DIR, scripts/pregen_tts.py의 --out). 비우면(기본) 시작 때 아무것도 올리지 않는다."""
+    raw = (_env(env).get("TTS_PREGEN_DIR") or "").strip()
+    return Path(raw) if raw else None
+
+
+def pregen_texts(env: Optional[Mapping[str, str]] = None) -> Optional[Path]:
+    """고정 문장 말고 더 올릴 글 목록 파일(TTS_PREGEN_TEXTS, pregen_tts.py --texts에 준 파일과 같은 것). 비우면 없음."""
+    raw = (_env(env).get("TTS_PREGEN_TEXTS") or "").strip()
+    return Path(raw) if raw else None
+
+
+def openai_voice(env: Optional[Mapping[str, str]] = None) -> str:
+    """OpenAI 음성 이름. TTS_OPENAI_VOICE가 없으면 설정 파일 기본값(cedar). 모르는 이름이면 기본값(경고 한 번)."""
+    default = _DEFAULTS["openai_voice"]
+    raw = (_env(env).get("TTS_OPENAI_VOICE") or "").strip().lower()
+    if not raw:
+        return default
+    if raw not in OPENAI_VOICES:
+        _warn_once("TTS_OPENAI_VOICE", raw, "TTS_OPENAI_VOICE 값을 몰라 기본 음성 %s를 쓴다", default)
+        return default
+    return raw
+
+
+def openai_instructions(env: Optional[Mapping[str, str]] = None) -> str:
+    """말투 지시문. TTS_OPENAI_INSTRUCTIONS가 있으면 그 글(빈 값이면 보내지 않음), 없으면 설정 파일 기본값.
+    글자 상한을 넘으면 기본값을 쓴다. 지시문 글은 로그에 남기지 않는다."""
+    raw = _env(env).get("TTS_OPENAI_INSTRUCTIONS")
+    if raw is None:
+        return _DEFAULTS["openai_instructions"]
+    raw = raw.strip()
+    if len(raw) > OPENAI_INSTRUCTIONS_MAX:
+        _warn_once("TTS_OPENAI_INSTRUCTIONS", str(len(raw)), "TTS_OPENAI_INSTRUCTIONS가 %s자를 넘어 기본값을 쓴다", OPENAI_INSTRUCTIONS_MAX)
+        return _DEFAULTS["openai_instructions"]
+    return raw

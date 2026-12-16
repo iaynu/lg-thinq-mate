@@ -20,3 +20,9 @@ docs/00_source/*
 # LLM 평가 결과(기본은 저장소 밖 임시 폴더에 쓴다. --out으로 저장소 안을 고르면 올리지 않는다)
 llm-eval-results/
 travel-mate-llm-eval/
+
+# 고정 대사 미리 만든 소리(scripts/pregen_tts.py). 저장소에 올리지 않는다
+server/tts_pregen/
+
+# 서버 TTS 실제 호출 시험(scripts/tts_smoke.py)의 결과 폴더. 저장소에 올리지 않는다
+server/tts_smoke_out/

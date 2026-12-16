@@ -44,7 +44,7 @@ def make(service, text, left_s=None):
 # --- 꺼짐: 지금과 같은 동작 ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("value", [None, "", "none", "google", "openai", "mystery"])
+@pytest.mark.parametrize("value", [None, "", "none", "google", "mystery"])
 def test_off_gives_no_speech_id_and_get_is_404(monkeypatch, http, value):
     if value is not None:
         monkeypatch.setenv("TTS_ENGINE", value)
@@ -175,10 +175,10 @@ def test_daily_limit_resets_on_a_new_day(fake, monkeypatch):
 
 
 def test_engine_over_0_6_seconds_gives_no_speech_id(fake, monkeypatch):
-    assert config.ENGINE_TIMEOUT_S == 0.6
+    assert config.ENGINE_TIMEOUT_S == 0.6 and config.engine_timeout_s() == 0.6  # 가짜 엔진의 기본값
     monkeypatch.setenv("TTS_FAKE_DELAY_MS", "700")
     service = main.tts_service
-    assert make(service, SECRET) is None
+    assert make(service, SECRET) is None  # 이 턴은 소리 없이 말한다(뒤의 호출은 asyncio.run이 끝나며 함께 끝난다)
     assert service.stats["timeout"] == 1 and len(service.cache) == 0
 
 
@@ -201,7 +201,7 @@ def test_engine_failure_gives_no_speech_id(fake, monkeypatch):
     assert main.tts_service.stats["failed"] == 1
 
 
-@pytest.mark.parametrize("adapter", [engine.GoogleChirpEngine(), engine.OpenAiTtsEngine()])
+@pytest.mark.parametrize("adapter", [engine.GoogleChirpEngine()])
 def test_real_adapters_are_not_implemented(adapter):
     with pytest.raises(engine.TtsEngineError, match="not_implemented"):
         asyncio.run(adapter.synthesize("안녕하세요"))
@@ -251,12 +251,21 @@ def test_slow_engine_turn_still_speaks_without_speech_id(fake, http, monkeypatch
 
 
 def test_mode_announce_uses_the_fixed_sentence_sound(fake, http):
+    import time
+
     demo = Demo(http)
     response = http.put("/v1/sessions/%s/mode" % demo.session, json={"request_id": "m-tts-1", "mode": "daily"})
     assert response.status_code == 200, response.text
+    # 안내 소리는 뒤에서 만든다(PUT은 기다리지 않는다). 다 만든 뒤의 안내에는 speech_id가 붙는다.
+    until = time.monotonic() + 3
+    while main.tts_service.summary()["inflight"] and time.monotonic() < until:
+        time.sleep(0.01)
+    assert all(main.tts_service.cached(text) for text in main.core_module.ANNOUNCE_TEXT.values())
+    response = http.put("/v1/sessions/%s/mode" % demo.session, json={"request_id": "m-tts-1b", "mode": "travel"})
+    assert response.status_code == 200, response.text
     [event] = [e for e in main.core.bus.history(demo.session) if e.type == "mode.changed"][-1:]
     said = event.data.announce
-    assert said is not None and said.speech_id == main.tts_service.cached(said.text)
+    assert said is not None and said.speech_id and said.speech_id == main.tts_service.cached(said.text)
     assert http.get("/v1/speech/" + said.speech_id).status_code == 200
 
 
