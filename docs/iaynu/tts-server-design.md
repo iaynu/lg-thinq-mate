@@ -19,7 +19,15 @@
   - 동시에 난 시간 초과도 하나씩 센다(동시 GET 셋이 모두 넘으면 쉬기 한 번). 쉬는 중에도 쉬기 전에 받은 ID의 GET이 시간 초과 나면 세고, 다시 3번이면 그때부터 30초로 새로 쉰다.
   - **자동으로 풀린다**: 쉬기 시작 뒤 30초가 지나면 다음 응답부터 다시 만든다. 따로 시험 호출은 없다. 쉬기를 시작한 호출들도 마감까지 끝나 캐시에 들어가므로, 쉬는 중에도 그 문장으로 된 응답에는 `speech_id`가 붙는다.
   - 끄기: `TTS_TIMEOUT_REST=off`(기본 `on`). 끄면 쉬지 않는다(연속 수는 센다). 쉬는 중에 끄면 바로 풀린다. 로그는 쉬기를 시작할 때 한 줄(`TTS 시간 초과가 연속 3번: 30초 동안 캐시에 다 있는 응답에만 소리를 준다`).
-  - 지표: `metrics.tts.rest` = `{on, resting, left_s, timeouts_in_row, after, rest_s}`, 셈 `rests`(쉬기 시작 수)·`rested`(쉬느라 null을 준 응답 수).
+  - 지표: `metrics.tts.rest` = `{on, resting, left_s, timeouts_in_row, after, rest_s, probation}`, 셈 `rests`(쉬기 시작 수)·`rested`(쉬느라 null을 준 응답 수).
+
+### 4단계: 쉼 보강과 지표 (2026-12-17)
+
+- **풀린 뒤 첫 결과로 다시 쉬기.** 쉬기를 시작하면 `probation`이 켜진다. 30초가 지나 풀린 뒤 진행 중 호출을 기다린 GET의 첫 결과가 시간 초과면 셋을 기다리지 않고 바로 다시 30초 쉰다(로그 `TTS 쉼이 풀린 뒤 첫 GET도 시간 초과: …`, 셈 `rests`). 기다려서 소리를 다 받으면 `probation`이 꺼지고 평소처럼 연속 3번으로 돌아간다. 쉬는 동안의 시간 초과는 3단계처럼 연속 수에 센다. 기다린 GET의 성공은 언제든(쉬는 중이어도) 연속 수와 `probation`을 지운다.
+- **같은 speech_id는 한 번.** 같은 응답 소리를 다시 받으려던 GET(재시도, 두 곳에서 받기)의 시간 초과는 연속 수에 한 번만 센다. 이번 연속에서 센 ID는 기다린 GET이 소리를 받으면 비운다(최대 256개, 넘으면 오래된 것부터 잊는다). 셈 `timeout`은 그대로 GET마다 센다.
+- **계약 문구.** `TurnReply.speech_id` 설명에 "시간 초과 쉼 동안에는 null(캐시에 다 있는 응답만 예외)"을 더했다. 모양은 그대로라 `CONTRACT_VERSION`은 올리지 않았다(`export_contracts`로 다시 만듦).
+- **지표 `waited`.** 진행 중 호출을 기다려서 소리를 다 받은 GET 수다(캐시에서 바로 낸 GET은 세지 않는다). `timeout`·`waited`·`failed_fast`를 더하면 기다린 GET 수다. GET 셈은 클라이언트가 먼저 끊은 GET도 센다(서버는 끊김을 모르고 대기를 끝까지 한다).
+- **응답 호출이 도는 동안 데우기를 시작하지 않는다.** 데우기 줄은 다음 문장을 시작하기 전에 그 이벤트 루프에서 도는 호출(응답·준비 질문)이 모두 끝나기를 기다린다(취소하지 않는다). 이미 돌고 있는 데우기 호출은 그대로 둔다. 응답이 끊이지 않으면 데우기는 계속 미뤄진다(데우기는 미리 만든 파일이 없을 때의 보조다).
 
 ### 문장 자르기와 이어 붙이기
 
@@ -56,7 +64,7 @@
 
 ## 4. 남기는 것 / 남기지 않는 것
 
-- 남긴다: 로그에 이유 코드만(`TTS timeout`, `TTS failed: http_429`, 하루 한도 한 줄, 시작 때 올린 수·없는 수). 서비스 안 셈(`TtsService.stats`: made·hit·timeout·failed·limit·too_long·joined, 문장 단위 sentence_hit·sentence_miss, GET에서 이은 수 spliced, 3단계 failed_fast·warmed·rests·rested)과 `GET /v1/metrics/summary`의 `metrics.tts`(켜짐·엔진·셈·오늘 호출 수·글자 수·진행 중 호출 수·데우기 줄 길이 warm_queue·고정 소리 수·시작 때 올린 결과·시간 초과 쉼 rest). 지표 모양은 `MetricsSummary.metrics`(자유 사전)라 계약 변경이 없다.
+- 남긴다: 로그에 이유 코드만(`TTS timeout`, `TTS failed: http_429`, 하루 한도 한 줄, 시작 때 올린 수·없는 수). 서비스 안 셈(`TtsService.stats`: made·hit·timeout·failed·limit·too_long·joined, 문장 단위 sentence_hit·sentence_miss, GET에서 이은 수 spliced, 3단계 failed_fast·warmed·rests·rested, 4단계 waited)과 `GET /v1/metrics/summary`의 `metrics.tts`(켜짐·엔진·셈·오늘 호출 수·글자 수·진행 중 호출 수·데우기 줄 길이 warm_queue·고정 소리 수·시작 때 올린 결과·시간 초과 쉼 rest). 지표 모양은 `MetricsSummary.metrics`(자유 사전)라 계약 변경이 없다.
 - 남기지 않는다: 문장 글, 만든 소리, 키, 요청·응답 본문. 예외 메시지는 버린다. MetricEvent는 더하지 않는다.
 
 ## 5. 엔진

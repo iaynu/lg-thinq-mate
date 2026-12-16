@@ -505,7 +505,7 @@ def test_rest_can_be_turned_off(slow, monkeypatch):
 
     speech_id, rest = asyncio.run(scenario())
     assert speech_id is not None and rest == {"on": False, "resting": False, "left_s": 0.0, "timeouts_in_row": 4,
-                                              "after": 3, "rest_s": 30.0}
+                                              "after": 3, "rest_s": 30.0, "probation": False}
     assert service.stats["rests"] == 0
 
 
@@ -555,6 +555,7 @@ def test_rest_starting_drops_the_waiting_warm_queue(fake, monkeypatch):
 
     async def scenario():
         service.warm_soon(WARM)  # 첫째가 0.6초 도는 동안(GET 셋이 0.3초에 끝난다) 쉬기가 시작된다
+        await asyncio.sleep(0.01)  # 데우기 첫째가 먼저 시작한다(응답 호출이 돌면 데우기는 시작하지 않는다, 4단계)
         for n in range(3):
             await time_out_once(service, "문장 %d번이에요." % n)
         await settle(service)
@@ -570,7 +571,7 @@ def test_metrics_summary_shows_the_rest(fake):
     with TestClient(main.app) as http:
         tts = http.get("/v1/metrics/summary").json()["metrics"]["tts"]
     assert tts["rest"] == {"on": True, "resting": False, "left_s": 0.0, "timeouts_in_row": 0, "after": 3,
-                           "rest_s": 30.0}
+                           "rest_s": 30.0, "probation": False}
     assert {"failed_fast", "warmed", "rests", "rested", "warm_queue"} <= set(tts)
 
 

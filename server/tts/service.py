@@ -16,11 +16,14 @@
 - 하루 한도에 닿으면(시작할 때 안다) speech_id를 주지 않는다(None). 엔진 실패는 GET에서 404로 드러난다. GET은 기다리는
   문장 하나라도 실패한 것을 알면 남은 문장을 기다리지 않고 바로 None(404)이다(3단계).
 - 미리 데우기(warm_soon)는 줄에 넣고 한 번에 하나씩 만든다(3단계: 데우기가 엔진 풀을 채워 새 문장 응답이 줄 서다
-  404가 되지 않게). 응답이 그 문장을 먼저 만들기 시작하면 데우기는 건너뛴다.
+  404가 되지 않게). 응답이 그 문장을 먼저 만들기 시작하면 데우기는 건너뛴다. 응답 호출이 도는 동안에는 데우기의 다음
+  문장을 시작하지 않는다(4단계, 그 호출들이 끝나면 이어 간다).
 - 시간 초과 쉼(3단계, LLM의 연속 실패 쉼과 같은 방식): GET 대기 시간 초과가 연속 config.REST_AFTER_TIMEOUTS(3)번이면
   config.REST_S(30초) 동안 캐시에 다 있는 응답에만 speech_id를 준다(없는 문장은 만들지 않고 None, 데우기도 쉰다).
   연속 수는 기다린 GET이 소리를 다 받으면 0으로 돌아가고 쉬기를 시작할 때도 0이 된다. 엔진 실패(404)는 세지도 되돌리지도
   않는다. 30초가 지나면 저절로 풀린다. TTS_TIMEOUT_REST=off면 쉬지 않는다(연속 수는 센다).
+  4단계: 같은 speech_id의 GET 시간 초과는 연속 수에 한 번만 센다(셈 timeout은 GET마다). 쉼이 풀린 뒤 기다린 GET의 첫
+  결과가 시간 초과면 셋을 기다리지 않고 바로 다시 쉬고, 소리를 다 받았으면 평소처럼 3번으로 돌아간다(probation).
 - 문장 글과 만든 소리는 로그·지표에 남기지 않는다. 로그는 이유 코드만. 소리는 메모리 캐시(크기 상한)에만 둔다.
 """
 
@@ -45,9 +48,12 @@ KST = timezone(timedelta(hours=9))
 # 응답을 찾을 때 캐시에 있던·없던 문장 수, spliced는 GET에서 문장 소리를 이어 붙여 낸 수다.
 # failed_fast는 문장 하나의 실패를 알고 남은 대기 없이 404를 낸 GET 수, warmed는 데우기로 시작한 호출 수,
 # rests는 시간 초과 쉼을 시작한 수, rested는 쉬는 중이라 speech_id를 주지 않은 응답 수다.
+# waited는 진행 중 호출을 기다려서 소리를 다 받은 GET 수다(캐시에서 바로 낸 GET은 세지 않는다, 4단계).
+# GET 셈(timeout·waited·failed_fast)은 클라이언트가 먼저 끊은 GET도 센다(서버는 끊김을 모르고 대기를 끝까지 한다).
 STAT_KEYS = ("made", "hit", "timeout", "failed", "limit", "too_long", "joined", "sentence_hit", "sentence_miss",
-             "spliced", "failed_fast", "warmed", "rests", "rested")
+             "spliced", "failed_fast", "warmed", "rests", "rested", "waited")
 RECIPES_MAX = 4096  # 응답 ID → 문장 ID들(조립표)을 기억하는 수. 넘으면 가장 오래 안 쓴 것부터 버린다
+TIMED_OUT_MAX = 256  # 연속 수에 이미 센 speech_id를 기억하는 수(소리를 받으면 비운다). 넘으면 오래된 것부터 버린다
 
 
 class TtsService:
@@ -81,7 +87,9 @@ class TtsService:
             self._chars = 0
             self._limit_logged = False
             self._timeouts_in_row = 0
+            self._timed_out: "OrderedDict[str, None]" = OrderedDict()  # 이번 연속에서 이미 센 speech_id
             self._rest_until: Optional[float] = None
+            self._probation = False  # 쉬기를 시작했고, 그 뒤 기다린 GET이 아직 소리를 다 받지 못했다
             self.stats: Dict[str, int] = {key: 0 for key in STAT_KEYS}
             self.pregen = {}
         self.cache.clear()
@@ -134,22 +142,42 @@ class TtsService:
     def resting(self) -> bool:
         return self._rest_left() > 0.0
 
-    def _after_get(self, timed_out: bool) -> None:
-        """진행 중 호출을 기다린 GET의 결과를 센다. 시간 초과면 연속 수를 올리고, 소리를 다 받았으면 0으로 돌린다."""
-        started = False
+    def _after_get(self, speech_id: str, timed_out: bool) -> None:
+        """진행 중 호출을 기다린 GET의 결과를 센다. 소리를 다 받았으면 연속 수·센 ID·풀린 뒤 시험(probation)을 지운다.
+        시간 초과면 그 speech_id를 이번 연속에서 처음 볼 때만 센다(같은 ID의 GET 여러 번은 한 번). 쉼이 풀린 뒤의 첫
+        시간 초과면(probation) 셋을 기다리지 않고 바로 다시 쉰다. 쉬는 동안의 시간 초과는 평소처럼 센다."""
+        started = None
         with self._lock:
             if not timed_out:
                 self._timeouts_in_row = 0
+                self._timed_out.clear()
+                self._probation = False
+                self.stats["waited"] += 1
                 return
-            self._timeouts_in_row += 1
-            if self._timeouts_in_row >= config.REST_AFTER_TIMEOUTS and config.timeout_rest():
-                self._rest_until = self._monotonic() + config.REST_S
+            if speech_id in self._timed_out:
+                return  # 이미 센 ID(같은 응답 소리를 다시 받으려던 GET)
+            self._timed_out[speech_id] = None
+            while len(self._timed_out) > TIMED_OUT_MAX:
+                self._timed_out.popitem(last=False)
+            now = self._monotonic()
+            rest_on = config.timeout_rest()
+            if (rest_on and self._probation and self._rest_until is not None and now >= self._rest_until):
+                started = "again"
+            else:
+                self._timeouts_in_row += 1
+                if self._timeouts_in_row >= config.REST_AFTER_TIMEOUTS and rest_on:
+                    started = "row"
+            if started is not None:
+                self._rest_until = now + config.REST_S
                 self._timeouts_in_row = 0
+                self._probation = True
                 self.stats["rests"] += 1
-                started = True
-        if started:
+        if started == "row":
             log.warning("TTS 시간 초과가 연속 %d번: %d초 동안 캐시에 다 있는 응답에만 소리를 준다",
                         config.REST_AFTER_TIMEOUTS, int(config.REST_S))
+        elif started == "again":
+            log.warning("TTS 쉼이 풀린 뒤 첫 GET도 시간 초과: 다시 %d초 동안 캐시에 다 있는 응답에만 소리를 준다",
+                        int(config.REST_S))
 
     # --- 고정 소리(미리 만든 파일) ---------------------------------------------------------------
 
@@ -318,8 +346,11 @@ class TtsService:
 
     async def _warm_run(self, generation: int) -> None:
         """데우기 줄을 하나씩 만든다. 응답이 먼저 만들기 시작한 문장은 건너뛰고(합치지 않는다), 쉬기·하루 한도·
-        재설정이면 남은 줄을 버린다. 만드는 호출은 기다리기만 한다(이 작업이 멈춰도 그 호출은 취소되지 않는다)."""
+        재설정이면 남은 줄을 버린다. 응답 호출이 도는 동안에는 다음 문장을 시작하지 않고 그 호출들이 끝나기를 기다린다
+        (4단계). 만드는 호출은 기다리기만 한다(이 작업이 멈춰도 그 호출은 취소되지 않는다)."""
+        loop = asyncio.get_running_loop()
         while True:
+            await self._replies_done(loop, generation)
             with self._lock:
                 if generation != self._generation or not self._warm_queue:
                     return
@@ -337,6 +368,18 @@ class TtsService:
                 return
             self._count("warmed")
             await asyncio.wait([task])  # 끝날 때까지(성공·실패 모두) 다음 문장을 시작하지 않는다
+
+    async def _replies_done(self, loop: asyncio.AbstractEventLoop, generation: int) -> None:
+        """이 루프에서 도는 다른 호출(응답 호출)이 없을 때까지 기다린다. 데우기는 자기 호출이 끝난 뒤에만 여기 오므로
+        진행 중 호출은 모두 응답(또는 준비 질문) 호출이다. 기다리기만 하고 취소하지 않는다. 재설정이면 바로 돌아간다."""
+        while True:
+            with self._lock:
+                if generation != self._generation:
+                    return
+                busy = [task for owner, task in self._inflight.values() if owner is loop and not task.done()]
+            if not busy:
+                return
+            await asyncio.wait(busy)
 
     def _drop_warm(self, generation: int) -> None:
         with self._lock:
@@ -363,7 +406,7 @@ class TtsService:
         config.get_wait_s(), 3.5초)까지 기다렸다가 낸다. 넘거나, 문장 하나라도 실패했거나, 모르는 ID면 None(404).
         문장 하나의 실패를 알면 남은 문장을 기다리지 않고 바로 None이다(failed_fast). 기다리기를 그만둬도(시간 초과·
         실패·요청 끊김) 호출은 끊지 않는다(asyncio.wait는 기다리는 호출을 취소하지 않는다). 기다린 GET의 시간 초과는
-        연속 수에 세고(시간 초과 쉼), 다 받으면 연속 수를 0으로 돌린다."""
+        연속 수에 세고(시간 초과 쉼, 같은 speech_id는 한 번), 다 받으면 연속 수를 0으로 돌리고 waited를 센다."""
         if config.engine() is None:
             return None
         audio = self.cache.get(speech_id)
@@ -413,11 +456,11 @@ class TtsService:
         except asyncio.TimeoutError:
             self._count("timeout")
             log.info("TTS timeout")
-            self._after_get(timed_out=True)
+            self._after_get(speech_id, timed_out=True)
             return None
         audio = self.cache.get(speech_id) if recipe is None else self._splice(recipe)
         if audio is not None and (mine or elsewhere):
-            self._after_get(timed_out=False)  # 기다린 호출이 제때 다 끝났다: 연속 시간 초과를 0으로
+            self._after_get(speech_id, timed_out=False)  # 기다린 호출이 제때 다 끝났다: 연속 시간 초과를 0으로
         return audio
 
     def _splice(self, recipe: Sequence[str]) -> Optional[bytes]:
@@ -449,9 +492,11 @@ class TtsService:
             pregen = dict(self.pregen)
             warm_queue = len(self._warm_queue)
             timeouts_in_row = self._timeouts_in_row
+            probation = self._probation
         rest_left = self._rest_left()
         rest = {"on": config.timeout_rest(), "resting": rest_left > 0.0, "left_s": round(rest_left, 1),
-                "timeouts_in_row": timeouts_in_row, "after": config.REST_AFTER_TIMEOUTS, "rest_s": config.REST_S}
+                "timeouts_in_row": timeouts_in_row, "after": config.REST_AFTER_TIMEOUTS, "rest_s": config.REST_S,
+                "probation": probation and config.timeout_rest()}
         return {"enabled": name is not None, "engine": name, **stats, "calls_today": calls, "chars_today": chars,
                 "inflight": inflight, "warm_queue": warm_queue, "pinned": self.cache.pinned_count, "pregen": pregen,
                 "rest": rest}
