@@ -994,6 +994,8 @@
     var top = scroll ? scroll.scrollTop : 0;
     var page = ui.view + ui.tab + ui.page;
     mapToDraw = null;
+    root.dataset.theme = root.dataset.ltmTheme = ui.theme; // 지도 색(CSS 변수)을 그리기 전에 테마부터
+    root.dataset.view = ui.view;
     $("content").replaceChildren((VIEWS[ui.view] || viewHome)());
     drawMap();
     var next = document.querySelector(".gm-scroll");

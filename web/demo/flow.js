@@ -30,8 +30,8 @@
   ];
   var PREP = {
     companions: { ask: "누구와 함께 가세요?", hint: "“혼자”, “친구랑”, “가족과”처럼 말해 보세요.", rows: PARTY },
-    mood: { ask: "오늘은 어떤 여행이 끌리세요?", hint: "“쉬고 싶어”, “맛집 가자”처럼 말해 보세요.", rows: MOODS },
-    return_by: { ask: "언제까지 집에 돌아오면 될까요?", hint: "“9시까지”, “자정까지”처럼 말해 보세요.", rows: RETURNS },
+    mood: { ask: "오늘은 어떤 여행이 끌리세요?", hint: "“쉬고 싶어”, “맛집 가자”, “산책하고 싶어”처럼 말해 보세요.", rows: MOODS },
+    return_by: { ask: "언제까지 집에 돌아오면 될까요?", hint: "“9시까지”, “자정까지”, “내일 아무 때나”처럼 말해 보세요.", rows: RETURNS },
   };
   var SKIP_ROW = ["skip", "건너뛰기", "skip-forward", "나중에 정할게요", "skip"];
 
