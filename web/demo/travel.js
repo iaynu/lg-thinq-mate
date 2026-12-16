@@ -905,10 +905,13 @@
       onReply: function (reply) {
         var q = reply.pending_question;
         ui.question = L.knownQuestion(q);
-        if (q && q.kind === "approve_proposal" && q.proposal_id) {
+        // 승인을 묻는 응답이면 그 변경안을 앞에 띄운다(BRIDGE.md "본 것 보내기"): 코스 화면으로 가고
+        // viewReview가 ui.shownProposalId에 그 ID를 넣어 다음 턴의 observed.proposal_id로 보낸다.
+        if (q && q.proposal_id) {
           state.frontId = q.proposal_id;
           state.held = state.held.filter(function (id) { return id !== q.proposal_id; });
         }
+        ui.view = F.viewForReply(ui.view, q);
         ui.suggestions = reply.suggestions || [];
         runUiAction(reply.ui_action);
         say("mate", reply.text);

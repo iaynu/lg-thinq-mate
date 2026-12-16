@@ -145,6 +145,15 @@ test("화면 동작: 후보 화면에서만 주제 넘기기·전체 보기를 �
   assert.deepStrictEqual(F.uiActions("setup"), []);
 });
 
+test("승인 질문(pending_question.proposal_id)이 오면 코스 화면으로, 아니면 지금 화면 그대로", () => {
+  const approve = { question_id: "approve:p1", kind: "approve_proposal", proposal_id: "p1", choices: [] };
+  assert.strictEqual(F.viewForReply("places", approve), "review");
+  assert.strictEqual(F.viewForReply("setup", approve), "review");
+  assert.strictEqual(F.viewForReply("finish", approve), "finish");
+  assert.strictEqual(F.viewForReply("places", COMPANIONS), "places");
+  assert.strictEqual(F.viewForReply("places", null), "places");
+});
+
 // --- talk.js: 1.5.2 ---------------------------------------------------------
 
 function talkSetup(extra) {

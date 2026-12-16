@@ -206,12 +206,18 @@
     return [];
   }
 
+  /** 응답의 질문이 변경안을 가리키면(pending_question.proposal_id) 코스 화면으로, 아니면 지금 화면 그대로. */
+  function viewForReply(view, question) {
+    if (question && question.proposal_id && view !== "finish") return "review";
+    return view;
+  }
+
   var api = {
     MAX_STOPS: MAX_STOPS, PARTY: PARTY, MOODS: MOODS, RETURNS: RETURNS,
     questionView: questionView, conditionText: conditionText, planPatch: planPatch, planFromLedger: planFromLedger,
     pickLimit: pickLimit, togglePick: togglePick, themePages: themePages, turnPage: turnPage, isSaved: isSaved,
     tabCandidates: tabCandidates, coursePick: coursePick, photoFiles: photoFiles, photoFor: photoFor,
-    uiActions: uiActions,
+    uiActions: uiActions, viewForReply: viewForReply,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.MateFlow = api;
