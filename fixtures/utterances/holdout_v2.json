@@ -284,12 +284,12 @@
   "split": "holdout_v2",
   "text": "오 좋아 보이는데 한 번만 더 생각해볼게",
   "expected": {
-   "type": "unknown",
+   "type": "hold",
    "slots": {},
-   "needs_clarification": true,
+   "needs_clarification": false,
    "also": [
     {
-     "type": "hold",
+     "type": "unknown",
      "slots": {}
     }
    ]
@@ -334,13 +334,7 @@
   "expected": {
    "type": "unknown",
    "slots": {},
-   "needs_clarification": true,
-   "also": [
-    {
-     "type": "reject",
-     "slots": {}
-    }
-   ]
+   "needs_clarification": true
   },
   "context": {
    "mode": "travel",
@@ -1102,15 +1096,9 @@
   "split": "holdout_v2",
   "text": "그럼 이제 슬슬 가볼까요",
   "expected": {
-   "type": "depart",
+   "type": "unknown",
    "slots": {},
-   "needs_clarification": false,
-   "also": [
-    {
-     "type": "unknown",
-     "slots": {}
-    }
-   ]
+   "needs_clarification": true
   },
   "context": {
    "mode": "travel",

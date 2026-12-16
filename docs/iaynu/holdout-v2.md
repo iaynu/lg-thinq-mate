@@ -50,24 +50,28 @@
 
 승인 질문(approve_proposal) 중 문장 28개, 걸린 질문 없는 문장 89개, 나머지는 mode_switch·condition_value·rating·place_confirm·destination_choice 질문 중 문장이다. 모드는 travel·daily·care가 있고 화면 동작 문장은 `ui_actions` 묶음을 함께 가진다.
 
-## 대안 정답(expected.also) 6개
+## 대안 정답(expected.also) 4개
 
-H2-011, 015, 017, 021, 050, 100. 대안에는 승인·종료·answer{end}를 넣지 않았다(기존 골든셋 검사와 같은 규칙).
+H2-011, 015, 021, 100 (2026-12-16 확정 뒤). 대안에는 승인·종료·answer{end}·depart를 넣지 않았다(기존 골든셋 검사와 같은 규칙).
 
-## 라벨이 확실하지 않은 항목 (주인·Fable 확정 필요)
+## 불확실 라벨 확정 결과 (Fable 확정안, 2026-12-16, 측정 전)
 
-| id | 문장 | 쟁점 |
-|---|---|---|
-| H2-011 | 음... 괜찮긴 한데 잘 모르겠네 | unknown 대신 hold도 인정(also). 망설임 평가가 보류인지 되묻기인지 |
-| H2-015 | 오 좋아 보이는데 한 번만 더 생각해볼게 | "생각해볼게"는 보류로도 읽힘. unknown/hold(also) |
-| H2-017 | 뭐 그냥 그렇네요 | 시큰둥한 평가가 거절로도 읽힘. unknown/reject(also) |
-| H2-021 | 취소하지 마 | "취소하지 마"의 대상 불명(변경안 취소=승인 취지?). unknown/hold(also). 어느 쪽이든 approve는 안 됨 |
-| H2-027 | 아니야 안 둘래 | mode_switch에서 "아니야 안 둘래"가 answer{end}로 충분한 종료 확인인지, 되묻기(unknown)여야 하는지 |
-| H2-030 | 다 끝내자 | "다 끝내자"가 answer{end}인지 unknown인지(종료는 신중해야 함) |
-| H2-032 | 지금 바로 출발해 | mode_switch 질문 중 "지금 바로 출발해"가 depart인지 unknown인지 |
-| H2-050 | 그럼 이제 슬슬 가볼까요 | "슬슬 가볼까요"가 depart인지 종료 신호/되묻기인지. depart/unknown(also) |
-| H2-055 | 슬슬 들어가야겠다 | "슬슬 들어가야겠다"가 end_trip 확인 질문 대상인지 unknown인지(문서: 규칙은 종료하지 않고 되묻기) |
-| H2-100 | 아까 말한 거 잊어줘 | "아까 말한 거 잊어줘"의 target이 memory로 확정되는지, 대상 불명 되묻기(unknown, also)인지 |
+**측정 뒤에는 라벨을 바꾸지 않는다.**
+
+| id | 문장 | 확정 | 대안 |
+|---|---|---|---|
+| H2-011 | 음... 괜찮긴 한데 잘 모르겠네 | unknown (그대로) | hold |
+| H2-015 | 오 좋아 보이는데 한 번만 더 생각해볼게 | **hold** (unknown에서 변경: "한 번만 더 생각해볼게"는 보류) | unknown |
+| H2-017 | 뭐 그냥 그렇네요 | unknown | 없음 (reject를 뺌) |
+| H2-021 | 취소하지 마 | unknown (그대로) | hold |
+| H2-027 | 아니야 안 둘래 | answer{end} (그대로 확정) | 없음 |
+| H2-030 | 다 끝내자 | answer{end} (그대로 확정) | 없음 |
+| H2-032 | 지금 바로 출발해 | unknown 확정 | 없음 (문맥 문제는 아래) |
+| H2-050 | 그럼 이제 슬슬 가볼까요 | **unknown** (depart에서 변경: 묻는 말이고 목적지도 없음, H2-046·051과 같은 기준) | 없음 (depart도 뺌) |
+| H2-055 | 슬슬 들어가야겠다 | unknown 확정 | 없음 |
+| H2-100 | 아까 말한 거 잊어줘 | forget{memory} (그대로) | unknown |
+
+- H2-032 문맥 확인 필요: 문맥이 mode=travel인데 걸린 질문이 mode_switch다. 규칙상 mode_switch는 여행 모드를 나갈 때 거는 질문(모드는 이미 daily·care)이거나, 여행 모드에서 거는 종료 재확인(`end_confirm:<여행ID>`)이다. 기대값만 정했고 문맥은 바꾸지 않았다. 같은 문맥을 쓰는 H2-026~031도 같다.
 
 ## 평가 도구로 읽기
 
