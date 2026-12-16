@@ -280,7 +280,9 @@
     var c = colorsOf(themeNode || canvas);
     ctx.fillStyle = c.land; ctx.fillRect(0, 0, width, height);
     ctx.lineJoin = "round"; ctx.lineCap = "round";
-    var project = fit(mdl.region, [60, 70, width - 60, height - 110], 0.06); // 아래는 범례·출처 자리
+    // 지도 위 글래스 카드를 피해 맞춘다. pad = [왼, 위, 오른, 아래] 여백(px). 기본은 아래 범례·출처 자리.
+    var pad = mdl.pad || [60, 70, 60, 110];
+    var project = fit(mdl.region, [pad[0], pad[1], width - pad[2], height - pad[3]], 0.06);
     var lower = project.invert([0, height]), upper = project.invert([width, 0]);
     function visible(b) { return b[2] >= lower[0] && b[0] <= upper[0] && b[3] >= lower[1] && b[1] <= upper[1]; }
     function trace(rings) {

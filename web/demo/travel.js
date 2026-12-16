@@ -208,17 +208,26 @@
   }
 
   /** 여행을 열고(이미 있으면 그대로) 첫 준비 질문(동행)을 건다. 음성으로 시작하면 질문을 읽은 뒤 듣는다. */
+  /** 여행이 없으면 연다(이 세션에 진행 중 여행이 있으면 서버 것을 따른다). */
+  function ensureTrip() {
+    return active() ? Promise.resolve() : mutate("POST", "/v1/trips", { session_id: sessionId }).then(function (trip) {
+      openTrip(trip.id, { trip_id: trip.id, version: trip.condition_version, conditions: [] });
+      say("system", "여행을 시작했어요.");
+    }, function (error) {
+      if (error.code !== "INVALID_STATE") throw error;
+      return adoptSession();
+    });
+  }
+
+  /** 홈의 [한 화면에서 조건 고르기]: 여행을 열고 조건 한 화면으로. */
+  function openPlan() {
+    act(function () { return ensureTrip().then(function () { go("plan"); }); });
+  }
+
   function startTravel(byVoice) {
     ui.autoListen = !!byVoice && canSendWords();
     act(function () {
-      var opened = active() ? Promise.resolve() : mutate("POST", "/v1/trips", { session_id: sessionId }).then(function (trip) {
-        openTrip(trip.id, { trip_id: trip.id, version: trip.condition_version, conditions: [] });
-        say("system", "여행을 시작했어요.");
-      }, function (error) {
-        if (error.code !== "INVALID_STATE") throw error;
-        return adoptSession(); // 이 세션에 진행 중 여행이 있다: 서버 것을 따른다
-      });
-      return opened.then(function () {
+      return ensureTrip().then(function () {
         go("setup");
         return mutate("POST", tripPath("/ask"), { key: "companions" });
       }).then(function (result) {
@@ -422,6 +431,10 @@
   function primary(label, onclick, opts) {
     return btn(label, onclick, Object.assign({ cls: "gm-primary ltm-btn ltm-btn--primary ltm-btn--lg" }, opts || {}));
   }
+  /** 시제품의 모양만 옮긴 버튼(서버 기능이 없다). 눌러도 아무 일도 하지 않는다. */
+  function shell(cls, children, aria) {
+    return h("button", { type: "button", class: cls + " cursor-interaction", "aria-label": aria || null, tabindex: "-1" }, children);
+  }
 
   function steps(current) {
     return h("ol", { class: "ltm-steps", "aria-label": "여행 준비 단계" }, ["조건", "장소", "코스", "주행"].map(function (label, i) {
@@ -440,18 +453,27 @@
     return state.ledger && state.ledger.conditions.filter(function (c) { return c.key === key; })[0];
   }
 
+  var PREP_KEYS = ["companions", "mood", "return_by"];
+  var PREP_ASK = { companions: "누구와 함께 가세요?", mood: "오늘은 어떤 여행이 끌리세요?", return_by: "언제까지 집에 돌아오면 될까요?" };
+  var START_NAME = M.START.name;
+
+  /** 지도 위 조건 배지(시제품 .gm-context). */
   function contextBadges() {
-    var parts = ["companions", "mood", "return_by"].map(condition).filter(Boolean).map(function (c) {
+    var parts = PREP_KEYS.map(condition).filter(Boolean).map(function (c) {
       return h("span", { class: "ltm-badge" }, (c.key === "return_by" ? "귀가 " : "") + F.conditionText(c));
     });
-    return parts.length ? h("div", { class: "tm-context" }, parts,
-      btn("조건 수정", function () { go("plan"); }, { cls: "ltm-btn ltm-btn--ghost ltm-btn--sm" })) : null;
+    return h("div", { class: "gm-context ltm-glass" }, parts,
+      btn("조건 수정", function () { go("plan"); }, { cls: "gm-secondary ltm-btn ltm-btn--ghost ltm-btn--sm" }));
+  }
+
+  /** 지도 확대·축소 버튼: 시제품 모양만(이 지도는 고정 범위로 그린다). */
+  function mapControls() {
+    return h("div", { class: "ltm-map-ctl gm-map-controls", "aria-hidden": "true" },
+      shell("ltm-btn ltm-btn--icon", icon("plus")), shell("ltm-btn ltm-btn--icon", icon("minus")),
+      shell("ltm-btn ltm-btn--icon", icon("locate-fixed")));
   }
 
   // 홈 -----------------------------------------------------------------------
-  var MODES = [["Travel", "Travel Mate", "compass"], ["Care", "Care Mate", "heart-pulse"],
-    ["Content", "Content Mate", "play"], ["ThinQ", "ThinQ Mate", "house-plug"]];
-
   function startButton(main, label, detail, glyph, onclick) {
     return h("button", { type: "button", class: "gm-start__btn" + (main ? " gm-start__btn--voice" : "") + " cursor-interaction",
       onclick: onclick, disabled: ui.busy },
@@ -470,16 +492,35 @@
         startButton(false, "여행 끝내기", "다녀온 곳을 남기고 마쳐요", "flag", endTrip)]
       : [startButton(true, "음성으로 시작하기", "질문 세 개에 답하면 추천해 드려요", "mic", function () { startTravel(true); }),
         startButton(false, "터치로 시작하기", "버튼으로 질문에 답해요", "route", function () { startTravel(false); })];
-    var modes = h("div", { class: "tm-modes", role: "group", "aria-label": "메이트 모드" }, MODES.map(function (m) {
-      var travel = m[0] === "Travel";
-      return h("button", { type: "button", class: "tm-mode cursor-interaction", "aria-pressed": String(travel),
-        disabled: !travel, title: travel ? null : "이 시연에서는 Travel Mate만 연결했어요" }, icon(m[2]), m[1]);
-    }));
+    var quicks = h("div", { class: "gm-quicks" },
+      h("button", { type: "button", class: "gm-quick cursor-interaction", disabled: ui.busy, onclick: openPlan }, icon("sliders-horizontal"), "한 화면에서 조건 고르기"),
+      shell("gm-quick", [icon("bookmark"), "저장한 장소"]),
+      shell("gm-quick", [icon("heart-pulse"), "잠깐 쉬어가기"]));
+    var drive = going
+      ? h("div", { class: "gm-drivecard ltm-glass" }, h("span", { class: "gm-drivecard__mark" }, icon("navigation")),
+        h("div", {}, h("small", {}, "진행 중인 여행"), h("b", {}, state.itineraryVersion ? "확정 코스 v" + state.itineraryVersion : "코스를 고르는 중"),
+          h("span", {}, PREP_KEYS.map(condition).filter(Boolean).map(F.conditionText).join(" · ") || "조건을 정하는 중")),
+        btn("이어가기", resume, { cls: "gm-secondary ltm-btn" }))
+      : h("div", { class: "gm-drivecard ltm-glass" }, h("span", { class: "gm-drivecard__mark" }, icon("sparkles")),
+        h("div", {}, h("small", {}, "오늘의 드라이브 추천"), h("b", {}, "질문 세 개로 코스 짜기"), h("span", {}, "동행 · 분위기 · 귀가 시각")),
+        btn("시작하기", function () { startTravel(false); }, { cls: "gm-secondary ltm-btn" }));
+    var minis = state.list && state.list.candidates.length
+      ? h("section", { class: "gm-home__places", "aria-label": "추천 장소" }, h("h2", {}, "이런 곳은 어때요?"),
+        h("ul", { class: "gm-minis" }, state.list.candidates.slice(0, 3).map(function (c) {
+          var name = (c.place && c.place.name) || L.UNKNOWN_NAME;
+          return h("li", {}, h("button", { type: "button", class: "gm-mini cursor-interaction", onclick: function () { go("places"); } },
+            photo(c.place_id, name), h("span", { class: "gm-tags" }, placeTags(c)),
+            h("span", { class: "gm-mini__text" }, h("b", {}, name), h("small", {}, (c.place && c.place.category) || "추천"))));
+        })))
+      : null;
     return h("section", { class: "ltm-main gm-home" },
       h("div", { class: "ltm-card ltm-card--hero gm-hero" },
-        h("div", { class: "gm-hero__top" }, h("span", { class: "ltm-eyebrow" }, icon("sparkles"), "LG AI Mate"), center),
-        h("div", { class: "gm-start__actions" }, actions), modes),
-      talkCard());
+        h("div", { class: "gm-hero__top" }, h("span", { class: "gm-slogan", role: "img", "aria-label": "Life’s Good." }), center),
+        h("div", { class: "gm-start__actions" }, actions), quicks),
+      h("div", { class: "gm-home__side" },
+        mapCard({ view: "places", candidates: [], all: [], picked: [] }, [
+          h("div", { class: "gm-place-now ltm-glass" }, icon("locate"), "현재 위치 ", h("b", {}, START_NAME)), drive, mapControls()]),
+        minis));
   }
 
   function resume() {
@@ -492,18 +533,18 @@
 
   // 3질문 ---------------------------------------------------------------------
   function answeredLog() {
-    var rows = ["companions", "mood", "return_by"].map(condition).filter(function (c) {
+    var rows = PREP_KEYS.map(condition).filter(function (c) {
       return c && (!ui.question || c.key !== ui.question.condition_key);
     });
     if (!rows.length) return null;
     return h("ol", { class: "gm-ask-log", "aria-label": "앞서 답한 내용" }, rows.map(function (c) {
-      return h("li", {}, icon("circle-check"), h("span", {}, L.conditionLabel(c.key)),
+      return h("li", {}, icon("circle-check"), h("span", {}, PREP_ASK[c.key] || L.conditionLabel(c.key)),
         h("b", { class: "ltm-badge ltm-badge--ok" }, F.conditionText(c)));
     }));
   }
 
   function prepDone() {
-    return ["companions", "mood", "return_by"].every(function (key) { return !!condition(key); });
+    return PREP_KEYS.every(function (key) { return !!condition(key); });
   }
 
   function viewSetup() {
@@ -518,15 +559,16 @@
         h("h1", { class: "ltm-sheet__title" }, "질문이 지나갔어요."),
         h("p", { class: "gm-ask-note" }, "질문을 다시 받으면 누구와 가는지부터 차례로 물어요. 조건을 한 화면에서 골라도 돼요."),
         h("div", { class: "tm-row" }, primary("질문 다시 받기", askAgain, { glyph: "rotate-ccw" }),
-          btn("조건 한 화면에서 고르기", function () { go("plan"); }, { cls: "ltm-btn ltm-btn--ghost" })));
+          btn("조건 한 화면에서 고르기", function () { go("plan"); }, { cls: "gm-secondary ltm-btn ltm-btn--outline ltm-btn--lg" })));
     } else if (!view) {
       body = h("div", { class: "gm-ask" }, h("span", { class: "ltm-eyebrow" }, "여행 준비"),
         h("h1", { class: "ltm-sheet__title" }, mode === "checking" ? "답을 확인하고 있어요." : "추천을 준비하고 있어요."),
         h("p", { class: "gm-ask-note" }, "잠시 뒤 후보가 보여요. 오래 걸리면 아래 버튼을 눌러 주세요."),
-        h("div", { class: "tm-row" }, btn("추천 받기", function () { act(recommend); }, { cls: "ltm-btn ltm-btn--outline" }),
-          btn("조건 한 화면에서 고르기", function () { go("plan"); }, { cls: "ltm-btn ltm-btn--ghost" })));
+        h("div", { class: "tm-row" }, btn("추천 받기", function () { act(recommend); }, { cls: "gm-secondary ltm-btn ltm-btn--outline ltm-btn--lg" }),
+          btn("조건 한 화면에서 고르기", function () { go("plan"); }, { cls: "gm-secondary ltm-btn ltm-btn--ghost ltm-btn--lg" })));
     } else {
-      body = h("div", { class: "gm-ask" }, h("span", { class: "ltm-eyebrow" }, "여행 준비"),
+      var n = PREP_KEYS.indexOf(view.key);
+      body = h("div", { class: "gm-ask" }, h("span", { class: "ltm-eyebrow" }, n >= 0 ? "질문 " + (n + 1) + "/3" : "여행 준비"),
         h("h1", { class: "ltm-sheet__title" }, view.ask || lastMateText() || "답을 골라 주세요."),
         h("div", { class: "gm-ask-listen" },
           h("button", { type: "button", class: "gm-ask-mic ltm-btn ltm-btn--outline ltm-btn--lg cursor-interaction",
@@ -534,14 +576,13 @@
           icon("mic"), h("span", {}, ui.listening ? "듣고 있어요" : "말로 답하기")),
           h("p", { class: "gm-ask-note" }, canSendWords() ? view.hint : "버튼으로 골라 주세요.")),
         h("div", { class: "gm-ask-options", role: "group", "aria-label": "답변 보기" }, view.options.map(function (o) {
-          return h("button", { type: "button", class: "ltm-chip cursor-interaction", disabled: ui.busy,
+          return h("button", { type: "button", class: "ltm-chip cursor-interaction", disabled: ui.busy, "aria-pressed": "false",
             onclick: function () { answer(view, o); } }, icon(o.glyph), h("span", {}, o.label, o.detail ? h("small", {}, o.detail) : null));
         })));
     }
-    return h("section", { class: "ltm-main tm-split" },
+    return h("section", { class: "ltm-main ltm-main--focus" },
       h("div", { class: "ltm-sheet gm-setup" }, steps(0), answeredLog(), body,
-        h("div", { class: "ltm-sheet__foot" }, h("p", { class: "gm-foot-note" }, "출발 위치 · 시연 설정의 집"))),
-      talkCard());
+        h("div", { class: "ltm-sheet__foot" }, h("p", { class: "gm-foot-note" }, "출발 위치 · " + START_NAME))));
   }
 
   /** 서버 라벨로 그리는 질문의 제목: 메이트가 방금 한 말(질문 문장). */
@@ -604,20 +645,24 @@
   // 지도 자료(map-data.json, 약 1MB)는 처음 한 번 읽는다. 읽기 전·실패해도 바탕색 위에 점과 선은 그린다.
   var mapData = null;
   var mapToDraw = null; // 이번 render()가 만든 지도 칸과 그릴 것
-  function mapCard(opts) {
+  function mapCard(opts, overlays) {
     var mdl = M.model(opts);
+    mdl.pad = opts.pad || null;
     var canvas = h("canvas", { class: "gm-map", role: "img", "aria-label": opts.view === "places"
       ? "출발지와 후보 장소 지도" : "출발지와 방문 순서를 이은 지도" });
     mapToDraw = { canvas: canvas, model: mdl };
-    var legend = opts.view === "places"
-      ? h("div", { class: "ltm-route-legend ltm-glass" }, h("span", {}, h("i", { class: "tm-key tm-key--start" }), "출발"),
-        h("span", {}, h("i", { class: "tm-key tm-key--cand" }), "추천 장소(번호)"), h("span", {}, h("i", { class: "tm-key tm-key--picked" }), "담은 곳"))
-      : h("div", { class: "ltm-route-legend ltm-glass" }, h("span", {}, h("i", { class: "tm-key tm-key--start" }), "출발·귀가"),
-        h("span", {}, h("i", { class: "tm-key " + (opts.view === "review" ? "tm-key--draft" : "tm-key--picked") }),
-          opts.view === "review" ? "승인 대기 코스(순서)" : "확정 코스(순서)"));
+    var legend = null;
+    if (opts.legend) {
+      legend = opts.view === "places"
+        ? h("div", { class: "ltm-route-legend ltm-glass" }, h("span", {}, h("i", { class: "tm-key tm-key--start" }), "출발"),
+          h("span", {}, h("i", { class: "tm-key tm-key--cand" }), "추천 장소(번호)"), h("span", {}, h("i", { class: "tm-key tm-key--picked" }), "담은 곳"))
+        : h("div", { class: "ltm-route-legend ltm-glass" }, h("span", {}, h("i", { class: "tm-key tm-key--start" }), "출발·귀가"),
+          h("span", {}, h("i", { class: "tm-key " + (opts.view === "review" ? "tm-key--draft" : "tm-key--picked") }),
+            opts.view === "review" ? "승인 대기 코스(순서)" : "확정 코스(순서)"));
+    }
     return h("section", { class: "ltm-card ltm-card--map gm-map-view", "aria-label": "지도" }, canvas,
       mdl.missing ? h("p", { class: "tm-map-note ltm-glass", role: "status" }, "지도에 위치가 없는 곳 " + mdl.missing + "곳") : null,
-      legend, h("span", { class: "gm-attribution" }, M.ATTRIBUTION));
+      overlays || null, legend, h("span", { class: "gm-attribution" }, M.ATTRIBUTION));
   }
   function drawMap() {
     if (!mapToDraw || !mapToDraw.canvas.isConnected) return;
@@ -631,6 +676,13 @@
   }
 
   // 후보 ---------------------------------------------------------------------
+  function placeTags(c) {
+    var place = c.place || {};
+    var tags = [h("span", { class: "gm-tag" }, place.category || L.ORIGIN_LABEL[c.origin] || "추천")];
+    if (F.isSaved(c)) tags.unshift(h("span", { class: "gm-tag gm-tag--saved" }, icon("circle-play"), "영상 찜"));
+    return tags;
+  }
+
   function placeCard(c, limit) {
     var place = c.place || {};
     var picked = state.selected.indexOf(c.id) >= 0;
@@ -638,16 +690,14 @@
     // 운전 시간 줄은 숨긴다(시연 지시): 이유 문장에서도 이동·돌아가는 분을 빼고 말한다.
     var bare = Object.assign({}, c, { travel_min: null, detour_min: null });
     var why = current ? X.reason(bare, state.ledger.conditions) : { good: "", bad: "" };
-    var tags = [h("span", { class: "gm-tag" }, place.category || L.ORIGIN_LABEL[c.origin] || "추천")];
-    if (F.isSaved(c)) tags.unshift(h("span", { class: "gm-tag gm-tag--saved" }, icon("play"), "영상 찜"));
     return h("li", { class: "gm-place", "data-card": c.id, "data-picked": picked ? "" : null },
       h("div", { class: "gm-place__row" },
         h("div", { class: "gm-place__main" },
-          h("span", { class: "tm-thumb" }, photo(c.place_id, place.name), h("b", { class: "tm-rank", "aria-label": c.rank + "번" }, c.rank)),
+          photo(c.place_id, place.name), h("b", { class: "tm-rank", "aria-label": c.rank + "번" }, c.rank),
           h("span", { class: "gm-place__text" },
-            h("span", { class: "gm-tags" }, tags),
+            h("span", { class: "gm-tags" }, placeTags(c)),
             h("b", { class: "ltm-place__name" }, place.name || L.UNKNOWN_NAME),
-            why.good ? h("span", { class: "ltm-place__desc" }, why.good) : null,
+            why.good ? h("span", { class: "ltm-place__meta" }, why.good) : null,
             why.bad ? h("span", { class: "ltm-place__desc tm-bad" }, why.bad) : null)),
         h("button", { type: "button", class: "gm-place__add ltm-btn cursor-interaction", "aria-pressed": String(picked),
           disabled: ui.busy || !current || (!picked && state.selected.length >= limit),
@@ -671,19 +721,19 @@
     if (ui.tab === "pick") {
       var title = pages.length && pages[page].title ? pages[page].title : "오늘 조건에 맞춘 추천이에요";
       head = h("div", { class: "gm-places-head" },
-        h("div", {}, h("span", { class: "ltm-eyebrow" }, icon("sparkles"), "맞춤 추천 " + (pages.length ? page + 1 : 0) + "/" + pages.length),
+        h("div", {}, h("span", { class: "ltm-eyebrow" }, icon("leaf"), "맞춤 추천 " + (pages.length ? page + 1 : 0) + "/" + pages.length),
           h("h1", { class: "ltm-sheet__title" }, title)),
-        pages.length > 1 ? h("div", { class: "gm-pager" },
-          btn("", function () { ui.page = F.turnPage(page, pages.length, -1); render(); }, { cls: "gm-secondary ltm-btn ltm-btn--icon", glyph: "chevron-left", aria: "이전 추천" }),
-          btn("", function () { ui.page = F.turnPage(page, pages.length, 1); render(); }, { cls: "gm-secondary ltm-btn ltm-btn--icon", glyph: "chevron-right", aria: "다음 추천" })) : null);
+        h("div", { class: "gm-pager" },
+          btn("", function () { ui.page = F.turnPage(page, pages.length, -1); render(); }, { cls: "gm-secondary ltm-btn ltm-btn--icon", glyph: "chevron-left", aria: "이전 추천", disabled: pages.length < 2 }),
+          btn("", function () { ui.page = F.turnPage(page, pages.length, 1); render(); }, { cls: "gm-secondary ltm-btn ltm-btn--icon", glyph: "chevron-right", aria: "다음 추천", disabled: pages.length < 2 })));
     } else {
       head = h("div", { class: "gm-places-head" }, h("div", {},
-        h("span", { class: "ltm-eyebrow" }, icon(ui.tab === "saved" ? "play" : "map-pin"), ui.tab === "saved" ? "영상에서 저장한 곳" : "장소 탐색"),
+        h("span", { class: "ltm-eyebrow" }, icon(ui.tab === "saved" ? "circle-play" : "map-pin"), ui.tab === "saved" ? "영상에서 저장한 곳" : "장소 탐색"),
         h("h1", { class: "ltm-sheet__title" }, ui.tab === "saved" ? "영상에서 본 그곳, 가볼까요?" : "어디에 들러볼까요?")));
     }
     var tabs = h("div", { class: "gm-tabs", role: "group", "aria-label": "장소 필터" }, [["all", "전체"], ["saved", "영상 찜"], ["pick", "맞춤 추천"]].map(function (t) {
       return h("button", { type: "button", class: "cursor-interaction", "aria-pressed": String(ui.tab === t[0]),
-        onclick: function () { ui.tab = t[0]; render(); } }, t[0] === "saved" ? icon("play") : null, t[1]);
+        onclick: function () { ui.tab = t[0]; render(); } }, t[0] === "saved" ? icon("circle-play") : null, t[1]);
     }));
     var outdated = list && !current ? h("p", { class: "ltm-alert ltm-alert--warn", role: "status" },
       "조건이 바뀌어 이 목록은 옛 것이에요. 추천을 다시 받아 주세요.") : null;
@@ -694,148 +744,241 @@
       ? h("div", { class: "ltm-sheet__foot" },
         h("div", { class: "gm-pick-summary", role: "status" }, h("strong", {}, "승인 대기 중인 코스가 있어요"),
           h("span", {}, "코스를 바꾸려면 그 화면에서 [다시 고르기]를 눌러 주세요.")),
-        primary("승인 대기 중인 코스 보기", function () { state.frontId = draft.id; go("review"); }, { glyph: "route" }))
+        primary("승인 대기 중인 코스 보기", function () { state.frontId = draft.id; go("review"); }))
       : h("div", { class: "ltm-sheet__foot" },
         h("div", { class: "gm-pick-summary", role: "status" }, h("strong", {}, state.selected.length + "/" + limit + "곳 담음"),
           h("span", {}, state.selected.length ? "담은 곳으로 코스를 확인해요." : "번호를 말하거나 담기를 눌러 고르세요.")),
-        current ? null : btn("추천 다시 받기", function () { act(recommend); }, { cls: "gm-secondary ltm-btn" }),
-        btn("맞춤 코스 만들기", function () { makeCourse(picks); }, { cls: "gm-secondary ltm-btn ltm-btn--outline", glyph: "sparkles", disabled: !current || !list }),
+        current ? null : btn("추천 다시 받기", function () { act(recommend); }, { cls: "gm-secondary ltm-btn ltm-btn--lg" }),
+        btn("맞춤 코스", function () { makeCourse(picks); }, { cls: "gm-secondary ltm-btn ltm-btn--lg", glyph: "sparkles", disabled: !current || !list }),
         primary("코스 확인하기", function () { makeCourse(state.selected); }, { disabled: !current || !state.selected.length }));
-    return h("section", { class: "ltm-main tm-split tm-split--map" },
+    return h("section", { class: "ltm-main gm-main--split" },
       h("div", { class: "ltm-sheet gm-places" }, steps(1), head,
-        h("div", { class: "gm-places-tools" }, tabs, contextBadges()), outdated,
+        h("div", { class: "gm-places-tools" }, tabs, shell("gm-searchfield", [icon("search"), h("span", {}, "장소 검색")])), outdated,
         h("div", { class: "ltm-sheet__body gm-scroll" },
           !list ? h("p", { class: "gm-empty" }, "아직 후보가 없어요.")
             : shown.length ? h("ul", { class: "gm-cards" }, shown.map(function (c) { return placeCard(c, limit); }))
               : h("p", { class: "gm-empty" }, list.candidates.length ? "여기에 맞는 장소가 아직 없어요." : "조건에 맞는 곳이 없어요. 조건을 바꿔 보세요.")),
         foot),
-      mapCard({ view: "places", candidates: shown, all: list ? list.candidates : [], picked: state.selected }),
-      talkCard());
+      mapCard({ view: "places", candidates: shown, all: list ? list.candidates : [], picked: state.selected, legend: true, pad: [70, 130, 110, 120] },
+        [contextBadges(), mapControls()]));
   }
 
-  // 코스(승인 대기·확정) -------------------------------------------------------
+  // 코스(승인 대기) -------------------------------------------------------------
   function minutesBetween(a, b) {
     var d = (new Date(b) - new Date(a)) / 60000;
     return isFinite(d) && d >= 0 ? Math.round(d) : null;
   }
 
-  function stopRows(itinerary) {
+  function stopName(stop) {
+    return (stop.place && stop.place.name) || state.names[stop.place_id] || L.UNKNOWN_NAME;
+  }
+
+  function stopRows(itinerary, onRemove) {
     return h("ol", { class: "gm-stops" }, itinerary.stops.map(function (stop, i) {
-      var name = (stop.place && stop.place.name) || state.names[stop.place_id] || L.UNKNOWN_NAME;
+      var name = stopName(stop);
       var stay = minutesBetween(stop.arrive, stop.depart);
       return h("li", { class: "gm-stop" },
         h("span", { class: "ltm-timeline__node ltm-timeline__node--stop" }, i + 1),
         photo(stop.place_id, name),
         h("div", { class: "gm-stop__text" }, h("b", {}, name),
-          h("small", {}, h("time", {}, L.clockText(stop.arrive)), " 도착" + (stay !== null ? " · " + stay + "분 머물기" : ""))));
+          h("small", {}, h("time", {}, L.clockText(stop.arrive)), " 도착" + (stay !== null ? " · " + stay + "분 머물기" : ""))),
+        onRemove ? h("button", { type: "button", class: "gm-stop__btn cursor-interaction", "aria-label": name + " 빼기",
+          disabled: ui.busy || itinerary.stops.length < 2, onclick: function () { onRemove(stop); } }, icon("x")) : null,
+        onRemove ? h("span", { class: "gm-stop__btn gm-stop__drag", "aria-hidden": "true" }, icon("grip-vertical")) : null);
     }));
   }
 
-  function courseBody(itinerary, title, badge) {
-    return [h("div", { class: "gm-places-head" }, h("h1", { class: "ltm-sheet__title" }, title), badge),
-      h("div", { class: "ltm-sheet__body gm-scroll" },
-        h("p", { class: "gm-endpoint" }, icon("house"), h("b", {}, "출발")),
-        stopRows(itinerary),
-        h("p", { class: "gm-endpoint" }, icon("house"), h("b", {}, "집"), h("span", {}, L.clockText(itinerary.return_eta) + " 귀가")),
-        violations(itinerary.checks))];
+  /** 귀가 조건 판정 한 줄(서버 checks). 귀가 조건이 없으면 귀가 예정만. */
+  function returnLine(itinerary) {
+    var check = (itinerary.checks || []).filter(function (c) { return c.key === "return_by"; })[0];
+    var cond = condition("return_by");
+    var eta = "귀가 예정 " + L.clockText(itinerary.return_eta);
+    if (!check || !cond || cond.stated_unlimited) return h("p", { class: "gm-return", role: "status" }, icon("circle-check"), h("span", {}, eta));
+    var late = check.state === "violated";
+    return h("p", { class: "gm-return" + (late ? " gm-return--late" : ""), role: "status" }, icon(late ? "triangle-alert" : "circle-check"),
+      h("span", {}, eta + " · " + F.conditionText(cond) + (late ? " 돌아오기 어려워요." : " 돌아올 수 있어요.")));
   }
 
   function violations(checks) {
-    var bad = (checks || []).filter(function (c) { return c.state === "violated"; });
+    var bad = (checks || []).filter(function (c) { return c.state === "violated" && c.key !== "return_by"; });
     if (!bad.length) return null;
     return h("p", { class: "ltm-alert ltm-alert--warn", role: "status" }, icon("triangle-alert"),
       bad.map(function (c) { return L.conditionLabel(c.key) + " 위반"; }).join(", "));
+  }
+
+  /** 코스 초안 고치기(POST /v1/proposals/{id}/revise, 1.5): 새 초안이 열리고 옛 초안은 닫힌다. */
+  function revise(p, op, placeId) {
+    act(function () {
+      return mutate("POST", "/v1/proposals/" + encodeURIComponent(p.id) + "/revise", {
+        base_version: p.base_version, op: op, place_id: placeId || null,
+      }).then(function (result) {
+        L.closeProposal(state, p.id);
+        L.applyProposal(state, result.proposal);
+        state.frontId = result.proposal.id;
+      }, function (error) {
+        if (error.code === "PROPOSAL_NOT_OPEN") L.closeProposal(state, p.id);
+        throw error;
+      });
+    });
+  }
+
+  function viaCard(p) {
+    var options = p.via_options || [];
+    if (!options.length) return null;
+    var full = p.proposed.stops.length >= F.MAX_STOPS;
+    return h("section", { class: "gm-via ltm-glass", "aria-label": "경유지 추천" }, h("h2", { class: "gm-via-title" }, "가는 길에 들러볼까요?"),
+      h("ul", { class: "gm-via-list" }, options.slice(0, 3).map(function (v) {
+        var name = v.name || state.names[v.place_id] || L.UNKNOWN_NAME;
+        return h("li", {}, photo(v.place_id, name),
+          h("div", {}, h("b", {}, name), h("small", {}, "운전 +" + v.extra_drive_min + "분" + (v.return_eta ? " · 귀가 " + L.clockText(v.return_eta) : ""))),
+          btn("추가", function () { revise(p, "add_stop", v.place_id); }, { cls: "ltm-btn ltm-btn--sm ltm-btn--outline", glyph: "plus", disabled: full, aria: name + " 경유지로 추가" }));
+      })));
+  }
+
+  function routeInfo(itinerary) {
+    return h("div", { class: "gm-route-info ltm-glass" },
+      h("div", { class: "ltm-stat" }, h("div", {}, h("small", {}, "방문"), h("b", {}, itinerary.stops.length + "곳")),
+        h("div", {}, h("small", {}, "첫 도착"), h("b", {}, itinerary.stops.length ? L.clockText(itinerary.stops[0].arrive) : "-")),
+        h("div", {}, h("small", {}, "귀가 예정"), h("b", {}, L.clockText(itinerary.return_eta)))),
+      returnLine(itinerary));
   }
 
   function viewReview() {
     var p = L.frontProposal(state);
     if (!p) return viewCourse();
     ui.shownProposalId = p.id;
+    var it = p.proposed;
     var title = p.trigger === "user" ? "이 코스로 가볼까요?" : (L.TRIGGER_LABEL[p.trigger] || "변경안");
-    return h("section", { class: "ltm-main tm-split tm-split--map" },
+    var canAdd = (p.via_options || []).length > 0 && it.stops.length < F.MAX_STOPS;
+    return h("section", { class: "ltm-main gm-main--split" },
       h("aside", { class: "ltm-sheet gm-review", "aria-label": "코스 확인" }, steps(2),
-        courseBody(p.proposed, title, h("span", { class: "ltm-badge ltm-badge--warn" }, icon("circle-help"), "승인 대기")),
-        h("p", { class: "gm-foot-note" }, state.itineraryVersion ? "승인하기 전에는 지금 코스가 그대로예요." : "승인하기 전에는 아무것도 확정되지 않아요."),
+        h("div", { class: "gm-places-head" }, h("h1", { class: "ltm-sheet__title" }, title),
+          h("span", { class: "ltm-badge ltm-badge--warn" }, icon("circle-help"), "승인 대기")),
+        shell("gm-searchfield", [icon("search"), h("span", {}, "목적지나 경유지 검색")]),
+        h("div", { class: "ltm-sheet__body gm-scroll" },
+          h("p", { class: "gm-endpoint" }, icon("house"), h("b", {}, START_NAME), h("span", {}, "출발")),
+          stopRows(it, function (stop) { revise(p, "remove_stop", stop.place_id); }),
+          h("button", { type: "button", class: "gm-addstop cursor-interaction", disabled: ui.busy || !canAdd,
+            onclick: function () { revise(p, "add_stop", null); } }, icon("plus"), "경유지 추가 (최대 " + F.MAX_STOPS + "곳)"),
+          h("p", { class: "gm-endpoint" }, icon("house"), h("b", {}, START_NAME), h("span", {}, L.clockText(it.return_eta) + " 귀가")),
+          violations(it.checks),
+          h("p", { class: "gm-foot-note" }, state.itineraryVersion ? "승인하기 전에는 지금 코스가 그대로예요." : "승인하기 전에는 아무것도 확정되지 않아요.")),
         h("div", { class: "ltm-sheet__foot" },
-          btn("다시 고르기", function () { decide(p, "reject"); }, { cls: "gm-secondary ltm-btn ltm-btn--lg" }),
+          btn("다시 고르기", function () { decide(p, "reject"); }, { cls: "gm-secondary ltm-btn ltm-btn--lg", glyph: "rotate-ccw" }),
           primary("승인하고 출발", function () { decide(p, "approve"); }))),
-      mapCard({ view: "review", stops: p.proposed.stops, names: state.names }),
-      talkCard());
+      mapCard({ view: "review", stops: it.stops, names: state.names, pad: [60, 80, (p.via_options || []).length ? 440 : 110, 210] }, [viaCard(p), routeInfo(it), mapControls()]));
   }
 
+  // 확정 코스 = 주행 화면 ---------------------------------------------------------
   function viewCourse() {
     var it = state.itinerary;
-    return h("section", { class: "ltm-main tm-split tm-split--map" },
-      h("aside", { class: "ltm-sheet gm-review", "aria-label": "확정 코스" }, steps(3),
-        it ? courseBody(it, "코스를 확정했어요", h("span", { class: "ltm-badge ltm-badge--ok" }, icon("circle-check"), "확정 v" + it.version))
-          : h("p", { class: "gm-empty" }, state.itineraryVersion ? "확정 코스(v" + state.itineraryVersion + ")가 있어요." : "확정한 코스가 없어요."),
-        h("div", { class: "ltm-sheet__foot" },
-          btn("장소 다시 보기", function () { go("places"); }, { cls: "gm-secondary ltm-btn ltm-btn--lg", disabled: !state.list }),
-          primary("여행 끝내기", endTrip, { disabled: !active() }))),
-      mapCard({ view: "course", stops: it ? it.stops : null, names: state.names }),
-      talkCard());
+    var next = it && it.stops[0];
+    var eta = it ? h("section", { class: "ltm-eta ltm-glass gm-nav-card", "aria-label": "다음 목적지" },
+      h("span", { class: "ltm-eta__label" }, "목적지 · 1/" + it.stops.length + " 구간"),
+      h("h1", {}, next ? stopName(next) : "집"),
+      h("div", { class: "ltm-eta__row" }, h("b", { class: "gm-eta-time" }, L.clockText(next ? next.arrive : it.return_eta) + " 도착"),
+        h("span", { class: "gm-driving-values" }, "귀가 예정 " + L.clockText(it.return_eta))),
+      h("div", { class: "ltm-progress gm-progress", role: "progressbar", "aria-label": "현재 구간 진행률", "aria-valuenow": "0" }, h("div", { style: "width:0%" })))
+      : h("section", { class: "ltm-eta ltm-glass gm-nav-card" }, h("span", { class: "ltm-eta__label" }, "확정 코스"),
+        h("h1", {}, state.itineraryVersion ? "확정 코스 v" + state.itineraryVersion : "확정한 코스가 없어요."));
+    return h("section", { class: "ltm-main ltm-main--focus" },
+      mapCard({ view: "course", stops: it ? it.stops : null, names: state.names, pad: [80, 140, 120, 220] }, [
+        // 시제품의 회전 안내 칸 자리: 경로 안내 자료가 없어 다음 목적지를 보인다(거리·회전은 만들지 않는다).
+        next ? h("div", { class: "ltm-turn gm-turn" }, h("span", { class: "ltm-turn__arrow gm-turn-icon" }, icon("navigation")),
+          h("div", {}, h("strong", { class: "ltm-turn__dist gm-turn-metres" }, stopName(next)), h("small", { class: "gm-turn-road" }, "다음 목적지"))) : null,
+        h("div", { class: "gm-nav-status" },
+          h("span", { class: "ltm-plan-keep ltm-glass" }, icon("circle-check"), "확정 경로 v" + (state.itineraryVersion || 1) + " 안내 중"),
+          btn("장소 다시 보기", function () { go("places"); }, { cls: "ltm-btn ltm-btn--sm ltm-glass", disabled: !state.list }),
+          btn("여행 끝내기", endTrip, { cls: "ltm-btn ltm-btn--sm ltm-glass", glyph: "flag", disabled: !active() })),
+        h("div", { class: "gm-nav-bottom-row" }, eta)]));
   }
 
   function viewFinish() {
     var s = state.summary;
-    return h("section", { class: "ltm-main tm-split" },
-      h("div", { class: "ltm-sheet gm-review" }, h("h1", { class: "ltm-sheet__title" }, "여행을 마쳤어요"),
+    return h("section", { class: "ltm-main ltm-main--focus" },
+      h("div", { class: "ltm-sheet gm-review" }, h("span", { class: "ltm-eyebrow" }, "여행 기록"), h("h1", { class: "ltm-sheet__title" }, "여행을 마쳤어요"),
         h("div", { class: "ltm-sheet__body gm-scroll" }, s && s.visits.length ? h("ol", { class: "gm-stops" }, s.visits.map(function (v, i) {
           var name = state.names[v.place_id] || L.UNKNOWN_NAME;
           return h("li", { class: "gm-stop" }, h("span", { class: "ltm-timeline__node ltm-timeline__node--stop" }, i + 1), photo(v.place_id, name),
             h("div", { class: "gm-stop__text" }, h("b", {}, name), h("small", {}, L.clockText(v.arrive) + " 도착")));
         })) : h("p", { class: "gm-empty" }, "방문 기록이 없어요.")),
-        h("div", { class: "ltm-sheet__foot" }, primary("처음으로", restart))),
-      talkCard());
+        h("div", { class: "ltm-sheet__foot" }, primary("처음으로", restart))));
   }
 
-  // 대화 카드(오른쪽) ----------------------------------------------------------
+  // 대화 상태·메이트 -------------------------------------------------------------
+  var CONVO_TEXT = { idle: "호출어 대기 · “하이 메이트”", listening: "듣는 중", thinking: "처리 중", speaking: "말하는 중",
+    pending: "승인 대기 · 코스 초안", fail: "연결 끊김" };
   function convoState() {
-    if (ui.conn === "closed") return ["fail", "연결 끊김"];
-    if (ui.listening) return ["listening", "듣는 중"];
-    if (talk && talk.state.playing) return ["speaking", "말하는 중"];
-    if (talk && talk.state.currentTurnId) return ["thinking", "처리 중"];
-    if (state.proposals.length) return ["pending", "승인 대기 · 코스 초안"];
-    return ["idle", "대기"];
+    if (ui.conn === "closed") return "fail";
+    if (ui.listening) return "listening";
+    if (talk && talk.state.playing) return "speaking";
+    if (talk && talk.state.currentTurnId) return "thinking";
+    if (state.proposals.length) return "pending";
+    return "idle";
   }
 
-  function talkCard() {
-    var lines = log.slice(-7).map(function (m) { return h("li", { "data-who": m.who }, m.text); });
-    if (ui.partial) lines.push(h("li", { "data-who": "me" }, ui.partial + " …"));
-    var last = log.filter(function (m) { return m.who === "mate"; }).slice(-1)[0];
-    return h("section", { class: "ltm-card tm-talk", "aria-label": "대화" },
-      h("canvas", { class: "gm-strand tm-talk__strand", "aria-hidden": "true" }),
-      h("p", { class: "tm-talk__now" }, last ? last.text : "“여행 모드로 가자”라고 말하거나 시작 버튼을 눌러 주세요."),
-      h("ol", { class: "tm-log", "aria-live": "polite" }, lines));
+  function moving() { return ui.view === "course" && !!state.itinerary; }
+
+  /** 메이트 그림: 상태에 맞는 표정, Travel 여행 중이면 모자 쓴 그림(시제품 paintPose와 같다). */
+  function paintMate(now) {
+    var mate = $("mate");
+    mate.dataset.state = now;
+    mate.dataset.size = { places: "sm", review: "sm", course: "sm" }[ui.view] || "md";
+    if (moving()) mate.dataset.motion = "still"; else delete mate.dataset.motion;
+    var face = { listening: "listen", thinking: "listen", speaking: "speak" }[now] || "idle";
+    var name = face + (active() ? "1" : "0");
+    mate.querySelectorAll(".gm-bot-art img").forEach(function (img) { img.classList.toggle("gm-on", img.dataset.pose === name); });
+    var last = lastMateText();
+    var bubble = $("bubble");
+    bubble.hidden = !(now === "speaking" && last) || ui.listening;
+    bubble.querySelector("p").textContent = last;
   }
+
+  function renderLog() {
+    var lines = log.slice(-12).map(function (m) { return h("li", { "data-who": m.who }, m.text); });
+    if (ui.partial) lines.push(h("li", { "data-who": "me" }, ui.partial + " …"));
+    $("log").replaceChildren.apply($("log"), lines);
+  }
+
+  var RAIL_FOR = { home: "home", setup: "plan", plan: "plan", places: "plan", review: "plan", course: "map", finish: "plan" };
 
   function renderChrome() {
     root.dataset.view = ui.view;
     root.dataset.theme = root.dataset.ltmTheme = ui.theme;
     root.dataset.travel = String(active());
-    root.querySelectorAll("[data-theme]").forEach(function (b) {
-      if (b !== root) b.setAttribute("aria-pressed", String(b.dataset.theme === ui.theme));
+    root.dataset.moving = String(moving());
+    root.dataset.overlay = ui.listening ? "voice" : "";
+    root.querySelectorAll(".gm-themes [data-theme]").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.dataset.theme === ui.theme));
     });
-    $("back").hidden = ui.view === "home";
+    $("back").hidden = ui.view === "home" || moving();
     $("brand").hidden = !$("back").hidden;
     $("modeFlag").hidden = !active();
-    var convo = convoState();
-    $("convo").dataset.state = convo[0];
-    $("convo").querySelector(".ltm-convo__text").textContent = convo[1];
-    setStrand(convo[0]);
+    $("gear").querySelectorAll("b").forEach(function (b) { b.setAttribute("aria-current", String(b.textContent === (moving() ? "D" : "P"))); });
+    $("gear").querySelector("span").textContent = moving() ? "주행" : "정차";
+    root.querySelectorAll("[data-rail]").forEach(function (b) {
+      if (b.dataset.rail === RAIL_FOR[ui.view]) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+    });
+    var now = convoState();
+    $("convo").dataset.state = now;
+    $("convo").querySelector(".ltm-convo__text").textContent = CONVO_TEXT[now];
+    setStrand(now);
+    paintMate(now);
     $("mic").dataset.state = ui.listening ? "listening" : "idle";
     $("mic").setAttribute("aria-pressed", String(ui.listening));
     $("mic").querySelector("span").textContent = ui.listening ? "듣고 있어요" : "메이트 부르기";
-    $("mic").disabled = !canSendWords();
+    $("mic").disabled = $("driveMic").disabled = !canSendWords();
     $("text").disabled = $("sendText").disabled = !canSendWords();
     $("sound").setAttribute("aria-pressed", String(ui.sound));
     $("sound").textContent = ui.sound ? "음성 안내 켬" : "음성 안내 끔";
+    $("drivePause").querySelector("span:last-child").textContent = ui.sound ? "안내 일시정지" : "안내 다시 켜기";
     $("voice").hidden = !ui.listening;
-    $("voiceTitle").textContent = "말씀해 주세요";
+    $("voiceTitle").textContent = ui.partial ? "듣고 있어요" : "말씀해 주세요";
     $("voiceSub").textContent = ui.partial ? "“" + ui.partial + "”" : (F.questionView(ui.question) || {}).hint || "예시처럼 말해 보세요.";
     $("suggest").replaceChildren.apply($("suggest"), (canSendWords() ? ui.suggestions : []).slice(0, 3).map(function (text) {
       return h("button", { type: "button", class: "ltm-chip ltm-chip--sm cursor-interaction", onclick: function () { sendText(text); } }, "“" + text + "”");
     }));
+    renderLog();
     $("consent").hidden = consent !== null;
   }
 
@@ -1099,7 +1242,34 @@
       if (ui.listening && !e.detail.listening) { ui.listening = false; render(); }
     });
 
-    $("mic").onclick = toggleMic;
+    // 시제품 틀의 아이콘(data-icon)과 차량 조작(온도·열선·음악은 화면 안에서만 바뀐다)
+    root.querySelectorAll("[data-icon]").forEach(function (node) { node.prepend(icon(node.dataset.icon)); });
+    $("restart").prepend(icon("rotate-ccw"));
+    $("voiceStop").replaceChildren(icon("x"));
+    $("mic").onclick = $("bot").onclick = $("driveMic").onclick = toggleMic;
+    $("drivePause").onclick = function () { $("sound").onclick(); };
+    var car = { temp: 22, seat: 0, playing: false };
+    function paintCar() {
+      $("temp").textContent = $("tempStill").textContent = car.temp.toFixed(1) + "°";
+      $("seatState").textContent = car.seat ? car.seat + "단" : "꺼짐";
+      $("seat").setAttribute("aria-label", "열선 시트 " + $("seatState").textContent);
+      $("seat").setAttribute("aria-pressed", String(car.seat > 0));
+      $("trackState").textContent = "드라이브 믹스 · " + (car.playing ? "재생 중" : "재생 대기");
+      $("trackPlay").replaceChildren(icon(car.playing ? "pause" : "play"));
+      $("trackPlay").setAttribute("aria-label", car.playing ? "음악 일시정지" : "음악 재생");
+    }
+    $("tempDown").onclick = function () { car.temp = Math.max(16, car.temp - 0.5); paintCar(); };
+    $("tempUp").onclick = function () { car.temp = Math.min(30, car.temp + 0.5); paintCar(); };
+    $("seat").onclick = function () { car.seat = (car.seat + 1) % 4; paintCar(); };
+    $("trackPlay").onclick = function () { car.playing = !car.playing; paintCar(); };
+    paintCar();
+    root.querySelectorAll("[data-rail]").forEach(function (b) {
+      b.onclick = function () {
+        if (b.dataset.rail === "home") go("home");
+        else if (b.dataset.rail === "plan") { if (active()) resume(); else openPlan(); }
+        else if (b.dataset.rail === "map" && state.itineraryVersion) go("course");
+      };
+    });
     $("voiceStop").onclick = function () { bridge.stopListening(); };
     $("back").replaceChildren(icon("arrow-left"), h("span", {}, "되돌아가기"));
     $("back").onclick = function () {

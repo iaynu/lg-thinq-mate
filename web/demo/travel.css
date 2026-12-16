@@ -678,43 +678,47 @@ body{margin:0;background:light-dark(#fff,#131213);color:light-dark(#242022,#f5ef
 
 body{margin:0}
 
-/* ===== travel.html 연결(이 저장소에서 더함): 왼쪽 메뉴·지도·캐릭터 그림 대신 대화 카드, 사진 자리 표시 ===== */
+/* ===== travel.html 연결(이 저장소에서 더함) =====
+ * 시제품 틀(왼쪽 메뉴·하단 독·떠 있는 메이트)을 그대로 쓰고, 서버 연결에 필요한 것만 더한다.
+ * 글꼴: 시제품에 들어 있던 Pretendard Variable(SIL OFL 1.1)을 assets/fonts에 옮겼다. */
+@font-face{font-family:"Pretendard Variable";src:url("assets/fonts/PretendardVariable.woff2") format("woff2");font-weight:45 920;font-style:normal;font-display:swap}
 body{margin:0;background:light-dark(#fff,#131213)}
 .prototype-page{width:min(1700px,100% - 16px);margin:8px auto}
-#lg-mate-gyeongju .gm-stage{grid-column:1/-1}
-#lg-mate-gyeongju .tm-split{grid-template-columns:minmax(0,1fr) 440px}
-#lg-mate-gyeongju .tm-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
-#lg-mate-gyeongju .tm-talk{display:flex;flex-direction:column;gap:14px;min-height:0;overflow:hidden}
-#lg-mate-gyeongju .tm-talk__strand{width:100%;height:120px;flex:none}
-#lg-mate-gyeongju .tm-talk__now{margin:0;font:600 22px/1.4 var(--font-text, inherit);word-break:keep-all}
-#lg-mate-gyeongju .tm-log{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;overflow:auto;min-height:0;font-size:15px}
-#lg-mate-gyeongju .tm-log li{padding:8px 12px;border-radius:12px;background:var(--ltm-surface-2);max-width:92%;word-break:keep-all}
-#lg-mate-gyeongju .tm-log li[data-who=me]{align-self:flex-end;background:var(--ltm-accent-soft)}
-#lg-mate-gyeongju .tm-log li[data-who=system]{align-self:center;background:none;color:var(--ltm-muted);font-size:13px}
-#lg-mate-gyeongju .tm-ph{display:grid;place-items:center;border-radius:var(--ltm-r-sm,8px);color:var(--ltm-muted);background:linear-gradient(135deg,rgba(160,107,255,.28),rgba(212,57,93,.22))}
-#lg-mate-gyeongju .gm-place__main .tm-ph{width:136px;height:102px}
-#lg-mate-gyeongju .gm-stop .tm-ph{width:60px;height:60px}
-#lg-mate-gyeongju .tm-thumb{position:relative;display:block;width:136px;height:102px;border-radius:var(--ltm-r-sm,8px);overflow:hidden}
-#lg-mate-gyeongju .tm-thumb img{width:136px;height:102px;object-fit:cover;display:block}
-#lg-mate-gyeongju .tm-rank{position:absolute;left:6px;top:6px;min-width:30px;height:30px;padding:0 6px;display:grid;place-items:center;border-radius:99px;background:var(--ltm-accent-strong,#7a45f0);color:#fff;font:700 17px/1 inherit;box-shadow:0 2px 8px rgba(0,0,0,.35)}
-#lg-mate-gyeongju .gm-place[data-picked] .gm-place__row{outline:2px solid var(--ltm-accent-line);border-radius:var(--ltm-r-card)}
-#lg-mate-gyeongju .tm-bad{color:var(--ltm-warn,#ffb35c)}
-#lg-mate-gyeongju .tm-context{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-#lg-mate-gyeongju .tm-modes{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:16px}
-#lg-mate-gyeongju .tm-mode{display:flex;align-items:center;gap:8px;justify-content:center;min-height:56px;border-radius:var(--ltm-r-xl,14px);background:var(--ltm-surface-2);border:1px solid var(--ltm-line-strong);font-weight:700}
-#lg-mate-gyeongju .tm-mode[aria-pressed=true]{border-color:var(--ltm-accent-line);background:var(--ltm-accent-soft)}
-#lg-mate-gyeongju .tm-mode:disabled{opacity:.45}
-#lg-mate-gyeongju .tm-mood-art{position:absolute;inset:0;display:grid;place-items:center start;padding:0 0 40px 18px;color:rgba(255,255,255,.85);background:linear-gradient(135deg,#3b2a78,#8a2f6b)}
-#lg-mate-gyeongju .tm-banner{position:absolute;z-index:9;left:50%;top:10px;transform:translateX(-50%);max-width:900px;padding:12px 20px;border-radius:14px;font-size:17px;font-weight:600;border-color:var(--ltm-accent-line)}
-#lg-mate-gyeongju .tm-dock{grid-template-columns:470px minmax(0,1fr) auto;gap:18px}
+#lg-mate-gyeongju .gm-slogan{--slogan:url("assets/slogan.png")}
+#lg-mate-gyeongju .gm-strand{display:block}
+#lg-mate-gyeongju [data-icon]>svg{flex:none}
+/* 시연 조작(차량 화면 밖) */
+#lg-mate-gyeongju .tm-operator{display:grid;grid-template-columns:minmax(320px,520px) minmax(0,1fr);gap:8px 14px;align-items:start;padding:12px 2px 0;font-size:13px}
 #lg-mate-gyeongju .tm-say{display:flex;gap:8px}
-#lg-mate-gyeongju .tm-say input{flex:1;min-width:0;min-height:52px;padding:0 16px;border-radius:14px;border:1px solid var(--ltm-line-strong);background:var(--ltm-surface-2);color:var(--ltm-text);font:inherit;font-size:16px}
-#lg-mate-gyeongju .tm-suggest{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+#lg-mate-gyeongju .tm-say input{flex:1;min-width:0;min-height:40px;padding:0 14px;border-radius:12px;border:1px solid light-dark(#d9dde3,#2b2f36);background:transparent;color:inherit;font:inherit;font-size:14px}
+#lg-mate-gyeongju .tm-say .ltm-btn{min-height:40px}
+#lg-mate-gyeongju .tm-suggest{display:flex;gap:8px;flex-wrap:wrap}
+#lg-mate-gyeongju .tm-log{grid-column:1/-1;list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px;max-height:84px;overflow:auto;color:light-dark(#4b5160,#a7adb8)}
+#lg-mate-gyeongju .tm-log li{padding:3px 10px;border-radius:99px;background:light-dark(#f1f2f4,#1f1d26)}
+#lg-mate-gyeongju .tm-log li[data-who=me]{color:light-dark(#6230cf,#cdb6ff)}
+#lg-mate-gyeongju .tm-log li[data-who=system]{background:none}
+/* 메이트 말풍선: 말하는 동안 캐릭터 옆에 */
+#lg-mate-gyeongju .gm-bubble{position:absolute;right:calc(100% + 8px);bottom:40%;width:max-content;max-width:430px;padding:14px 18px;border-radius:22px 22px 6px 22px;font-size:17px;line-height:1.45;word-break:keep-all}
+#lg-mate-gyeongju .gm-bubble p{margin:2px 0 0}
+#lg-mate-gyeongju[data-view=home] .gm-bubble{right:auto;left:calc(100% - 30px);bottom:auto;top:62%}
+#lg-mate-gyeongju[data-view=course] .ltm-mate{right:32px;bottom:34px}
+#lg-mate-gyeongju[data-view=finish] .ltm-mate{right:60px;bottom:96px}
+/* 사진이 없는 장소: 자리 표시 */
+#lg-mate-gyeongju .tm-ph{display:grid;place-items:center;color:var(--ltm-muted);background:linear-gradient(135deg,rgba(160,107,255,.28),rgba(212,57,93,.22))}
+#lg-mate-gyeongju .gm-place__main>.tm-ph{width:100%;height:100%}
+#lg-mate-gyeongju .gm-stop .tm-ph{width:60px;height:60px;border-radius:var(--ltm-r-sm)}
+#lg-mate-gyeongju .gm-via-list .tm-ph{width:58px;height:46px;border-radius:var(--ltm-r-sm)}
+#lg-mate-gyeongju .tm-rank{position:absolute;left:8px;top:8px;z-index:1;min-width:30px;height:30px;padding:0 6px;display:grid;place-items:center;border-radius:99px;background:var(--ltm-accent-grad);color:#fff;font:700 16px/1 var(--ltm-font-head);box-shadow:0 2px 8px rgba(0,0,0,.35)}
+#lg-mate-gyeongju .gm-place__main{position:relative}
+#lg-mate-gyeongju .tm-bad{color:var(--ltm-warn-text)}
+#lg-mate-gyeongju .tm-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}
+#lg-mate-gyeongju .tm-banner{position:absolute;z-index:9;left:50%;top:10px;transform:translateX(-50%);max-width:900px;padding:12px 20px;border-radius:14px;font-size:17px;font-weight:600;border-color:var(--ltm-accent-line)}
 #lg-mate-gyeongju .gm-mic:disabled{opacity:.5}
-.tm-conn{font-size:13px;padding:3px 10px;border-radius:99px;background:rgba(127,127,127,.15)}
+#lg-mate-gyeongju .tm-mood-art{position:absolute;inset:0;display:grid;place-items:center start;padding:0 0 40px 18px;color:rgba(255,255,255,.85);background:linear-gradient(135deg,#3b2a78,#8a2f6b)}
+.tm-conn{font-size:12px;padding:3px 10px;border-radius:99px;background:rgba(127,127,127,.15)}
 .tm-conn[data-state=open]{color:#2e9d5a}
 .tm-conn[data-state=closed]{color:#d4395d}
-.tm-consent{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:rgba(9,8,15,.72);font-family:"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+.tm-consent{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:rgba(9,8,15,.72);font-family:"Pretendard Variable","Apple SD Gothic Neo","Malgun Gothic",sans-serif}
 .tm-consent[hidden]{display:none}
 .tm-consent__box{width:min(640px,92vw);max-height:86vh;overflow:auto;padding:28px;border-radius:20px;background:#12101b;color:#f6f3fc;border:1px solid rgba(255,255,255,.12)}
 .tm-consent__box h2{margin:0 0 12px;font-size:22px}
@@ -724,11 +728,13 @@ body{margin:0;background:light-dark(#fff,#131213)}
 .tm-consent__row{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
 .tm-consent__btn{min-height:48px;padding:0 18px;border-radius:12px;border:1px solid rgba(255,255,255,.2);background:#1b1827;color:inherit;font:inherit;font-weight:700;cursor:pointer}
 .tm-consent__btn--primary{background:#7a45f0;border-color:#7a45f0}
-/* 지도(map.js): 후보·코스 화면은 목록 | 지도 | 대화 세 칸 */
-#lg-mate-gyeongju .tm-split--map{grid-template-columns:600px minmax(0,1fr) 360px}
-#lg-mate-gyeongju .tm-map-note{position:absolute;z-index:2;left:18px;top:18px;margin:0;padding:8px 14px;border-radius:var(--ltm-r-md,10px);font-size:13px;color:var(--ltm-muted)}
+/* 지도(map.js) 범례 */
+#lg-mate-gyeongju .tm-map-note{position:absolute;z-index:2;left:18px;top:76px;margin:0;padding:8px 14px;border-radius:var(--ltm-r-md,10px);font-size:13px;color:var(--ltm-muted)}
 #lg-mate-gyeongju .tm-key{display:inline-block;width:16px;height:16px;border-radius:50%}
 #lg-mate-gyeongju .tm-key--start{background:var(--ltm-inverse-bg);border:2px solid var(--ltm-surface)}
 #lg-mate-gyeongju .tm-key--cand{background:var(--ltm-surface);border:2px solid var(--ltm-map-label)}
 #lg-mate-gyeongju .tm-key--picked{background:var(--ltm-route);border:2px solid var(--ltm-pin-border)}
 #lg-mate-gyeongju .tm-key--draft{background:var(--ltm-route-proposed);border:2px solid var(--ltm-pin-border)}
+/* 하단 독: 정차 중에는 온도 조절·열선, 주행 중에는 온도만(시제품과 같다) */
+#lg-mate-gyeongju:not([data-moving=true]) .gm-climate__still{display:none}
+#lg-mate-gyeongju[data-moving=true] :is(.gm-temp,.gm-seat){display:none}
