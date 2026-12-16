@@ -13,11 +13,16 @@
 $env:STUB_MODE="m3,m7"; $env:TRAVEL_SIM_START="2026-12-19T10:00+09:00"; $env:TRAVEL_FIXTURE="gyeongju.json"
 .venv\Scripts\python -m uvicorn app.main:app          # http://127.0.0.1:8000
 
-# 2) 화면 (저장소 루트에서. --bind 127.0.0.1을 빼지 않는다)
-server\.venv\Scripts\python -m http.server 5500 --bind 127.0.0.1
+# 2) 화면 (저장소 루트에서. web/demo 폴더만 내보낸다. --bind 127.0.0.1을 빼지 않는다)
+server\.venv\Scripts\python -m http.server 5500 --bind 127.0.0.1 --directory web/demo
 ```
 
-Chrome에서 <http://127.0.0.1:5500/web/demo/travel.html>을 엽니다(마이크 권한을 허용). 주소 뒤에 붙이는 값:
+Chrome에서 <http://127.0.0.1:5500/travel.html>을 엽니다(마이크 권한을 허용).
+
+- `--directory web/demo`를 빼지 마세요. 저장소 루트를 내보내면 `http://127.0.0.1:5500/.env`로 키 파일이 읽힙니다. `travel.html`은 `web/demo` 밖의 파일을 쓰지 않습니다.
+- 아래 옛 화면(`index.html`)은 `contracts/fake-bridge.js` 때문에 루트에서 띄우므로, 두 화면을 같이 띄우지 말고 따로 띄웁니다.
+
+주소 뒤에 붙이는 값:
 
 | 값 | 뜻 |
 |---|---|
