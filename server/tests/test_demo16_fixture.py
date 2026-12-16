@@ -1,19 +1,20 @@
 """시연 장소 16곳 지역 파일(travel/fixtures/demo16.json) 테스트.
 
-TRAVEL_FIXTURE=demo16.json으로 16곳이 로드되는지, 주제(rain·rest·day·sea)마다 4곳인지, rain 4곳이 모두 실내인지,
+TRAVEL_FIXTURE=demo16.json으로 16곳이 로드되는지, 주제 엔진이 rain·rest·day 4곳·sea 3곳(보문호 빠짐)을 내는지, rain 4곳이 모두 실내인지,
 좌표·주소·영업시간이 빠진 장소가 없는지, 출발·귀가가 울산 태화강역인지, 서버 코어가 추천 1회·코스 초안 1회 도는지 본다.
 근거: docs/iaynu/places-16.md.
 """
 
 import json
 import math
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 
 from app import main
 from test_mvp_demo import Demo, new_id
-from travel.engine.policy import DEFAULT_POLICY
+from travel.engine import EngineSnapshot, TasteProfile, TravelEngine, theme_fits
+from travel.engine.policy import DEFAULT_POLICY, THEMES
 from travel.providers import FixtureProviders, check_fixture, fixture
 
 DEMO16 = "demo16.json"
@@ -25,6 +26,15 @@ DB_NO = {"국립경주박물관": "242", "장생포 고래박물관": "243", "�
          "경북천년숲정원": "236"}
 RAIN = {"국립경주박물관", "장생포 고래박물관", "여미온 황리단길점", "울산시립미술관"}
 TAEHWAGANG_STATION = (35.53867, 129.35327)
+BOMUNHO = "tour-126134"
+EXPECTED_THEMES = {
+    "rain": RAIN,
+    "rest": {"태화강 국가정원", "경북천년숲정원", "통도사", "월정교"},
+    "day": {"대릉원", "첨성대", "동궁과 월지", "불국사"},
+    "sea": {"대왕암공원", "간절곶", "양남 주상절리"},
+}
+THEME_KEY = {t.title: t.key for t in THEMES}
+KST = timezone(timedelta(hours=9))
 
 
 def data():
@@ -54,15 +64,62 @@ def test_only_the_listed_places_with_their_db_numbers():
     assert not any("석굴암" in n for n in places)
 
 
-def test_each_theme_has_four_places_and_every_place_one_theme():
+def themed(saved=()):
+    """주제 엔진(둘러보기 추천, 목적지 없음)이 이 파일로 낸 목록. 출발 = 태화강역, 시각 = 시연일 10시."""
+    fx = FixtureProviders(DEMO16)
+    places = {p.place_id: p for p in fx.places}
+    snap = EngineSnapshot(trip_id="t", conditions_version=1, now=datetime(2026, 12, 19, 10, 0, tzinfo=KST), conditions=[])
+    found, _, _ = TravelEngine(fx).recommend_for(snap, fx.points["home"], fx.points["home"],
+                                                 [places[i] for i in saved], TasteProfile())
+    return found
+
+
+def names_by_theme(found):
+    names = {p["place_id"]: p["name"] for p in data()["places"]}
+    out = {}
+    for c in found:
+        out.setdefault(THEME_KEY[c.theme], set()).add(names[c.place_id])
+    return out
+
+
+def test_theme_engine_gives_rain_rest_day_four_and_sea_three():
+    """주인 결정(2026-12-17): 지역 파일은 그대로 두고, 바다는 3곳이다. 보문호는 호수라 엔진 규칙상 바다에 못 들어간다."""
+    found = themed()
+    assert names_by_theme(found) == EXPECTED_THEMES
+    assert [THEME_KEY[c.theme] for c in found] == ["rain"] * 4 + ["rest"] * 4 + ["day"] * 4 + ["sea"] * 3
+    assert [c.rank for c in found] == list(range(1, 16))
+    assert BOMUNHO not in {c.place_id for c in found}
+
+
+def test_saved_places_do_not_change_the_themes():
+    found = themed(saved=("tour-126207", "tour-2904241"))   # 찜: 첨성대, 여미온 황리단길점
+    assert names_by_theme(found) == EXPECTED_THEMES
+    firsts = {}
+    for c in found:
+        firsts.setdefault(THEME_KEY[c.theme], c)
+    assert (firsts["rain"].place_id, firsts["rain"].origin) == ("tour-2904241", "saved_exact")
+    assert (firsts["day"].place_id, firsts["day"].origin) == ("tour-126207", "saved_exact")
+
+
+def test_bomunho_fits_no_sea_and_loses_day_and_rest_to_fuller_places():
+    """보문호의 맞는 정도는 day 3 · rest 2이고 sea는 없다. day·rest는 더 맞는 4곳씩으로 이미 찬다."""
+    fx = FixtureProviders(DEMO16)
+    bomunho = next(p for p in fx.places if p.place_id == BOMUNHO)
+    fits = {THEMES[i].key: score for i, score in theme_fits(bomunho)}
+    assert "sea" not in fits and fits == {"day": 3, "rest": 2}
+
+
+def test_file_theme_notes_match_the_engine_except_bomunho():
+    """demo_themes·provenance.demo_theme은 처음 배정표(로더·엔진은 읽지 않음)다. 보문호(sea)만 엔진 결과와 다르다."""
     d = data()
-    themes = d["demo_themes"]
-    assert list(themes) == ["rain", "rest", "day", "sea"]
-    assert all(len(ids) == 4 for ids in themes.values()), themes
-    ids = [i for group in themes.values() for i in group]
-    assert sorted(ids) == sorted(p["place_id"] for p in d["places"])
+    assert list(d["demo_themes"]) == ["rain", "rest", "day", "sea"]
+    engine = {c.place_id: THEME_KEY[c.theme] for c in themed()}
     for p in d["places"]:
-        assert p["place_id"] in themes[p["provenance"]["demo_theme"]], p["name"]
+        assert p["place_id"] in d["demo_themes"][p["provenance"]["demo_theme"]], p["name"]
+        if p["place_id"] == BOMUNHO:
+            assert p["provenance"]["demo_theme"] == "sea" and p["place_id"] not in engine
+        else:
+            assert engine[p["place_id"]] == p["provenance"]["demo_theme"], p["name"]
 
 
 def test_rain_places_are_the_four_indoor_places():
@@ -133,3 +190,19 @@ def test_demo16_recommends_and_drafts_a_course(monkeypatch):
         proposal = demo.draft(picks, listed["list_version"])
         assert proposal["status"] == "open"
         assert len(proposal["proposed"]["stops"]) == 2
+
+
+def test_demo16_browse_recommend_lists_fifteen_in_four_themes(monkeypatch):
+    """목적지 없이 둘러보기 추천: 주제 4개, 15곳(sea 3곳이라 shortage), 보문호 없음."""
+    monkeypatch.setenv("STUB_MODE", "m3,m7")
+    monkeypatch.setenv("TRAVEL_FIXTURE", DEMO16)
+    monkeypatch.setenv("TRAVEL_SIM_START", "2026-12-19T10:00+09:00")
+    main.state.clear()
+    with TestClient(main.app) as http:
+        demo = Demo(http)
+        listed = demo.post("/v1/trips/%s/recommend" % demo.trip_id, base_version=demo.ledger()["version"])
+        assert [THEME_KEY[t] for t in listed["themes"]] == ["rain", "rest", "day", "sea"]
+        assert len(listed["candidates"]) == 15 and listed["shortage"] is True
+        assert [c["rank"] for c in listed["candidates"]] == list(range(1, 16))
+        assert BOMUNHO not in {c["place_id"] for c in listed["candidates"]}
+        assert sum(THEME_KEY[c["theme"]] == "sea" for c in listed["candidates"]) == 3
