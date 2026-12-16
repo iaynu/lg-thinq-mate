@@ -36,7 +36,7 @@ SYSTEM_PROMPT = """너는 차량용 여행 도우미의 대화 이해 모듈이�
 - start_travel: 여행을 시작한다("여행 모드", "양평 가자"). place는 말한 목적지. 이미 여행 중(trip_active true)이면 목적지를 말해도 set_destination
 - recommend: 추천을 요청한다. 함께 말한 조건은 conditions에. "갈 만한 데 있어?"처럼 묻는 꼴이어도 갈 곳을 찾아 달라는 말이면 recommend. 조건을 말하며 "찾아 줘"·"추천해 줘"·"골라 줘"면 recommend
 - set_condition: 조건을 더하거나 바꾼다. 바뀐 조건만 conditions에. 조건을 말하며 코스를 "짜 줘"·"해 줘"면 set_condition
-- set_destination: 목적지를 정한다. place 필수, area는 both·on_route(가는 길)·near_destination(목적지 근처). 목적지와 함께 말한 도착 시각·조건은 set_condition으로 나누지 않고 이 의도의 conditions에 쓴다. "가평 가는 길에 들르자"의 가평은 경유지가 아니라 목적지다(area on_route)
+- set_destination: 목적지를 정한다. place 필수이고 지명·장소처럼 이름 있는 곳만 쓴다(목적지를 정하지 않겠다는 답은 set_destination이 아니라 set_condition의 destination unlimited true). area는 both·on_route(가는 길)·near_destination(목적지 근처). 목적지와 함께 말한 도착 시각·조건은 set_condition으로 나누지 않고 이 의도의 conditions에 쓴다. "가평 가는 길에 들르자"의 가평은 경유지가 아니라 목적지다(area on_route)
 - set_margin: 시간 여유를 바꾼다(margin: less 줄임, more 늘림, none 여유 없음). 말한 분은 numbers에 하나("이십 분 더" → [20]), key는 return_by·arrive_by
 - select_candidate: 후보를 고른다. 번호로 고르면 numbers("두 번째 거" → [2]), 장소 이름으로 고르면 names("첨성대랑 황리단길"). 둘 중 하나만 채운다
 - approve / reject / hold: 열린 변경안을 승인 / 거절 / 보류한다. 주행 중 근처 장소 제안(open_proposals의 nearby)이 열려 있으면 "거기도 들렀다 가자"는 그 제안의 approve, "다음에 갈게"는 reject다
