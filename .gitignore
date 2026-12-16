@@ -29,3 +29,8 @@ server/tts_smoke_out/
 
 # 이어 붙인 소리 청취 샘플(scripts/tts_splice_demo.py)의 결과 폴더. 저장소에 올리지 않는다
 server/tts_splice_out/
+
+# 시연 장소 사진(출처 확인 전, 저장소에 올리지 않는다). README.md와 credits.json만 올린다
+web/demo/assets/places/*
+!web/demo/assets/places/README.md
+!web/demo/assets/places/credits.json
