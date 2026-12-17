@@ -562,12 +562,12 @@
 
   // --- U6 출발 전 확인(S8, 계약 1.6 advisories) ----------------------------------
   var ADVISORY_GLYPH = { rain: "cloud-rain" };
-  var ADVISORY_NOTE = "날씨는 시연 예시이고, 실시간 교통은 반영하지 않았어요.";
 
   /**
    * [승인하고 출발] 전에 띄울 모달. 변경안에 알아보는 종류(kind)의 advisories가 있을 때만 모델, 없으면 null(바로 승인).
    * 문장은 서버 text 그대로(숫자를 만들지 않는다). 모르는 kind와 글이 빈 것은 무시한다(계약 1.6 화면 규칙).
-   * note는 시연 자료(simulated)로 만든 안내가 하나라도 있을 때만. 모달은 안내일 뿐이고, [그래도 확정]이 평소 승인을 보낸다.
+   * note는 서버 Advisory.note(1.6) 그대로: 남은 안내 중 처음 나온 note, 없으면 null(화면에 문장을 두지 않는다).
+   * 모달은 안내일 뿐이고, [그래도 확정]이 평소 승인을 보낸다.
    */
   function departCheck(proposal) {
     var items = ((proposal && proposal.advisories) || []).filter(function (a) {
@@ -577,7 +577,7 @@
     return {
       title: "출발 전에 확인해 주세요",
       items: items.map(function (a) { return { glyph: ADVISORY_GLYPH[a.kind], text: a.text }; }),
-      note: items.some(function (a) { return a.simulated === true; }) ? ADVISORY_NOTE : null,
+      note: items.map(function (a) { return typeof a.note === "string" ? a.note.trim() : ""; }).filter(Boolean)[0] || null,
       edit: "다시 설정", confirm: "그래도 확정",
     };
   }
@@ -595,11 +595,9 @@
 
   // --- U8 여행 회고(S13, 서버 rating 질문) ----------------------------------------
   // 화면은 서버가 준 질문(PendingQuestion kind=rating, question_id "rating…")의 보기를 그대로 그리고, 고른 값을 터치 턴
-  // (choice + observed.question_id)으로 보낸다. 말("다섯 점", "건너뛰어")은 같은 질문에 음성 턴으로 간다(같은 길).
-  // 점수·시각을 화면이 만들지 않는다. 방문지 이름은 확정 코스의 값(이름 표시만).
+  // (choice + observed.question_id)으로 보낸다. 말("월정교 좋았어", "나중에 할게요")은 같은 질문에 음성 턴으로 간다(같은 길).
+  // 제목·답한 뒤 문장은 서버 문장 그대로(BRIDGE.md 1.6 "명세 서버 2차"). 들른 곳은 서버 TripSummary.visits(이름 표시만).
   var RATING = {
-    title: "오늘 들른 곳 중에 어디가 제일 좋았어요?", // 서버 질문 문장이 없을 때(세션에서 질문만 받은 경우)
-    saved: "기억해 둘게요.",
     voice: "말로 답해도 돼요.",
     close: "닫기",
   };
@@ -610,35 +608,68 @@
   }
 
   /**
-   * 회고 모달 모델. 질문이 rating이 아니면 null. 제목은 서버가 그 질문을 물은 문장(ask, 없으면 명세 문장).
-   * 보기는 서버 choices 순서 그대로, skip(약속한 건너뛰기 값)은 보조 버튼으로 맨 뒤. places = 방문지 이름(코스 순서).
+   * 회고 모달 모델. 질문이 rating이 아니면 null. 제목은 서버가 그 질문을 물은 문장(ask = reply.text, 없으면 빈 제목).
+   * 보기는 서버 choices 순서 그대로, skip(약속한 건너뛰기 값)은 보조 버튼으로 맨 뒤.
+   * places = 서버 TripSummary.visits(실제로 들른 곳, 서버 순서)의 이름. 이름은 names[place_id], 없으면 확정 코스의 장소 이름.
+   * 확정 코스 전체를 들른 곳으로 보이지 않는다(visits가 없으면 빈 목록).
    */
-  function ratingView(question, ask, itinerary, names) {
+  function ratingView(question, ask, visits, names, itinerary) {
     if (!isRating(question)) return null;
     var choices = (question.choices || []).filter(function (c) { return c && c.value !== undefined && c.label; });
     var later = choices.filter(function (c) { return c.value === "skip"; })[0] || null;
     return {
       key: "rating:" + question.question_id, questionId: question.question_id,
-      title: String(ask || "").trim() || RATING.title,
+      title: String(ask || "").trim(),
       options: choices.filter(function (c) { return c.value !== "skip"; }).map(function (c) { return { value: c.value, label: c.label }; }),
       later: later ? { value: later.value, label: later.label } : null,
-      places: ((itinerary && itinerary.stops) || []).map(function (s) {
-        return (s.place && s.place.name) || (names && names[s.place_id]) || null;
+      places: (visits || []).map(function (v) {
+        return v && ((names && names[v.place_id]) || stopPlaceName(itinerary, v.place_id));
       }).filter(Boolean),
       hint: RATING.voice,
     };
   }
 
   /**
-   * 회고 질문에 답한 뒤 응답이 오면: 같은 질문이 다시 걸렸으면 "open"(되묻기), 건너뛰기면 "closed",
-   * 다른 질문이 걸리면 "closed", 그 밖에는 "saved"(저장 문구 "기억해 둘게요."). sent = 화면 버튼으로 보낸 값(말이면 null),
-   * templateId = 서버 응답 문장 ID(건너뛰기 답은 skip이 든 ID라고 본다, [확인 필요] 서버 2차 문장 ID).
+   * 여행 종료 응답(TripSummary)을 받은 뒤 화면 질문. 돌려줌 {question, ask, reply}:
+   * - 응답에 reply(1.6, 버튼 종료도 말 종료와 같은 문장·질문)가 있으면 그 질문과 문장. reply는 읽어 줄 것(speech_id 없음).
+   * - reply가 없으면(재전송 replayed, 말 종료 뒤 화면이 종료를 다시 보냄) 이미 걸린 회고 질문을 지우지 않는다.
+   * - 그 밖의 질문은 지운다(끝난 여행의 질문).
    */
-  function ratingOutcome(openId, question, sent, templateId) {
-    if (question && question.question_id === openId) return "open";
-    if (question) return "closed"; // 다른 질문으로 넘어갔다(답이 아닌 말): 저장했다고 하지 않는다
-    if (sent === "skip" || /skip/.test(String(templateId || ""))) return "closed";
-    return "saved";
+  function afterEnd(question, ask, summary) {
+    var reply = summary && summary.reply;
+    if (reply && String(reply.text || "").trim()) {
+      return { question: isRating(reply.pending_question) ? reply.pending_question : null, ask: reply.text, reply: reply };
+    }
+    if (isRating(question)) return { question: question, ask: ask || "", reply: null };
+    return { question: null, ask: "", reply: null };
+  }
+
+  /** 세션에서 질문만 받았을 때 제목: 종료 응답(TripSummary.reply)이 같은 질문을 물은 문장이면 그 문장, 아니면 "". */
+  function ratingAsk(question, summary) {
+    var reply = summary && summary.reply;
+    var asked = reply && reply.pending_question;
+    return question && asked && asked.question_id === question.question_id ? String(reply.text || "") : "";
+  }
+
+  function stopPlaceName(itinerary, placeId) {
+    var stop = ((itinerary && itinerary.stops) || []).filter(function (s) { return s && s.place_id === placeId; })[0];
+    return (stop && stop.place && stop.place.name) || null;
+  }
+
+  /**
+   * 회고 질문에 답한 뒤 응답(TurnReply)이 오면 모달이 할 일. 돌려줌 {kind, text}:
+   * - "open": 같은 질문이 다시 걸렸다(되묻기). 보기를 다시 보인다.
+   * - "closed": 다른 질문으로 넘어갔거나 문장이 없다. 모달을 닫는다.
+   * - "saved": 서버가 저장했다(template_id answer.rating). text = 서버 문장("기억해 둘게요.").
+   * - "said": 그 밖의 응답(건너뛰기 answer.rating.skip, 지나간 질문 등). text = 서버 문장 그대로("기억해 둘게요"를 보이지 않는다).
+   */
+  function ratingOutcome(openId, reply) {
+    var question = reply && reply.pending_question;
+    if (question && question.question_id === openId) return { kind: "open", text: null };
+    if (question) return { kind: "closed", text: null }; // 다른 질문으로 넘어갔다(답이 아닌 말)
+    var text = String((reply && reply.text) || "").trim();
+    if (!text) return { kind: "closed", text: null };
+    return { kind: reply.template_id === "answer.rating" ? "saved" : "said", text: text };
   }
 
   // --- U9 ThinQ 모의(S14) ------------------------------------------------------
@@ -738,12 +769,13 @@
 
   var api = {
     modalStep: modalStep, RATING: RATING, isRating: isRating, ratingView: ratingView, ratingOutcome: ratingOutcome,
+    afterEnd: afterEnd, ratingAsk: ratingAsk,
     THINQ: THINQ, thinqView: thinqView, entersThinq: entersThinq, viewForMode: viewForMode, endingKey: endingKey, clockShown: clockShown,
     placeMeta: placeMeta, pickSummary: pickSummary, railChoice: railChoice, captionExpiresIn: captionExpiresIn,
     USER_NAME: USER_NAME, userName: userName, MATES: MATES, mateForMode: mateForMode, mateFace: mateFace,
     mateChoice: mateChoice, greeting: greeting, ENDING: ENDING, guardView: guardView, backTarget: backTarget,
     CAPTION_USER_MS: CAPTION_USER_MS, CAPTION_MATE_MS: CAPTION_MATE_MS, caption: caption, bubbleShown: bubbleShown,
-    TV: TV, tvView: tvView, tvAdd: tvAdd, departCheck: departCheck, ADVISORY_NOTE: ADVISORY_NOTE,
+    TV: TV, tvView: tvView, tvAdd: tvAdd, departCheck: departCheck,
     MAX_STOPS: MAX_STOPS, PARTY: PARTY, MOODS: MOODS, RETURNS: RETURNS,
     toward: toward, homeTown: homeTown, driveLeg: driveLeg, legLabel: legLabel, stayMinutes: stayMinutes,
     arrivalCard: arrivalCard, newerProgress: newerProgress, voiceDepart: voiceDepart, courseVisits: courseVisits,
