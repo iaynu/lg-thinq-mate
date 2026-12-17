@@ -282,7 +282,7 @@ def test_number_then_yes_confirms_the_course(http):
     assert [x.place_id for x in proposal.proposed.stops] == [listed["candidates"][0]["place_id"]]
     assert itinerary_version(demo) == 0  # 번호를 말한 것만으로는 확정되지 않는다
 
-    assert demo.say("응", proposal_id=proposal.id).template_id == "ack.approved"
+    assert demo.say("응", proposal_id=proposal.id).template_id == "ack.approved.course"  # 첫 코스 초안의 승인: "코스를 확정했어요. 첫 목적지인 …로 안내할게요."
     assert itinerary_version(demo) == 1
 
 

@@ -57,9 +57,8 @@ def test_voice_scenario_three_questions_then_recommendation(http):
     assert [r.pending_question.condition_key if r.pending_question else None for r in replies] == [
         "companions", "mood", "return_by", None]
     assert [r.text for r in replies[:3]] == [
-        "여행 모드를 시작할게요. 누구와 함께 가세요?", "좋아요, 반영했어요. 어떤 여행이 끌리세요?",
-        "좋아요, 반영했어요. 언제까지 집에 돌아오면 될까요?"]
-    assert replies[3].template_id.startswith("rec.") and "오후 9시" in replies[3].text
+        "누구와 함께 가세요?", "오늘은 어떤 여행이 끌리세요?", "언제까지 집에 돌아오면 될까요?"]  # 확정 시연 대본 01~03
+    assert replies[3].template_id == "rec.theme" and replies[3].text.endswith("어때요?")  # 대본 04: 맨 앞 주제 제목만
     version, places = candidates(voice)
     assert version == 1 and places  # 세 답 뒤 한 턴에 후보 목록이 생긴다
     assert not {"destination", "arrive_by"} & set(stored(voice)[1])

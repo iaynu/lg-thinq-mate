@@ -61,14 +61,14 @@ def listed(demo):
 def test_three_answers_in_order_then_a_recommendation(http):
     voice = at_companions(http)
     reply = voice.say("가족이랑")
-    assert (reply.template_id, reply.text) == ("prep.set.ask_mood", "좋아요, 반영했어요. 어떤 여행이 끌리세요?")
+    assert (reply.template_id, reply.text) == ("prep.set.ask_mood", "오늘은 어떤 여행이 끌리세요?")
     reply = voice.say("여유롭게")
     assert (reply.template_id, reply.pending_question.question_id) == (
         "prep.set.ask_return_by", "prep:%s:return_by" % voice.trip_id)
     assert listed(voice) is None  # 추천은 마지막 답 뒤로 미룬다
     reply = voice.say("여섯 시까지 돌아와야 해")
-    assert reply.template_id.startswith("rec.") and reply.template_id.endswith(".time")  # 되읽기 + 추천
-    assert "오후 6시" in reply.text and reply.pending_question is None and waiting(voice) is None
+    assert (reply.template_id, reply.text) == ("rec.theme", "쉼이 필요한 오늘, 대숲 산책은 어때요?")  # 맨 앞 주제 제목만
+    assert reply.pending_question is None and waiting(voice) is None
     assert listed(voice) is not None
     assert (kept(voice, "companions"), kept(voice, "mood"), kept(voice, "return_by")) == (
         ("family", "trip"), ("relaxed", "trip"), ("18:00", "trip"))

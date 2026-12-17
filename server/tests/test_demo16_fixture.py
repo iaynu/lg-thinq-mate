@@ -91,14 +91,25 @@ def test_theme_engine_gives_rain_rest_day_four_and_sea_three():
     assert BOMUNHO not in {c.place_id for c in found}
 
 
+SAVED = ("tour-2603509", "tour-2904241", "tour-127515")  # 찜: 월정교, 여미온 황리단길점, 대왕암공원(확정 시연 대본, 주인 결정 2026-12-17)
+
+
+def test_saved_places_are_the_three_of_the_script():
+    names = {p["place_id"]: p["name"] for p in data()["places"]}
+    assert tuple(data()["saved"]) == SAVED
+    assert [names[i] for i in SAVED] == ["월정교", "여미온 황리단길점", "대왕암공원"]
+
+
 def test_saved_places_do_not_change_the_themes():
-    found = themed(saved=("tour-126207", "tour-2904241"))   # 찜: 첨성대, 여미온 황리단길점
+    found = themed(saved=SAVED)
     assert names_by_theme(found) == EXPECTED_THEMES
     firsts = {}
     for c in found:
         firsts.setdefault(THEME_KEY[c.theme], c)
-    assert (firsts["rain"].place_id, firsts["rain"].origin) == ("tour-2904241", "saved_exact")
-    assert (firsts["day"].place_id, firsts["day"].origin) == ("tour-126207", "saved_exact")
+    # 찜은 그 주제 묶음의 맨 앞에 온다(기본 순서에서 월정교는 rest, 여미온은 rain, 대왕암공원은 sea)
+    assert {k: (c.place_id, c.origin) for k, c in firsts.items() if k != "day"} == {
+        "rain": ("tour-2904241", "saved_exact"), "rest": ("tour-2603509", "saved_exact"),
+        "sea": ("tour-127515", "saved_exact")}
 
 
 def test_bomunho_fits_no_sea_and_loses_day_and_rest_to_fuller_places():

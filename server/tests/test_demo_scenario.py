@@ -43,8 +43,9 @@ def started(http):
     assert (reply.template_id, reply.pending_question.condition_key) == ("prep.set.ask_mood", "mood")
     reply = voice.say("여유롭게")
     assert (reply.template_id, reply.pending_question.condition_key) == ("prep.set.ask_return_by", "return_by")
-    reply = voice.say("여섯 시까지 돌아와야 해")  # 세 답이 모였다: 되읽기 + 바로 추천
-    assert reply.template_id.startswith("rec.") and reply.template_id.endswith(".time") and reply.pending_question is None
+    reply = voice.say("여섯 시까지 돌아와야 해")  # 세 답이 모였다: 바로 추천, 맨 앞 주제 제목만 말한다(확정 시연 대본 04)
+    assert (reply.template_id, reply.text) == ("rec.theme", "쉼이 필요한 오늘, 대숲 산책은 어때요?")
+    assert reply.pending_question is None
     assert voice.say("비 오면 실내로").template_id.startswith("rec.")  # 후보 목록이 있어 조건 변경은 다시 추천한다
     keys = {c["key"] for c in voice.ledger()["conditions"]}
     assert {"companions", "mood", "return_by"} <= keys and not {"destination", "arrive_by"} & keys
@@ -91,7 +92,7 @@ def confirmed(http):
     voice.say("순서 바꿔줘", proposal_id=draft["id"])  # 엔진 초안은 야외(강변 산책로)가 먼저라 실내(전시관)가 먼저가 되게 바꾼다
     [draft] = [p for p in open_proposals(voice)]
     assert [x.place_id for x in draft.proposed.stops] == ["fx-gallery", "fx-riverwalk"]
-    assert voice.say("응", proposal_id=draft.id).template_id == "ack.approved"  # 고치기 응답이 이미 확정 질문을 걸었다
+    assert voice.say("응", proposal_id=draft.id).template_id == "ack.approved.course"  # 고치기 응답이 이미 확정 질문을 걸었다
     assert itinerary_version(voice) == 1
     return voice, draft
 
@@ -120,7 +121,7 @@ def test_main_flow_from_start_to_end(http, start, names):
     assert status(voice, draft["id"]) == "stale" and itinerary_version(voice) == 0
 
     # 승인: 질문(위에서 걸렸다) → 응 → 확정. 한 번 더 응해도 다시 확정되지 않는다
-    assert voice.say("응", proposal_id=new.id).template_id == "ack.approved"
+    assert voice.say("응", proposal_id=new.id).template_id == "ack.approved.course"  # 첫 코스 초안의 승인: "코스를 확정했어요. 첫 목적지인 …로 안내할게요."
     assert (status(voice, new.id), itinerary_version(voice)) == ("approved", 1)
     assert voice.say("응", proposal_id=new.id).template_id == "clarify.no_question"
     assert itinerary_version(voice) == 1
@@ -176,7 +177,7 @@ def course_pick_confirmed(http):
     listed = voice.post("/v1/trips/%s/recommend" % voice.trip_id, base_version=voice.ledger()["version"])
     draft = voice.draft(listed["course_pick"], listed["list_version"])
     assert voice.say("응", proposal_id=draft["id"]).pending_question is not None
-    assert voice.say("응", proposal_id=draft["id"]).template_id == "ack.approved"
+    assert voice.say("응", proposal_id=draft["id"]).template_id == "ack.approved.course"
     assert itinerary_version(voice) == 1
     return voice, draft
 
@@ -215,7 +216,7 @@ def test_first_yes_only_asks_and_second_approves(http):
     first = voice.say("응", proposal_id=draft["id"])
     assert first.pending_question.question_id == "ask.confirm_course"
     assert status(voice, draft["id"]) == "open" and itinerary_version(voice) == 0
-    assert voice.say("응", proposal_id=draft["id"]).template_id == "ack.approved"
+    assert voice.say("응", proposal_id=draft["id"]).template_id == "ack.approved.course"
 
 
 def test_late_yes_does_not_approve_the_replaced_draft(http):

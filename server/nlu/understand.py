@@ -197,6 +197,9 @@ def understand_rules(text: str, ctx: UnderstandContext) -> Optional[Intent]:
     if driving is not None:
         return driving
     pending = ctx.pending_question
+    if (pending is not None and pending.kind == "approve_proposal" and not is_question(text)
+            and any(n in rules.APPROVE_COURSE for n in norms)):
+        return _answer("yes", pending)  # "이 코스로 출발해줘": 걸린 승인 질문의 승인(대본 07). "…출발할까?"는 아니다
     if pending is not None and pending.kind == "mode_switch":
         for n in norms:
             if n in rules.MODE_SWITCH_KEEP:

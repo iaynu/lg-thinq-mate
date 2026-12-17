@@ -217,7 +217,7 @@ def test_demo_flow_is_the_same_at_any_real_time(monkeypatch, real_hour):
         assert asked == ["응, 근데 다른 데 없어?"]  # "추천해 줘"는 LLM을 부르지 않는다
 
         # 승인, 두 번째 코스, 되돌리기
-        assert demo.say("응", proposal_id=first["id"]).template_id == "ack.approved"
+        assert demo.say("응", proposal_id=first["id"]).template_id == "ack.approved.course"  # 첫 코스 초안의 승인: "코스를 확정했어요. 첫 목적지인 …로 안내할게요."
         assert demo.proposal_status(first["id"]) == "approved"
         second = demo.approve(demo.draft([ids["fx-gallery"]], listed["list_version"]))
         assert second["version"] == 2 and [x["place_id"] for x in second["stops"]] == ["fx-gallery"]

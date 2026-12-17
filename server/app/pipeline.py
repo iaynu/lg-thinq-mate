@@ -43,6 +43,7 @@ from app.core import (
     ACK_TRIP_KEPT, ASK_MODE_SWITCH, ASK_QUESTION, KEEP_QUESTION, NO_QUESTION, RESUME_TRAVEL, QuestionGone,
     END_CONFIRM_PREFIX, LEAVE_PREFIX, leave_travel_step, mode_switch_question, resume_template,
 )
+from app.course_speech import spoken_place_name
 from app.drive import DRIVE_TEMPLATE_IDS, plan as drive_plan
 from app.screen import SCREEN_TEMPLATE_IDS, plan as screen_plan
 from app.errors import ApiError
@@ -50,8 +51,8 @@ from app.times import (AFTER_ASKED, ORDER, TimeIssue, already_passed, ledger_ord
                        resolve_items, with_yo)
 from app.fixtures import load
 from schemas import (
-    TIME_CONDITION_KEYS, AnswerSlots, Candidate, ConditionCheck, ConditionLedger, ErrorCode, Intent, IntentType,
-    Itinerary, MetricEvent, PendingQuestion, QuestionChoice, SetModeSlots,
+    TIME_CONDITION_KEYS, AnswerSlots, Candidate, ChangeProposal, ConditionCheck, ConditionLedger, ErrorCode, Intent,
+    IntentType, Itinerary, MetricEvent, PendingQuestion, QuestionChoice, SetModeSlots,
     Trip,
     SLOT_MODELS, TripConditionInput, TripSummary, TurnReply, validate_slots,
 )
@@ -102,6 +103,7 @@ ACK_END_TRIP = "ack.end_trip"
 ACK_MODE = {"care": "ack.mode_care", "daily": "ack.mode_daily",  # 여행 모드 밖으로
             "content": "ack.mode_content", "thinq": "ack.mode_thinq"}  # 1.5(전환만, 문장은 서버 ⑤에서 다듬는다)
 ACK = {"approve": "ack.approved", "reject": "ack.rejected", "hold": "ack.held"}
+ACK_APPROVED_COURSE = "ack.approved.course"  # 첫 코스 초안을 말로 승인: "코스를 확정했어요. 첫 목적지인 {first:으로} 안내할게요."
 # 모드 확인 질문(mode_switch)·종료 안전장치(서버 ②-B). 안내 문장에 종료 문구("여행 끝내줘")를 넣지 않는다.
 # ASK_MODE_SWITCH("진행 중인 여행은 그대로 둘까요?")·ACK_TRIP_KEPT("여행은 그대로 둘게요.")·RESUME_TRAVEL은 core에 있다
 # (버튼 경로의 announce와 같은 문장).
@@ -122,6 +124,7 @@ REC_ONE = "rec.one"                          # 후보 1개
 REC_TOP = "rec.top"                          # 둘째 후보는 조건을 다 채우지 못함: 첫째만
 REC_DOUBT = {"violated": "rec.violated", "unknown": "rec.unknown"}  # 첫 후보가 위반·확인 필요
 REC_NONE = "rec.none"                        # 후보 0개: 안내 문장(질문 없음). 후보 목록은 새로 만들지 않는다
+REC_THEME = "rec.theme"                      # 준비 질문의 마지막 답 뒤 둘러보기 추천: 맨 앞 주제 제목만(확정 시연 대본 04)
 COND_APPLIED = "cond.applied"                # 조건만 반영(후보 목록이 아직 없음)
 COND_KEPT_ITINERARY = "cond.kept_itinerary"  # 조건만 반영(확정 일정이 있어 다시 추천하지 않음)
 COND_ENGINE_FAILED = "cond.engine_failed"    # 계산 실패: "조건은 반영했어요. 추천은 다시 요청해 주세요."
@@ -174,7 +177,8 @@ TEMPLATE_IDS = (CLARIFY_UNKNOWN, NEED_TRIP, NOT_READY, SORRY_RETRY, CLARIFY_REPE
                 PRESS_CONFIRM, AFTER_QUESTION, REREAD_LIST, NAME_NOT_IN_LIST, NAME_AMBIGUOUS, CLARIFY_DECISION, STALE_CLOSED,
                 COURSE_FAILED, COURSE_TOO_MANY,
                 TRAVEL_ONLY, ACK_START_TRAVEL, ACK_END_TRIP, *ACK_MODE.values(),
-                *DESTINATION_TEMPLATE_IDS, *ACK.values(), *CONDITION_TEMPLATE_IDS, ASK_MODE_SWITCH, ACK_TRIP_KEPT,
+                *DESTINATION_TEMPLATE_IDS, *ACK.values(), ACK_APPROVED_COURSE, REC_THEME, *CONDITION_TEMPLATE_IDS,
+                ASK_MODE_SWITCH, ACK_TRIP_KEPT,
                 *RESUME_IDS, *LEAVE_ASK.values(), *LEAVE_KEPT.values(), ASK_END_AGAIN, CLARIFY_UNSUPPORTED,
                 QUESTION_GONE, *TIME_TEMPLATE_IDS, *DRIVE_TEMPLATE_IDS, *SCREEN_TEMPLATE_IDS,
                 *importlib.import_module("app.prep").TEMPLATE_IDS)  # 파이프라인이 쓰는 모든 템플릿 ID
@@ -441,6 +445,17 @@ def _answer(intent: Intent, ctx: TurnContext) -> Plan:
     return Plan(NOT_READY, pending_question=KEEP)  # 다른 종류의 답은 서버 ③
 
 
+def first_stop_name(proposal: Optional[ChangeProposal]) -> Optional[str]:
+    """첫 코스 초안(사용자 초안, 확정본 없음)이면 첫 방문지의 부르는 이름, 아니면 None(확정 시연 대본 07).
+    확정한 뒤의 고친 안·되돌리기·상황 변경안은 "알겠어요, 그렇게 진행할게요."로 둔다."""
+    if proposal is None or proposal.trigger != "user" or proposal.base_version != 0:
+        return None
+    left = [x for x in proposal.proposed.stops if not x.visited]
+    if not left or left[0].place is None or not left[0].place.name:
+        return None
+    return spoken_place_name(left[0].place.name)
+
+
 def summarize_trip(trip: Trip) -> TripSummary:
     """여행 종료 요약. 버튼(main.fixed_summary)과 같은 고정 데이터다(3주차 기억·종료 작업 전까지)."""
     return load("trip_summary", TripSummary)
@@ -463,7 +478,12 @@ def _decision(intent: Intent, ctx: TurnContext) -> Plan:
     kind, value = resolve_decision_target(intent, ctx.observed, ctx.open_proposals, ctx.pending_question,
                                           ctx.barge_in, min_confidence(intent.type))
     if kind == "approve":
-        return Plan(ACK[decision], pending_question=None,
+        template_id, values = ACK[decision], {}
+        if decision == "approve":
+            first = first_stop_name(next((p for p in ctx.open_proposals if p.id == value), None))
+            if first is not None:
+                template_id, values = ACK_APPROVED_COURSE, {"first": first}
+        return Plan(template_id, values=values, pending_question=None,
                     apply=lambda ops, _computed: ops.decide(value, decision))
     if kind == "ignore":  # 직전 질문이 승인 요청이 아니다: "응"은 승인이 아니다
         open_ids = [p.id for p in ctx.open_proposals]
@@ -902,7 +922,8 @@ def _conditions(intent: Intent, ctx: TurnContext) -> Plan:
         if not choice_only:
             base = _read_back(base, told, others, past)
         return prep.chain(base, ctx.trip.id, following, prep.flow_of(question).again)
-    if following == prep.END:
+    lead_theme = following == prep.END  # 준비 질문의 마지막 답: 둘러보기 추천이면 맨 앞 주제 제목만 말한다
+    if lead_theme:
         answered = True  # 답한 준비 질문은 계산이 실패해도 다시 싣지 않는다
     recompute = (intent.type == IntentType.RECOMMEND or following == prep.END
                  or (bool(ctx.candidates) and ctx.itinerary_version == 0))
@@ -918,8 +939,8 @@ def _conditions(intent: Intent, ctx: TurnContext) -> Plan:
         compute = recommend_compute(ctx.basis.ledger, m4_recommend)
         apply = candidates_apply(ctx.basis.condition_version)
     return Plan(NOT_READY, compute=compute, apply=apply,
-                respond=lambda chained: _read_back(_recommend_reply(chained, changed, closed, apply, answered),
-                                                   told, others, past))
+                respond=lambda chained: _read_back(
+                    _recommend_reply(chained, changed, closed, apply, answered, lead_theme), told, others, past))
 
 
 def _resume_prep(plan: Plan, ctx: TurnContext, following: Optional[str], plain: bool) -> Optional[Plan]:
@@ -942,7 +963,7 @@ def recommend_after_prep(ctx: TurnContext) -> Plan:
     compute = recommend_compute(ctx.basis.ledger, m4_recommend)
     apply = candidates_apply(ctx.basis.condition_version)
     return Plan(NOT_READY, compute=compute, apply=apply,
-                respond=lambda chained: _recommend_reply(chained, False, False, apply, answered=True))
+                respond=lambda chained: _recommend_reply(chained, False, False, apply, answered=True, lead_theme=True))
 
 
 def _again_with_meridiem(issue: TimeIssue) -> str:
@@ -1015,8 +1036,10 @@ def _standing(candidate: Candidate) -> str:
 
 
 def _recommend_reply(chained: Chained, changed: bool, closed: bool,
-                     apply: Callable[[TurnOps, Any], Any], answered: bool = False) -> Plan:
-    """계산 결과로 문장을 정한다. 숫자는 넣지 않는다(후보의 거리·시간은 M4 결과 필드가 생기면 그 값만)."""
+                     apply: Callable[[TurnOps, Any], Any], answered: bool = False, lead_theme: bool = False) -> Plan:
+    """계산 결과로 문장을 정한다. 숫자는 넣지 않는다(후보의 거리·시간은 M4 결과 필드가 생기면 그 값만).
+    lead_theme: 준비 질문의 마지막 답 뒤의 추천이다. 목록이 주제 묶음(둘러보기)이면 맨 앞 주제 제목만 말한다(확정 시연
+    대본 04 "당일치기 여행으로 경주는 어때요?"). 시각 되읽기도 붙이지 않는다(rec.theme은 되읽기 문장이 아니다)."""
     if chained.error is not None:
         # 직전 질문은 유지한다(되묻기·사과와 같다). 다만 이 변경으로 열린 변경안을 닫았으면 그 승인 질문은 지우고,
         # 이 턴이 답한 시각 질문(answered)도 지운다(남기면 다른 보기를 눌러 값이 또 바뀐다).
@@ -1025,6 +1048,8 @@ def _recommend_reply(chained: Chained, changed: bool, closed: bool,
     ranked = sorted(chained.candidates or (), key=lambda c: c.rank)
     if not ranked:
         return Plan(_closed(REC_NONE, closed), apply=apply)
+    if lead_theme and not closed and ranked[0].theme:
+        return Plan(REC_THEME, values={"theme": ranked[0].theme}, apply=apply)
     first = {"first": _spoken_name(ranked[0])}
     doubt = REC_DOUBT.get(_standing(ranked[0]))
     if doubt or len(ranked) == 1:

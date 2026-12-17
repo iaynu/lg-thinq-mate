@@ -1,7 +1,7 @@
 """준비 질문(계약 1.5.3 PrepQuestionKey)의 순서와 음성·버튼 공통 처리.
 
 질문 순서는 이 파일의 ORDER 하나로 정한다: 동행(companions) → 분위기(mood) → 귀가 시각(return_by).
-- 여행 시작 응답("여행 모드를 시작할게요. 누구와 함께 가세요?")이 ORDER의 첫 질문을 건다(question_id는 버튼과 같은
+- 여행 시작 응답("누구와 함께 가세요?", 확정 시연 대본 01)이 ORDER의 첫 질문을 건다(question_id는 버튼과 같은
   "prep:<여행ID>:<키>"라 여행 ID를 미리 정한다). 목적지 없이 시작한다.
 - POST /v1/trips/{id}/ask(app/main.py)는 key가 없으면 "처음부터 다시"로 ORDER의 첫 질문을 건다. 이 흐름의 질문은
   question_id 끝에 ":again"을 붙여, 이미 아는 답도 다시 묻는다(덮어쓴다). 흐름의 종류는 여행에 저장하지 않고 걸린
@@ -33,7 +33,7 @@ PREP_QUESTIONS: Dict[str, Tuple[str, Optional[str], str, List[Tuple[str, str]]]]
                   [("18:00", "오후 6시"), ("21:00", "밤 9시"), ("00:00", "자정"), ("unlimited", "내일 아무 때나")]),
     "companions": ("condition_value", "companions", "누구와 함께 가세요?",
                    [("solo", "혼자"), ("friends", "친구·연인과"), ("family", "가족과"), ("skip", "건너뛰기")]),
-    "mood": ("condition_value", "mood", "어떤 여행이 끌리세요?",
+    "mood": ("condition_value", "mood", "오늘은 어떤 여행이 끌리세요?",
              [("relaxed", "휴식"), ("food", "맛집"), ("culture", "문화·전시"), ("view", "경치"), ("skip", "건너뛰기")]),
 }
 
@@ -46,9 +46,10 @@ START_PLAIN = "ack.start_travel.plain"      # 질문을 실을 수 없을 때의
 DEST_ASK_ARRIVE = "dest.set.ask_arrive"     # "{name}, 목적지로 저장했어요. 몇 시까지 도착하면 될까요?"
 DEST_WHICH = "dest.which"                   # "{name} 중 어디로 갈까요?"(name에 이름 여럿을 쉼표로)
 NO_DEST = "prep.no_destination"             # "알겠어요. 목적지 없이 둘러볼게요."
-PREP_SET = "prep.set"                       # "좋아요, 반영했어요."
+PREP_SET = "prep.set"                       # "좋아요, 반영했어요."(다음 질문을 이을 때는 질문만 말한다)
 PREP_SKIP = "prep.skip"                     # "알겠어요, 건너뛸게요."
-# 다음 질문을 잇는 문장 = 앞 문장 + ".ask_<키>"(예: "prep.set.ask_mood" = "좋아요, 반영했어요. 어떤 여행이 끌리세요?").
+# 다음 질문을 잇는 문장 = 앞 문장 + ".ask_<키>"(예: "prep.skip.ask_mood" = "알겠어요, 건너뛸게요. 오늘은 어떤 여행이 끌리세요?").
+# 보기 답(prep.set) 뒤에는 질문만 말한다("prep.set.ask_mood" = "오늘은 어떤 여행이 끌리세요?", 확정 시연 대본 02·03).
 # 앞 문장은 답의 종류(보기 답·건너뛰기·목적지 없음·조건 반영·시각 되읽기)로 정한다. 문장은 nlu/templates.py가 만든다.
 ASK_PREFIX = ".ask_"
 CHAIN_BASES = (PREP_SET, PREP_SKIP, NO_DEST, "cond.applied", "cond.applied.time", "cond.applied.time_all",
