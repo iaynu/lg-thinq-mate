@@ -31,3 +31,7 @@
 끄는 법: 3번 분기를 지우면 `move`·`fastest`는 `revise_draft` 끝의 INVALID_STATE("방문지 빼기는 아직 할 수 없습니다")로 거절된다(버튼 409, 말은 고치기 실패 안내 `revise.failed`). 계약의 값은 남는다.
 지우는 법: 1~3을 되돌리고 `planner/order.py`를 지운다. `tests/test_contract_16.py`의 move·fastest 테스트도 같이 지운다.
 `revise.py`를 고칠 때 이 분기를 옮기지 말아 주세요. 정식 순서 규칙이 바뀌면 `tests/test_contract_16.py`와 `tests/test_server_revise.py`를 같이 돌려 주세요.
+`planner/order.py`는 `planner/revise.py`의 밑줄 함수 `_delta`를 가져다 씁니다. 이름을 바꾸거나 지우면 `order.py`가 깨지니 같이 알려 주세요.
+
+넣은 줄(`travel/context.py`, M5, 개발 C 담당): `TripContexts.clock_state(trip_id)` 메서드 하나(10줄, 읽기 전용). `GET /v1/demo/clock`이 `core.demo_clock` → `app/clock.py`의 `trip_clock`을 거쳐 부른다(진짜 M5일 때만). 잠금 안에서 여행 문맥을 찾기만 하고 만들지 않으며, 문맥이 없으면 `now()`와 같은 규칙(`sim_from_env()`)으로 시계를 본다. 시계·문맥 상태는 바꾸지 않는다.
+지우는 법: 이 메서드를 지우고 `app/clock.py`의 `trip_clock`이 늘 `(now(), "real", False)`를 돌려주게 바꾼다(그러면 `GET /v1/demo/clock`은 서버 시각만 알려 준다). `tests/test_contract_16.py`의 시연 시계 읽기 테스트(`test_demo_clock_*`)도 같이 고친다. 계약의 `DemoClock` 모양은 남는다.

@@ -205,11 +205,11 @@ Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.
 ## 계약 1.6 (명세 시연: 순서 옮기기·빠른 순서·경유 시간 내역·안내·시연 시계)
 
 모두 선택 칸과 값 추가다. 옛 화면은 그대로 동작한다(모르는 값·칸은 무시).
-- **초안 고치기 `POST /v1/proposals/{id}/revise`의 `op`에 `move`·`fastest`가 늘었다.** `move`는 남은 방문지 하나를 `to_rank` 자리(남은 방문지 기준 1부터)로 옮기고 그 순서 그대로 다시 계산한다. 옮길 곳은 `place_id` 또는 `rank`(남은 방문지 순번, 1부터) 중 하나이고 `to_rank`와 함께 보내야 한다(없거나 `to_rank`를 다른 op에 넣으면 422). 남은 방문지에 없는 곳·범위 밖 자리는 422 `VALIDATION_ERROR`, 남은 방문지가 둘 미만이면 409 `INVALID_STATE`다. `fastest`는 인자 없이(넣으면 422) 남은 방문지를 엔진이 고른 순서(위반이 가장 적고 귀가가 가장 이른 순서)로 다시 짠다. 결과는 다른 op처럼 다시 승인이 필요한 새 초안이고(옛 초안은 stale, `replaced_by`), 비교는 새 칸 없이 새 초안의 `diff`(`return_eta_before`·`return_eta_after`·`return_delta_min`)로 보여 준다. 숫자는 서버(M5) 값 그대로다.
-- 말로 하는 `edit_plan`에도 `move`·`fastest`·`to_rank`가 있지만 규칙 전용이다(LLM 모양에는 없다). 지금은 이 값을 내는 말 규칙이 없다(다음 PR).
+- **초안 고치기 `POST /v1/proposals/{id}/revise`의 `op`에 `move`·`fastest`가 늘었다.** `move`는 남은 방문지 하나를 `to_rank` 자리(남은 방문지 기준 1부터)로 옮기고 그 순서 그대로 다시 계산한다. 옮길 곳은 `place_id` 또는 `rank`(남은 방문지 순번, 1부터) 중 하나이고 `to_rank`와 함께 보내야 한다(없거나 `to_rank`를 다른 op에 넣으면 422). 남은 방문지에 없는 곳·범위 밖 자리는 422 `VALIDATION_ERROR`, 남은 방문지가 둘 미만이면 409 `INVALID_STATE`다. `fastest`는 인자 없이(넣으면 422) 남은 방문지를 엔진이 고른 순서(위반이 가장 적고 귀가가 가장 이른 순서)로 다시 짠다. 결과는 다른 op처럼 다시 승인이 필요한 새 초안이고(옛 초안은 stale, `replaced_by`), 비교는 새 칸 없이 새 초안의 `diff`(`return_eta_before`·`return_eta_after`·`return_delta_min`)로 보여 준다. 숫자는 서버(M5) 값 그대로다. `diff.order_changed`가 `false`면(주로 `fastest`) 남은 방문지 순서가 그대로라는 뜻이다: 화면은 "이미 그 순서예요"처럼 지금 순서가 이미 그 순서라고 보여 준다(새 초안은 그래도 열리고 승인 질문도 같다).
+- 말로 하는 `edit_plan`에도 `move`·`fastest`·`to_rank`가 있지만 규칙 전용이다(LLM 모양에는 없다). 1.6.0 서버에는 이 값을 내는 말 규칙이 없다(규칙은 다음 버전에서 더한다).
 - `ViaOption`에 `stay_min`(머무는 분)·`wait_min`(대기 분)이 늘었다(선택). `ChangeProposal.detour`(선택, `ViaOption` 모양)는 이 변경안이 더한 경유지의 시간 내역이다. 경유지를 더하지 않은 변경안이면 비어 있다.
-- `ChangeProposal.advisories`(선택): 승인 전에 알리는 안내 목록(`kind`·`place_ids`·`until`·`text`·`simulated`). 위반(`violations`)이 아니고 일정을 바꾸지 않는다. 화면은 `text`를 그대로 보여 주고 숫자를 더하거나 빼지 않는다. 지금 `kind`는 `rain` 하나다(모르는 값은 무시). 이 칸을 채우는 서버 동작은 다음 PR이다.
-- 시연 주입 `kind`에 `clock`이 늘었다(`params.at`="HH:MM", 시연 시계가 멈춰 있을 때 앞으로만). 이 PR의 서버는 아직 받지 않고 422 `VALIDATION_ERROR`로 답한다(다음 PR에서 붙는다). `DemoInjectResult.kind`·`situation.detected`의 `kind`에도 같은 값이 늘었다.
+- `ChangeProposal.advisories`(선택): 승인 전에 알리는 안내 목록(`kind`·`place_ids`·`until`·`text`·`simulated`). 위반(`violations`)이 아니고 일정을 바꾸지 않는다. 화면은 `text`를 그대로 보여 주고 숫자를 더하거나 빼지 않는다. 지금 `kind`는 `rain` 하나다(모르는 값은 무시). 1.6.0 서버는 이 칸을 아직 채우지 않는다.
+- 시연 주입 `kind`에 `clock`이 늘었다(`params.at`="HH:MM", 시연 시계가 멈춰 있을 때 앞으로만). 1.6.0 서버는 아직 받지 않고 422 `VALIDATION_ERROR`로 답한다(받는 동작은 다음 버전에서 붙는다). `DemoInjectResult.kind`·`situation.detected`의 `kind`에도 같은 값이 늘었다.
 - 새 읽기 `GET /v1/demo/clock?session_id=<세션 ID>` → `{now, basis_clock, frozen}`. 그 세션의 진행 중 여행이 판단에 쓰는 시각이다(`basis_clock`이 `sim`이면 시연 시계, `real`이면 서버 시각, `frozen`은 시연 시계가 멈춰 있는가). 읽기만 하고 세션·시계를 만들거나 흐르게 하지 않는다.
 - 회고 질문(`rating`)은 여행 종료 뒤에 묻는다: `target_id`는 끝난 여행 ID이고, 진행 중 여행이 없어도 모드가 그대로면 유효하다. 새 질문 종류·새 의도는 없다.
 

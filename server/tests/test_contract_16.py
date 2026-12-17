@@ -45,10 +45,6 @@ def http():
 # --- 계약 모양 ---------------------------------------------------------------------------------------
 
 
-def test_version():
-    assert s.CONTRACT_VERSION == "1.6.0-draft"
-
-
 def test_only_optional_fields_and_values_were_added():
     assert get_args(s.ProposalRevise.model_fields["op"].annotation) == (
         "reorder", "add_stop", "remove_stop", "move", "fastest")
@@ -111,7 +107,9 @@ def test_generated_contracts_and_bridge_doc():
     types = (ROOT / "contracts" / "types.ts").read_text(encoding="utf-8")
     events = (ROOT / "contracts" / "events.ts").read_text(encoding="utf-8")
     openapi = json.loads((ROOT / "contracts" / "openapi.json").read_text(encoding="utf-8"))
-    assert "1.6.0-draft" in types and "1.6.0-draft" in events and openapi["info"]["version"] == "1.6.0-draft"
+    # 정확한 버전 값은 test_schemas 한 곳에서만 본다(다음 버전에서 여기가 깨지지 않게).
+    version = s.CONTRACT_VERSION
+    assert version in types and version in events and openapi["info"]["version"] == version
     assert "/v1/demo/clock" in openapi["paths"]
     assert {"to_rank"} <= set(openapi["components"]["schemas"]["ProposalRevise"]["properties"])
     assert {"detour", "advisories"} <= set(openapi["components"]["schemas"]["ChangeProposal"]["properties"])
@@ -242,6 +240,26 @@ def test_fastest_uses_the_engine_order(http):
     assert stops(new) == [x.place_id for x in expected.stops]
     assert same_minute(new["proposed"]["return_eta"], expected.return_eta)
     assert new["reason"] == "빠른 순서로 바꾸기" and status(old["id"]) == "stale"
+    # 처음 초안이 이미 엔진 순서라 순서는 그대로다: 화면은 order_changed=false로 "이미 그 순서"를 알린다(BRIDGE.md)
+    assert stops(new) == stops(old) and new["diff"]["order_changed"] is False
+
+
+def test_fastest_undoes_a_worse_move(http):
+    """처음 초안은 이미 가장 좋은 순서라 바로 fastest를 하면 순서가 그대로다. move로 순서를 나쁘게 만든 뒤
+    fastest가 엔진 순서(원래 순서)로 되돌리고 귀가가 당겨지는지 본다."""
+    demo, old = drafted(http)
+    before = stops(old)
+    assert before == [x.place_id for x in engine_plan(demo, old, before, fixed=False).stops]  # 출발점이 가장 좋은 순서
+    worse = revise(demo, old, op="move", rank=1, to_rank=3).json()["proposal"]
+    assert stops(worse) == [before[1], before[2], before[0]]
+    assert worse["diff"]["return_delta_min"] > 0  # 나빠졌다(귀가가 늦어짐)
+    response = revise(demo, worse, op="fastest")
+    assert response.status_code == 200, response.text
+    back = response.json()["proposal"]
+    assert stops(back) == before and back["diff"]["order_changed"] is True
+    assert back["diff"]["return_delta_min"] < 0  # 귀가가 당겨졌다
+    assert same_minute(back["proposed"]["return_eta"], s.Itinerary.model_validate(old["proposed"]).return_eta)
+    assert status(worse["id"]) == "stale" and open_ids(demo) == [back["id"]]
 
 
 @pytest.mark.parametrize("body, code", [
@@ -376,6 +394,29 @@ def test_a_rule_move_gives_the_same_draft_as_the_button(http, monkeypatch):
     button = revise(pressed, other, op="move", rank=3, to_rank=1).json()["proposal"]
     assert [x.place_id for x in new.proposed.stops] == stops(button)
     assert status(old["id"]) == "stale"
+
+
+@pytest.mark.pipeline
+@pytest.mark.parametrize("slots", [{"op": "move", "rank": 3, "to_rank": 1}, {"op": "fastest"},
+                                   {"op": "reorder", "rank": 3, "to_rank": 1}])
+def test_llm_source_cannot_use_rule_only_values_in_the_pipeline(http, monkeypatch, slots):
+    """LLM 모양(llm_schema)을 거치지 않고 source=llm 의도가 바로 들어와도 규칙 전용 값은 쓰지 않고 되묻는다."""
+    m2 = stubs.load("m2")
+    real = m2.understand
+
+    async def understand(text, ctx):
+        if text == "순서 바꿔줘":
+            return s.Intent(type=s.IntentType.EDIT_PLAN, slots=slots, confidence=0.8, source="llm")
+        return await real(text, ctx) if asyncio.iscoroutinefunction(real) else real(text, ctx)
+
+    monkeypatch.setattr(m2, "understand", understand)
+    demo, old = drafted(http)
+    reply = demo.say("순서 바꿔줘")
+    assert reply.pending_question is None or reply.pending_question.proposal_id in (None, old["id"])
+    assert status(old["id"]) == "open" and open_ids(demo) == [old["id"]]  # 새 초안이 열리지 않았다
+    [metric] = [e for e in main.core.metrics.all() if e.type == "turn_completed"][-1:]
+    assert metric.payload["fallback_reason"] == "llm_invalid_slots"
+    assert metric.payload["invalid_slots"]["intent"] == "edit_plan"
 
 
 # --- 시연 시계 읽기·주입 자리 -----------------------------------------------------------------------------
