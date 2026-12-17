@@ -1656,7 +1656,10 @@ test("버튼·말 동등: [다음에 갈게요]·[얼마나 걸리나?]는 서�
   const fs = require("node:fs"), path = require("node:path");
   const server = (f) => fs.readFileSync(path.join(__dirname, "..", "..", "server", "nlu", f), "utf8");
   assert.ok(server("drive.py").includes('"' + F.REST.sayLater + '"')); // 열린 카페 안 1개의 거절(rest.later)
-  assert.ok(server("spec_phrases.py").includes('"' + F.REST.sayCompare.replace(/,/g, "").replace(/\?/g, "") + '"')); // 비교 읽기
+  // 비교 읽기: 서버는 조각을 조합해 문장을 만든다(spec_phrases.COMPARE = _each(...)). 버튼 문장 = 조각을 이은 것, 각 조각이 서버에 있어야 한다.
+  const comparePieces = ["들렀을 때랑 ", "바로 갈 때 ", "얼마나 차이 나"];
+  assert.strictEqual(comparePieces.join(""), F.REST.sayCompare.replace(/,/g, "").replace(/\?/g, ""));
+  for (const piece of comparePieces) assert.ok(server("spec_phrases.py").includes('"' + piece + '"'), piece);
   const { talk, turns } = talkSetup();
   talk.sendText(F.REST.sayLater);
   assert.deepStrictEqual([turns[0].input_mode, turns[0].text], ["text", "다음에 갈게요"]);
