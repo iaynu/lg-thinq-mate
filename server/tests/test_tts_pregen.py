@@ -16,6 +16,7 @@ from app import main, times
 from scripts import pregen_tts, tts_smoke
 from test_mvp_demo import Demo
 from tts import config, engine, pregen, speak
+from tts.sentences import split_sentences
 from tts.service import TtsService
 
 SERVER = Path(__file__).resolve().parents[1]
@@ -588,3 +589,50 @@ def test_smoke_summary_prints_connect_and_total_per_call():
     assert "성공한 호출 2번" in text
     assert "1번째: 연결 300 ms, 첫 바이트 700 ms, 전체 900 ms" in text
     assert "중앙값: 연결 200 ms, 전체 700 ms (연결 몫 29%)" in text
+
+
+# --- 시연 확정 대본 05~07 글 목록(자리표시 펼치기) ----------------------------------------------------
+
+SCRIPT_TEXTS = SERVER / "tts" / "pregen_texts_script.txt"
+
+
+def test_script_texts_expand_the_confirmed_script_sentences():
+    lines = pregen.read_texts(SCRIPT_TEXTS)
+    assert lines == [
+        "오늘은 어떤 여행이 끌리세요?",
+        "당일치기 여행으로 경주는 어때요?",
+        "찜해 두셨던 월정교와 여미온을 넣었어요.",
+        "지금 코스로는 오후 1시 34분에 돌아와요.",
+        "찜해 두신 대왕암공원에 들르면 오후 2시 45분에 돌아올 예정이에요.",
+        "첫 번째 추천인 대왕암공원을 경유지로 추가했어요.",
+        "예상 귀가 시각은 오후 2시 45분이에요.",
+        "이 코스로 출발할까요?",
+        "코스를 확정했어요.",
+        "첫 목적지인 월정교로 안내할게요.",
+    ]
+    assert all(len(split_sentences(line)) == 1 for line in lines)  # 한 줄이 문장 하나
+    assert not set(lines) & set(fixed_texts())
+
+
+def test_script_time_sentences_read_as_the_script_says():
+    said = speak.to_speech_text("지금 코스로는 오후 1시 34분에 돌아와요. 오후 2시 45분이에요.")
+    assert "오후 한 시 삼십사 분" in said and "오후 두 시 사십오 분" in said
+
+
+def test_texts_file_placeholder_expands_all_combinations_and_rejects_unknown(tmp_path):
+    path = tmp_path / "t.txt"
+    path.write_text("@a = 13:34 | 14:45\n@b = 가 | 나\n{a} {b}\n", encoding="utf-8")
+    assert pregen.read_texts(path) == ["오후 1시 34분 가", "오후 1시 34분 나", "오후 2시 45분 가", "오후 2시 45분 나"]
+    path.write_text("{c}에 가요.\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        pregen.read_texts(path)
+    assert pregen_tts.main(["--texts", str(path), "--out", str(tmp_path / "o")]) == 2
+
+
+def test_script_texts_dry_run_texts_only_counts_without_calling(monkeypatch, capsys, tmp_path):
+    async def boom(self, text):
+        raise AssertionError("호출하면 안 된다")
+
+    monkeypatch.setattr(engine.OpenAiTtsEngine, "synthesize", boom)
+    assert pregen_tts.main(["--texts-only", "--texts", str(SCRIPT_TEXTS), "--out", str(tmp_path)]) == 0
+    assert "대상 10문장" in capsys.readouterr().out

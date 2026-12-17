@@ -16,11 +16,13 @@
 
 | 자료 | 파일 | 저작권 | 라이선스 |
 |---|---|---|---|
-| 지도 자료(도로·물·공원 선, 지명) | `../map-data.json` | © OpenStreetMap contributors | Open Database License 1.0(ODbL), <https://www.openstreetmap.org/copyright> |
-| 글꼴 Pretendard Variable | `fonts/PretendardVariable.woff2` | Copyright (c) 2021, Kil Hyung-jin, with Reserved Font Name 'Pretendard'. Source(Adobe)·Inter·M PLUS 1의 저작권 줄은 원문 | SIL Open Font License 1.1, `licenses/Pretendard-OFL.txt` |
-| 아이콘 Lucide(60개 중 필요한 모양만) | `../icons.js` | Copyright (c) 2026 Lucide Icons and Contributors. Feather에서 온 15개는 Copyright (c) 2013-present Cole Bemis | ISC License(Feather에서 온 15개는 MIT), `licenses/Lucide-ISC.txt` |
+| 지도 자료(도로·물·공원 선, 지명) | `../map-data.json` | © OpenStreetMap contributors. OpenFreeMap © OpenMapTiles Data from OpenStreetMap | Open Database License 1.0(ODbL), <https://opendatacommons.org/licenses/odbl/1-0/>, <https://www.openstreetmap.org/copyright> |
+| 글꼴 Pretendard Variable 1.309 | `fonts/PretendardVariable.woff2` | `licenses/Pretendard-OFL.txt` 머리 줄(Kil Hyung-jin·Adobe·Inter·M+ FONTS). 글꼴 파일 안: Copyright © 2023 Kil Hyung-jin | SIL Open Font License 1.1, `licenses/Pretendard-OFL.txt` |
+| 아이콘 Lucide(필요한 60개 모양만) | `../icons.js` | Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2026 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2026. | ISC License(Feather에서 온 부분은 MIT), `licenses/Lucide-ISC.txt` |
 
-- 지도 자료: 팀원 UI 시제품(261216)이 OpenStreetMap 자료에서 경주·울산·양산·경산·밀양·청도 범위를 뽑은 것을 그대로 옮겼습니다(`../map.js` 머리말). OpenStreetMap 자료를 가공한 데이터베이스이므로 ODbL 1.0을 따르고, 내보낼 때 "© OpenStreetMap contributors"와 ODbL을 함께 적습니다. 화면 오른쪽 아래 표기는 지금 "© OpenStreetMap · OpenFreeMap"입니다. 시제품이 OpenFreeMap 타일에서 뽑았다면 OpenFreeMap·OpenMapTiles 표기도 필요할 수 있습니다(시제품 담당에게 출처 확인 필요).
+- 지도 자료: 팀원 UI 시제품(261216)이 OpenStreetMap 자료에서 경주·울산·양산·경산·밀양·청도 범위를 뽑은 것을 그대로 옮겼습니다(`../map.js` 머리말). OpenStreetMap 자료를 가공한 데이터베이스이므로 ODbL 1.0을 따르고, 내보낼 때 "© OpenStreetMap contributors"와 ODbL을 함께 적습니다. 화면 표기가 OpenFreeMap을 적고 있어 OpenFreeMap 권장 표기("OpenFreeMap © OpenMapTiles Data from OpenStreetMap")도 위 표에 함께 둡니다. 화면 오른쪽 아래 표기(`../map.js`)는 지금 "© OpenStreetMap · OpenFreeMap" 그대로입니다. 시제품이 실제로 어느 타일에서 뽑았는지는 시제품 담당에게 확인이 필요합니다.
 - Pretendard: 글꼴 파일을 고치지 않고 그대로 씁니다. 글꼴만 따로 팔지 않고, 고친 글꼴에 'Pretendard' 이름을 쓰지 않는 조건입니다.
-- Lucide: `icons.js`는 아이콘 모양(SVG 경로)만 옮긴 것입니다. 저작권 줄과 허락 문구를 `licenses/Lucide-ISC.txt`로 함께 둡니다.
+- Pretendard 원문(`licenses/Pretendard-OFL.txt`)은 upstream 저장소 orioncactus/pretendard의 `LICENSE`를 고치지 않고 옮긴 것입니다(커밋 0189074, 2024-04-21 "Add missing copyright notices to license", 지금 main과 같음). 쓰는 글꼴은 v1.3.9(글꼴 파일 name 테이블: "Copyright © 2023 Kil Hyung-jin", "Version 1.309")인데, v1.3.9 태그의 `LICENSE`에는 머리 줄이 "Copyright (c) 2021, Kil Hyung-jin (https://github.com/orioncactus/pretendard), with Reserved Font Name Pretendard." 하나뿐입니다. Source(Adobe)·Inter·M PLUS 1 줄은 그 뒤 upstream이 빠진 고지로 보탠 것이라 함께 둡니다. 허락 문구(OFL 1.1 본문)는 두 판이 같습니다.
+- Lucide: `icons.js`는 아이콘 모양(SVG 경로)만 옮긴 것입니다. 저작권 줄과 허락 문구는 시제품이 쓴 lucide-react 0.564.0의 `LICENSE`를 고치지 않고 `licenses/Lucide-ISC.txt`로 옮겼습니다. MIT가 걸리는 범위는 원문 그대로 "portions derived from Feather"입니다.
+- 참고: Lucide 저장소의 `LICENSE`(<https://github.com/lucide-icons/lucide/blob/main/LICENSE>)에는 Feather에서 온 아이콘 목록이 있습니다. `icons.js`의 60개 중 그 목록에 있는 것은 arrow-left, check, chevron-left, chevron-right, clock, compass, corner-up-left, minus, moon, music, navigation, plus, search, square, x(15개)입니다. 이 목록은 찾아보기용이고 MIT 범위는 위 원문을 따릅니다.
 - `mate/*.webp`·`slogan.png`는 시제품 그림(LG 브랜드)이고 위 오픈 라이선스가 아닙니다. 팀 시연 밖으로 내보내기 전에 확인합니다.

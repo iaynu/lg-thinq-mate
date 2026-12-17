@@ -25,6 +25,7 @@ python -m uvicorn app.main:app --reload  # 개발 중 자동 재시작(워커 1�
 | `HOST` | `127.0.0.1` | `scripts.serve`가 묶는 주소. `.env.example`에는 적지 않았다. 컨테이너 이미지는 `0.0.0.0`으로 정해 둔다 |
 | `PORT` | `8000` | `scripts.serve`가 여는 포트 |
 | `STUB_MODE` | 비움(=M2만 진짜) | 비움=기본(진짜 구현이 있는 `m2`(`server/nlu`)만 진짜, `m3`·`m4`·`m5`·`m7`은 stub), `1`=전부 stub, `0`=전부 진짜 구현, 쉼표 목록=적은 모듈만 stub(나머지는 진짜). 지금 진짜 구현이 있는 것은 `m2` 하나뿐이라 기본값에서 음성 승인("응/아니/나중에")이 동작한다. `1`이면 M2도 stub이라 음성 승인이 동작하지 않는다. `0`은 진짜 구현이 없는 모듈 때문에 요청이 실패한다 |
+| `TRAVEL_SIM_FREEZE` | 비움(꺼짐) | **시연 전용.** `1`이면 시연 시계를 `TRAVEL_SIM_START` 시각에 멈춘다(흐르지 않는다). 코스를 만든 뒤 몇 초 만에 귀가 예정이 바뀌는 것(예: 15:37 → 15:38)을 막는다. 그 밖 값·비움은 예전처럼 1배속으로 흐른다. `TRAVEL_SIM_START`가 없으면 효과가 없다(`travel/context.sim_from_env`) |
 | `CORS_ALLOW_ORIGINS` | 비움 | `localhost`·`127.0.0.1`(포트 무관)은 항상 허용. 배포한 화면 출처를 쉼표로 더한다(예: `https://travel.example.com`). 끝의 `/`는 무시 |
 | `TRAVEL_MATE_FIXTURES` | 비움 | REST 고정 데이터·WS 녹화 폴더. 비우면 wheel에 든 `app/fixtures_data` 또는 저장소 `fixtures/` |
 

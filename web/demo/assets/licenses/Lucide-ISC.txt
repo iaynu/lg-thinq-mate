@@ -1,6 +1,6 @@
 ISC License
 
-Copyright (c) 2026 Lucide Icons and Contributors
+Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2026 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2026.
 
 Permission to use, copy, modify, and/or distribute this software for any
 purpose with or without fee is hereby granted, provided that the above
@@ -16,16 +16,9 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ---
 
-Some Lucide icons are derived from the Feather project (the full list is in
-https://github.com/lucide-icons/lucide/blob/main/LICENSE). Of the 60 icons in
-web/demo/icons.js, these 15 are on that list:
+The MIT License (MIT) (for portions derived from Feather)
 
-arrow-left, check, chevron-left, chevron-right, clock, compass, corner-up-left,
-minus, moon, music, navigation, plus, search, square, x
-
-The MIT License (MIT) (for the icons listed above)
-
-Copyright (c) 2013-present Cole Bemis
+Copyright (c) 2013-2026 Cole Bemis
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
