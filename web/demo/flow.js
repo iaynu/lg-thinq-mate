@@ -264,8 +264,106 @@
     return view;
   }
 
+  // --- 주행·도착·마무리(대본 08, 시연용) ----------------------------------------
+  // 서버는 도착을 판정하지 않는다(app/drive.py). [도착]은 화면 상태(arrivedAt = 도착을 누른 때의 stop_index)일 뿐이고,
+  // 서버에 가는 것은 [다음 장소로 출발](POST /v1/trips/{id}/depart)과 [여행 마무리](POST .../end)뿐이다.
+
+  /** 낱말 뒤에 '으로/로'(받침이 없거나 ㄹ이면 '로'). 한글이 아니면 '로'. */
+  function toward(word) {
+    var w = String(word || "");
+    var code = w.charCodeAt(w.length - 1) - 0xac00;
+    if (!(code >= 0 && code <= 11171)) return w + "로";
+    var last = code % 28;
+    return w + (last === 0 || last === 8 ? "로" : "으로");
+  }
+
+  /** 출발지 이름의 첫 낱말("울산 태화강역" → "울산"). */
+  function homeTown(startName) {
+    return String(startName || "").trim().split(/\s+/)[0] || "집";
+  }
+
+  /**
+   * 지금 구간. 다음 목적지는 확정 일정의 첫 정류지와 서버 Trip.progress.stop_index로 정한다(Stop.visited는 보지 않는다).
+   * 출발 전(progress 없음)이면 첫 방문지로 가는 중이고, stop_index == stops.length면 귀가 구간이다.
+   * arrived는 화면 상태: 도착을 누른 때의 구간(arrivedAt)이 지금 구간과 같을 때만 참이다(출발하면 저절로 풀린다).
+   */
+  function driveLeg(itinerary, progress, arrivedAt) {
+    var stops = (itinerary && itinerary.stops) || [];
+    var raw = progress && typeof progress.stop_index === "number" ? progress.stop_index : 0;
+    var index = Math.max(0, Math.min(stops.length, raw));
+    var home = index >= stops.length;
+    return {
+      index: index, total: stops.length, stop: home ? null : stops[index], home: home,
+      last: !home && index === stops.length - 1, arrived: arrivedAt === index,
+    };
+  }
+
+  /** 주행 카드 위 글: "목적지 · k/N 구간"(N = 방문지 수), 귀가 구간은 "귀가 구간". */
+  function legLabel(leg) {
+    return leg.home ? "귀가 구간" : "목적지 · " + (leg.index + 1) + "/" + leg.total + " 구간";
+  }
+
+  function stayMinutes(stop) {
+    var d = stop ? (new Date(stop.depart) - new Date(stop.arrive)) / 60000 : NaN;
+    return isFinite(d) && d >= 0 ? Math.round(d) : null;
+  }
+
+  /**
+   * 도착 카드. 도착하지 않았으면 null. 방문지: 머묾 분과 [다음 장소로 출발](마지막 방문지는 [울산으로 출발], 출발지 이름에서).
+   * 귀가(출발지) 도착: [여행 마무리].
+   */
+  function arrivalCard(leg, startName) {
+    if (!leg || !leg.arrived) return null;
+    if (leg.home) {
+      return { kind: "end", label: "귀가 · 도착", placeId: null, stay: null, action: "여행 마무리" };
+    }
+    return {
+      kind: "depart", label: "도착 · " + (leg.index + 1) + "/" + leg.total, placeId: leg.stop.place_id,
+      stay: stayMinutes(leg.stop), action: leg.last ? toward(homeTown(startName)) + " 출발" : "다음 장소로 출발",
+    };
+  }
+
+  /**
+   * depart 응답(Trip)의 진행 상태를 받는다. 다른 여행의 응답, progress가 없는 응답, 지금보다 앞선(stop_index가 작은)
+   * 늦은 응답은 버리고 지금 것을 둔다. 같은 request_id를 다시 보내 받은 같은 응답은 그대로 받아도 같다.
+   */
+  function newerProgress(current, trip, tripId) {
+    if (!trip || trip.id !== tripId || !trip.progress || typeof trip.progress.stop_index !== "number") return current || null;
+    if (current && current.stop_index > trip.progress.stop_index) return current;
+    return trip.progress;
+  }
+
+  /**
+   * 말로 한 출발: 서버가 depart를 반영한 턴(turn.state speaking, reply.template_id "ack.depart")이면 다음 진행 상태
+   * (stop_index + 1, 출발 전이면 1, 방문지 수를 넘지 않는다)를 돌려주고, 아니면 null.
+   * 서버 core._op_depart가 버튼과 같이 한 칸 올리므로 화면도 한 칸 올린다(응답 Trip이 WS에 오지 않는다).
+   * seen = 이미 센 turn_id 목록: 같은 턴은 한 번만 센다. speaking만 보므로 processing·cancelled·failed는 세지 않는다.
+   * 끼어들기로 talk가 버린 턴도 서버에는 반영돼 있으니 talk.turnState 앞에서 부른다(onReply에서 부르지 않는다).
+   */
+  function voiceDepart(progress, event, seen, stopCount) {
+    var data = event && event.type === "turn.state" ? event.data : null;
+    if (!data || data.state !== "speaking" || !data.reply || data.reply.template_id !== "ack.depart") return null;
+    if (!data.turn_id || (seen || []).indexOf(data.turn_id) >= 0) return null;
+    var raw = progress && typeof progress.stop_index === "number" ? progress.stop_index : 0;
+    var next = raw + 1;
+    if (typeof stopCount === "number") next = Math.min(stopCount, next);
+    return { stop_index: next, at_stop: false };
+  }
+
+  /**
+   * 마무리 화면의 방문 목록: 확정 코스의 방문지를 코스 순서대로(시연용 대체).
+   * 서버 요약(TripSummary.visits, 고정 요약)은 쓰지 않는다: 시연 주행은 실제 도착을 기록하지 않는다.
+   */
+  function courseVisits(itinerary) {
+    return ((itinerary && itinerary.stops) || []).map(function (s) {
+      return { place_id: s.place_id, arrive: s.arrive, place: s.place || null };
+    });
+  }
+
   var api = {
     MAX_STOPS: MAX_STOPS, PARTY: PARTY, MOODS: MOODS, RETURNS: RETURNS,
+    toward: toward, homeTown: homeTown, driveLeg: driveLeg, legLabel: legLabel, stayMinutes: stayMinutes,
+    arrivalCard: arrivalCard, newerProgress: newerProgress, voiceDepart: voiceDepart, courseVisits: courseVisits,
     questionView: questionView, conditionText: conditionText, planPatch: planPatch, planFromLedger: planFromLedger,
     pickLimit: pickLimit, togglePick: togglePick, themePages: themePages, turnPage: turnPage, isSaved: isSaved,
     tabCandidates: tabCandidates, coursePick: coursePick, photoFiles: photoFiles, photoFor: photoFor,
