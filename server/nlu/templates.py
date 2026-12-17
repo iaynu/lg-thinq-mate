@@ -115,7 +115,8 @@ _TEMPLATES["error.proposal_stale"] = "조건이 바뀌어 그 안은 닫았어�
 
 # 명세 시연 카페·직행·회고·날씨 재확인(app/rest.py, TRAVEL_DEMO_FLOW=spec). 시각·분은 M5 값을 끼우기만 한다.
 _TEMPLATES["rest.offer"] = "돌아가는 길에 {place} 쪽은 어떠세요? 들르면 {eta}에 도착해요."
-_TEMPLATES["rest.wait_changed"] = "지금은 카페에서 {wait}분을 기다려야 해요. 그러면 {eta} 도착이에요. 그래도 들를까요?"
+_TEMPLATES["rest.wait_changed"] = "지금은 카페에서 {wait}분을 기다려야 해요. 그러면 {eta} 도착이에요."
+_TEMPLATES["rest.offer.announce"] = "돌아가는 길에 {place}에 들르면 {eta}에 도착해요."
 _TEMPLATES["rest.compare"] = ("바로 가면 {direct}에 도착해요. 카페에 들르면 이동에 {drive}분, 머무는 데 {stay}분, "
                              "대기 {wait}분이라 {eta} 도착이에요. 들를까요?")
 _TEMPLATES["clarify.visit_rest"] = "카페에 들를까요?"

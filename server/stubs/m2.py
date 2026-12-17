@@ -130,7 +130,8 @@ TEMPLATES["revise.added.first"] = "첫 번째 추천을 경유지로 추가했�
 TEMPLATES["ack.approved.course"] = "코스를 확정했어요."
 # 명세 시연 카페·직행·회고·날씨 재확인(nlu/templates.py). stub은 값을 끼우지 않는다.
 TEMPLATES["rest.offer"] = "돌아가는 길에 카페에 들러 볼까요?"
-TEMPLATES["rest.wait_changed"] = "카페 대기가 길어졌어요. 그래도 들를까요?"
+TEMPLATES["rest.wait_changed"] = "카페 대기가 길어졌어요."
+TEMPLATES["rest.offer.announce"] = "돌아가는 길에 카페에 들를 수 있어요."
 TEMPLATES["rest.compare"] = "바로 갈 때와 카페에 들를 때를 비교했어요. 들를까요?"
 TEMPLATES["clarify.visit_rest"] = "카페에 들를까요?"
 TEMPLATES["rest.none"] = "지금은 들를 만한 카페를 찾지 못했어요."

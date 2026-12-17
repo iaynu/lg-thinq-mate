@@ -35,7 +35,7 @@ from nlu import place_names
 from nlu.llm_schema import RULE_ONLY
 from nlu.llm_types import M2_LIMIT_S, LlmIntent, Understood, cap_llm_confidence, llm_metrics, to_intent
 from app import clock
-from app.approval import SITUATION_TRIGGERS, DECISION_INTENTS, resolve_decision_target, seen_situation_no
+from app.approval import SITUATION_TRIGGERS, DECISION_INTENTS, resolve_decision_target, seen_situation, seen_situation_no
 from app.core import (  # noqa: F401 (effective_change: 테스트가 여기서 가져온다)
     Core, Projection, TurnContext, TurnOps, _call, call_engine, call_llm, effective_change, env_seconds,
     new_proposal_id, new_trip_id, pick_destination, pick_limit, shape_candidates,
@@ -285,8 +285,9 @@ def question_blocked(planned: Any, ctx: TurnContext, closes: Optional[str] = Non
     """새 질문을 실을 수 없는가(열린 변경안이 있는데 승인 질문이 아닌 질문).
     mode_switch는 예외다: "응"이 keep(아무것도 바꾸지 않음)이고, 여행 모드 밖에서는 승인이 막혀 있어(게이트)
     변경안 승인과 엇갈릴 일이 없다. 여행 모드를 나갈 때 열린 변경안이 있어도 묻는다.
+    rating(회고)도 예외다: 여행 종료가 열린 변경안을 모두 닫으므로(cancelled) 반영 뒤에는 엇갈릴 안이 없다.
     closes(Plan.closes)는 이 턴의 반영이 닫는 변경안이라 세지 않는다."""
-    return (isinstance(planned, PendingQuestion) and planned.kind not in ("approve_proposal", "mode_switch")
+    return (isinstance(planned, PendingQuestion) and planned.kind not in ("approve_proposal", "mode_switch", "rating")
             and any(p.id != closes for p in ctx.open_proposals))
 
 
@@ -496,12 +497,6 @@ def first_stop_name(proposal: Optional[ChangeProposal]) -> Optional[str]:
 def summarize_trip(trip: Trip) -> TripSummary:
     """여행 종료 요약. 버튼(main.fixed_summary)과 같은 고정 데이터다(3주차 기억·종료 작업 전까지)."""
     return load("trip_summary", TripSummary)
-
-
-def seen_situation(observed: Any, open_proposals: Sequence[ChangeProposal]) -> bool:
-    """열린 변경안이 정확히 1개이고, 상황으로 열린 안(질문 없이 열린다)이며, 사용자가 그것을 보고 있는가."""
-    return (len(open_proposals) == 1 and open_proposals[0].id == observed.proposal_id
-            and open_proposals[0].trigger in SITUATION_TRIGGERS)
 
 
 def _answers_question(intent: Intent) -> bool:

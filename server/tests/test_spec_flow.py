@@ -217,7 +217,7 @@ def test_spec_flow_s7_to_s14_changes_the_course_only_through_the_gate(http):
     p2 = opened.data.proposal
     assert hm(p2.proposed.return_eta) == "18:15" and p2.detour.wait_min == 25
     assert opened.data.announce.template_id == "rest.wait_changed"
-    assert opened.data.announce.text == "지금은 카페에서 25분을 기다려야 해요. 그러면 오후 6시 15분 도착이에요. 그래도 들를까요?"
+    assert opened.data.announce.text == "지금은 카페에서 25분을 기다려야 해요. 그러면 오후 6시 15분 도착이에요."
     asked = session_question(demo)
     assert asked is None or asked.proposal_id != p2.id
     watch.same()
@@ -293,6 +293,55 @@ def test_yes_right_after_the_wait_injection_confirms_once_more_before_approving(
     assert second.template_id.startswith("ack.approved") and proposal(p2.id).status == "approved"
     watch.approved()
     watch.check_events()
+
+
+def test_visit_the_cafe_on_the_late_proposal_confirms_with_the_return_warning(http):
+    """"그럼 카페에 들르자" 재확인은 그 안이 귀가 시각을 넘기면 다른 재확인과 같은 위반 문장을 쓴다(PR #116 후속 D).
+    첫 안(17:55, 18:00 안)은 "카페에 들를까요?" 그대로다(흐름 전체 시험)."""
+    demo, watch = confirmed_with_rain_reconfirm(http)
+    at_four(demo, watch)
+    p2 = wait_changed(demo, watch)
+    asked = say(demo, "그럼 카페에 들르자.", proposal_id=p2.id)
+    assert (asked.template_id, asked.text) == ("ask.confirm_course.return",
+                                               "귀가 시각을 넘겨요. 그래도 이 코스로 확정할까요?")
+    assert (asked.pending_question.kind, asked.pending_question.proposal_id) == ("approve_proposal", p2.id)
+    assert proposal(p2.id).status == "open"
+    watch.same()
+    assert say(demo, "응", proposal_id=p2.id).template_id.startswith("ack.approved")
+    assert proposal(p2.id).status == "approved"
+    watch.approved()
+    watch.check_events()
+
+
+def test_rest_injection_without_a_wait_announces_without_asking(http):
+    """대기 값 없는 주입(kind=rest, params 없음)도 질문을 걸지 않으므로 announce가 묻지 않는다(PR #116 후속 A)."""
+    demo, watch = confirmed_with_rain_reconfirm(http)
+    at_four(demo, watch)
+    assert inject(demo, kind="rest", params={}).status_code == 200
+    [opened] = [e for e in events(demo, "proposal.open") if e.data.proposal.trigger == "rest"]
+    assert opened.data.announce.template_id == "rest.offer.announce"
+    assert opened.data.announce.text == "돌아가는 길에 보문호반길에 들르면 오후 5시 55분에 도착해요."
+    assert opened.data.announce.pending_question is None
+    asked = session_question(demo)
+    assert asked is None or asked.proposal_id != opened.data.proposal.id
+    watch.same()
+
+
+@pytest.mark.parametrize("opened_by", ["voice", "wait_injection"])
+def test_spoken_end_with_an_open_cafe_proposal_still_asks_the_rating_question(http, opened_by):
+    """변경안이 열린 채 말로 끝내도 회고 질문을 싣는다: 종료가 열린 안을 닫으므로 엇갈릴 승인이 없다(PR #116 후속 B)."""
+    demo, watch = confirmed_with_rain_reconfirm(http)
+    at_four(demo, watch)
+    opened = cafe_offer(demo, watch) if opened_by == "voice" else wait_changed(demo, watch)
+    ended = say(demo, "여행 끝내줘", proposal_id=opened.id)
+    assert (ended.template_id, ended.text) == ("ack.end_trip.rating", END_TEXT)
+    assert (ended.pending_question.kind, ended.pending_question.question_id) == ("rating", "rating:" + demo.trip_id)
+    assert record(demo).trip.status == "ended" and proposal(opened.id).status == "cancelled"
+    asked = session_question(demo)
+    assert (asked.kind, asked.question_id) == ("rating", "rating:" + demo.trip_id)
+    kept = say(demo, "월정교")
+    assert kept.template_id == "answer.rating" and record(demo).ratings == {WOLJEONG: "good"}
+    watch.same()
 
 
 def test_later_right_after_the_wait_injection_rejects_saves_and_asks_direct_without_a_question(http):
