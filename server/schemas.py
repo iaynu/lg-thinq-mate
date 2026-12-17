@@ -1,4 +1,4 @@
-"""Travel 모드 스키마 원본 (contract v1.5.3 초안).
+"""Travel 모드 스키마 원본 (contract v1.6.0 초안).
 
 - 이 파일이 팀 전체 데이터 계약의 유일한 원본이다. openapi.json과 types.ts / events.ts는
   여기서 자동 생성한다. 손으로 고치지 않는다.
@@ -17,7 +17,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "1.5.3-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
+CONTRACT_VERSION = "1.6.0-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
 
 ID = str
 
@@ -309,6 +309,21 @@ class ViaOption(Contract):
     extra_drive_min: int = Field(ge=0, description="이곳을 들르면 늘어나는 운전 시간(분, 0 이상).")
     return_eta: Optional[datetime] = Field(
         default=None, description="이곳을 들렀을 때의 귀가 예정 시각. 귀가 시각 조건이 없으면 비울 수 있다.")
+    stay_min: Optional[int] = Field(
+        default=None, ge=0, description="(1.6) 이곳에서 머무는 분(대기 분은 빼고). M5 계산에 쓴 값이다.")
+    wait_min: Optional[int] = Field(
+        default=None, ge=0, description="(1.6) 이곳에서 기다리는 분(줄·주문 대기). 머무는 분과 따로 보여 준다. 없으면 대기 없음.")
+
+
+class Advisory(Contract):
+    """변경안에 덧붙이는 안내(1.6). 위반(violations)이 아니고, 일정을 바꾸지 않는다. 문장은 서버가 만든다
+    (화면은 text를 그대로 보여 주고 숫자를 더하거나 빼지 않는다). 화면 규칙: 모르는 kind는 무시한다."""
+
+    kind: Literal["rain"] = Field(description="rain: 승인 전 날씨 검사에서 초안 방문지에 비가 겹친다.")
+    place_ids: List[str] = Field(default_factory=list, description="안내가 걸리는 방문지(초안 stops의 place_id).")
+    until: Optional[datetime] = Field(default=None, description="그 상황이 그치는 시각(예: 비가 그치는 시각). 모르면 비운다.")
+    text: str = Field(description="서버가 만든 안내 문장(들리는 문장과 같다).")
+    simulated: bool = Field(default=False, description="시연용으로 넣은 자료로 만든 안내면 true.")
 
 
 class ChangeProposal(Contract):
@@ -329,6 +344,12 @@ class ChangeProposal(Contract):
     via_options: Optional[List[ViaOption]] = Field(
         default=None, description=("이 초안에 더할 수 있는 경유 후보(1.5, 최대 3곳, 귀가·도착 시각 안에 드는 곳만). M5가 계산한다. "
                                    "경유를 더하거나 빼는 것은 POST /v1/proposals/{id}/revise로 새 초안을 연다."))
+    detour: Optional[ViaOption] = Field(
+        default=None, description=("(1.6) 이 변경안이 더한 경유지의 시간 내역(늘어나는 운전 분·머무는 분·대기 분·귀가 예정). "
+                                   "경유지를 더하지 않은 변경안이면 비운다. 비교(전후 귀가 예정)는 diff에 있다."))
+    advisories: Optional[List[Advisory]] = Field(
+        default=None, description=("(1.6) 승인 전에 알리는 안내(예: 방문지에 비가 겹침). violations에 넣지 않고 일정도 바꾸지 "
+                                   "않는다. 없으면 비운다."))
 
 
 # ---------------------------------------------------------------------------
@@ -605,12 +626,32 @@ class UiActionSlots(Contract):
     text: Optional[str] = Field(default=None, description="search_places의 검색어(말한 그대로).")
 
 
-class EditPlanSlots(Contract):
-    """edit_plan(1.5). 코스 초안을 고친다. 결과는 다시 승인이 필요한 새 초안이다(POST /v1/proposals/{id}/revise와 같은 연산)."""
+def _check_revise_args(op: str, place: Optional[str], rank: Optional[int], to_rank: Optional[int]) -> None:
+    """초안 고치기 인자 규칙(1.6, 말과 버튼 공통). move는 옮길 곳(이름·place_id 또는 rank)과 to_rank가 모두 있어야 하고,
+    to_rank는 move에서만 쓴다. fastest는 인자가 없다."""
+    if op == "move":
+        if (place is None and rank is None) or to_rank is None:
+            raise ValueError("move는 옮길 곳(place_id 또는 rank)과 to_rank가 필요하다")
+    elif to_rank is not None:
+        raise ValueError("to_rank는 move에서만 쓴다")
+    if op == "fastest" and (place is not None or rank is not None):
+        raise ValueError("fastest는 인자가 없다")
 
-    op: Literal["reorder", "add_stop", "remove_stop"]
-    place: Optional[str] = Field(default=None, description="말한 장소 이름(경유 추가·빼기).")
+
+class EditPlanSlots(Contract):
+    """edit_plan(1.5). 코스 초안을 고친다. 결과는 다시 승인이 필요한 새 초안이다(POST /v1/proposals/{id}/revise와 같은 연산).
+    1.6의 move·fastest와 to_rank는 규칙 전용이다(LLM 모양에는 없다, nlu/llm_schema.RULE_ONLY)."""
+
+    op: Literal["reorder", "add_stop", "remove_stop", "move", "fastest"]
+    place: Optional[str] = Field(default=None, description="말한 장소 이름(경유 추가·빼기, 옮길 곳).")
     rank: Optional[int] = Field(default=None, ge=1, description="말한 번호(경유 후보·방문지 순번, 1부터).")
+    to_rank: Optional[int] = Field(
+        default=None, ge=1, description="(1.6) move에서 옮길 자리(남은 방문지 기준 순번, 1부터).")
+
+    @model_validator(mode="after")
+    def _move_args(self) -> EditPlanSlots:
+        _check_revise_args(self.op, self.place, self.rank, self.to_rank)
+        return self
 
 
 SLOT_MODELS: Dict[IntentType, type] = {
@@ -696,7 +737,7 @@ class PendingQuestion(Contract):
             "약속한 보기 값(1.5): unlimited = 상관없어요·제한 없음, skip = 건너뛰기(선택 질문), "
             "none = 정해진 곳 없어요(목적지 질문). 그 밖의 value는 질문마다 다르다."))
     target_id: Optional[ID] = Field(
-        default=None, description="질문 대상 ID(mode_switch면 여행 ID, place_confirm이면 장소 ID 등).")
+        default=None, description="질문 대상 ID(mode_switch면 여행 ID, place_confirm이면 장소 ID, rating이면 끝난 여행 ID(1.6) 등).")
     condition_key: Optional[ConditionKey] = Field(
         default=None, description="kind가 condition_value일 때 묻는 조건 키(예: arrive_by, return_by).")
 
@@ -990,7 +1031,9 @@ class DecisionResult(Contract):
 
 class DemoInject(Contract):
     request_id: ID  # 두 번 탭·재전송으로 같은 상황이 두 번 들어가지 않게 한다
-    kind: Literal["rain", "delay", "hours", "rest", "nearby"]  # nearby(1.5): 근처에 찜한 곳
+    kind: Literal["rain", "delay", "hours", "rest", "nearby", "clock"] = Field(description=(
+        "nearby(1.5): 근처에 찜한 곳. clock(1.6): 시연 시계를 앞으로 옮긴다(params.at = \"HH:MM\", 여행 날짜 안, "
+        "시연 시계가 멈춰 있을 때만). 옮기면 열린 변경안은 stale로 닫힌다."))
     params: Dict[str, Any] = Field(default_factory=dict)
     simulated: Literal[True] = True
 
@@ -1166,18 +1209,24 @@ class ProposalRevise(Contract):
     - add_stop: 경유 후보(via_options)를 더한다. place_id 또는 rank(via_options 순번, 1부터) 중 하나.
       둘 다 없으면 첫 후보를 더한다.
     - remove_stop: 방문지를 뺀다. place_id 또는 rank(초안 stops 순번, 1부터) 중 하나. 둘 다 없으면 서버가 409로 거절한다.
-    place_id와 rank를 함께 넣으면 422. 방문지는 MAX_STOPS를 넘지 않는다."""
+    - move(1.6): 남은 방문지 하나를 to_rank 자리로 옮기고 그 순서 그대로 계산한다. place_id 또는 rank(남은 방문지 순번,
+      1부터)와 to_rank(옮길 자리, 남은 방문지 기준 1부터)가 모두 필요하다(없으면 422).
+    - fastest(1.6): 남은 방문지를 엔진이 고른 순서(위반이 가장 적고 귀가가 가장 이른 순서)로 다시 짠다. 인자가 없다(넣으면 422).
+    비교는 새 칸 없이 새 초안의 diff(전후 귀가 예정)로 한다.
+    place_id와 rank를 함께 넣으면 422. to_rank는 move에서만 쓴다(그 밖이면 422). 방문지는 MAX_STOPS를 넘지 않는다."""
 
     request_id: ID
     base_version: int = Field(description="고치려는 초안의 확정 기준 버전(ChangeProposal.base_version).")
-    op: Literal["reorder", "add_stop", "remove_stop"]
+    op: Literal["reorder", "add_stop", "remove_stop", "move", "fastest"]
     place_id: Optional[str] = None
     rank: Optional[int] = Field(default=None, ge=1)
+    to_rank: Optional[int] = Field(default=None, ge=1, description="(1.6) move에서 옮길 자리(남은 방문지 기준, 1부터).")
 
     @model_validator(mode="after")
     def _place_or_rank(self) -> ProposalRevise:
         if self.place_id is not None and self.rank is not None:
             raise ValueError("place_id와 rank 중 하나만 넣는다")
+        _check_revise_args(self.op, self.place_id, self.rank, self.to_rank)
         return self
 
 
@@ -1275,9 +1324,18 @@ class DemoInjectResult(Contract):
     """POST /v1/demo/inject 응답. 감지 결과와 변경안은 WS(situation.detected, proposal.open)로 온다."""
 
     request_id: ID
-    kind: Literal["rain", "delay", "hours", "rest", "nearby"]
+    kind: Literal["rain", "delay", "hours", "rest", "nearby", "clock"]
     simulated: Literal[True] = True
     replayed: bool = False
+
+
+class DemoClock(Contract):
+    """GET /v1/demo/clock?session_id= 응답(1.6). 그 세션의 진행 중 여행이 판단에 쓰는 시각(읽기만, 시계를 만들거나
+    흐르게 하지 않는다)."""
+
+    now: datetime = Field(description="판단 기준 시각(KST).")
+    basis_clock: Literal["sim", "real"] = Field(description="sim이면 시연 시계, real이면 서버 시각.")
+    frozen: bool = Field(description="시연 시계가 멈춰 있으면 true(kind=clock 주입은 이때만 받는다). real이면 false.")
 
 
 class DeviceLogAck(Contract):
@@ -1471,7 +1529,7 @@ class ConditionUpdatedData(Contract):
 
 class SituationDetectedData(Contract):
     trip_id: ID
-    kind: Literal["rain", "delay", "hours", "rest", "nearby"]
+    kind: Literal["rain", "delay", "hours", "rest", "nearby", "clock"]
     simulated: bool
     itinerary_version: int  # 어느 확정 일정을 놓고 감지했는지
     basis_time: datetime

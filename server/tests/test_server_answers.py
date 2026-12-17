@@ -549,8 +549,9 @@ def test_choice_skips_m2():
 
 
 def test_rules_table_names_new_kinds():
-    for kind in ("mode_switch", "place_confirm", "rating"):
+    for kind in ("mode_switch", "place_confirm"):
         assert QUESTION_RULES[kind] == ("trip", "mode")
+    assert QUESTION_RULES["rating"] == ("mode",)  # 1.6: 회고는 여행 종료 뒤(target_id = 끝난 여행 ID)
 
 
 def test_announce_sentences_match_m2_templates():

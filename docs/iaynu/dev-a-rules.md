@@ -69,7 +69,7 @@ S1·S2 실험이 미달하면 C-4 대체 모드(음성 감지 즉시 중단 + �
 - 턴은 시작할 때 세션에 걸려 있던 질문(`TurnContext.seen_question`, 필수 인자)을 반영 때 넘기고, 파이프라인은 응답이 질문을 어떻게 다루는지(`Plan.pending_question`의 KEEP·질문·None)를 유지·묻기·없음으로 직접 넘긴다(모양 비교로 추측하지 않는다). **유지**: 본 질문이 아직 그 질문으로 유효하면 처음 시각·물은 때의 버전을 그대로 둔다. 그사이 만료·교체·삭제·무효가 됐으면 되살리지 않는다. **묻기**(같은 대상 재확인 포함): 지금 시각과 반영 뒤의 버전으로 찍는다. 아직 유효한 본 질문과 같은 질문이면 처음 시각만 이어받는다(승인 질문은 종류·변경안이 같으면 같은 질문). **없음**: 본 질문이면 지운다.
 - 턴은 자기가 본 질문만 유지하거나 지울 수 있다. 못 본 질문(그사이 다른 경로가 건 질문)은 그 턴이 새 질문을 물어 교체할 때만 바뀐다.
 - 응답에 실린 질문은 서버가 기다리는 질문과 같다. 버려진 유지나 반영 뒤 이미 무효인 질문(이 턴의 반영이 조건·목록을 바꿔 무효가 된 질문 포함)은 응답에서 빼고 반영한다(문장은 다시 만들지 않는다. 유지 문장은 질문을 다시 읽지 않는 일반 문장이다).
-- 직전 질문은 다음을 모두 만족할 때만 유효하다: 마지막으로 실은 턴이 취소되지 않았고(끼어들기 턴 예외: 말하는 중 끊긴 질문은 끊은 그 barge_in 턴에게만 유효), 처음 물은 지 60초 이내이며(같은 질문을 다시 물어도 시간은 처음부터 다시 세지 않는다. 같은 질문 = question_id·종류·대상이 모두 같음), 승인 질문이면 대상(`proposal_id`)이 있고 그 변경안이 열려 있고, 같은 여행·후보 목록 버전일 것. 목적지 보기 질문(`destination_choice`)은 물은 때의 조건 원장 버전과 지금이 같아야 한다(다르면 버린 이유 `condition_version_changed`. 종류별 조건은 `app/core.py` `QUESTION_RULES`). 들리는 문장과 실린 질문은 늘 같다.
+- 직전 질문은 다음을 모두 만족할 때만 유효하다: 마지막으로 실은 턴이 취소되지 않았고(끼어들기 턴 예외: 말하는 중 끊긴 질문은 끊은 그 barge_in 턴에게만 유효), 처음 물은 지 60초 이내이며(같은 질문을 다시 물어도 시간은 처음부터 다시 세지 않는다. 같은 질문 = question_id·종류·대상이 모두 같음), 승인 질문이면 대상(`proposal_id`)이 있고 그 변경안이 열려 있고, 같은 여행·후보 목록 버전일 것. 목적지 보기 질문(`destination_choice`)은 물은 때의 조건 원장 버전과 지금이 같아야 한다(다르면 버린 이유 `condition_version_changed`. 종류별 조건은 `app/core.py` `QUESTION_RULES`). 회고 질문(`rating`)은 여행 종료 뒤에 묻으므로 같은 여행 조건을 보지 않고 모드 버전만 본다(`target_id` = 끝난 여행 ID, 계약 1.6). 들리는 문장과 실린 질문은 늘 같다.
 - 스피커 출력이 사용자 발화로 처리되면 안 된다. TTS 재생 중의 승인 발화는 끼어들기로 음성을 멈춘 뒤 다시 확인한다.
 
 ## 조건 변경 흐름
@@ -129,6 +129,13 @@ S1·S2 실험이 미달하면 C-4 대체 모드(음성 감지 즉시 중단 + �
 - `mood` 저장 모양은 `core.stored_value` 한 곳이다(목록은 중복 없이 `MOOD_VALUES` 순서, 1개면 문자열). `effective_change`가 부르므로 버튼과 음성이 같은 기준으로 "바뀌었는가"를 본다.
 - 확정 시연 대본 정합(`docs/iaynu/script-align.md`): 시작 응답과 보기 답 뒤에는 다음 질문만 말한다. 마지막 답 뒤의 둘러보기 추천은 맨 앞 주제 제목만(`rec.theme`, 시각 되읽기 없음). 화면 코스 미리보기의 초안은 `proposal.open`의 announce로 읽어 준다(`app/course_speech.py`, 시각은 M5 값을 `times.label` 모양으로). 첫 코스 초안을 말로 승인하면 `ack.approved.course`. 시연 전용 경유 규칙은 `TRAVEL_DEMO_VIA=saved_end`일 때만(`planner/demo_via.py`, 기본 꺼짐).
 - 화면이 조건을 저장하면(REST PATCH·목적지 확정) 그 키를 묻던 음성 질문을 `core._drop_answered_question`이 지운다. 음성 턴의 조건 변경은 지우지 않는다(턴이 자기 질문을 정한다). REST 조건 변경은 추천을 다시 계산하지 않는다.
+
+## 계약 1.6 (명세 시연 서버 1차)
+
+- 초안 고치기 op `move`·`fastest`는 버튼(`POST /v1/proposals/{id}/revise`)과 말(`edit_plan`)이 같은 연산(`core.compute_revision`)을 쓴다. 옮길 곳·자리 검사는 계산 전에 `core._order_target` 한 곳에서 하고, 계산은 `planner/order.py`(plan_best `fixed_order` True/False)다. `to_rank`는 `move`일 때만 M5 `revise_draft`에 키워드로 넘긴다(기존 호출 모양 그대로).
+- `move`·`fastest`·`to_rank`는 규칙 전용이다. LLM 모양에서 빼는 표는 `nlu/llm_schema.RULE_ONLY`이고, 지시문·LLM 모양이 1.5.3과 같다는 스냅샷 테스트(`tests/test_contract_16.py`, `tests/snapshots/llm_shape_1_5_3.json`)가 지킨다. holdout을 잰 시스템을 바꾸지 않기 위해서다. 스냅샷을 바꾸는 PR은 평가를 다시 해야 한다.
+- `ChangeProposal.detour`·`advisories`, `ViaOption.stay_min`·`wait_min`은 칸만 더했다(채우는 동작은 2차). `advisories`는 `violations`에 넣지 않는다.
+- 시연 시계 읽기 `GET /v1/demo/clock`은 `travel/context.TripContexts.clock_state`로 읽기만 한다(문맥·시계를 만들지 않는다). 주입 `kind=clock`은 값만 더했고 서버 동작은 프로필·시계 PR에서 붙는다(그 전에는 422).
 
 ## LLM 안전장치 (LLM PR 2)
 

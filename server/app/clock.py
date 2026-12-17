@@ -8,7 +8,7 @@ M5의 clock.now()를 그대로 부른다. STUB_MODE에 따라 stub이나 진짜 
 
 import time
 from datetime import datetime
-from typing import Optional
+from typing import Optional, Tuple
 
 import stubs
 
@@ -22,6 +22,15 @@ def trip_now(trip_id: Optional[str]) -> datetime:
     여행별 시각이 없는 M5(stub)면 now()와 같다."""
     read = getattr(stubs.load("m5").clock, "trip_now", None)
     return now() if read is None else read(trip_id)
+
+
+def trip_clock(trip_id: Optional[str]) -> Tuple[datetime, str, bool]:
+    """(이 여행의 판단 시각, basis_clock, 시연 시계 멈춤) 읽기만(계약 1.6 GET /v1/demo/clock). 여행별 시각이 없는
+    M5(stub)면 (now(), "real", False)."""
+    if getattr(stubs.load("m5").clock, "trip_now", None) is None:
+        return now(), "real", False
+    from travel.context import contexts  # 여행별 시연 시계는 진짜 M5의 여행 문맥에만 있다
+    return contexts.clock_state(trip_id)
 
 
 def monotonic() -> float:

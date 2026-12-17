@@ -121,6 +121,16 @@ class TripContexts:
         sim = sim_from_env()
         return (sim.now().sim if sim is not None else clock.now()).astimezone(KST)
 
+    def clock_state(self, trip_id: Optional[str]) -> Tuple[datetime, str, bool]:
+        """(판단 시각, basis_clock, 멈춤) 읽기만(계약 1.6 GET /v1/demo/clock). 문맥이 없으면 만들지 않고 지금 시작하면 될
+        시계를 본다(now()와 같은 규칙). 시연 시계가 없으면 (서버 시각, "real", False)."""
+        with self._lock:
+            ctx = self._trips.get(trip_id) if trip_id else None
+        sim = ctx.sim if ctx is not None else sim_from_env()
+        if sim is None:
+            return clock.now().astimezone(KST), "real", False
+        return sim.now().sim.astimezone(KST), "sim", sim.paused
+
     def start(self, trip_id: str, sim: Optional[SimClock] = None) -> TripContext:
         """문맥을 처음부터 다시 만든다. sim을 주면 그 시연 시각의 날짜가 여행 날짜가 된다(없으면 실제 시각)."""
         with self._lock:

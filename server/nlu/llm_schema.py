@@ -111,6 +111,13 @@ FIELD_KINDS: Dict[Tuple[str, str], str] = {
     ("EditPlanSlots", "op"): "enum",
     ("EditPlanSlots", "place"): "text",
     ("EditPlanSlots", "rank"): "digits",
+    ("EditPlanSlots", "to_rank"): "server",  # 1.6 move 전용, 규칙만 채운다(RULE_ONLY)
+}
+
+# 규칙 전용 값(1.6): 슬롯 모델에는 있지만 LLM 모양의 enum에서 뺀다. LLM 출력에 오면 형식 밖으로 거절된다.
+# 지시문·LLM 모양을 1.5.3과 같게 둔다(tests/test_contract_16.py의 스냅샷 테스트).
+RULE_ONLY: Dict[Tuple[str, str], Tuple[str, ...]] = {
+    ("EditPlanSlots", "op"): ("move", "fastest"),
 }
 
 # (모델 이름, 칸 이름) → LLM 칸 이름(③″의 공용 칸). 표에 없으면 모델 칸 이름 그대로.
@@ -194,6 +201,12 @@ def _literal_values(annotation: Any) -> List[str]:
     return values
 
 
+def _enum_values(model: type, name: str) -> List[str]:
+    """LLM이 쓸 수 있는 정해진 값(규칙 전용 값은 뺀다)."""
+    hidden = RULE_ONLY.get((model.__name__, name), ())
+    return [v for v in _literal_values(model.model_fields[name].annotation) if v not in hidden]
+
+
 def _kind(model: type, name: str) -> str:
     kind = FIELD_KINDS.get((model.__name__, name))
     if kind is None:
@@ -211,7 +224,7 @@ def _field_schema(model: type, name: str, kind: str, intent: IntentType) -> Dict
     elif kind == "condkey":
         schema = {"type": "string", "enum": list(CONDITION_KEYS)}
     elif kind == "enum":
-        values = _literal_values(field.annotation)
+        values = _enum_values(model, name)
         schema = {"type": "string", "enum": values + ([UNSPECIFIED] if optional else [])}
     elif kind == "flag":
         schema = {"type": "boolean"}
@@ -323,7 +336,7 @@ def _group_fields(group: str) -> Dict[str, Dict[str, Any]]:
             values: List[str] = []
             optional = len(owners[llm]) < len(intents)
             for _, owner_model, owner_name, _ in owners[llm]:
-                values += [v for v in _literal_values(owner_model.model_fields[owner_name].annotation) if v not in values]
+                values += [v for v in _enum_values(owner_model, owner_name) if v not in values]
                 optional = optional or not owner_model.model_fields[owner_name].is_required()
             schema = {"type": "string", "enum": values + ([UNSPECIFIED] if optional else [])}
             users = [owner[0].value for owner in owners[llm]]
@@ -431,7 +444,7 @@ def _object_from_llm(model: type, slots: Any) -> Dict[str, Any]:
             if not value.isascii() or not value.isdigit():
                 raise LlmSlotError("llm_invalid_slots", name)
             value = int(value)
-        elif kind == "enum" and value not in _literal_values(model.model_fields[name].annotation):
+        elif kind == "enum" and value not in _enum_values(model, name):
             raise LlmSlotError("llm_invalid_slots", name)
         elif kind == "condkey" and value not in CONDITION_KEYS:
             raise LlmSlotError("llm_invalid_slots", name)

@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_version():
-    assert s.CONTRACT_VERSION == "1.5.3-draft"
+    assert s.CONTRACT_VERSION >= "1.5.3-draft"  # 1.6부터는 test_contract_16
 
 
 def test_candidate_count_constants():
@@ -50,13 +50,13 @@ def test_next_key_rules():
 
 def test_generated_contracts_carry_the_new_descriptions():
     types = (ROOT / "contracts" / "types.ts").read_text(encoding="utf-8")
-    assert "1.5.3-draft" in types
+    assert s.CONTRACT_VERSION in types  # 1.6부터 1.6.0-draft
     assert "MAX_CANDIDATES_PER_THEME(4)" in types and "MAX_THEMED_CANDIDATES(16)" in types and "MAX_CANDIDATES(5)" in types
     assert "목록 전체에서 1부터 이어지는 번호" in types  # Candidate.rank
     assert "목적지와 합쳐 MAX_STOPS(4)곳 이하" in types  # ItineraryCreate
     assert "첫 질문(companions)부터" in types  # AskRequest
     openapi = json.loads((ROOT / "contracts" / "openapi.json").read_text(encoding="utf-8"))
-    assert openapi["info"]["version"] == "1.5.3-draft"
+    assert openapi["info"]["version"] == s.CONTRACT_VERSION
     for field in ("page", "has_more", "offset"):  # 서버 풀 없음: 다음 추천은 화면이 받은 목록 안에서 넘긴다
         assert field not in openapi["components"]["schemas"]["RecommendResponse"]["properties"]
 

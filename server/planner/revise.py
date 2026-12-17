@@ -14,7 +14,7 @@ from math import ceil
 from typing import Any, Dict, List, Optional
 
 from app.errors import ApiError
-from planner import demo_via
+from planner import demo_via, order
 from schemas import MAX_STOPS, ConditionLedger, ErrorCode, Itinerary, ViaOption
 from stubs.types import ProposalDraft
 from travel.bridge import Call, minutes, to_engine_itinerary, to_itinerary
@@ -26,8 +26,11 @@ REORDER_REASON = "방문 순서 바꾸기"
 ADD_REASON = "경유지 더하기"
 
 
-def revise_draft(op: str, itinerary: Itinerary, snapshot: ConditionLedger, place_id: Optional[str] = None) -> ProposalDraft:
+def revise_draft(op: str, itinerary: Itinerary, snapshot: ConditionLedger, place_id: Optional[str] = None, *,
+                 to_rank: Optional[int] = None) -> ProposalDraft:
     """itinerary는 고칠 초안(ChangeProposal.proposed). 만들 수 없으면 ApiError다."""
+    if op in order.ORDER_OPS:  # 계약 1.6 move·fastest(개발 A, planner/order.py). 지우면 아래 INVALID_STATE로 거절된다
+        return order.revise(op, itinerary, snapshot, place_id, to_rank)
     if op == "reorder":
         return _reorder(itinerary, snapshot)
     if op == "add_stop":
