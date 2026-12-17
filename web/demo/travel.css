@@ -950,3 +950,60 @@ body{margin:0;background:light-dark(#fff,#131213)}
 #lg-mate-gyeongju .dm-idea .dm-row,#lg-mate-gyeongju .dm-idea>.ltm-btn{margin-left:auto}
 #lg-mate-gyeongju[data-view=thinq] .ltm-mate{right:120px;bottom:90px}
 #lg-mate-gyeongju[data-view=thinqOffer] .ltm-mate{display:none}
+/* S7 빠른 순서 비교 표(명세 S7, UI.html 장면 7 .gm-versus). 값은 서버 초안 그대로 */
+#lg-mate-gyeongju .gm-versus{width:640px;max-width:calc(100% - 220px)}
+#lg-mate-gyeongju .gm-versus table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+#lg-mate-gyeongju .gm-versus :is(th,td){padding:9px 8px;text-align:left;font-size:16px;font-weight:700;word-break:keep-all}
+#lg-mate-gyeongju .gm-versus thead th{padding-top:0;font-size:13px;font-weight:500;color:var(--ltm-muted)}
+#lg-mate-gyeongju .gm-versus tbody th{font-size:15px;font-weight:600;white-space:nowrap}
+#lg-mate-gyeongju .gm-versus tbody th svg{width:17px;height:17px;margin-right:6px;vertical-align:-3px}
+#lg-mate-gyeongju .gm-versus [data-fast]{color:var(--ltm-text-accent)}
+#lg-mate-gyeongju .gm-versus tbody tr+tr :is(th,td){border-top:1px solid var(--ltm-line-strong)}
+#lg-mate-gyeongju .gm-versus__note{margin-top:8px;font-size:15px;font-weight:600;color:var(--ltm-text-accent)}
+/* S10~S12 귀가 길 카페(UI.html 장면 8~12). 숫자는 서버 변경안 값 그대로 */
+#lg-mate-gyeongju .dm-status{position:absolute;z-index:3;left:18px;top:18px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#lg-mate-gyeongju .dm-confirmed{padding:11px 18px;font-size:17px;border-radius:var(--ltm-r-pill)}
+#lg-mate-gyeongju .dm-confirmed svg{color:var(--ltm-route)}
+#lg-mate-gyeongju .dm-pending{padding:11px 18px;font-size:17px}
+#lg-mate-gyeongju .dm-here{display:inline-flex;align-items:center;gap:9px;padding:11px 18px;border-radius:var(--ltm-r-pill);font-size:17px;font-weight:600}
+#lg-mate-gyeongju .dm-cafe{display:grid;grid-template-columns:190px minmax(0,1fr);gap:18px;align-items:center}
+#lg-mate-gyeongju .dm-cafe>:is(img,.tm-ph){width:190px;height:160px;border-radius:var(--ltm-r-xl);object-fit:cover}
+#lg-mate-gyeongju .dm-cafe b{display:block;margin-top:5px;font-size:26px;letter-spacing:-.03em;word-break:keep-all}
+#lg-mate-gyeongju .dm-cafe small{display:block;margin-top:4px;font-size:16px;color:var(--ltm-muted)}
+#lg-mate-gyeongju .gm-rest .dm-offer .dm-row{margin-top:22px}
+#lg-mate-gyeongju .dm-compare{grid-template-columns:840px minmax(0,1fr)}
+#lg-mate-gyeongju .dm-pair{display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:auto;align-content:start;gap:14px;min-height:0;overflow:auto}
+#lg-mate-gyeongju .dm-alert{grid-column:1/-1;display:flex;align-items:center;gap:12px;min-height:64px;padding:12px 22px;border-radius:var(--ltm-r-xl);background:var(--ltm-warn-soft);border:1px solid var(--ltm-warn-line);color:var(--ltm-warn-text);font-size:20px;font-weight:700;letter-spacing:-.02em}
+#lg-mate-gyeongju .dm-alert .dm-tag{align-self:center;margin-left:auto}
+#lg-mate-gyeongju .dm-alert--ok{background:var(--ltm-ok-soft);border-color:transparent;color:var(--ltm-ok-text)}
+#lg-mate-gyeongju .dm-alert--plain{background:var(--ltm-surface);border-color:var(--ltm-line-strong);color:var(--ltm-text)}
+#lg-mate-gyeongju .dm-alert--plain b{font-size:26px;font-variant-numeric:tabular-nums}
+#lg-mate-gyeongju .dm-tag{display:inline-flex;padding:5px 11px;border-radius:99px;background:var(--ltm-info-soft);color:var(--ltm-info-text);font-size:13px;font-weight:700;white-space:nowrap}
+#lg-mate-gyeongju .dm-option{display:flex;flex-direction:column;gap:12px;min-height:0;padding:20px 24px 24px;border-radius:30px;background:var(--ltm-surface-card);border:2px solid var(--ltm-line-strong);font-size:18px}
+#lg-mate-gyeongju .dm-option[data-kind=sure]{border-color:var(--ltm-route)}
+#lg-mate-gyeongju .dm-option[data-kind=ask]{border:2px dashed var(--ltm-warn)}
+#lg-mate-gyeongju .dm-option[data-picked]{box-shadow:0 0 0 4px var(--ltm-accent-line)}
+#lg-mate-gyeongju .dm-option[data-picked] .dm-sum li{background:var(--ltm-accent-soft)}
+#lg-mate-gyeongju .dm-option__pick{display:grid;gap:14px;text-align:left;color:inherit}
+#lg-mate-gyeongju .dm-option__pick>:is(img,.tm-ph,.dm-option__home){width:100%;height:150px;border-radius:20px;object-fit:cover}
+#lg-mate-gyeongju .dm-option__home{display:grid;place-items:center;background:var(--ltm-accent-soft);color:var(--ltm-text-accent)}
+#lg-mate-gyeongju .dm-option__home svg{width:56px;height:56px}
+#lg-mate-gyeongju .dm-option h2{font-size:27px;letter-spacing:-.035em}
+#lg-mate-gyeongju .dm-option p{color:var(--ltm-muted);font-size:18px}
+#lg-mate-gyeongju .dm-option>:is(.ltm-plan-keep,.ltm-badge){align-self:flex-start;margin-top:auto;font-size:17px}
+#lg-mate-gyeongju .dm-option>.ltm-badge{padding:9px 15px}
+#lg-mate-gyeongju .dm-time{color:var(--ltm-muted)}
+#lg-mate-gyeongju .dm-time b{display:inline-block;margin-right:10px;font:700 66px/1 var(--ltm-font-head);letter-spacing:-.04em;color:var(--ltm-text);font-variant-numeric:tabular-nums}
+#lg-mate-gyeongju :is(.dm-ok,.dm-late){display:inline-flex;align-items:center;gap:6px;font-size:16px;font-weight:700}
+#lg-mate-gyeongju .dm-ok{color:var(--ltm-ok-text)}
+#lg-mate-gyeongju .dm-late{color:var(--ltm-warn-text)}
+#lg-mate-gyeongju .dm-sum{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:4px}
+#lg-mate-gyeongju .dm-sum li{padding:12px 14px;border-radius:14px;background:var(--ltm-surface-2);font-size:15px;color:var(--ltm-muted)}
+#lg-mate-gyeongju .dm-sum li b{display:block;margin-top:2px;font-size:25px;color:var(--ltm-text);font-variant-numeric:tabular-nums}
+#lg-mate-gyeongju .dm-sum [data-up],#lg-mate-gyeongju .dm-option[data-picked] .dm-sum [data-up]{background:var(--ltm-warn-soft)}
+#lg-mate-gyeongju .dm-sum [data-up] b{color:var(--ltm-warn-text)}
+#lg-mate-gyeongju .dm-kept{opacity:.72}
+#lg-mate-gyeongju .dm-keepnote{display:flex;align-items:center;gap:8px;color:var(--ltm-text)!important;font-weight:600}
+#lg-mate-gyeongju .dm-keepnote svg{color:var(--ltm-text-accent)}
+#lg-mate-gyeongju .dm-foot{grid-column:1/-1;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:14px}
+#lg-mate-gyeongju .dm-foot .ltm-btn{min-height:72px;font-size:21px}

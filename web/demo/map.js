@@ -115,6 +115,8 @@
     "tour-3043602": [129.320873, 35.55767],
     "tour-128022": [129.360574, 35.358967],
     "tour-3032505": [129.242125, 35.811909],
+    // 명세 시연 가상 장소(server/travel/fixtures/demo16-spec.json, 보문호 북쪽 호숫가 카페 거리)
+    "spec-bomun-lakeside": [129.2781, 35.8562],
   };
 
   /** 장소 좌표 [경도, 위도]. 서버 place.location이 있으면 그것, 없으면 표, 둘 다 없으면 null. */
@@ -191,13 +193,16 @@
    * - places: 출발지 + 지금 보이는 후보(번호 = rank, 영상 힌트는 hint). 담은 곳은 picked로 강조하고 이름을 붙인다. 담았지만 지금 탭에 안
    *   보이는 곳도 찍는다.
    * - review(승인 대기 초안)·course(확정 코스): 출발지 → 정류지 순서 → 출발지(귀가)로 선을 잇는다. 초안은 점선.
-   * opts: {view, candidates, all, picked, stops, names}. 돌려줌: {region, route, draft, pins, missing}.
+   * - rest(귀가 길 카페, 명세 S10~S12): 확정 코스는 실선, 열린 카페 안이면 마지막 방문지 → 카페 → 출발지를 노란 점선(detour)으로.
+   *   카페 핀은 열린 안이면 제안 색(detour), 남겨 둔 곳이면 흐린 핀(kept). 점선은 서버 detour가 있을 때만 그린다.
+   * opts: {view, candidates, all, picked, stops, names, detour, detourOpen}. 돌려줌: {region, route, draft, detour, pins, missing}.
    */
   function model(opts) {
     var o = opts || {};
     var pins = [{ key: START.key, kind: "start", xy: START.xy, name: START.name }];
     var missing = 0;
     var route = null;
+    var detour = null;
     if (o.view === "places") {
       var shown = o.candidates || [];
       var picked = o.picked || [];
@@ -211,7 +216,7 @@
         pins.push({ key: c.id, kind: on ? "picked" : hint ? "hint" : "cand", xy: xy, number: c.rank,
           name: on ? (c.place && c.place.name) || "" : "" });
       });
-    } else if ((o.view === "review" || o.view === "course") && o.stops) {
+    } else if ((o.view === "review" || o.view === "course" || o.view === "rest") && o.stops) {
       route = [START.xy];
       o.stops.forEach(function (s, i) {
         var xy = placeXY(s.place_id, s.place);
@@ -220,12 +225,19 @@
         pins.push({ key: s.place_id + ":" + i, kind: "stop", xy: xy, number: i + 1,
           name: (s.place && s.place.name) || (o.names && o.names[s.place_id]) || "" });
       });
+      var last = route[route.length - 1];
       route.push(START.xy);
       if (route.length < 3) route = null;
+      var cafe = o.view === "rest" && o.detour ? placeXY(o.detour.place_id, null) : null;
+      if (o.view === "rest" && o.detour && !cafe) missing++;
+      if (cafe) {
+        pins.push({ key: "detour:" + o.detour.place_id, kind: o.detourOpen ? "detour" : "kept", xy: cafe, name: o.detour.name || "" });
+        if (o.detourOpen) detour = [last, cafe, START.xy];
+      }
     }
     return {
       region: pins.map(function (p) { return p.xy; }), route: route, draft: o.view === "review",
-      pins: pins, missing: missing,
+      detour: detour, pins: pins, missing: missing,
     };
   }
 
@@ -330,6 +342,12 @@
       if (mdl.draft) stroke(c.proposed, 4, [10, 7]);
       else stroke(c.route, 4.5, [], c.glow);
     }
+    if (mdl.detour) { // 제안 경로(승인 대기): 확정 실선과 겹쳐도 보이게 노란 점선을 위에 그린다
+      var way = mdl.detour.map(project);
+      ctx.beginPath();
+      way.forEach(function (p, i) { if (i) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); });
+      ctx.strokeStyle = c.proposed; ctx.lineWidth = 4.2; ctx.setLineDash([10, 9]); ctx.stroke(); ctx.setLineDash([]);
+    }
 
     var used = [];
     function label(text, x, y, strong, plate) {
@@ -377,6 +395,11 @@
       if (pin.kind === "cand" || pin.kind === "hint") {
         dot(x, y, 12, c.pin, pin.kind === "hint" ? c.proposed : c.label);
         number(pin.number, x, y, c.ink);
+        return;
+      }
+      if (pin.kind === "detour" || pin.kind === "kept") {
+        dot(x, y, 14, pin.kind === "detour" ? c.proposed : c.pin, pin.kind === "detour" ? c.pinBorder : c.label, pin.kind === "kept" ? [4, 3] : null);
+        names.push([pin.name, x, y]);
         return;
       }
       var draft = pin.kind === "stop" && mdl.draft;
