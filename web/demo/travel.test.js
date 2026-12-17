@@ -1487,3 +1487,224 @@ test("U4·U5: 화면 문구가 명세와 같다(영상 힌트 탭·범례, 조�
   assert.strictEqual(F.MOODS[4][1], "즉흥 여행");
   assert.strictEqual(F.MOODS[4][4], "skip");
 });
+
+// --- S7 빠른 순서 비교(계약 1.6 revise fastest) ------------------------------------------------
+
+const stopOf = (id, name, arrive) => ({ place_id: id, arrive, depart: arrive, place: { name } });
+const S7_MOVED = {
+  id: "p-move", trigger: "user", base_version: 0,
+  proposed: { stops: [stopOf("y", "여미온 황리단길점"), stopOf("w", "월정교"), stopOf("d", "대릉원")], return_eta: "2026-12-19T14:53:58+09:00" },
+  diff: { removed_place_ids: [], added_place_ids: [], kept_place_ids: ["y", "d", "w"], order_changed: true,
+    return_eta_before: "2026-12-19T14:52:57+09:00", return_eta_after: "2026-12-19T14:53:58+09:00", return_delta_min: 2 },
+};
+const S7_FAST = {
+  id: "p-fast", trigger: "user", base_version: 0,
+  proposed: { stops: [stopOf("y", "여미온 황리단길점"), stopOf("d", "대릉원"), stopOf("w", "월정교")], return_eta: "2026-12-19T14:52:57+09:00" },
+  diff: { removed_place_ids: [], added_place_ids: [], kept_place_ids: ["y", "w", "d"], order_changed: true,
+    return_eta_before: "2026-12-19T14:53:58+09:00", return_eta_after: "2026-12-19T14:52:57+09:00", return_delta_min: -2 },
+};
+
+test("S7: 순서를 바꾼 초안이면 [빠른 순서 적용하기]와 직접 바꾼 순서만 채운 비교 표(빠른 순서 칸은 비운다)", () => {
+  const cmp = F.orderCompare(S7_MOVED, null, {});
+  assert.strictEqual(cmp.canFastest, true);
+  assert.deepStrictEqual(cmp.mine, { label: "직접 바꾼 순서", names: ["여미온 황리단길점", "월정교", "대릉원"], eta: "2026-12-19T14:53:58+09:00" });
+  assert.deepStrictEqual(cmp.fast, { label: "빠른 순서", names: null, eta: null, delta: null }); // 화면이 계산하지 않는다
+  assert.strictEqual(F.ORDER.apply, "빠른 순서 적용하기");
+});
+
+test("S7: [빠른 순서 적용하기]로 연 초안은 누르기 전 순서 vs 서버 빠른 순서(diff 전후 귀가·분 차이 그대로)", () => {
+  const cmp = F.orderCompare(S7_FAST, { to: "p-fast", names: ["여미온 황리단길점", "월정교", "대릉원"] }, {});
+  assert.strictEqual(cmp.canFastest, false);
+  assert.strictEqual(cmp.applied, true);
+  assert.deepStrictEqual(cmp.mine.names, ["여미온 황리단길점", "월정교", "대릉원"]);
+  assert.strictEqual(cmp.mine.eta, S7_FAST.diff.return_eta_before);
+  assert.deepStrictEqual(cmp.fast, { label: "빠른 순서", names: ["여미온 황리단길점", "대릉원", "월정교"], eta: S7_FAST.diff.return_eta_after, delta: -2 });
+  assert.strictEqual(F.deltaText(-2), "2분 빨라요");
+  assert.strictEqual(F.deltaText(2), "2분 늦어요");
+  assert.strictEqual(F.deltaText(null), null);
+});
+
+test("S7: 빠른 순서가 이미 그 순서면(order_changed false) '이미 그 순서예요', 첫 초안·경유 추가 초안·다른 종류에는 표가 없다", () => {
+  const same = Object.assign({}, S7_FAST, { diff: Object.assign({}, S7_FAST.diff, { order_changed: false, return_delta_min: 0 }) });
+  assert.strictEqual(F.orderCompare(same, { to: "p-fast", names: [] }, {}).same, true);
+  assert.strictEqual(F.orderCompare(same, null, {}), null); // 화면이 연 것이 아니면 순서 그대로인 초안에 표를 두지 않는다
+  assert.strictEqual(F.orderCompare(Object.assign({}, S7_MOVED, { diff: {} }), null, {}), null);
+  const added = Object.assign({}, S7_MOVED, { diff: Object.assign({}, S7_MOVED.diff, { added_place_ids: ["x"] }) });
+  assert.strictEqual(F.orderCompare(added, null, {}), null);
+  assert.strictEqual(F.orderCompare(Object.assign({}, S7_MOVED, { trigger: "rest" }), null, {}), null);
+});
+
+test("S7: [빠른 순서 적용하기]는 서버 revise op fastest(인자 없음)로 보내고 누르기 전 순서를 기억한다", () => {
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  assert.ok(src.includes('revise(p, "fastest")'));
+  assert.ok(src.includes('if (op !== "fastest") body.place_id = placeId || null;'));
+  assert.ok(src.includes("ui.fastFrom = before ? { to: result.proposal.id, names: before } : null;"));
+});
+
+// --- S10~S12 귀가 길 카페 -------------------------------------------------------------------
+
+const CAFE_ID = "spec-bomun-lakeside";
+const restProposal = (id, wait, eta, late) => ({
+  id, trigger: "rest", base_version: 1,
+  proposed: { stops: [], return_eta: eta },
+  diff: { added_place_ids: [CAFE_ID], removed_place_ids: [], kept_place_ids: [], order_changed: false,
+    return_eta_before: "2026-12-19T17:20:00+09:00", return_eta_after: eta },
+  detour: { place_id: CAFE_ID, name: "보문호반길", extra_drive_min: 10, return_eta: eta, stay_min: 20, wait_min: wait },
+  violations: late ? [{ key: "return_by", state: "violated" }] : [],
+});
+const P1 = restProposal("p1", 5, "2026-12-19T17:55:00+09:00", false);
+const P2 = restProposal("p2", 25, "2026-12-19T18:15:00+09:00", true);
+const HOME_IT = {
+  version: 1, return_eta: "2026-12-19T17:20:00+09:00", checks: [{ key: "return_by", state: "met" }],
+  stops: [stopOf("y", "여미온 황리단길점"), stopOf("d", "대릉원"), stopOf("w", "월정교")],
+};
+const hm = (iso) => iso.slice(11, 16);
+const restModel = (record, proposal, question) => F.restView({ record, proposal, itinerary: HOME_IT, version: 1, here: "월정교", hope: "오후 6시", question, clock: hm });
+
+test("S10: 새 카페 안이면 제안 단계, 칩(확정 경로 v1·월정교에 정차 중·승인 대기)과 [다음에 갈게요]·[얼마나 걸리나?]", () => {
+  assert.strictEqual(F.isRest(P1), true);
+  assert.strictEqual(F.isRest(S7_MOVED), false);
+  const r = F.restTrack(null, P1);
+  assert.deepStrictEqual(r, { proposalId: "p1", placeId: CAFE_ID, name: "보문호반길", wait: 5, waitFrom: null, waitTo: null, stage: "offer", pick: null });
+  assert.strictEqual(F.restTrack(r, P1), r); // 같은 안은 그대로
+  const m = restModel(r, P1);
+  assert.strictEqual(m.stage, "offer");
+  assert.deepStrictEqual(m.chips, { confirmed: "확정 경로 v1", here: "월정교에 정차 중", pending: true });
+  assert.deepStrictEqual(m.cafe, { placeId: CAFE_ID, name: "보문호반길", blurb: "호수가 보이는 카페 거리", kept: false });
+  assert.deepStrictEqual(m.actions.map((a) => [a.op, a.label]), [["later", "다음에 갈게요"], ["compare", "얼마나 걸리나?"]]);
+});
+
+test("S10: 정차한 곳은 서버 progress(머무는 중이면 그곳, 떠났으면 마지막 방문지), 없으면 null", () => {
+  assert.strictEqual(F.restHere(HOME_IT, { stop_index: 3, at_stop: false }), "월정교");
+  assert.strictEqual(F.restHere(HOME_IT, { stop_index: 1, at_stop: true }), "대릉원");
+  assert.strictEqual(F.restHere(HOME_IT, { stop_index: 0, at_stop: false }), null);
+  assert.strictEqual(F.restHere(HOME_IT, null), null);
+});
+
+test("S11: 비교 카드는 서버 값 그대로(바로 귀가 = diff 전 17:20, 카페 = 17:55·이동 10·체류 20·대기 5), 버튼 [바로 귀가]·[카페 들르기]", () => {
+  const r = Object.assign(F.restTrack(null, P1), { stage: "compare" });
+  const m = restModel(r, P1);
+  assert.strictEqual(m.direct.eta, "2026-12-19T17:20:00+09:00");
+  assert.deepStrictEqual(m.via, { eta: "2026-12-19T17:55:00+09:00", drive: 10, stay: 20, wait: 5, waitUp: false, state: null });
+  assert.strictEqual(m.hope, "오후 6시");
+  assert.strictEqual(m.banner, null);
+  assert.deepStrictEqual(m.actions.map((a) => [a.op, a.label, !!a.primary]), [["later", "바로 귀가", false], ["visit", "카페 들르기", true]]);
+});
+
+test("S11: 서버 값이 없으면 비운다(머무는 분 없음 → null, 여유 분·차이 분은 화면이 계산하지 않는다)", () => {
+  const p = Object.assign({}, P1, { detour: Object.assign({}, P1.detour, { stay_min: null, wait_min: undefined }) });
+  const m = restModel(Object.assign(F.restTrack(null, p), { stage: "compare" }), p);
+  assert.strictEqual(m.via.stay, null);
+  assert.strictEqual(m.via.wait, null);
+  assert.ok(!("slack" in m.via) && !("gap" in m.direct));
+});
+
+test("S11: 대기 변동(새 안 25분)은 배너 '카페 대기가 5분에서 25분으로 늘었어요'(시연용 값), 대기 칸 강조, 늦음은 서버 violations, 버튼 교체", () => {
+  const r = F.restTrack(F.restTrack(null, P1), P2);
+  assert.deepStrictEqual([r.proposalId, r.wait, r.waitFrom, r.waitTo, r.stage], ["p2", 25, 5, 25, "compare"]);
+  const m = restModel(r, P2);
+  assert.deepStrictEqual(m.banner, { kind: "warn", text: "카페 대기가 5분에서 25분으로 늘었어요", tag: "시연용 값" });
+  assert.strictEqual(m.via.eta, "2026-12-19T18:15:00+09:00");
+  assert.strictEqual(m.via.waitUp, true);
+  assert.strictEqual(m.via.state, "late");
+  assert.deepStrictEqual(m.actions.map((a) => [a.op, a.label, !!a.primary]), [["visit", "그래도 들르기", false], ["later", "다음에 갈게요", true]]);
+  // 다른 카페의 안은 새 기록
+  const other = Object.assign({}, P2, { id: "p3", detour: Object.assign({}, P2.detour, { place_id: "x" }) });
+  assert.strictEqual(F.restTrack(r, other).stage, "offer");
+});
+
+test("S11·S12: 응답 template_id로 단계를 정한다(비교·카페 강조·남겨 둠·직행), 다른 안의 재확인·모르는 문장은 그대로", () => {
+  const r = F.restTrack(null, P1);
+  assert.strictEqual(F.restAfterReply(r, { template_id: "rest.compare" }).stage, "compare");
+  assert.strictEqual(F.restAfterReply(r, { template_id: "clarify.visit_rest", pending_question: { proposal_id: "p1" } }).pick, "cafe");
+  assert.strictEqual(F.restAfterReply(r, { template_id: "ask.confirm_course.return", pending_question: { proposal_id: "p9" } }), r);
+  assert.deepStrictEqual([F.restAfterReply(r, { template_id: "rest.later" }).stage, F.restAfterReply(r, { template_id: "rest.later.noq" }).stage], ["later", "later"]);
+  assert.strictEqual(F.restAfterReply(r, { template_id: "answer.direct" }).stage, "direct");
+  assert.strictEqual(F.restAfterReply(r, { template_id: "ack.approved" }), r);
+  assert.strictEqual(F.restAfterReply(null, { template_id: "rest.compare" }), null);
+});
+
+const DIRECT_Q = { question_id: "direct:t1", kind: "other", choices: [{ value: "direct", label: "직행 경로 확정" }, { value: "cancel", label: "취소" }] };
+
+test("S12: 남겨 둠 + 직행 확인 질문이면 서버 보기 그대로(값·라벨·순서), 카페 카드는 비활성 '다음에 갈 곳으로 남겨 뒀어요'", () => {
+  const r = Object.assign(F.restTrack(null, P2), { stage: "later" });
+  const m = restModel(r, null, DIRECT_Q);
+  assert.strictEqual(m.via, null);
+  assert.strictEqual(m.cafe.kept, true);
+  assert.strictEqual(F.REST.kept, "다음에 갈 곳으로 남겨 뒀어요");
+  assert.deepStrictEqual(m.question, { questionId: "direct:t1" });
+  assert.deepStrictEqual(m.actions.map((a) => [a.op, a.value, a.label]), [["choice", "direct", "직행 경로 확정"], ["choice", "cancel", "취소"]]);
+  assert.strictEqual(F.restStays(r), true);
+});
+
+test("S12: 직행 확정 뒤 초록 배너는 확정 코스 귀가 예정(서버 17:20), 버튼은 [여행 마치기]", () => {
+  const m = restModel(Object.assign(F.restTrack(null, P2), { stage: "direct" }), null, null);
+  assert.deepStrictEqual(m.banner, { kind: "ok", text: "바로 귀가로 확정했어요. 17:20에 도착해요.", tag: null });
+  assert.strictEqual(m.direct.state, "ok");
+  assert.deepStrictEqual(m.actions.map((a) => [a.op, a.label]), [["finish", "여행 마치기"]]);
+  assert.strictEqual(F.restStays({ stage: "offer" }), false);
+});
+
+test("S12: 직행 확인 보기는 터치 턴(choice + observed.question_id)으로 서버 값을 보낸다", () => {
+  const { talk, turns } = talkSetup({ observed: () => ({ question_id: "direct:t1" }) });
+  talk.sendChoice("direct", "직행 경로 확정", "direct:t1");
+  assert.deepStrictEqual([turns[0].input_mode, turns[0].choice, turns[0].observed.question_id], ["touch", "direct", "direct:t1"]);
+  talk.dispose();
+});
+
+test("버튼·말 동등: [다음에 갈게요]·[얼마나 걸리나?]는 서버 말 규칙이 읽는 문장을 텍스트 턴으로 보낸다", () => {
+  const fs = require("node:fs"), path = require("node:path");
+  const server = (f) => fs.readFileSync(path.join(__dirname, "..", "..", "server", "nlu", f), "utf8");
+  assert.ok(server("drive.py").includes('"' + F.REST.sayLater + '"')); // 열린 카페 안 1개의 거절(rest.later)
+  assert.ok(server("spec_phrases.py").includes('"' + F.REST.sayCompare.replace(/,/g, "").replace(/\?/g, "") + '"')); // 비교 읽기
+  const { talk, turns } = talkSetup();
+  talk.sendText(F.REST.sayLater);
+  assert.deepStrictEqual([turns[0].input_mode, turns[0].text], ["text", "다음에 갈게요"]);
+  talk.dispose();
+  const src = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  assert.ok(src.includes('if (a.op === "visit") return decide(p, "approve");')); // 들르기 = 승인 게이트
+});
+
+test("S12: 카페 안의 거절 이벤트는 장소 화면으로 보내지 않고, 승인되면 카페 기록을 지운다", () => {
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  assert.ok(src.includes("var restClosed = !!ui.rest && ui.rest.proposalId === event.data.proposal_id;"));
+  assert.ok(src.includes('!state.proposals.length && !restClosed) ui.view = "places";'));
+});
+
+test("S10: 지도는 확정 코스 실선 + 열린 카페 안이면 마지막 방문지 → 카페 → 출발지 점선, 남겨 둔 카페는 흐린 핀", () => {
+  const M = require("./map.js");
+  const open = M.model({ view: "rest", stops: HOME_IT.stops.map((s, i) => Object.assign({}, s, { place_id: ["tour-2904241", "tour-1492402", "tour-2603509"][i] })),
+    detour: { place_id: CAFE_ID, name: "보문호반길" }, detourOpen: true });
+  assert.ok(open.route && !open.draft);
+  assert.deepStrictEqual(open.detour, [M.PLACES["tour-2603509"], M.PLACES[CAFE_ID], M.START.xy]);
+  assert.strictEqual(open.pins[open.pins.length - 1].kind, "detour");
+  const kept = M.model({ view: "rest", stops: [{ place_id: "tour-2603509", place: { name: "월정교" } }], detour: { place_id: CAFE_ID, name: "보문호반길" }, detourOpen: false });
+  assert.strictEqual(kept.detour, null);
+  assert.strictEqual(kept.pins[kept.pins.length - 1].kind, "kept");
+});
+
+// --- 마무리 화면·저장 ---------------------------------------------------------------------
+
+test("마무리: 명세 시연에서 서버 visits가 모두 확정 코스 안이면 서버 목록, 이름만(도착 시각 없음)", () => {
+  const visits = [{ place_id: "y", arrive: "a" }, { place_id: "w", arrive: "b" }];
+  const shown = F.finishVisits({ visits }, HOME_IT, true);
+  assert.strictEqual(shown.times, false);
+  assert.deepStrictEqual(shown.visits.map((v) => [v.place_id, v.place.name]), [["y", "여미온 황리단길점"], ["w", "월정교"]]);
+});
+
+test("마무리: 코스 밖 곳이 있거나 visits가 비면 확정 코스 목록, 확정 대본(spec 아님)은 지금처럼 도착 시각까지", () => {
+  const outside = F.finishVisits({ visits: [{ place_id: "y" }, { place_id: "zzz" }] }, HOME_IT, true);
+  assert.deepStrictEqual(outside.visits.map((v) => v.place_id), ["y", "d", "w"]);
+  assert.strictEqual(outside.times, false);
+  assert.deepStrictEqual(F.finishVisits({ visits: [] }, HOME_IT, true).visits.map((v) => v.place_id), ["y", "d", "w"]);
+  const script = F.finishVisits({ visits: [{ place_id: "y" }] }, HOME_IT, false);
+  assert.deepStrictEqual([script.times, script.visits.length], [true, 3]);
+});
+
+test("새로 고침: 질문 문장(questionAsk)·카페 기록·빠른 순서 기록을 저장하고 처음 값으로 읽는다", () => {
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  assert.ok(src.includes("questionAsk: ui.questionAsk, rest: ui.rest, fastFrom: ui.fastFrom"));
+  assert.ok(src.includes('questionAsk: saved.questionAsk || ""'));
+  assert.ok(src.includes("rest: saved.rest || null"));
+  assert.ok(src.includes("fastFrom: saved.fastFrom || null"));
+});

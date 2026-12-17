@@ -770,7 +770,233 @@
     return { count: count + "/" + limit + "곳 담음", hint: count ? "담은 곳으로 코스를 확인해요." : "한 곳만 담아도 코스를 만들 수 있어요." };
   }
 
+  // --- S7 빠른 순서 비교(계약 1.6 revise move·fastest) ------------------------------
+  // 숫자·순서는 모두 서버 초안 값이다(proposed.stops·return_eta, diff.return_eta_before·after·return_delta_min).
+  // 화면은 빠른 순서를 스스로 계산하지 않는다: [빠른 순서 적용하기]를 눌러(서버 op fastest) 새 초안이 오기 전에는
+  // 빠른 순서 칸을 비워 둔다.
+  var ORDER = {
+    mine: "직접 바꾼 순서", fast: "빠른 순서", apply: "빠른 순서 적용하기", applied: "빠른 순서 적용됨",
+    same: "이미 그 순서예요.", waiting: "적용하면 보여요",
+  };
+
+  /** 방문 순서만 바꾼 초안인가(reorder·move·fastest의 결과: diff.order_changed가 있고 더하거나 뺀 곳이 없다). */
+  function isReorder(p) {
+    var d = p && p.diff;
+    if (!d || typeof d.order_changed !== "boolean") return false;
+    return !(d.added_place_ids || []).length && !(d.removed_place_ids || []).length && (d.kept_place_ids || []).length > 1;
+  }
+
+  function stopNames(itinerary, names) {
+    return ((itinerary && itinerary.stops) || []).map(function (s) {
+      return (s.place && s.place.name) || (names && names[s.place_id]) || null;
+    });
+  }
+
+  /**
+   * S7 비교 표 모델. 순서만 바꾼 사용자 초안일 때만(아니면 null).
+   * - fastFrom.to가 이 초안이면(화면이 [빠른 순서 적용하기]로 연 초안): 직접 바꾼 순서 = 누르기 전 초안의 이름(fastFrom.names)과
+   *   이 초안의 diff.return_eta_before, 빠른 순서 = 이 초안의 순서와 diff.return_eta_after·return_delta_min. 버튼은 적용됨.
+   *   diff.order_changed가 false면 "이미 그 순서예요."(계약 1.6 화면 규칙).
+   * - 아니면(순서를 바꾼 초안, order_changed true): 직접 바꾼 순서만 채우고 빠른 순서 칸은 비운다. 버튼을 보인다.
+   */
+  function orderCompare(p, fastFrom, names) {
+    if (!p || p.trigger !== "user" || !isReorder(p)) return null;
+    var d = p.diff;
+    var own = stopNames(p.proposed, names);
+    if (fastFrom && fastFrom.to === p.id) {
+      return {
+        canFastest: false, applied: true, same: d.order_changed === false,
+        mine: { label: ORDER.mine, names: (fastFrom.names || []).slice(), eta: d.return_eta_before || null },
+        fast: { label: ORDER.fast, names: own, eta: d.return_eta_after || null,
+          delta: typeof d.return_delta_min === "number" ? d.return_delta_min : null },
+      };
+    }
+    if (d.order_changed !== true) return null;
+    return {
+      canFastest: true, applied: false, same: false,
+      mine: { label: ORDER.mine, names: own, eta: (p.proposed && p.proposed.return_eta) || null },
+      fast: { label: ORDER.fast, names: null, eta: null, delta: null },
+    };
+  }
+
+  /** 서버 분 차이(return_delta_min)를 말로: 음수면 빨라요, 양수면 늦어요, 0이면 같아요. 숫자가 없으면 null. */
+  function deltaText(delta) {
+    if (typeof delta !== "number" || !isFinite(delta)) return null;
+    if (delta < 0) return -delta + "분 빨라요";
+    if (delta > 0) return delta + "분 늦어요";
+    return "귀가 시각이 같아요";
+  }
+
+  // --- S10~S12 귀가 길 카페(명세 서버 2차, trigger=rest + detour) -----------------------
+  // 화면은 서버 변경안(detour·proposed·diff·violations)과 확정 코스·조건 원장의 값만 그린다. 시각 차이·여유 분은 계산하지
+  // 않는다(서버가 주지 않으므로 보이지 않는다). 상태를 바꾸는 버튼은 말과 같은 서버 연산으로 간다:
+  // [다음에 갈게요]·[바로 귀가] = 텍스트 턴 "다음에 갈게요"(말과 같은 규칙: 거절 + 다음에 갈 곳 저장 + 직행 확인 질문),
+  // [카페 들르기]·[그래도 들르기] = 승인 게이트(POST decision approve, 말의 "응"과 같은 게이트),
+  // [얼마나 걸리나?] = 화면 전환 + 텍스트 턴 "들렀을 때랑 바로 갈 때, 얼마나 차이 나?"(말과 같은 읽기),
+  // 직행 확인의 보기 = 서버 choices 그대로 터치 턴(choice + observed.question_id).
+  var REST = {
+    pending: "승인 대기", stopped: "에 정차 중",
+    ask: "얼마나 걸리나?", later: "다음에 갈게요", home: "바로 귀가", visit: "카페 들르기", anyway: "그래도 들르기",
+    finish: "여행 마치기", directTitle: "바로 귀가", cafeTitle: "카페 들르기", noExtra: "추가로 걸리는 시간이 없어요.",
+    drive: "추가 이동", stay: "카페 체류", wait: "대기", arrive: "도착 예상", hope: "희망 귀가",
+    kept: "다음에 갈 곳으로 남겨 뒀어요", demoTag: "시연용 값",
+    inTime: "희망 귀가 안에 도착해요", late: "희망 귀가보다 늦어요",
+    // 명세 S10 카드 설명. 서버가 장소 설명을 주지 않아 place_id별 화면 문구로 둔다(없으면 그리지 않는다).
+    blurb: { "spec-bomun-lakeside": "호수가 보이는 카페 거리" },
+    // 버튼이 보내는 말(서버 규칙이 말과 같은 의도로 읽는 문장: nlu/drive.py LATER, nlu/spec_phrases.py COMPARE)
+    sayLater: "다음에 갈게요", sayCompare: "들렀을 때랑 바로 갈 때, 얼마나 차이 나?",
+  };
+
+  /** 귀가 길 카페 변경안인가(trigger rest + detour). */
+  function isRest(p) {
+    return !!p && p.trigger === "rest" && !!p.detour && !!p.detour.place_id;
+  }
+
+  function waitOf(detour) {
+    return detour && typeof detour.wait_min === "number" ? detour.wait_min : null;
+  }
+
+  /**
+   * 화면이 기억하는 카페 장면 기록(저장한다). 새 카페 안을 보면 기록을 만들거나 고친다. 돌려줌: 새 기록(같으면 그대로).
+   * 같은 카페의 새 안(대기 주입으로 앞 안이 stale)이면 대기 분이 달라졌을 때 waitFrom·waitTo를 남기고 비교 화면으로 간다.
+   * 기록: {proposalId, placeId, name, wait, waitFrom, waitTo, stage: offer|compare|later|direct, pick: direct|cafe|null}
+   */
+  function restTrack(record, p) {
+    if (!isRest(p)) return record || null;
+    if (record && record.proposalId === p.id) return record;
+    var d = p.detour;
+    if (record && record.placeId === d.place_id && (record.stage === "offer" || record.stage === "compare")) {
+      var wait = waitOf(d);
+      var changed = record.wait !== null && wait !== null && record.wait !== wait;
+      return Object.assign({}, record, {
+        proposalId: p.id, name: d.name || record.name, wait: wait,
+        waitFrom: changed ? record.wait : record.waitFrom, waitTo: changed ? wait : record.waitTo,
+        stage: changed ? "compare" : record.stage,
+      });
+    }
+    return { proposalId: p.id, placeId: d.place_id, name: d.name || null, wait: waitOf(d), waitFrom: null, waitTo: null, stage: "offer", pick: null };
+  }
+
+  /**
+   * 응답(TurnReply)이 카페 장면을 어떻게 바꾸나(말·버튼 같은 규칙, template_id만 본다). 기록이 없으면 그대로.
+   * rest.compare → 비교, clarify.visit_rest·ask.confirm_course*(그 카페 안을 묻는 재확인) → 카페 카드 강조,
+   * rest.later(.noq) → 남겨 둠(바로 귀가 강조), answer.direct → 직행 확정. 그 밖은 그대로.
+   */
+  function restAfterReply(record, reply) {
+    if (!record || !reply) return record || null;
+    var t = String(reply.template_id || "");
+    var q = reply.pending_question;
+    if (t === "rest.compare") return Object.assign({}, record, { stage: "compare" });
+    if ((t === "clarify.visit_rest" || t.indexOf("ask.confirm_course") === 0) && q && q.proposal_id === record.proposalId) {
+      return Object.assign({}, record, { pick: "cafe", stage: record.stage === "offer" ? "compare" : record.stage });
+    }
+    if (t === "rest.later" || t === "rest.later.noq") return Object.assign({}, record, { stage: "later", pick: "direct" });
+    if (t === "answer.direct") return Object.assign({}, record, { stage: "direct", pick: "direct" });
+    return record;
+  }
+
+  /** 카페 안이 닫힌 뒤에도 카페 화면을 둘 단계인가(남겨 둠·직행 확정). */
+  function restStays(record) {
+    return !!record && (record.stage === "later" || record.stage === "direct");
+  }
+
+  /** 지금 정차한 곳의 이름(서버 Trip.progress): 머무는 중이면 그 방문지, 아니면 마지막으로 떠난 방문지. 없으면 null. */
+  function restHere(itinerary, progress) {
+    var stops = (itinerary && itinerary.stops) || [];
+    if (!progress || typeof progress.stop_index !== "number") return null;
+    var i = progress.at_stop ? progress.stop_index : progress.stop_index - 1;
+    var stop = stops[Math.min(i, stops.length - 1)];
+    return i >= 0 && stop ? (stop.place && stop.place.name) || null : null;
+  }
+
+  function returnState(checks) {
+    var c = (checks || []).filter(function (x) { return x && x.key === "return_by"; })[0];
+    return c ? (c.state === "violated" ? "late" : c.state === "met" ? "ok" : null) : null;
+  }
+
+  /**
+   * S10~S12 화면 모델. s: {record, proposal(열린 카페 안 또는 null), itinerary, version, progress, hope(희망 귀가 글),
+   * question(서버 질문), clock(시각 글 만들기)}. 숫자는 서버 값 그대로이고, 없으면 null(화면은 비운다).
+   */
+  function restView(s) {
+    var o = s || {};
+    var r = o.record;
+    if (!r) return null;
+    var p = isRest(o.proposal) ? o.proposal : null;
+    var clock = o.clock || function (x) { return x; };
+    var it = o.itinerary;
+    var stage = p ? (r.stage === "later" || r.stage === "direct" ? "compare" : r.stage) : r.stage;
+    var d = p ? p.detour : null;
+    var diff = (p && p.diff) || {};
+    var waitChanged = r.waitFrom !== null && r.waitTo !== null && r.waitFrom !== r.waitTo && !!p;
+    var q = o.question && o.question.kind === "other" && /^direct:/.test(o.question.question_id || "") ? o.question : null;
+    var model = {
+      stage: stage, pick: r.pick || null,
+      chips: { confirmed: o.version ? "확정 경로 v" + o.version : null, here: o.here ? o.here + REST.stopped : null, pending: !!p },
+      cafe: { placeId: r.placeId, name: (d && d.name) || r.name || null, blurb: REST.blurb[r.placeId] || null, kept: !p && restStays(r) },
+      hope: o.hope || null,
+      direct: {
+        eta: (p ? diff.return_eta_before : it && it.return_eta) || null,
+        version: o.version || null, state: p ? null : returnState(it && it.checks),
+      },
+      via: p ? {
+        eta: (p.proposed && p.proposed.return_eta) || d.return_eta || null,
+        drive: typeof d.extra_drive_min === "number" ? d.extra_drive_min : null,
+        stay: typeof d.stay_min === "number" ? d.stay_min : null,
+        wait: waitOf(d), waitUp: waitChanged && r.waitTo > r.waitFrom,
+        state: returnState(p.violations), // violations에는 어긴 것만 있다: 없으면 null(판정을 지어내지 않는다)
+      } : null,
+      banner: null, question: null, actions: [],
+    };
+    if (stage === "direct" && it) {
+      model.banner = { kind: "ok", text: "바로 귀가로 확정했어요. " + clock(it.return_eta) + "에 도착해요.", tag: null };
+    } else if (waitChanged) {
+      model.banner = { kind: "warn", text: "카페 대기가 " + r.waitFrom + "분에서 " + r.waitTo + "분으로 " + (r.waitTo > r.waitFrom ? "늘었어요" : "줄었어요"), tag: REST.demoTag };
+    }
+    if (stage === "offer") {
+      model.actions = [{ op: "later", label: REST.later }, { op: "compare", label: REST.ask, primary: true }];
+    } else if (p && waitChanged) {
+      model.actions = [{ op: "visit", label: REST.anyway }, { op: "later", label: REST.later, primary: true }];
+    } else if (p) {
+      model.actions = [{ op: "later", label: REST.home }, { op: "visit", label: REST.visit, primary: true }];
+    } else if (q && stage === "later") {
+      model.question = { questionId: q.question_id };
+      model.actions = (q.choices || []).filter(function (c) { return c && c.value !== undefined && c.label; }).map(function (c) {
+        return { op: "choice", value: c.value, label: c.label, primary: c.value === "direct" };
+      });
+    } else {
+      model.actions = [{ op: "finish", label: REST.finish, primary: true }];
+    }
+    return model;
+  }
+
+  // --- 마무리 화면 방문 목록(S13) ------------------------------------------------------
+  /**
+   * 명세 시연(spec)에서는 서버 TripSummary.visits(실제로 들른 곳)의 모든 곳이 확정 코스 안에 있을 때만 그 목록으로 그리고
+   * 이름만 보인다(times false: "HH:MM 도착"을 빼다). 하나라도 코스 밖이거나 비었으면 지금처럼 확정 코스의 방문지.
+   * 확정 대본(spec 아님)은 지금 그대로(확정 코스 방문지, 도착 시각).
+   */
+  function finishVisits(summary, itinerary, spec) {
+    var course = courseVisits(itinerary);
+    if (!spec) return { visits: course, times: true };
+    var stops = (itinerary && itinerary.stops) || [];
+    var ids = stops.map(function (s) { return s.place_id; });
+    var visits = (summary && summary.visits) || [];
+    var inside = visits.length > 0 && visits.every(function (v) { return v && ids.indexOf(v.place_id) >= 0; });
+    if (!inside) return { visits: course, times: false };
+    return {
+      visits: visits.map(function (v) {
+        var stop = stops[ids.indexOf(v.place_id)];
+        return { place_id: v.place_id, arrive: v.arrive || null, place: (stop && stop.place) || null };
+      }),
+      times: false,
+    };
+  }
+
   var api = {
+    ORDER: ORDER, isReorder: isReorder, orderCompare: orderCompare, deltaText: deltaText, stopNames: stopNames,
+    REST: REST, isRest: isRest, restTrack: restTrack, restAfterReply: restAfterReply, restStays: restStays,
+    restHere: restHere, restView: restView, finishVisits: finishVisits,
     modalStep: modalStep, RATING: RATING, isRating: isRating, ratingView: ratingView, ratingOutcome: ratingOutcome,
     afterEnd: afterEnd, ratingAllowed: ratingAllowed, ratingAsk: ratingAsk,
     THINQ: THINQ, thinqView: thinqView, entersThinq: entersThinq, viewForMode: viewForMode, endingKey: endingKey, clockShown: clockShown,

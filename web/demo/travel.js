@@ -64,7 +64,8 @@
   var STT_SERVER = params.get("stt") === "server";
   // 명세 시연(?scenario=spec, 서버 TRAVEL_DEMO_SCENARIO=spec과 같이 쓴다): 장소 카드에 서버의 운전 분(travel_min)을 보인다(결정 D9, area는 영문 구분 값이라 안 보인다).
   // 확정 대본(기본)은 시연 지시대로 숨긴다.
-  var SHOW_DRIVE = params.get("scenario") === "spec";
+  var SPEC = params.get("scenario") === "spec";
+  var SHOW_DRIVE = SPEC;
 
   function load() {
     try { return JSON.parse(sessionStorage.getItem(STORE_KEY)) || {}; } catch (error) { return {}; }
@@ -82,7 +83,9 @@
     mateAt: 0,                             // 메이트 말을 받은 때(소리를 껐을 때 자막에 잠깐 남긴다)
     tvStep: 0,                             // U3: 0 = 영상 목록, 1 = 장면 칩·감지 장소 카드
     advisoryFor: null,                     // U6: 출발 전 확인 모달을 띄운 변경안 ID
-    questionAsk: "",                       // U8: 지금 질문을 물은 메이트 문장(서버 reply.text, 회고 모달 제목)
+    questionAsk: saved.questionAsk || "",  // U8: 지금 질문을 물은 메이트 문장(서버 reply.text, 회고 모달 제목). 새로 고쳐도 남긴다
+    rest: saved.rest || null,              // S10~S12: 귀가 길 카페 장면 기록(F.restTrack). 서버 값만 담는다
+    fastFrom: saved.fastFrom || null,      // S7: [빠른 순서 적용하기]로 연 초안 {to: 새 초안 ID, names: 누르기 전 순서의 이름}
     rating: null,                          // U8: {id: 띄운 회고 질문 ID, sent: 버튼으로 보낸 값, said: 답한 뒤 서버 문장 {saved, text}}
     airOn: false,                          // U9: ThinQ 모의의 공기청정기 표시(화면 상태만, 서버에 보내지 않는다)
     clock: null,                           // 시연 시계(GET /v1/demo/clock + 받은 때). 없으면 기기 시각
@@ -120,7 +123,7 @@
       sessionStorage.setItem(STORE_KEY, JSON.stringify({
         sessionId: sessionId, state: state, log: log.slice(-30), requestIds: requestIds,
         view: ui.view, mate: ui.mate, question: ui.question, questionAt: ui.questionAt, expired: ui.expired, leftQuestionId: ui.leftQuestionId, tab: ui.tab, page: ui.page, sound: ui.sound, theme: ui.theme,
-        arrivedAt: ui.arrivedAt, departTurns: ui.departTurns,
+        arrivedAt: ui.arrivedAt, departTurns: ui.departTurns, questionAsk: ui.questionAsk, rest: ui.rest, fastFrom: ui.fastFrom,
         pendingTurnId: talk && talk.state.pendingTurnId,
       }));
     } catch (error) { /* 저장 못 해도 화면은 계속 쓴다 */ }
@@ -224,6 +227,8 @@
     ui.tab = "pick";
     ui.page = 0;
     ui.arrivedAt = null;
+    ui.rest = null;
+    ui.fastFrom = null;
   }
 
   /** 여행을 열고(이미 있으면 그대로) 첫 준비 질문(동행)을 건다. 음성으로 시작하면 질문을 읽은 뒤 듣는다. */
@@ -321,11 +326,13 @@
         if (decision === "approve") {
           L.applyItinerary(state, result.itinerary);
           L.closeProposal(state, proposal.id);
+          if (F.isRest(proposal)) ui.rest = null; // 카페를 들르는 코스로 확정: 주행 화면으로
           say("system", "코스를 확정했어요.");
           go("course");
         } else {
           L.closeProposal(state, proposal.id);
-          go("places");
+          if (F.isRest(proposal)) { ui.rest = null; go("course"); } // 카페 안 거절(말을 보낼 수 없을 때): 확정 코스 그대로
+          else go("places");
         }
       }, function (error) {
         if (error.code === "PROPOSAL_NOT_OPEN") L.closeProposal(state, proposal.id);
@@ -1109,13 +1116,15 @@
 
   /** 코스 초안 고치기(POST /v1/proposals/{id}/revise, 1.5): 새 초안이 열리고 옛 초안은 닫힌다. */
   function revise(p, op, placeId) {
+    var body = { base_version: p.base_version, op: op };
+    if (op !== "fastest") body.place_id = placeId || null; // fastest는 인자가 없다(넣으면 422, 계약 1.6)
+    var before = op === "fastest" ? F.stopNames(p.proposed, state.names) : null;
     act(function () {
-      return mutate("POST", "/v1/proposals/" + encodeURIComponent(p.id) + "/revise", {
-        base_version: p.base_version, op: op, place_id: placeId || null,
-      }).then(function (result) {
+      return mutate("POST", "/v1/proposals/" + encodeURIComponent(p.id) + "/revise", body).then(function (result) {
         L.closeProposal(state, p.id);
         L.applyProposal(state, result.proposal);
         state.frontId = result.proposal.id;
+        ui.fastFrom = before ? { to: result.proposal.id, names: before } : null; // S7 비교 표: 누르기 전 순서(직접 바꾼 순서)
       }, function (error) {
         if (error.code === "PROPOSAL_NOT_OPEN") L.closeProposal(state, p.id);
         throw error;
@@ -1144,11 +1153,30 @@
       returnLine(itinerary));
   }
 
+  /** S7 비교 표(F.orderCompare): 직접 바꾼 순서와 빠른 순서의 방문 순서·귀가 예정. 값은 서버 초안 그대로, 없으면 빈칸. */
+  function versusCard(cmp, it) {
+    function row(r, fast) {
+      return h("tr", { "data-fast": fast ? "" : null },
+        h("th", { scope: "row" }, fast ? icon("route") : null, r.label),
+        h("td", {}, r.names ? r.names.map(function (n) { return n || L.UNKNOWN_NAME; }).join(" → ") : F.ORDER.waiting),
+        h("td", {}, r.eta ? L.clockText(r.eta) : "—"));
+    }
+    var note = cmp.same ? F.ORDER.same : cmp.applied ? F.deltaText(cmp.fast.delta) : null;
+    return h("div", { class: "gm-route-info gm-versus ltm-glass", "aria-label": "순서 비교" },
+      h("table", {}, h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "순서"), h("th", { scope: "col" }, "방문 순서"), h("th", { scope: "col" }, "귀가 예정"))),
+        h("tbody", {}, row(cmp.mine, false), row(cmp.fast, true))),
+      note ? h("p", { class: "gm-versus__note", role: "status" }, cmp.same ? note : F.ORDER.fast + "는 " + note + ".") : null,
+      returnLine(it));
+  }
+
   function viewReview() {
     var p = L.frontProposal(state);
+    if (p && F.isRest(p)) return viewRest(p);             // S10·S11 귀가 길 카페 안
+    if (!p && F.restStays(ui.rest)) return viewRest(null); // S12 남겨 둠·직행 확정(카페 안은 닫혔다)
     if (!p) return viewCourse();
     ui.shownProposalId = p.id;
     var it = p.proposed;
+    var cmp = F.orderCompare(p, ui.fastFrom, state.names); // S7: 순서를 바꾼 초안이면 [빠른 순서 적용하기]와 비교 표
     var title = p.trigger === "user" ? "이 코스로 가볼까요?" : (L.TRIGGER_LABEL[p.trigger] || "변경안");
     var canAdd = (p.via_options || []).length > 0 && it.stops.length < F.MAX_STOPS;
     return h("section", { class: "ltm-main gm-main--split" },
@@ -1166,9 +1194,12 @@
           violations(it.checks),
           h("p", { class: "gm-foot-note" }, state.itineraryVersion ? "승인하기 전에는 지금 코스가 그대로예요." : "승인하기 전에는 아무것도 확정되지 않아요.")),
         h("div", { class: "ltm-sheet__foot" },
-          btn("다시 고르기", function () { decide(p, "reject"); }, { cls: "gm-secondary ltm-btn ltm-btn--lg", glyph: "rotate-ccw" }),
+          cmp ? btn(cmp.canFastest ? F.ORDER.apply : F.ORDER.applied, function () { revise(p, "fastest"); },
+            { cls: "gm-secondary ltm-btn ltm-btn--lg", glyph: "route", disabled: !cmp.canFastest })
+            : btn("다시 고르기", function () { decide(p, "reject"); }, { cls: "gm-secondary ltm-btn ltm-btn--lg", glyph: "rotate-ccw" }),
           primary("승인하고 출발", function () { approveWithCheck(p); }))),
-      mapCard({ view: "review", stops: it.stops, names: state.names, pad: [60, 80, (p.via_options || []).length ? 440 : 110, 210] }, [viaCard(p), routeInfo(it), mapControls()]));
+      mapCard({ view: "review", stops: it.stops, names: state.names, pad: [60, 80, (p.via_options || []).length ? 440 : 110, 210] },
+        [viaCard(p), cmp ? versusCard(cmp, it) : routeInfo(it), mapControls()]));
   }
 
   /** [승인하고 출발]: advisories가 있으면 출발 전 확인 모달(U6), 없으면 바로 승인. 모달은 안내일 뿐 게이트는 서버 그대로. */
@@ -1195,6 +1226,112 @@
           btn(m.edit, close, { cls: "ltm-btn ltm-btn--lg" }),
           primary(m.confirm, function () { ui.advisoryFor = null; decide(p, "approve"); })),
         m.note ? h("p", { class: "gm-dialog__note" }, m.note) : null));
+  }
+
+  // S10~S12 귀가 길 카페 ----------------------------------------------------------
+  // 그리는 값은 F.restView(서버 변경안·확정 코스·조건 원장). 버튼은 말과 같은 서버 연산(flow.js REST 머리말).
+
+  /** [다음에 갈게요]·[바로 귀가]: 말과 같은 텍스트 턴(거절 + 다음에 갈 곳 저장 + "바로 돌아갈까요?").
+   * 말을 보낼 수 없으면(동의 안 함·연결 끊김) 버튼 거절(승인 게이트의 reject)만 한다: 이때 서버는 다음에 갈 곳으로 남기지 않는다. */
+  function restLater(p) {
+    if (canSendWords() && ui.conn === "open") { sendText(F.REST.sayLater); return; }
+    decide(p, "reject");
+  }
+
+  /** [얼마나 걸리나?]: 비교 화면으로. 말을 보낼 수 있으면 말과 같은 읽기 턴도 보낸다(서버가 비교 문장을 읽어 준다). */
+  function restCompare() {
+    ui.rest = Object.assign({}, ui.rest, { stage: "compare" });
+    render();
+    if (canSendWords() && ui.conn === "open") sendText(F.REST.sayCompare);
+  }
+
+  function restAction(a, p, view) {
+    if (a.op === "compare") return restCompare();
+    if (a.op === "later") return restLater(p);
+    if (a.op === "visit") return decide(p, "approve"); // 승인 게이트(말의 "응"과 같은 게이트)
+    if (a.op === "finish") return endTrip();
+    if (a.op === "choice" && view.question) { // 직행 확인: 서버 보기 그대로 터치 턴
+      ui.question = null;
+      talk.sendChoice(a.value, a.label, view.question.questionId);
+      render();
+    }
+  }
+
+  function restPick(kind) {
+    ui.rest = Object.assign({}, ui.rest, { pick: kind });
+    render();
+  }
+
+  function viewRest(p) {
+    if (p) { ui.rest = F.restTrack(ui.rest, p); ui.shownProposalId = p.id; }
+    var it = state.itinerary;
+    var hope = condition("return_by");
+    var view = F.restView({
+      record: ui.rest, proposal: p, itinerary: it, version: state.itineraryVersion,
+      here: F.restHere(it, state.trip && state.trip.progress),
+      hope: hope && !hope.stated_unlimited ? F.conditionText(hope) : null,
+      question: ui.question, clock: L.clockText,
+    });
+    var chips = h("div", { class: "dm-status" },
+      view.chips.confirmed ? h("span", { class: "ltm-plan-keep ltm-glass dm-confirmed" }, icon("circle-check"), view.chips.confirmed) : null,
+      view.chips.pending ? h("span", { class: "ltm-badge ltm-badge--warn dm-pending" }, icon("circle-help"), F.REST.pending) : null,
+      view.chips.here ? h("span", { class: "dm-here ltm-glass" }, icon("map-pin"), view.chips.here) : null);
+    var cafeName = view.cafe.name || L.UNKNOWN_NAME;
+    var map = mapCard({ view: "rest", stops: it ? it.stops : null, names: state.names, pad: view.stage === "offer" ? [140, 120, 360, 120] : [80, 150, 110, 120],
+      detour: { place_id: view.cafe.placeId, name: cafeName }, detourOpen: !!p }, [chips, view.stage === "offer" ? offer() : null]);
+    function buttons(cls) {
+      return h("div", { class: cls }, view.actions.map(function (a) {
+        var opts = { cls: "ltm-btn ltm-btn--lg" + (a.primary ? " ltm-btn--primary" : ""), disabled: (a.op === "visit" || a.op === "later") && !p || (a.op === "finish" && !active()) };
+        return btn(a.label, function () { restAction(a, p, view); }, opts);
+      }));
+    }
+    function offer() {
+      return h("div", { class: "dm-offer ltm-glass", "aria-label": cafeName + " 제안" },
+        h("div", { class: "dm-cafe" }, photo(view.cafe.placeId, cafeName),
+          h("div", {}, h("b", {}, cafeName), view.cafe.blurb ? h("small", {}, view.cafe.blurb) : null,
+            view.via && view.via.eta ? h("small", {}, "들르면 " + L.clockText(view.via.eta) + " 도착") : null)),
+        buttons("dm-row"));
+    }
+    if (view.stage === "offer") return h("section", { class: "ltm-main ltm-main--focus gm-rest" }, map);
+
+    function stateLine(st) {
+      if (st === "late") return h("span", { class: "dm-late" }, icon("triangle-alert"), F.REST.late);
+      if (st === "ok") return h("span", { class: "dm-ok" }, icon("circle-check"), F.REST.inTime);
+      return null;
+    }
+    function timeLine(eta) {
+      return h("p", { class: "dm-time" }, h("b", {}, eta ? L.clockText(eta) : "—"), F.REST.arrive);
+    }
+    var directCard = h("article", { class: "dm-option", "data-kind": "sure", "data-picked": view.pick === "direct" ? "" : null },
+      h("button", { type: "button", class: "dm-option__pick cursor-interaction", "aria-pressed": String(view.pick === "direct"), onclick: function () { restPick("direct"); } },
+        h("span", { class: "dm-option__home" }, icon("house")), h("h2", {}, F.REST.directTitle)),
+      timeLine(view.direct.eta), stateLine(view.direct.state), h("p", {}, F.REST.noExtra),
+      view.direct.version ? h("span", { class: "ltm-plan-keep" }, icon("circle-check"), "확정 경로 v" + view.direct.version) : null);
+    var cafeCard;
+    if (view.via) {
+      var v = view.via;
+      var cell = function (label, value, up) {
+        return h("li", { "data-up": up ? "" : null }, label, h("b", {}, value === null ? "—" : value + "분"));
+      };
+      cafeCard = h("article", { class: "dm-option", "data-kind": "ask", "data-picked": view.pick === "cafe" ? "" : null },
+        h("button", { type: "button", class: "dm-option__pick cursor-interaction", "aria-pressed": String(view.pick === "cafe"), onclick: function () { restPick("cafe"); } },
+          photo(view.cafe.placeId, cafeName), h("h2", {}, F.REST.cafeTitle)),
+        timeLine(v.eta), stateLine(v.state),
+        h("ul", { class: "dm-sum" }, cell(F.REST.drive, v.drive), cell(F.REST.stay, v.stay), cell(F.REST.wait, v.wait, v.waitUp)),
+        h("span", { class: "ltm-badge ltm-badge--warn" }, icon("circle-help"), F.REST.pending));
+    } else {
+      cafeCard = h("article", { class: "dm-option dm-kept", "aria-disabled": "true" },
+        h("div", { class: "dm-option__pick" }, photo(view.cafe.placeId, cafeName), h("h2", {}, cafeName)),
+        view.cafe.kept ? h("p", { class: "dm-keepnote" }, icon("bookmark"), F.REST.kept) : null);
+    }
+    var alerts = [
+      view.hope ? h("p", { class: "dm-alert dm-alert--plain" }, icon("clock"), F.REST.hope + " ", h("b", {}, view.hope)) : null,
+      view.banner ? h("p", { class: "dm-alert" + (view.banner.kind === "ok" ? " dm-alert--ok" : ""), role: "status" },
+        icon(view.banner.kind === "ok" ? "circle-check" : "triangle-alert"), view.banner.text,
+        view.banner.tag ? h("span", { class: "dm-tag" }, view.banner.tag) : null) : null,
+    ];
+    return h("section", { class: "ltm-main dm-compare gm-rest" },
+      h("div", { class: "dm-pair" }, alerts, directCard, cafeCard, buttons("dm-foot")), map);
   }
 
   // 확정 코스 = 주행 화면 ---------------------------------------------------------
@@ -1258,17 +1395,19 @@
   }
 
   /**
-   * 마무리 화면. 방문 목록은 화면이 확정 코스의 방문지로 그린다(시연용 대체, F.courseVisits).
-   * 서버 요약(TripSummary.visits, 고정 요약)은 쓰지 않는다: 시연 주행은 실제 도착 시각을 기록하지 않는다.
+   * 마무리 화면. 확정 대본(기본)은 확정 코스의 방문지와 도착 시각으로 그린다(시연용 대체, F.courseVisits).
+   * 명세 시연(?scenario=spec)은 서버 TripSummary.visits(들른 곳)의 모든 곳이 확정 코스 안일 때만 그 목록으로 그리고
+   * 이름만 보인다(시연 주행은 실제 도착 시각을 기록하지 않는다). 아니면 확정 코스의 방문지(F.finishVisits).
    */
   function viewFinish() {
-    var visits = F.courseVisits(state.itinerary);
+    var shown = F.finishVisits(state.summary, state.itinerary, SPEC);
+    var visits = shown.visits;
     return h("section", { class: "ltm-main ltm-main--focus" },
       h("div", { class: "ltm-sheet gm-review" }, h("span", { class: "ltm-eyebrow" }, "여행 기록"), h("h1", { class: "ltm-sheet__title" }, "오늘의 여행을 마쳤어요."),
         h("div", { class: "ltm-sheet__body gm-scroll" }, visits.length ? h("ol", { class: "gm-stops" }, visits.map(function (v, i) {
           var name = stopName(v);
           return h("li", { class: "gm-stop gm-stop--plain" }, h("span", { class: "ltm-timeline__node ltm-timeline__node--stop" }, i + 1), photo(v.place_id, name),
-            h("div", { class: "gm-stop__text" }, h("b", {}, name), h("small", {}, L.clockText(v.arrive) + " 도착")));
+            h("div", { class: "gm-stop__text" }, h("b", {}, name), shown.times ? h("small", {}, L.clockText(v.arrive) + " 도착") : null));
         })) : h("p", { class: "gm-empty" }, "방문 기록이 없어요.")),
         // 시연 마지막 장면(S15 엔딩)으로 가는 버튼. 조작 키 E(글 입력 중이 아닐 때)로도 간다.
         // [마치기] = S14 ThinQ 제안(명세 순서 S13 → S14 → S15). 조작 키 E는 바로 엔딩.
@@ -1639,6 +1778,9 @@
           state.held = state.held.filter(function (id) { return id !== q.proposal_id; });
         }
         ui.view = F.viewForReply(ui.view, q);
+        // S10~S12: 비교·카페 강조·남겨 둠·직행 확정은 서버 응답(template_id)으로 정한다(말·버튼 같은 길)
+        var rest = F.restAfterReply(ui.rest, reply);
+        if (rest !== ui.rest) { ui.rest = rest; if (active()) ui.view = "review"; }
         ui.suggestions = reply.suggestions || [];
         runUiAction(reply.ui_action);
         ui.mateAt = Date.now();
@@ -1718,8 +1860,10 @@
         ui.view = "review";
         if (event.data.announce) talk.announce(event.data.announce, "announce-" + event.data.proposal.id);
       } else if (event.type === "proposal.resolved" && event.data.trip_id === (state.trip && state.trip.id)) {
-        if (event.data.status === "approved") ui.view = "course";
-        else if (event.data.status === "rejected" && ui.view === "review" && !state.proposals.length) ui.view = "places";
+        var restClosed = !!ui.rest && ui.rest.proposalId === event.data.proposal_id;
+        if (event.data.status === "approved") { ui.view = "course"; if (restClosed) ui.rest = null; }
+        // 카페 안의 거절(말 "다음에 갈게요")은 장소 화면이 아니라 남겨 둠·직행 확인 화면에 머문다(S12)
+        else if (event.data.status === "rejected" && ui.view === "review" && !state.proposals.length && !restClosed) ui.view = "places";
       }
       render();
     };
