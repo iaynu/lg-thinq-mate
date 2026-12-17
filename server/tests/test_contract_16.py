@@ -262,6 +262,21 @@ def test_fastest_undoes_a_worse_move(http):
     assert status(worse["id"]) == "stale" and open_ids(demo) == [back["id"]]
 
 
+def test_move_refuses_a_draft_made_before_a_visit(http):
+    """초안을 연 뒤 출발해 그 초안의 방문지를 다녀왔으면 순번 기준(초안의 visited)이 어긋난다: 고치지 않는다."""
+    from test_mvp_flow import confirmed_outdoor_course, recommended
+    demo = confirmed_outdoor_course(http)
+    listed = recommended(demo)
+    ids = {c["place_id"]: c["id"] for c in listed["candidates"]}
+    picks = ["fx-gallery", "fx-riverwalk"] + [p for p in ids if p not in ("fx-gallery", "fx-riverwalk")][:1]
+    draft = demo.draft([ids[p] for p in picks], listed["list_version"])
+    first = demo.post("/v1/trips/%s/depart" % demo.trip_id)  # 확정본 첫 방문지(초안에도 있다)를 다녀왔다
+    assert first["progress"]["stop_index"] == 1
+    response = revise(demo, draft, op="move", rank=3, to_rank=1)
+    assert (response.status_code, response.json()["code"]) == (409, "INVALID_STATE")
+    assert "다녀온 곳" in response.json()["message"] and status(draft["id"]) == "open"
+
+
 @pytest.mark.parametrize("body, code", [
     ({"op": "move", "rank": 4, "to_rank": 1}, (422, "VALIDATION_ERROR")),
     ({"op": "move", "rank": 1, "to_rank": 4}, (422, "VALIDATION_ERROR")),
@@ -419,7 +434,7 @@ def test_llm_source_cannot_use_rule_only_values_in_the_pipeline(http, monkeypatc
     assert metric.payload["invalid_slots"]["intent"] == "edit_plan"
 
 
-# --- 시연 시계 읽기·주입 자리 -----------------------------------------------------------------------------
+# --- 시연 시계 읽기(주입은 tests/test_demo_clock.py) -----------------------------------------------
 
 
 def test_demo_clock_frozen(http, monkeypatch):
@@ -448,11 +463,3 @@ def test_demo_clock_reads_the_trip_context_clock(http, monkeypatch):
     assert ctx.sim is not None and ctx.sim.paused
     body = http.get("/v1/demo/clock", params={"session_id": demo.session}).json()
     assert body == {"now": MORNING.isoformat(), "basis_clock": "sim", "frozen": True}
-
-
-def test_clock_inject_is_not_taken_yet(http):
-    demo, old = drafted(http)
-    response = http.post("/v1/demo/inject", json={"request_id": new_id("c16-clock"), "kind": "clock",
-                                                   "params": {"at": "16:00"}})
-    assert (response.status_code, response.json()["code"]) == (422, "VALIDATION_ERROR")
-    assert status(old["id"]) == "open"

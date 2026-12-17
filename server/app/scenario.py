@@ -1,0 +1,63 @@
+"""시연 시나리오 프로필(TRAVEL_DEMO_SCENARIO=script|spec). 개발 A, 명세 서버 1차.
+
+서버 시작 때 한 번, 기존 환경 변수(TRAVEL_FIXTURE, TRAVEL_SIM_START, TRAVEL_SIM_FREEZE, TRAVEL_DEMO_VIA)의 값을 채우는
+일만 한다. 값을 읽는 코드(fixture_name(), sim_from_env(), demo_via.enabled())는 그대로이고, 프로필을 모른다.
+- 변수가 없거나 비어 있으면 아무것도 하지 않는다(코드에 기본 프로필이 없다: 지금과 같다).
+- 프로필과 다른 값이 이미 들어 있으면 시작에 실패한다(반쪽 조합을 막는다). 같은 값이면 그대로 둔다.
+- 프로필이 끄는 스위치(값 "")는 비어 있거나 없어야 한다.
+프로필끼리의 차이(장소별 머무는 분·대기 분·비 시간대·구간표)는 코드가 아니라 지역 파일 데이터다(planner/region_extra.py).
+"""
+
+import os
+from typing import Dict, MutableMapping, Optional
+
+ENV = "TRAVEL_DEMO_SCENARIO"
+
+# 확정 시연 대본(docs/iaynu/script-align.md "설정" 줄과 글자 그대로 같다: tests/test_spec_profile.py)
+SCRIPT = {
+    "TRAVEL_FIXTURE": "demo16.json",
+    "TRAVEL_SIM_START": "2026-12-19T10:30+09:00",
+    "TRAVEL_SIM_FREEZE": "1",
+    "TRAVEL_DEMO_VIA": "saved_end",
+}
+# 명세(시연 영상 S1~S15, docs/iaynu/spec-align.md). 경유 시연 규칙은 쓰지 않는다(카페는 2차의 rest 변경안)
+SPEC = {
+    "TRAVEL_FIXTURE": "demo16-spec.json",
+    "TRAVEL_SIM_START": "2026-12-19T10:30+09:00",
+    "TRAVEL_SIM_FREEZE": "1",
+    "TRAVEL_DEMO_VIA": "",
+}
+PROFILES: Dict[str, Dict[str, str]] = {"script": SCRIPT, "spec": SPEC}
+
+
+class ScenarioError(RuntimeError):
+    """프로필을 쓸 수 없다(모르는 이름, 이미 다른 값). 서버 시작이 실패한다."""
+
+
+def name(environ: Optional[MutableMapping[str, str]] = None) -> Optional[str]:
+    value = (os.environ if environ is None else environ).get(ENV, "").strip().lower()
+    return value or None
+
+
+def apply(environ: Optional[MutableMapping[str, str]] = None) -> Optional[str]:
+    """프로필의 값을 environ(기본 os.environ)에 채운다. 시작 로그 한 줄을 돌려준다(프로필이 없으면 None).
+    부딪히는 값이 하나라도 있으면 아무것도 채우지 않고 ScenarioError."""
+    env = os.environ if environ is None else environ
+    chosen = name(env)
+    if chosen is None:
+        return None
+    if chosen not in PROFILES:
+        raise ScenarioError("{}의 값을 알 수 없습니다: {} (script 또는 spec)".format(ENV, env.get(ENV)))
+    values = PROFILES[chosen]
+    clashes = ["{}={!r}(프로필 {!r})".format(k, env[k], v) for k, v in values.items()
+               if k in env and env[k].strip() != v]
+    if clashes:
+        raise ScenarioError("{}={}와 다른 값이 이미 있습니다: {}. 그 변수를 지우거나 프로필을 빼 주세요".format(
+            ENV, chosen, ", ".join(clashes)))
+    for key, value in values.items():
+        if value:
+            env[key] = value
+        else:
+            env.pop(key, None)  # 끄는 스위치: 비어 있거나 없는 것과 같다
+    shown = ", ".join("{}={}".format(k, v or "(끔)") for k, v in values.items())
+    return "시연 시나리오 {}: {}".format(chosen, shown)

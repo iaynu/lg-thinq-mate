@@ -38,7 +38,12 @@ def revise(op: str, itinerary: Itinerary, snapshot: ConditionLedger, place_id: O
     if op not in ORDER_OPS:
         raise ApiError(ErrorCode.INVALID_STATE, "순서 고치기가 아닙니다")
     call = Call(snapshot)
-    course = to_engine_itinerary(itinerary, call.ctx.visited_ids)
+    # 남은 방문지는 core._order_target과 같은 기준(초안의 visited)이다. 초안을 만든 뒤 출발해 다녀온 곳이 생겼으면 순번이
+    # 어긋나므로 고치지 않는다(초안을 다시 만들어야 한다).
+    gone = [x.place_id for x in itinerary.stops if not x.visited and x.place_id in call.ctx.visited_ids]
+    if gone:
+        raise ApiError(ErrorCode.INVALID_STATE, "초안을 만든 뒤 다녀온 곳이 있습니다. 코스를 다시 만들어 주세요")
+    course = to_engine_itinerary(itinerary)
     visited = [x for x in course.stops if x.visited]
     left = [x for x in course.stops if not x.visited]
     if len(left) < 2:

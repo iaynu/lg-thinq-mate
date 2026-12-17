@@ -22,6 +22,7 @@ from travel.bridge import Call, to_itinerary
 from travel.engine.schemas import Itinerary as EngineItinerary
 from app.errors import ApiError
 from travel.engine.schemas import PlanDiff, PlanStopInput
+from planner import region_extra
 
 ENV = "TRAVEL_DEMO_VIA"
 SAVED_END = "saved_end"
@@ -49,7 +50,7 @@ def _at_end(call: Call, course: EngineItinerary, place_id: str) -> Optional[Engi
     left = [x for x in course.stops if not x.visited]
     places = call.find([x.place_id for x in left])
     stops = [PlanStopInput(place=p, dwell=x.dwell, required=x.required) for p, x in zip(places, left)]
-    stops.append(PlanStopInput(place=call.places[place_id]))
+    stops.append(region_extra.stop_input(call.places[place_id]))  # 지역 파일의 머무는 분(없으면 업종 기본값)
     with call.errors():
         found = call.engine.plan_best(stops, call.position, call.ctx.home, call.snapshot, course.id,
                                       course.version + 1, fixed_order=True)

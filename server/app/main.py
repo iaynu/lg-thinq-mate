@@ -99,10 +99,24 @@ def cors_origins() -> List[str]:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    # 시연 시나리오 프로필(TRAVEL_DEMO_SCENARIO=script|spec): 아래 값을 읽기 전에 기존 환경 변수를 한 번 채운다.
+    # 없으면 아무것도 하지 않는다. 이미 다른 값이 있으면 시작에 실패한다(app/scenario.py).
+    from app import scenario
+    line = scenario.apply()
+    if line:
+        logging.getLogger("app.scenario").warning(line)
+        if "m5" in stubs.stubbed():  # 프로필의 지역 파일·시연 시계는 실제 M5만 읽는다(stub이면 고정 응답, 시계 주입 409)
+            logging.getLogger("app.scenario").warning(
+                "시연 시나리오(%s)가 켜졌지만 M5가 stub입니다(STUB_MODE): 프로필의 지역 파일·시연 시계를 쓰지 않습니다",
+                scenario.name())
     if {"m4", "m5", "m7"} - stubs.stubbed():  # 실제 엔진을 쓸 때만. 지역 파일(TRAVEL_FIXTURE)이 잘못됐으면 시작에 실패한다
         from travel.providers import check_fixture
 
         check_fixture()
+        if "m5" not in stubs.stubbed():  # 지역 파일의 시연 선택 칸(머무는 분·대기 분·비 시간대)도 읽어 본다
+            from planner import region_extra
+
+            region_extra.check()
     # LLM(nlu.llm): LLM_ENABLED이고 ANTHROPIC_API_KEY가 있을 때만 클라이언트를 하나 만든다. 로그는 "LLM 꺼짐"/"LLM 켜짐, 모델, 출력 설정"(LLM_OUTPUT_MODE).
     # 켜졌으면 뒤에서 예열 호출을 한 번 한다(시작을 막지 않는다. 실패해도 서버는 그대로 뜬다).
     # 클라이언트는 이것 하나를 꺼질 때까지 쓴다. LLM_KEEPWARM이 참이면 쉬는 동안 연결을 데운다(실패는 버린다).
@@ -402,6 +416,14 @@ def fixed_replan(event: Dict[str, Any], itinerary: Itinerary, snapshot: Conditio
     return stubs.load("m5").replan(event, itinerary, snapshot)
 
 
+def fixed_clock(event: Dict[str, Any], itinerary: Itinerary, snapshot: ConditionLedger) -> Dict[str, Any]:
+    return stubs.load("m5").move_clock(event, itinerary, snapshot)  # 1.6 시연 시계(planner/demo_clock.py)
+
+
+def has_clock() -> bool:
+    return hasattr(stubs.load("m5"), "move_clock")
+
+
 def fixed_revise(op: str, itinerary: Itinerary, snapshot: ConditionLedger, place_id: Optional[str],
                  **more: Any) -> Dict[str, Any]:
     return stubs.load("m5").revise_draft(op, itinerary, snapshot, place_id, **more)  # more: 1.6 move의 to_rank
@@ -512,7 +534,7 @@ async def eval_text_turn(request: Request, body: EvalTextTurn):
 
 @app.post("/v1/demo/inject", response_model=DemoInjectResult)
 async def demo_inject(body: DemoInject):
-    return await core.inject_situation(body, fixed_replan)
+    return await core.inject_situation(body, fixed_replan, fixed_clock if has_clock() else None)
 
 
 @app.get("/v1/demo/clock", response_model=DemoClock)

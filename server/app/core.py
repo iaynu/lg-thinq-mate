@@ -1212,6 +1212,28 @@ def _op_apply_situation(w: Work, record: TripRecord, origin: str) -> None:
     _close_open_proposals(w, record.trip.id, "stale", origin)
 
 
+def _op_retime(w: Work, record: TripRecord, version: int, retimed: Optional[Dict[str, Any]], origin: str) -> None:
+    """시연 시계를 옮긴 뒤(1.6 kind=clock) 확정본의 시각만 바꾼다: 같은 버전, 같은 방문지·순서, 방문 표시는 저장된 값
+    그대로. 계획 변경이 아니라 ETA 갱신이라 승인 게이트를 거치지 않는다(버전을 올리지 않는다). 계산이 읽은 확정 버전이
+    지금과 다르거나 방문지가 다르면 아무것도 하지 않는다.
+
+    M5 결과는 통째로 받지 않는다: 저장된 확정본에 시각 칸(방문지별 arrive·depart, return_eta)과 checks,
+    condition_version만 옮겨 담는다. 장소·순서·머무름·버전·상태·방문 표시·route_ref는 저장된 값 그대로다."""
+    if retimed is None or record.trip.status != "active" or record.trip.itinerary_version != version:
+        return
+    stored = record.itineraries.get(version)
+    new = Itinerary.model_validate(retimed)
+    if stored is None or [s.place_id for s in new.stops] != [s.place_id for s in stored.stops]:
+        return
+    new = stored.model_copy(update={
+        "stops": [old.model_copy(update={"arrive": stop.arrive, "depart": stop.depart})
+                  for stop, old in zip(new.stops, stored.stops)],
+        "return_eta": new.return_eta, "checks": new.checks, "condition_version": new.condition_version})
+    record.itineraries[version] = new
+    w.put_trip(record)
+    w.publish(record.trip.session_id, "itinerary.updated", {"trip_id": record.trip.id, "itinerary": new}, origin)
+
+
 def _has_course(record: Optional[TripRecord]) -> bool:
     return record is not None and record.trip.status == "active" and record.trip.itinerary_version > 0
 
@@ -1949,7 +1971,8 @@ class Core:
             w, proposal_id, body.base_version, body.op, draft, options, body.request_id, True,
             situation_version=seen)))
 
-    async def inject_situation(self, body: DemoInject, replan: ReplanFn) -> DemoInjectResult:
+    async def inject_situation(self, body: DemoInject, replan: ReplanFn,
+                               move_clock: Optional[ReplanFn] = None) -> DemoInjectResult:
         """상황 주입. 요청에 여행 ID가 없어, 진행 중이고 확정 코스가 있는 여행이 1개일 때 그 여행에 적용한다
         (0개면 접수만, 2개 이상이면 VALIDATION_ERROR). params 검사와 여행 문맥 반영은 M5 replan이 한다.
         여행 모드 밖의 여행은 대상이 아니다: 확정 코스가 있는 여행이 모두 모드 밖이면 INVALID_STATE이고 아무것도
@@ -1957,9 +1980,14 @@ class Core:
 
         상황이 들어오면 그 전에 계산한 열린 변경안은 stale로 닫고(버전은 올리지 않는다), 확정 코스를 기준으로
         새 변경안을 연다. 낼 변경안이 없어도(NoProposal, 오류가 아니다) 닫는다. params가 틀리면 그대로 둔다.
-        계산하는 동안은 승인과 다른 주입을 받지 않는다."""
-        if body.kind == "clock":  # 계약 1.6에 값만 더했다. 시계 옮기기는 다음 PR(프로필·시계)에서 받는다
-            raise ApiError(ErrorCode.VALIDATION_ERROR, "시계 옮기기는 아직 받지 않습니다", body.request_id)
+        계산하는 동안은 승인과 다른 주입을 받지 않는다.
+
+        kind=clock(계약 1.6, 시연 시계 옮기기)도 같은 길이다(멱등, 계산 중 잠금, 열린 변경안 stale, 대상 여행 고르기).
+        계산은 replan 대신 move_clock(M5, planner/demo_clock.py)이 하고 변경안을 열지 않는다. 확정본은 버전·순서를
+        그대로 두고 시각만 다시 매겨 같은 버전으로 itinerary.updated를 낸다(_op_retime). move_clock이 없는 M5(stub)면
+        INVALID_STATE다."""
+        if body.kind == "clock" and move_clock is None:
+            raise ApiError(ErrorCode.INVALID_STATE, "이 엔진에는 시연 시계가 없습니다", body.request_id)
         fp = fingerprint("demo.inject", body)
         result = DemoInjectResult(request_id=body.request_id, kind=body.kind)
 
@@ -1993,7 +2021,8 @@ class Core:
             return self._run(body.request_id, fp, lambda w: result)
         trip_id, current, snapshot = target
         try:
-            return await self._apply_situation(body, fp, result, replan, trip_id, current, snapshot)
+            calc = move_clock if body.kind == "clock" else replan
+            return await self._apply_situation(body, fp, result, calc, trip_id, current, snapshot)
         finally:
             with self.store.transaction():  # 성공하면 이미 풀었다. 실패·취소면 여기서 푼다
                 w = self._work()
@@ -2014,8 +2043,9 @@ class Core:
             raise ApiError(ErrorCode.PROVIDER_UNAVAILABLE, "엔진 계산 시간이 초과됐습니다", body.request_id)
         except ApiError as error:
             if getattr(error, "reason", None) not in NO_PROPOSAL_REASONS:
-                # 값이 틀리면 아무것도 반영하지 않은 것이다. 그 밖의 실패는 반영한 뒤일 수 있다
-                if error.code not in (ErrorCode.VALIDATION_ERROR, ErrorCode.NOT_FOUND):
+                # 값이 틀리면 아무것도 반영하지 않은 것이다. 그 밖의 실패는 반영한 뒤일 수 있다.
+                # 시계는 옮기기 전에만 실패한다(옮긴 뒤의 다시 매기기 실패는 itinerary 없음으로 온다).
+                if error.code not in (ErrorCode.VALIDATION_ERROR, ErrorCode.NOT_FOUND) and body.kind != "clock":
                     self._situation_applied(trip_id, body.request_id)
                 error.request_id = body.request_id
                 raise
@@ -2027,7 +2057,9 @@ class Core:
                 "basis_time": clock.trip_now(trip_id), "details": {},
             }, body.request_id)
             _op_apply_situation(w, record, body.request_id)
-            if draft is not None and _takes_situation(w, record):
+            if body.kind == "clock":
+                _op_retime(w, record, current.version, (draft or {}).get("itinerary"), body.request_id)
+            elif draft is not None and _takes_situation(w, record):
                 _op_open_situation(w, trip_id, current.version, body.kind, draft, body.request_id)
             return result
 
