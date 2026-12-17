@@ -266,7 +266,7 @@
   function viewForQuestion(view, question, leftId) {
     var q = question;
     var prep = !!q && q.kind === "condition_value" && ["companions", "mood", "return_by"].indexOf(q.condition_key) >= 0;
-    if (!prep || ["home", "hello", "plan", "setup"].indexOf(view) < 0) return view;
+    if (!prep || ["mates", "home", "hello", "plan", "setup"].indexOf(view) < 0) return view;
     if (leftId && q.question_id === leftId) return view;
     return "setup";
   }
@@ -413,15 +413,17 @@
 
   /**
    * S1 카드를 골랐을 때 할 일. mode = PUT /v1/sessions/{id}/mode로 보낼 값(null이면 부르지 않는다), view = 갈 화면.
-   * Travel은 모드를 여기서 바꾸지 않는다: 서버는 travel로 바꿀 때 여행이 없으면 새로 만들므로, 여기서 바꾸면
-   * 확정 대본 01("여행 모드 시작해")이 "이미 여행 모드"로 끝나고 첫 질문이 나오지 않는다. Travel 모드와 여행은
-   * 지금처럼 S2 뒤의 시작(말 01 또는 POST /v1/trips)이 연다. 진행 중 여행이 있으면 S2 대신 이어가기 홈으로 간다.
+   * Travel + 진행 중 여행 없음: 모드를 바꾸지 않고 S2로. 서버는 travel로 바꿀 때 여행이 없으면 새로 만들므로, 여기서
+   * 바꾸면 확정 대본 01("여행 모드 시작해")이 "이미 여행 모드"로 끝나고 첫 질문이 나오지 않는다.
+   * Travel + 진행 중 여행 있음: travel로 바꾸고 이어가기 홈으로. 이때 PUT은 새 여행을 만들지 않고 "하던 여행을 이어서
+   * 할게요."로 돌아오는 안전한 연산이다. 부르지 않으면 Care 등을 눌렀다 돌아온 뒤에도 서버가 그 모드라 추천이 409가 되고,
+   * 걸린 mode_switch 질문에 "아니" 한마디로 여행이 끝날 수 있다.
    * Content·Care·ThinQ는 서버 모드만 바꾸고 이 화면에 머문다(모드 화면은 다음 작업).
    */
   function mateChoice(key, tripActive) {
     var row = mateRow(key);
     if (!row) return { mode: null, view: "mates" };
-    if (row[3] === "travel") return { mode: null, view: tripActive ? "home" : "hello" };
+    if (row[3] === "travel") return tripActive ? { mode: "travel", view: "home" } : { mode: null, view: "hello" };
     return { mode: row[3], view: "mates" };
   }
 
@@ -433,41 +435,128 @@
   var ENDING = { title: "LG AI Mate", line: "내 상황에 맞춰 켜는 친구" };
 
   /** 여행 없이 볼 수 있는 화면. 나머지는 진행 중 여행이 없으면 여행 홈으로 돌린다. */
-  var TRIPLESS_VIEWS = ["mates", "hello", "home", "finish", "ending"];
+  var TRIPLESS_VIEWS = ["mates", "hello", "tv", "home", "finish", "ending"];
   function guardView(view, tripActive) {
     if (tripActive || TRIPLESS_VIEWS.indexOf(view) >= 0) return view;
     return "home";
   }
 
   /** 되돌아가기의 목적지. 맨 앞 화면(S1)과 엔딩에는 되돌아가기가 없다(null). */
-  var BACK = { hello: "mates", home: "mates", setup: "home", plan: "home", places: "plan", review: "places", course: "places", finish: "home" };
+  var BACK = { hello: "mates", tv: "hello", home: "mates", setup: "home", plan: "home", places: "plan", review: "places", course: "places", finish: "home" };
   function backTarget(view) {
     if (view === "mates" || view === "ending") return null;
     return BACK[view] || "mates";
   }
 
   var CAPTION_USER_MS = 4000; // 사용자가 말을 마친 뒤 메이트가 답하기 전까지 자막에 남기는 시간
+  var CAPTION_MATE_MS = 6000; // 소리를 껐을 때 메이트 말을 자막에 남기는 시간(읽는 소리가 없어 '말하는 중'이 오지 않는다)
+
+  function within(at, now, ms) {
+    return typeof at === "number" && typeof now === "number" && now - at >= 0 && now - at < ms;
+  }
 
   /**
    * 하단 중앙 자막 바(명세 0절): 사용자 발화는 "성민 …", 메이트 발화는 "Travel Mate …", 발화가 없으면 null(미디어 플레이어).
-   * s = { listening, partial, speaking, mateText, userText, userAt, now, userName, mateName }.
-   * 듣는 중의 부분 인식 > 메이트가 말하는 중 > 방금 끝난 사용자 말(CAPTION_USER_MS 안) 순서로 고른다.
+   * s = { listening, partial, speaking, mateText, mateAt, sound, userText, userAt, userTouch, now, userName, mateName }.
+   * 듣는 중의 부분 인식 > 메이트가 말하는 중 > 방금 끝난 말(CAPTION_USER_MS·CAPTION_MATE_MS 안, 더 나중 것) 순서로 고른다.
+   * 보기 버튼 터치(userTouch)는 사용자 발화가 아니라 자막에 띄우지 않는다. 소리를 껐으면(sound === false) 메이트 말이
+   * 읽히지 않으므로 받은 때(mateAt)부터 CAPTION_MATE_MS 동안 자막에 둔다.
    */
   function caption(s) {
     var o = s || {};
     var user = userName(o.userName);
+    var mate = o.mateName || "Travel Mate";
     if (o.listening && o.partial) return { who: "user", name: user, text: String(o.partial) };
-    if (o.speaking && o.mateText) return { who: "mate", name: o.mateName || "Travel Mate", text: String(o.mateText) };
-    if (o.userText && typeof o.userAt === "number" && typeof o.now === "number" && o.now - o.userAt >= 0 && o.now - o.userAt < CAPTION_USER_MS) {
-      return { who: "user", name: user, text: String(o.userText) };
-    }
+    if (o.speaking && o.mateText) return { who: "mate", name: mate, text: String(o.mateText) };
+    var said = !o.userTouch && o.userText && within(o.userAt, o.now, CAPTION_USER_MS);
+    var silent = o.sound === false && o.mateText && within(o.mateAt, o.now, CAPTION_MATE_MS);
+    if (silent && (!said || o.mateAt >= o.userAt)) return { who: "mate", name: mate, text: String(o.mateText) };
+    if (said) return { who: "user", name: user, text: String(o.userText) };
     return null;
+  }
+
+  /** 캐릭터 옆 말풍선: 말하는 중이고 듣는 중이 아닐 때만. 질문 화면(setup)은 제목·자막에 같은 문장이 있어 숨긴다. */
+  function bubbleShown(view, speaking, text, listening) {
+    return !!(speaking && text && !listening && view !== "setup");
+  }
+
+  // --- U3 TV 시청 목록(S3, 시연 예시) -------------------------------------------
+  // 목록·영상·감지 장소는 시연용 고정 데이터다(화면에 "시연 예시"로 적는다). 시청 시간은 이 고정 데이터의 글이고
+  // 화면이 계산하지 않는다. 장소 이름은 서버 목록에 있으면 서버 값, 없으면 고정 데이터. 거리·시간 줄은 서버 값이
+  // 없으므로 그리지 않는다. 월정교(tour-2603509)는 지역 파일(demo16.json)의 saved에 이미 있어 찜 호출을 하지 않는다.
+  var TV = {
+    source: "거실 TV · webOS 시청 목록",
+    title: "어제 이 영상을 보셨어요",
+    note: "시청 기록 연동에 동의한 계정이에요. 목록은 시연 예시예요.",
+    videos: [
+      { id: "bridge", title: "경주 하루 걷기 여행", watched: "어제 저녁 · 42분 시청", place_id: "tour-2603509", name: "월정교" },
+      { id: "jusangjeolli", title: "동해 바다 드라이브", watched: "어제 저녁 · 18분 시청", place_id: "tour-2614515", name: "양남 주상절리" },
+      { id: "donggung", title: "밤에 더 예쁜 여행지", watched: "어제 저녁 · 11분 시청", place_id: "tour-128526", name: "동궁과 월지" },
+    ],
+    scene: "월정교가 나온 장면",
+    spot: { place_id: "tour-2603509", name: "월정교", plain: "남천을 가로지르는 복원 목조 다리" },
+  };
+
+  /** 서버 후보 목록에서 그 장소의 이름(없으면 null). */
+  function serverName(list, placeId) {
+    var hit = ((list && list.candidates) || []).filter(function (c) { return c.place_id === placeId; })[0];
+    return hit && hit.place && hit.place.name ? hit.place.name : null;
+  }
+
+  /**
+   * U3 화면 모델. step 0 = 영상 목록과 플레이어(제목·[영상 속 장소 찾기]), 1 = 장면 칩과 감지 장소 카드.
+   * 첫 영상만 누를 수 있다(UI.html 장면 3). 카드 이름은 서버 목록 값 > 고정 데이터, 거리·시간은 없다(null).
+   */
+  function tvView(step, list) {
+    var found = step >= 1;
+    return {
+      source: TV.source, title: TV.title, note: TV.note, demo: true,
+      videos: TV.videos.map(function (v, i) {
+        return { id: v.id, title: v.title, watched: v.watched, place_id: v.place_id, name: v.name, enabled: i === 0, pressed: i === 0 && found };
+      }),
+      playing: TV.videos[0].title,
+      chip: found ? TV.scene : null,
+      offer: found ? { place_id: TV.spot.place_id, name: serverName(list, TV.spot.place_id) || TV.spot.name, plain: TV.spot.plain, distance: null } : null,
+    };
+  }
+
+  /**
+   * U3 [여행 후보에 넣기]: 찜 호출 없이 다음 화면. 진행 중 여행의 지금 목록에 그 장소가 있으면 장소 화면(S4)의
+   * '영상 찜' 탭, 여행은 있지만 목록에 없으면 이어가기(resume), 여행이 없으면 기존 시작 경로(start = 여행 조건 고르기).
+   */
+  function tvAdd(tripActive, list, listCurrent) {
+    if (!tripActive) return { go: "start" };
+    if (listCurrent && serverName(list, TV.spot.place_id) !== null) return { go: "places", tab: "saved" };
+    return { go: "resume" };
+  }
+
+  // --- U6 출발 전 확인(S8, 계약 1.6 advisories) ----------------------------------
+  var ADVISORY_GLYPH = { rain: "cloud-rain" };
+  var ADVISORY_NOTE = "날씨는 시연 예시이고, 실시간 교통은 반영하지 않았어요.";
+
+  /**
+   * [승인하고 출발] 전에 띄울 모달. 변경안에 알아보는 종류(kind)의 advisories가 있을 때만 모델, 없으면 null(바로 승인).
+   * 문장은 서버 text 그대로(숫자를 만들지 않는다). 모르는 kind와 글이 빈 것은 무시한다(계약 1.6 화면 규칙).
+   * note는 시연 자료(simulated)로 만든 안내가 하나라도 있을 때만. 모달은 안내일 뿐이고, [그래도 확정]이 평소 승인을 보낸다.
+   */
+  function departCheck(proposal) {
+    var items = ((proposal && proposal.advisories) || []).filter(function (a) {
+      return a && ADVISORY_GLYPH[a.kind] && typeof a.text === "string" && a.text.trim();
+    });
+    if (!items.length) return null;
+    return {
+      title: "출발 전에 확인해 주세요",
+      items: items.map(function (a) { return { glyph: ADVISORY_GLYPH[a.kind], text: a.text }; }),
+      note: items.some(function (a) { return a.simulated === true; }) ? ADVISORY_NOTE : null,
+      edit: "다시 설정", confirm: "그래도 확정",
+    };
   }
 
   var api = {
     USER_NAME: USER_NAME, userName: userName, MATES: MATES, mateForMode: mateForMode, mateFace: mateFace,
     mateChoice: mateChoice, greeting: greeting, ENDING: ENDING, guardView: guardView, backTarget: backTarget,
-    CAPTION_USER_MS: CAPTION_USER_MS, caption: caption,
+    CAPTION_USER_MS: CAPTION_USER_MS, CAPTION_MATE_MS: CAPTION_MATE_MS, caption: caption, bubbleShown: bubbleShown,
+    TV: TV, tvView: tvView, tvAdd: tvAdd, departCheck: departCheck, ADVISORY_NOTE: ADVISORY_NOTE,
     MAX_STOPS: MAX_STOPS, PARTY: PARTY, MOODS: MOODS, RETURNS: RETURNS,
     toward: toward, homeTown: homeTown, driveLeg: driveLeg, legLabel: legLabel, stayMinutes: stayMinutes,
     arrivalCard: arrivalCard, newerProgress: newerProgress, voiceDepart: voiceDepart, courseVisits: courseVisits,

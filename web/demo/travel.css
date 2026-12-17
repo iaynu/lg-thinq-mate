@@ -889,3 +889,43 @@ body{margin:0;background:light-dark(#fff,#131213)}
 #lg-mate-gyeongju .gm-caption__text{flex:1;min-width:0;margin:0;font-size:18px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #lg-mate-gyeongju[data-caption=true]:not([data-moving=true]) .gm-player{visibility:hidden}
 #lg-mate-gyeongju[data-moving=true] .gm-caption{top:auto;bottom:calc(100% + 10px);transform:translateX(-50%)}
+
+/* U3 TV 시청 목록(S3)·U6 출발 전 확인 모달(S8): UI.html 장면 3·출발 전 확인 그대로 */
+#lg-mate-gyeongju .gm-dialog__mate{position:relative;display:block;width:104px;height:113px;margin:-74px 0 8px;--mate-w:104px;--ltm-mate-tint:#ff6fb5}
+#lg-mate-gyeongju .gm-dialog{overflow:visible}
+#lg-mate-gyeongju .dm-sheet{padding:26px 28px}
+#lg-mate-gyeongju .dm-sheet .ltm-sheet__title{margin:12px 0 18px;font-size:32px}
+#lg-mate-gyeongju .dm-list{display:grid;gap:12px}
+#lg-mate-gyeongju .dm-video{display:grid;grid-template-columns:200px 1fr;grid-template-rows:auto auto;gap:4px 20px;align-content:center;width:100%;padding:12px;border-radius:var(--ltm-r-2xl);background:var(--ltm-surface-2);border:2px solid var(--ltm-line);text-align:left}
+#lg-mate-gyeongju .dm-video>span{position:relative;grid-row:span 2;height:118px;border-radius:14px;overflow:hidden}
+#lg-mate-gyeongju .dm-video svg{position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px;color:#fff;fill:#fff;filter:drop-shadow(0 2px 5px #000)}
+#lg-mate-gyeongju .dm-video b{align-self:end;font-size:20px;letter-spacing:-.02em}
+#lg-mate-gyeongju .dm-video small{font-size:14px;color:var(--ltm-muted)}
+#lg-mate-gyeongju .dm-video:not(:disabled){border-color:var(--ltm-accent-line)}
+#lg-mate-gyeongju .gm-tag--tv{background:var(--ltm-inverse-bg);color:var(--ltm-inverse-text)}
+#lg-mate-gyeongju .dm-video[aria-pressed=true]{background:var(--ltm-accent-soft);box-shadow:var(--ltm-accent-ring)}
+#lg-mate-gyeongju .dm-consent{display:flex;align-items:center;gap:8px;margin-top:auto;padding-top:14px}
+#lg-mate-gyeongju .dm-consent svg{width:18px;height:18px;color:var(--ltm-ok-text)}
+#lg-mate-gyeongju .dm-tv{padding:0;overflow:hidden}
+#lg-mate-gyeongju .dm-tv>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#lg-mate-gyeongju .dm-tv::after{content:"";position:absolute;inset:0;background:linear-gradient(rgba(8,5,18,.12) 30%,rgba(8,5,18,.82))}
+#lg-mate-gyeongju .dm-tv__bar{position:absolute;z-index:2;left:30px;right:30px;top:34px;height:6px;border-radius:9px;background:rgba(255,255,255,.38)}
+#lg-mate-gyeongju .dm-tv__bar i{position:absolute;inset:0 56% 0 0;border-radius:9px;background:#fff}
+#lg-mate-gyeongju .dm-tv__bar b{position:absolute;left:44%;top:18px;display:flex;align-items:center;gap:8px;padding:11px 18px;border-radius:99px;background:var(--ltm-accent-grad);color:#fff;font-size:18px;white-space:nowrap;transform:translateX(-50%);animation:ltm-rise .4s both}
+#lg-mate-gyeongju .dm-tv__bar b::before{content:"";position:absolute;left:50%;top:-25px;width:18px;height:18px;margin-left:-9px;border-radius:50%;background:#fff;border:5px solid var(--ltm-accent)}
+#lg-mate-gyeongju .dm-tv__title{position:absolute;z-index:2;left:30px;bottom:30px;color:#fff}
+#lg-mate-gyeongju .dm-tv__title small{display:block;font:700 30px var(--ltm-font-head);letter-spacing:-.03em}
+#lg-mate-gyeongju .dm-tv__title .ltm-btn{margin-top:18px}
+#lg-mate-gyeongju .dm-offer{position:absolute;z-index:3;left:24px;bottom:24px;width:600px;padding:26px;background:var(--gm-solid-glass);border-radius:30px;animation:ltm-rise .5s both}
+#lg-mate-gyeongju .dm-tv .dm-offer{width:540px}
+#lg-mate-gyeongju .dm-offer h2{font:700 32px/1.2 var(--ltm-font-head);letter-spacing:-.035em}
+#lg-mate-gyeongju .dm-tv .dm-offer h2{margin-top:10px}
+#lg-mate-gyeongju .dm-offer>p{margin-top:8px;font-size:18px;color:var(--ltm-muted);word-break:keep-all}
+#lg-mate-gyeongju .dm-offer .dm-row{margin-top:22px}
+#lg-mate-gyeongju .dm-offer .dm-row .ltm-btn{flex:1;padding:0 16px}
+#lg-mate-gyeongju .dm-offer .dm-row .ltm-btn--primary{flex:1.35}
+#lg-mate-gyeongju .dm-tv>.dm-tv__img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#lg-mate-gyeongju .dm-video>span>img,#lg-mate-gyeongju .dm-video>span>.tm-ph{width:100%;height:100%;object-fit:cover}
+#lg-mate-gyeongju .dm-sheet{display:flex;flex-direction:column}
+#lg-mate-gyeongju .dm-offer .gm-tags{display:flex;gap:6px}
+#lg-mate-gyeongju[data-view=tv] .ltm-mate{right:32px;bottom:34px}

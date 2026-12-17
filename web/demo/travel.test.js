@@ -946,9 +946,10 @@ test("S1 카드: 명세 순서(Content·Care·ThinQ·Travel)와 이름·설명, 
   ]);
 });
 
-test("S1 카드 고르기: Travel은 모드를 바꾸지 않고 S2로(대본 01 보호), 진행 중 여행이면 이어가기 홈", () => {
+test("S1 카드 고르기: Travel은 여행이 없으면 모드를 바꾸지 않고 S2로(대본 01 보호), 진행 중 여행이면 travel로 바꾸고 이어가기 홈", () => {
   assert.deepStrictEqual(F.mateChoice("Travel", false), { mode: null, view: "hello" });
-  assert.deepStrictEqual(F.mateChoice("Travel", true), { mode: null, view: "home" });
+  // 진행 중 여행이 있으면 PUT mode travel = "하던 여행을 이어서 할게요."(새 여행을 만들지 않는다). Care 등에서 돌아올 때 필요.
+  assert.deepStrictEqual(F.mateChoice("Travel", true), { mode: "travel", view: "home" });
 });
 
 test("S1 카드 고르기: Content·Care·ThinQ는 서버 모드만 바꾸고 S1에 머문다, 모르는 키는 아무것도 안 한다", () => {
@@ -995,8 +996,8 @@ test("S15 엔딩 문구는 명세 그대로", () => {
   assert.deepStrictEqual(F.ENDING, { title: "LG AI Mate", line: "내 상황에 맞춰 켜는 친구" });
 });
 
-test("화면 지키기: S1·S2·엔딩·홈·마무리는 여행 없이 보이고, 나머지는 여행이 없으면 여행 홈으로", () => {
-  ["mates", "hello", "ending", "home", "finish"].forEach((v) => assert.strictEqual(F.guardView(v, false), v));
+test("화면 지키기: S1·S2·U3·엔딩·홈·마무리는 여행 없이 보이고, 나머지는 여행이 없으면 여행 홈으로", () => {
+  ["mates", "hello", "tv", "ending", "home", "finish"].forEach((v) => assert.strictEqual(F.guardView(v, false), v));
   ["setup", "plan", "places", "review", "course"].forEach((v) => {
     assert.strictEqual(F.guardView(v, false), "home");
     assert.strictEqual(F.guardView(v, true), v);
@@ -1008,14 +1009,18 @@ test("되돌아가기: S2·여행 홈은 S1로, S1과 엔딩에는 없다, 기�
   assert.strictEqual(F.backTarget("ending"), null);
   assert.strictEqual(F.backTarget("hello"), "mates");
   assert.strictEqual(F.backTarget("home"), "mates");
+  assert.strictEqual(F.backTarget("tv"), "hello");
   assert.deepStrictEqual(["setup", "plan", "places", "review", "course", "finish"].map(F.backTarget),
     ["home", "home", "plan", "places", "places", "home"]);
 });
 
-test("S2에서도 서버 준비 질문이 오면 질문 화면으로 간다(대본 01을 S2에서 말해도 이어진다), S1·엔딩은 그대로", () => {
+test("S1·S2에서도 서버 준비 질문이 오면 질문 화면으로 간다(대본 01을 어디서 말해도 이어진다), 엔딩·U3는 그대로", () => {
   assert.strictEqual(F.viewForQuestion("hello", COMPANIONS, null), "setup");
-  assert.strictEqual(F.viewForQuestion("mates", COMPANIONS, null), "mates");
+  assert.strictEqual(F.viewForQuestion("mates", COMPANIONS, null), "setup");
   assert.strictEqual(F.viewForQuestion("ending", COMPANIONS, null), "ending");
+  assert.strictEqual(F.viewForQuestion("tv", COMPANIONS, null), "tv");
+  // S1에서 직접 두고 온 같은 질문이면 따라가지 않는다(홈 버튼으로 S1에 온 경우).
+  assert.strictEqual(F.viewForQuestion("mates", COMPANIONS, COMPANIONS.question_id), "mates");
 });
 
 test("하단 자막: 듣는 중 부분 인식은 '성민', 말하는 중은 메이트 이름, 아무 말도 없으면 null(플레이어)", () => {
@@ -1038,4 +1043,113 @@ test("하단 자막: 사용자가 말을 마친 뒤 잠깐(CAPTION_USER_MS) 남�
   assert.strictEqual(F.caption(Object.assign({ now: 999 }, said)), null);
   assert.strictEqual(F.caption({ userText: "말", userAt: 0, now: 10 }).who, "user");
   assert.strictEqual(F.caption({ userText: "말", now: 10 }), null);
+});
+
+test("하단 자막: 보기 버튼 터치는 사용자 발화로 띄우지 않는다(말·글은 그대로)", () => {
+  const touched = { userText: "혼자", userAt: 1000, userTouch: true, now: 1500 };
+  assert.strictEqual(F.caption(touched), null);
+  assert.strictEqual(F.caption(Object.assign({}, touched, { userTouch: false })).who, "user");
+  // 터치 뒤에도 듣는 중 부분 인식과 말하는 메이트는 그대로 보인다.
+  assert.strictEqual(F.caption(Object.assign({ speaking: true, mateText: "어떤 여행이 끌리세요?" }, touched)).who, "mate");
+});
+
+test("하단 자막: 소리를 꺼도 메이트 말을 받은 뒤 CAPTION_MATE_MS 동안 보인다(소리를 켰으면 말하는 중에만)", () => {
+  const reply = { mateText: "누구와 함께 가세요?", mateAt: 2000, sound: false };
+  assert.deepStrictEqual(F.caption(Object.assign({ now: 2000 }, reply)), { who: "mate", name: "Travel Mate", text: "누구와 함께 가세요?" });
+  assert.strictEqual(F.caption(Object.assign({ now: 2000 + F.CAPTION_MATE_MS - 1 }, reply)).who, "mate");
+  assert.strictEqual(F.caption(Object.assign({ now: 2000 + F.CAPTION_MATE_MS }, reply)), null);
+  assert.strictEqual(F.caption(Object.assign({ now: 2500 }, reply, { sound: true })), null);
+  // 사용자 말(1.5초 전)보다 메이트 답이 나중이면 메이트, 사용자가 그 뒤에 또 말했으면 사용자.
+  assert.strictEqual(F.caption(Object.assign({ now: 2500, userText: "혼자", userAt: 1500 }, reply)).who, "mate");
+  assert.strictEqual(F.caption(Object.assign({ now: 2500, userText: "가족과", userAt: 2400 }, reply)).who, "user");
+  // 듣는 중 부분 인식이 가장 앞이다.
+  assert.strictEqual(F.caption(Object.assign({ now: 2100, listening: true, partial: "가족" }, reply)).who, "user");
+});
+
+test("말풍선: 말하는 중에만, 듣는 중이나 질문 화면(setup)에서는 숨긴다(같은 문장 세 번 방지)", () => {
+  assert.strictEqual(F.bubbleShown("places", true, "다음 추천이에요", false), true);
+  assert.strictEqual(F.bubbleShown("setup", true, "누구와 함께 가세요?", false), false);
+  assert.strictEqual(F.bubbleShown("hello", true, "누구와 함께 가세요?", false), true);
+  assert.strictEqual(F.bubbleShown("places", false, "다 읽은 말", false), false);
+  assert.strictEqual(F.bubbleShown("places", true, "", false), false);
+  assert.strictEqual(F.bubbleShown("places", true, "말", true), false);
+});
+
+// --- U3 TV 시청 목록(S3) --------------------------------------------------------
+
+test("U3: 명세 문구·영상 3개(시연 예시), 첫 영상만 누를 수 있고 처음에는 칩·장소 카드가 없다", () => {
+  const m = F.tvView(0, null);
+  assert.strictEqual(m.title, "어제 이 영상을 보셨어요");
+  assert.strictEqual(m.source, "거실 TV · webOS 시청 목록");
+  assert.strictEqual(m.note, "시청 기록 연동에 동의한 계정이에요. 목록은 시연 예시예요.");
+  assert.ok(/시연 예시/.test(m.note));
+  assert.deepStrictEqual(m.videos.map((v) => [v.title, v.watched]), [
+    ["경주 하루 걷기 여행", "어제 저녁 · 42분 시청"],
+    ["동해 바다 드라이브", "어제 저녁 · 18분 시청"],
+    ["밤에 더 예쁜 여행지", "어제 저녁 · 11분 시청"],
+  ]);
+  assert.deepStrictEqual(m.videos.map((v) => v.enabled), [true, false, false]);
+  assert.strictEqual(m.playing, "경주 하루 걷기 여행");
+  assert.strictEqual(m.chip, null);
+  assert.strictEqual(m.offer, null);
+});
+
+test("U3: 장소 찾기 뒤 장면 칩과 월정교 카드. 이름은 서버 목록 값이 있으면 그것, 거리·시간은 만들지 않는다", () => {
+  const m = F.tvView(1, null);
+  assert.strictEqual(m.chip, "월정교가 나온 장면");
+  assert.deepStrictEqual(m.offer, { place_id: "tour-2603509", name: "월정교", plain: "남천을 가로지르는 복원 목조 다리", distance: null });
+  assert.strictEqual(m.videos[0].pressed, true);
+  const list = { candidates: [{ id: "c1", place_id: "tour-2603509", place: { name: "월정교(서버)" } }] };
+  assert.strictEqual(F.tvView(1, list).offer.name, "월정교(서버)");
+  assert.ok(!/\d+분|km/.test(JSON.stringify(F.tvView(1, list).offer)));
+});
+
+test("U3 [여행 후보에 넣기]: 찜 호출 없이, 여행 목록에 월정교가 있으면 장소 화면 영상 찜 탭, 여행만 있으면 이어가기, 없으면 기존 시작", () => {
+  const list = { candidates: [{ id: "c1", place_id: "tour-2603509", place: { name: "월정교" } }] };
+  assert.deepStrictEqual(F.tvAdd(true, list, true), { go: "places", tab: "saved" });
+  assert.deepStrictEqual(F.tvAdd(true, list, false), { go: "resume" }); // 조건이 바뀐 옛 목록
+  assert.deepStrictEqual(F.tvAdd(true, { candidates: [] }, true), { go: "resume" });
+  assert.deepStrictEqual(F.tvAdd(true, null, false), { go: "resume" });
+  assert.deepStrictEqual(F.tvAdd(false, list, true), { go: "start" });
+});
+
+// --- U6 출발 전 확인(S8) -----------------------------------------------------------
+
+test("U6: advisories가 없으면 모달 없이 승인(null)", () => {
+  assert.strictEqual(F.departCheck(null), null);
+  assert.strictEqual(F.departCheck({ id: "p1" }), null);
+  assert.strictEqual(F.departCheck({ id: "p1", advisories: null }), null);
+  assert.strictEqual(F.departCheck({ id: "p1", advisories: [] }), null);
+});
+
+test("U6: rain 안내(모의 데이터)면 모달. 문장은 서버 text 그대로, simulated면 시연 안내 줄", () => {
+  const proposal = {
+    id: "p1", status: "open",
+    advisories: [{ kind: "rain", place_ids: ["tour-2603509"], until: "2026-12-19T15:00:00+09:00",
+      text: "월정교에 도착할 때 비 예보가 있어요.", simulated: true }],
+  };
+  assert.deepStrictEqual(F.departCheck(proposal), {
+    title: "출발 전에 확인해 주세요",
+    items: [{ glyph: "cloud-rain", text: "월정교에 도착할 때 비 예보가 있어요." }],
+    note: "날씨는 시연 예시이고, 실시간 교통은 반영하지 않았어요.",
+    edit: "다시 설정", confirm: "그래도 확정",
+  });
+  const real = { advisories: [{ kind: "rain", text: "비 예보가 있어요." }] };
+  assert.strictEqual(F.departCheck(real).note, null);
+});
+
+test("U6: 모르는 kind와 빈 문장은 무시하고, 남는 것이 없으면 모달 없이 승인", () => {
+  assert.strictEqual(F.departCheck({ advisories: [{ kind: "traffic", text: "막혀요" }, { kind: "rain", text: "  " }] }), null);
+  const mixed = F.departCheck({ advisories: [{ kind: "snow", text: "눈" }, { kind: "rain", text: "비가 와요." }] });
+  assert.deepStrictEqual(mixed.items, [{ glyph: "cloud-rain", text: "비가 와요." }]);
+});
+
+test("talk.onSent: 보낸 말과 함께 입력 방식(voice·text·touch)을 넘긴다(자막이 터치를 사용자 발화로 띄우지 않게)", () => {
+  const sent = [];
+  const { talk } = talkSetup({ onSent: (text, mode) => sent.push([text, mode]) });
+  talk.bridgeEvent({ name: "stt_final", text: "혼자 가요" });
+  talk.sendText("글로 보냄");
+  talk.sendChoice("solo", "혼자", "prep:t1:companions");
+  assert.deepStrictEqual(sent, [["혼자 가요", "voice"], ["글로 보냄", "text"], ["혼자", "touch"]]);
+  talk.dispose();
 });
