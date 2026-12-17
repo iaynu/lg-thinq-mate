@@ -113,13 +113,15 @@ def test_single_number_rule_is_unchanged():
     (["황리단길 맛집"], [2]), (["여미온 황리단길"], [2]), (["여미온황리단길점"], [2]),  # 화면 이름·"점" 뗀 이름
     (["보문호"], [3]), (["주상절리로"], [7]),      # 별칭 + 조사
     (["1번", "월정교"], [1, 4]), (["세 번째", "첨성대"], [3, 9]),
+    (["황리단길"], [2]), (["경주박물관"], [1]), (["안압지로"], [6]), (["천년숲정원"], [10]),  # 줄인 이름
+    (["태화강"], [13]), (["고래박물관"], [14]),
     (["카페능"], [15]),                           # 별칭 표에 없는 곳도 서버 이름 그대로는 맞는다
 ])
 def test_names_become_ranks(names, ranks):
     assert ranks_from_names(names, candidates()) == (ranks, None)
 
 
-@pytest.mark.parametrize("names", [["월정교", "서울숲"], ["월정"], ["황리단길"], ["국립경주"], []])
+@pytest.mark.parametrize("names", [["월정교", "서울숲"], ["월정"], ["황리단"], ["국립경주"], []])
 def test_any_unknown_name_picks_nothing(names):
     assert ranks_from_names(names, candidates()) == (None, NAME_NOT_IN_LIST)
 
@@ -132,9 +134,9 @@ def test_alias_matching_two_places_is_ambiguous():
 
 def test_alias_table_has_the_requested_places():
     assert set(place_names.ALIASES) == {
-        "국립경주박물관", "장생포 고래박물관", "여미온 황리단길점", "보문호반길", "태화강 국가정원", "통도사", "대왕암공원",
-        "월정교", "대릉원", "동궁과 월지", "양남 주상절리", "불국사", "첨성대", "경북천년숲정원"}
-    assert place_names.ALIASES["여미온 황리단길점"] == ["황리단길 맛집"]
+        "국립경주박물관", "장생포 고래박물관", "여미온 황리단길점", "보문호", "보문호반길", "태화강 국가정원", "통도사",
+        "대왕암공원", "월정교", "대릉원", "동궁과 월지", "양남 주상절리", "불국사", "울산시립미술관", "간절곶", "첨성대", "경북천년숲정원"}
+    assert place_names.ALIASES["여미온 황리단길점"] == ["황리단길 맛집", "황리단길"]
     assert place_names.ALIASES["보문호반길"] == ["보문호"]
 
 
