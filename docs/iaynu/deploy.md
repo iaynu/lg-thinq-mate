@@ -28,6 +28,7 @@ python -m uvicorn app.main:app --reload  # 개발 중 자동 재시작(워커 1�
 | `TRAVEL_SIM_FREEZE` | 비움(꺼짐) | **시연 전용.** `1`이면 시연 시계를 `TRAVEL_SIM_START` 시각에 멈춘다(흐르지 않는다). 코스를 만든 뒤 몇 초 만에 귀가 예정이 바뀌는 것(예: 15:37 → 15:38)을 막는다. 그 밖 값·비움은 예전처럼 1배속으로 흐른다. `TRAVEL_SIM_START`가 없으면 효과가 없다(`travel/context.sim_from_env`) |
 | `CORS_ALLOW_ORIGINS` | 비움 | `localhost`·`127.0.0.1`(포트 무관)은 항상 허용. 배포한 화면 출처를 쉼표로 더한다(예: `https://travel.example.com`). 끝의 `/`는 무시 |
 | `TRAVEL_MATE_FIXTURES` | 비움 | REST 고정 데이터·WS 녹화 폴더. 비우면 wheel에 든 `app/fixtures_data` 또는 저장소 `fixtures/` |
+| `TRAVEL_DEMO_VIA` | 비움(꺼짐) | **시연 전용.** `saved_end`이면 코스 초안의 경유 후보로 코스에 없는 찜을 먼저 낸다(마지막 방문 뒤에 넣어 귀가 시각을 지키는 곳, 귀가 예정이 이른 순, 우회 한도 없음, 모자라면 정식 후보로 채워 최대 2곳). 그 찜을 더하면 끝에 넣는다. 그 밖 값·비움은 정식 규칙(다음 방문지로 가는 길 주변). 계약 모양은 같다(`docs/iaynu/script-align.md` 6절) |
 
 CORS: 출처는 스킴·호스트·포트가 모두 같아야 한다(`https://a.com`과 `https://a.com:8443`은 다르다). 허용 목록에 없는 출처의 사전 요청(OPTIONS)은 400이다. WS(`/v1/ws`)에는 출처 검사를 두지 않았다.
 

@@ -127,6 +127,7 @@ S1·S2 실험이 미달하면 C-4 대체 모드(음성 감지 즉시 중단 + �
 - 코스 담기 상한은 `core.pick_limit` 한 곳이다(목적지와 합쳐 `MAX_STOPS`, 목적지가 있으면 하나 적게). 버튼 `POST /v1/itineraries`는 `VALIDATION_ERROR`, 음성 번호 선택은 계산 전에 같은 함수로 거절한다.
 - 서버가 골라 두는 코스(`RecommendResponse.course_pick`)는 `core.course_pick` 한 곳이다(위반 없는 후보를 취향 점수 순으로 `MAX_COURSE_PICK`곳). 추천 응답과 "코스 만들어 줘" 규칙의 문맥(`UnderstandContext.course_pick`)이 같이 쓴다. 말은 그 후보의 번호로 `select_candidate`가 되어 번호 선택과 같은 길(코스 초안)을 탄다.
 - `mood` 저장 모양은 `core.stored_value` 한 곳이다(목록은 중복 없이 `MOOD_VALUES` 순서, 1개면 문자열). `effective_change`가 부르므로 버튼과 음성이 같은 기준으로 "바뀌었는가"를 본다.
+- 확정 시연 대본 정합(`docs/iaynu/script-align.md`): 시작 응답과 보기 답 뒤에는 다음 질문만 말한다. 마지막 답 뒤의 둘러보기 추천은 맨 앞 주제 제목만(`rec.theme`, 시각 되읽기 없음). 화면 코스 미리보기의 초안은 `proposal.open`의 announce로 읽어 준다(`app/course_speech.py`, 시각은 M5 값을 `times.label` 모양으로). 첫 코스 초안을 말로 승인하면 `ack.approved.course`. 시연 전용 경유 규칙은 `TRAVEL_DEMO_VIA=saved_end`일 때만(`planner/demo_via.py`, 기본 꺼짐).
 - 화면이 조건을 저장하면(REST PATCH·목적지 확정) 그 키를 묻던 음성 질문을 `core._drop_answered_question`이 지운다. 음성 턴의 조건 변경은 지우지 않는다(턴이 자기 질문을 정한다). REST 조건 변경은 추천을 다시 계산하지 않는다.
 
 ## LLM 안전장치 (LLM PR 2)

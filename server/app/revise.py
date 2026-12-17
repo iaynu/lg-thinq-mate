@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 import stubs
+from app import course_speech
 from app.core import TurnContext, compute_revision, new_proposal_id
 from app.errors import ApiError
 from app.pipeline import (ASK_WHICH, CANNOT_NOW, CLARIFY_UNKNOWN, CONFIRM_COURSE, ENGINE_MIN_S, ENGINE_TIMEOUT, KEEP,
@@ -19,11 +20,12 @@ from schemas import (MAX_STOPS, ChangeProposal, ConditionLedger, EditPlanSlots, 
 
 REORDERED = "revise.reordered"
 ADDED = "revise.added"
+ADDED_FIRST = "revise.added.first"  # 첫 경유 후보를 더했다(확정 시연 대본 06): 이름과 새 귀가 예정, "이 코스로 출발할까요?"
 NO_DRAFT = "revise.no_draft"
 ONE_STOP = "revise.one_stop"
 NO_VIA = "revise.no_via"
 REVISE_FAILED = "revise.failed"
-TEMPLATE_IDS = (REORDERED, ADDED, NO_DRAFT, ONE_STOP, NO_VIA, REVISE_FAILED)
+TEMPLATE_IDS = (REORDERED, ADDED, ADDED_FIRST, NO_DRAFT, ONE_STOP, NO_VIA, REVISE_FAILED)
 
 
 def m5_revise(op: str, itinerary: Itinerary, snapshot: ConditionLedger, place_id: Optional[str]) -> Any:
@@ -102,7 +104,11 @@ def _reply(revised: Revised, target: ChangeProposal, op: str) -> Plan:
         if op == "reorder":
             template = REORDERED
         elif revised.added is not None:
-            template, values = ADDED, {"name": revised.added.name or revised.added.place_id}
+            first = course_speech.added_first(target, revised.added, proposed)
+            if first is not None:
+                template, values = ADDED_FIRST, first
+            else:
+                template, values = ADDED, {"name": revised.added.name or revised.added.place_id}
     draft, via = revised.draft, revised.via or []
     return Plan(template, values=values, pending_question=question,
                 apply=lambda ops, _computed: ops.revise_proposal(target.id, op, draft, via, new_id))

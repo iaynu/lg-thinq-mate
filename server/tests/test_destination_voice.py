@@ -90,7 +90,7 @@ def test_starting_by_voice_asks_companions_first_like_the_button(http):
     """1.5.3: 말로 시작하면 목적지 없이 첫 준비 질문(동행)을 건다. 버튼 POST /ask key=companions와 같은 질문이다."""
     voice = Voice(http)
     reply = voice.start()
-    assert (reply.template_id, reply.text) == ("ack.start_travel", "여행 모드를 시작할게요. 누구와 함께 가세요?")
+    assert (reply.template_id, reply.text) == ("ack.start_travel", "누구와 함께 가세요?")  # 확정 시연 대본 01
     assert question(reply) == ask(voice, "companions")  # 같은 question_id(prep:<여행ID>:companions)·보기
     assert waiting(voice).question_id == "prep:%s:companions" % voice.trip_id
 

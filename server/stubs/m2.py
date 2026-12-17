@@ -27,7 +27,7 @@ TEMPLATES = {
     "error.ambiguous_target": "어느 변경안인지 알려 주세요.",
     "error.proposal_not_open": "그 변경안은 이미 처리됐어요.",
     "error.invalid_state": "지금은 그 요청을 할 수 없어요.",
-    "ack.start_travel": "여행 모드를 시작할게요. 누구와 함께 가세요?",
+    "ack.start_travel": "누구와 함께 가세요?",
     "ack.end_trip": "여행을 마칠게요.",
     "ack.screen": "알겠어요.",  # ⑥ 화면 동작
     "error.screen_unavailable": "지금 화면에서는 할 수 없어요.",
@@ -116,11 +116,18 @@ for _id in [t for t in list(TEMPLATES) if t.startswith(("rec.many", "rec.one", "
         TEMPLATES[_id + _kind] = "시각을 정했어요. " + TEMPLATES[_id]
         TEMPLATES[_id + _kind + ".past"] = "시각을 정했어요. 이미 지난 시각이라 다음에 오는 그 시각으로 볼게요. " + TEMPLATES[_id]
 # 준비 질문을 잇는 문장(app/prep.py CHAIN_IDS): 앞 문장 + 그 질문.
+_PREP_ASK = (("companions", "누구와 함께 가세요?"), ("mood", "오늘은 어떤 여행이 끌리세요?"),
+             ("return_by", "언제까지 집에 돌아오면 될까요?"))
 for _base in ("prep.set", "prep.skip", "prep.no_destination", "cond.applied", "cond.applied.time", "cond.applied.time_all",
               "cond.applied.time.past", "cond.applied.time_all.past"):
-    for _key, _ask in (("companions", "누구와 함께 가세요?"), ("mood", "어떤 여행이 끌리세요?"),
-                       ("return_by", "언제까지 집에 돌아오면 될까요?")):
+    for _key, _ask in _PREP_ASK:
         TEMPLATES[_base + ".ask_" + _key] = TEMPLATES[_base] + " " + _ask
+for _key, _ask in _PREP_ASK:  # 보기 답 뒤에는 질문만(확정 시연 대본 02·03)
+    TEMPLATES["prep.set.ask_" + _key] = _ask
+# 확정 시연 대본 04~07(nlu/templates.py). stub은 값을 끼우지 않는다.
+TEMPLATES["rec.theme"] = "이런 여행은 어때요?"
+TEMPLATES["revise.added.first"] = "첫 번째 추천을 경유지로 추가했어요. 이 코스로 출발할까요?"
+TEMPLATES["ack.approved.course"] = "코스를 확정했어요."
 
 
 def understand(text: str, ctx: UnderstandContext) -> Intent:

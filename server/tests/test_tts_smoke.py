@@ -57,7 +57,7 @@ def test_default_is_a_dry_run_that_calls_nothing(key, mock_openai, capsys, tmp_p
     assert smoke.main(["--out", str(tmp_path)]) == 0
     out = capsys.readouterr().out
     assert mock_openai.calls == []
-    assert "--run" in out and "최대 12번" in out  # 문장 단위: 고정 대사 두 문장 × 5번 + 장소 대사 두 문장
+    assert "--run" in out and "최대 7번" in out  # 문장 단위: 고정 대사 한 문장 × 5번 + 장소 대사 두 문장
     assert "비용 어림" in out and "지금은 아무 것도 부르지 않았다" in out
     assert FAKE_KEY not in out
     assert not (tmp_path / "summary.txt").exists()
@@ -89,7 +89,7 @@ def test_bad_options_are_refused_before_anything_runs(key, mock_openai, capsys):
 def test_plan_shows_the_timeout_you_chose_and_the_call_count(key):
     text = "\n".join(smoke.plan_lines(5, 1.0, smoke.DEFAULT_OUT, True))
     assert "1.0초 (--timeout-s)" in text
-    assert "최대 12번" in text and "캐시가 맞으면 4번" in text
+    assert "최대 7번" in text and "캐시가 맞으면 3번" in text
     assert "있음(값은 보지도 출력하지도 않는다)" in text
 
 
@@ -149,14 +149,14 @@ def test_run_walks_the_server_path_with_a_mock_engine(key, mock_openai, tmp_path
     rc = smoke.main(["--run", "--repeat", "2", "--out", str(tmp_path)])
     out = capsys.readouterr().out
     assert rc == 0, out
-    # 소리는 문장 단위다: 고정 대사(두 문장)는 처음 한 번만 실제 호출(나머지는 캐시), 장소 대사(두 문장) 한 번
-    assert len(mock_openai.calls) == 4
-    assert mock_openai.llm_key_seen == [None] * 4
+    # 소리는 문장 단위다: 고정 대사(한 문장)는 처음 한 번만 실제 호출(나머지는 캐시), 장소 대사(두 문장) 한 번
+    assert len(mock_openai.calls) == 3
+    assert mock_openai.llm_key_seen == [None] * 3
     assert "캐시 적중 1/1번" in out
     assert "② 소리 받기" in out and "200, audio/mpeg" in out
     assert "판정: 통과" in out
-    # 받은 소리는 두 문장 소리를 이어 붙인 것이다(정보 프레임이 없는 조각은 그대로 잇는다)
-    assert (tmp_path / "fixed.mp3").read_bytes() == MP3 * 2 and (tmp_path / "place.mp3").read_bytes() == MP3 * 2
+    # 장소 대사 소리는 두 문장 소리를 이어 붙인 것이다(정보 프레임이 없는 조각은 그대로 잇는다)
+    assert (tmp_path / "fixed.mp3").read_bytes() == MP3 and (tmp_path / "place.mp3").read_bytes() == MP3 * 2
     summary = (tmp_path / "summary.txt").read_text(encoding="utf-8")
     assert "판정: 통과" in summary
     assert FAKE_KEY not in out and FAKE_KEY not in summary
@@ -174,7 +174,7 @@ def test_slow_engine_is_counted_as_a_timeout_and_gives_no_sound(key, monkeypatch
     assert rc == 1
     assert "(이유: timeout)" in out and "판정: 실패" in out
     # GET은 404로 끝나도 호출은 뒤에서 끝까지 받아 캐시에 넣었다(시험 끝에 기다린다)
-    assert "만듦 4, 진행 중 호출에 합침 0, 실패 0" in out  # 두 대사 × 두 문장
+    assert "만듦 3, 진행 중 호출에 합침 0, 실패 0" in out  # 고정 한 문장 + 장소 두 문장
     assert not (tmp_path / "fixed.mp3").exists()
     assert FAKE_KEY not in out
 

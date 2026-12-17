@@ -23,6 +23,8 @@ DEPART = {normalize(p) for p in (
 GO_WHILE_ASKED = {normalize(p) for p in (
     "출발하자", "출발해", "출발해줘", "출발할게", "지금 출발하자", "이제 출발하자", "바로 출발하자", "이제 출발해",
     "바로 출발할게", "가자", "지금 가자", "이제 가자", "바로 가자", "지금 가", "이제 가",
+    # "이대로"는 새 안과 지금 일정 가운데 어느 쪽인지 갈린다(nlu/replies.py 머리말, nlu/rules.py APPROVE_COURSE)
+    "이대로 출발하자", "이대로 출발해줘", "이대로 출발해",
 )}
 NEXT_STOP = {p for p in DEPART if p.startswith(normalize("다음 목적지"))}
 VISIT = {normalize(p) for p in ("들렀다 가자", "들렀다 갈게", "들렀다 가요")}

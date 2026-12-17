@@ -146,7 +146,7 @@ def test_the_new_draft_is_approved_only_through_its_question(http):
     new = revise(demo, old).json()["proposal"]
     assert pending(demo)["proposal_id"] == new["id"]
 
-    assert demo.say("응", proposal_id=new["id"]).template_id == "ack.approved"
+    assert demo.say("응", proposal_id=new["id"]).template_id == "ack.approved.course"  # 첫 코스 초안의 승인: "코스를 확정했어요. 첫 목적지인 …로 안내할게요."
     assert (status(new["id"]), version(demo)) == ("approved", 1)
     with main.core.store.transaction():
         confirmed = main.core.store.get_trip(demo.trip_id).itineraries[1]
@@ -303,7 +303,7 @@ def test_saying_reorder_gives_the_same_draft_as_the_button(http):
     assert [x.place_id for x in new.proposed.stops] == stops(button)
     assert abs((new.proposed.return_eta - at(button["proposed"]["return_eta"])).total_seconds()) < 60
 
-    assert spoken.say("응", proposal_id=new.id).template_id == "ack.approved"
+    assert spoken.say("응", proposal_id=new.id).template_id == "ack.approved.course"  # 첫 코스 초안의 승인: "코스를 확정했어요. 첫 목적지인 …로 안내할게요."
     assert version(spoken) == 1
 
 
@@ -374,7 +374,7 @@ def test_added_place_is_named_when_there_is_no_violation():
     assert render(plan.template_id, plan.values) == "가상 박물관에 들르는 코스로 바꿨어요. 이 코스로 확정할까요?"
     assert plan.pending_question.kind == "approve_proposal" and plan.pending_question.proposal_id != old.id
     for template_id in voice.TEMPLATE_IDS:
-        assert render(template_id, {"name": "가상 박물관"})
+        assert render(template_id, {"name": "가상 박물관", "home": "오후 3시"})
 
 
 FAKE_DRAFT = {

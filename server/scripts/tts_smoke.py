@@ -34,7 +34,7 @@ from tts.sentences import split_sentences
 DEFAULT_OUT = Path(__file__).resolve().parent.parent / "tts_smoke_out"
 FIXED_TURN = "여행 모드"  # 장소 이름이 없는 고정 대사가 나온다
 PLACE_TURN = "양평"  # 장소 이름이 들어간 대사가 나온다(목적지 답)
-EXPECTED_FIXED = "여행 모드를 시작할게요. 어디로 가세요?"  # 비용 어림용(실제 글은 서버가 정한다)
+EXPECTED_FIXED = "누구와 함께 가세요?"  # 비용 어림용(실제 글은 서버가 정한다)
 EXPECTED_PLACE = "양평, 목적지로 저장했어요. 몇 시까지 도착하면 될까요?"
 STUB_MODE_VALUE = "m3,m7"  # 영상(m3)·장소(m7)의 외부 연결은 stub. 말 이해(m2)는 규칙으로 돈다
 OFF_NAMES = ("ANTHROPIC_API_KEY", "LLM_ENABLED", "NLU_PROVIDER", "STT_ENGINE",  # LLM·OpenAI 말 이해·서버 STT를 끈다

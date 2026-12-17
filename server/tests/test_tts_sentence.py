@@ -122,7 +122,8 @@ def test_fixed_sentences_keep_placeholder_free_pieces_of_placeholder_templates()
                      "어디로 가세요?"):                                   # 준비 질문(POST /ask, 템플릿 표에 없다)
         assert sentence in texts, sentence
     assert all("{" not in text and "}" not in text for text in texts)
-    assert len(texts) == len(set(texts)) == 101  # 97 + 이름 선택 되묻기 2개(문장 4개)
+    # 97 + 이름 선택 되묻기 2개(문장 4개) + 확정 시연 대본 06·07 조각 2개("이 코스로 출발할까요?", "코스를 확정했어요.")
+    assert len(texts) == len(set(texts)) == 103
 
 
 # --- 2. MP3 이어 붙이기 ---------------------------------------------------------------------------

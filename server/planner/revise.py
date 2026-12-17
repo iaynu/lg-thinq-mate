@@ -6,12 +6,15 @@ core를 부르지 않는다(규칙 13). 변경안을 열거나 닫는 일, 승�
 - remove_stop: 이번 범위 밖이다(INVALID_STATE).
 - via_options: 지금 위치에서 다음 방문지로 가는 길 주변(corridor_for)에서 최대 2곳. 들렀을 때 귀가 시각을 지키는 곳만,
   숫자(늘어나는 운전 분, 귀가 예정)는 엔진 값 그대로다.
+- 시연 전용 규칙(TRAVEL_DEMO_VIA=saved_end, 기본 꺼짐): planner/demo_via.py. 켜면 코스에 없는 찜을 끝에 넣어 본 후보가
+  먼저 오고, 그 찜을 더하면 끝에 넣는다. 꺼져 있으면 아래 계산은 예전과 같다.
 """
 
 from math import ceil
 from typing import Any, Dict, List, Optional
 
 from app.errors import ApiError
+from planner import demo_via
 from schemas import MAX_STOPS, ConditionLedger, ErrorCode, Itinerary, ViaOption
 from stubs.types import ProposalDraft
 from travel.bridge import Call, minutes, to_engine_itinerary, to_itinerary
@@ -60,6 +63,10 @@ def _add(itinerary: Itinerary, snapshot: ConditionLedger, place_id: str) -> Prop
     call = Call(snapshot)
     course = to_engine_itinerary(itinerary, call.ctx.visited_ids)
     call.find([x.place_id for x in course.stops])
+    if demo_via.enabled():  # 시연 전용(TRAVEL_DEMO_VIA=saved_end): 코스에 없는 찜은 끝에 넣는다
+        draft = demo_via.add_at_end(call, course, snapshot, place_id)
+        if draft is not None:
+            return draft
     [place] = call.find([place_id])
     with call.errors():
         draft = call.engine.propose_insert(place, course, call.places, call.position, call.ctx.home, call.snapshot)
@@ -88,6 +95,7 @@ def via_options(itinerary: Itinerary, snapshot: ConditionLedger) -> List[Dict[st
                                             exclude_ids=[x.place_id for x in course.stops])
     searched = {i: call.ctx.as_injected(p) for i, p in call.providers.found.items()}
     places = {**searched, **call.places}
+    saved = [o for _, o in demo_via.saved_options(call, course)] if demo_via.enabled() else []  # 시연 전용
     options: List[Dict[str, Any]] = []
     for candidate in sorted(found, key=lambda c: c.rank):
         place = places.get(candidate.place_id)
@@ -101,6 +109,8 @@ def via_options(itinerary: Itinerary, snapshot: ConditionLedger) -> List[Dict[st
                                  return_eta=draft.itinerary.return_eta).model_dump(mode="json", exclude_none=True))
         if len(options) == VIA_MAX:
             break
+    if demo_via.enabled():
+        options = demo_via.merge(saved, options, VIA_MAX)
     new = [call.providers.found[o["place_id"]] for o in options if o["place_id"] in call.providers.found]
     if new:
         contexts.add_places(snapshot.trip_id, new)

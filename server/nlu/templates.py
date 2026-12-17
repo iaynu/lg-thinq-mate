@@ -11,7 +11,8 @@ _TEMPLATES: Dict[str, str] = {
     "not_ready": "아직 그 요청은 처리할 수 없어요.",
     "sorry.retry": "죄송해요, 그사이 상황이 바뀌어서 처리하지 못했어요. 다시 말씀해 주세요.",
     # 준비 질문(app/prep.py ORDER): 동행 → 분위기 → 귀가 시각. 목적지 우선 흐름은 목적지 → 도착 시각 → 동행 → 분위기.
-    "ack.start_travel": "여행 모드를 시작할게요. 누구와 함께 가세요?",
+    # 확정 시연 대본(docs/iaynu/script-align.md) 01: 시작 응답은 첫 질문만 말한다(여행 모드 화면이 시작을 보여 준다).
+    "ack.start_travel": "누구와 함께 가세요?",
     "ack.start_travel.plain": "여행 모드를 시작할게요.",
     "dest.set.ask_arrive": "{name}, 목적지로 저장했어요. 몇 시까지 도착하면 될까요?",
     "dest.which": "{name} 중 어디로 갈까요? 장소 이름으로 말씀해 주세요.",
@@ -47,6 +48,8 @@ _TEMPLATES: Dict[str, str] = {
     "clarify.question_gone": "그 질문은 이미 지나갔어요.",
     "error.travel_only": "그건 여행 모드에서 할 수 있어요. '여행 모드'라고 말해 주세요.",
     "ack.approved": "알겠어요, 그렇게 진행할게요.",
+    # 대본 07: 첫 코스 초안(확정본 없음, trigger user)을 말로 승인했을 때. {first}는 첫 방문지의 부르는 이름.
+    "ack.approved.course": "코스를 확정했어요. 첫 목적지인 {first:으로} 안내할게요.",
     "ack.rejected": "알겠어요, 그 안은 접어 둘게요.",
     "ack.held": "알겠어요, 결정은 나중에 해요.",
     "ack.selected": "{rank}번으로 할게요.",
@@ -66,6 +69,8 @@ _TEMPLATES: Dict[str, str] = {
     # 코스 초안 고치기(서버 ⑦, app/revise.py). 새 초안은 다시 확정을 묻는다. 위반이 있으면 위의 확정 질문을 쓴다.
     "revise.reordered": "방문 순서를 바꿨어요. 이 코스로 확정할까요?",
     "revise.added": "{name}에 들르는 코스로 바꿨어요. 이 코스로 확정할까요?",
+    # 대본 06: 경유 후보의 첫 곳을 더했고(가는 길에 한 곳 들르자) 위반이 없을 때. {home}은 새 초안의 귀가 예정(app.times.label).
+    "revise.added.first": "첫 번째 추천인 {name:을} 경유지로 추가했어요. 예상 귀가 시각은 {home:이에요}. 이 코스로 출발할까요?",
     "revise.no_draft": "고칠 코스 초안이 없어요. 먼저 후보 번호로 코스를 만들어 주세요.",
     "revise.one_stop": "방문지가 한 곳이라 순서를 바꿀 수 없어요.",
     "revise.no_via": "가는 길에 들를 만한 곳을 찾지 못했어요.",
@@ -90,6 +95,8 @@ _TEMPLATES: Dict[str, str] = {
     "rec.unknown": "{first}부터 보여 드려요. 다만 확인이 필요한 조건이 있어요.",
     "rec.one": "조건에 맞는 곳은 {first} 한 곳이에요.",
     "rec.none": "조건에 맞는 곳을 찾지 못했어요. 조건을 바꿔서 다시 말씀해 주세요.",
+    # 대본 04: 준비 질문의 마지막 답 뒤 둘러보기(주제 묶음) 추천은 맨 앞 주제 제목만 말한다({theme}은 엔진의 주제 제목 글자).
+    "rec.theme": "{theme}",
     "cond.applied": "조건을 반영했어요.",
     "cond.kept_itinerary": "조건을 반영했어요. 확정한 코스는 그대로 두었어요.",
     "cond.engine_failed": "조건은 반영했어요. 추천은 다시 요청해 주세요.",
@@ -145,23 +152,64 @@ for _id in [t for t in list(_TEMPLATES) if t.startswith(("rec.many", "rec.one", 
         _TEMPLATES[_id + _kind + ".past"] = ("{readback}로 할게요. " + _PAST + _rest).strip()
 
 # 준비 질문을 잇는 문장(app/prep.py CHAIN_IDS): 앞 문장 + ".ask_<키>" = 앞 문장 + 그 질문.
-PREP_ASK = {"companions": "누구와 함께 가세요?", "mood": "어떤 여행이 끌리세요?", "return_by": "언제까지 집에 돌아오면 될까요?"}
+PREP_ASK = {"companions": "누구와 함께 가세요?", "mood": "오늘은 어떤 여행이 끌리세요?", "return_by": "언제까지 집에 돌아오면 될까요?"}
 for _base in ("prep.set", "prep.skip", "prep.no_destination", "cond.applied", "cond.applied.time", "cond.applied.time_all",
               "cond.applied.time.past", "cond.applied.time_all.past"):
     for _key, _ask in PREP_ASK.items():
         _TEMPLATES[_base + ".ask_" + _key] = _TEMPLATES[_base] + " " + _ask
+# 대본 02·03: 보기 답(prep.set) 뒤에는 다음 질문만 말한다(고른 보기는 화면이 보여 준다).
+for _key, _ask in PREP_ASK.items():
+    _TEMPLATES["prep.set.ask_" + _key] = _ask
+
+# 대본 05: 화면의 코스 미리보기(POST /v1/itineraries)로 연 초안을 읽어 주는 한 줄(proposal.open의 announce, app/course_speech.py).
+# ID = "course.preview" + 있는 부분의 꼬리(차례대로 .saved, .home, .via_saved 또는 .via). 시각은 app.times.label 글이다.
+COURSE_PREVIEW = "course.preview"
+COURSE_PREVIEW_PARTS = (
+    (".saved", "찜해 두셨던 {saved:을} 넣었어요."),
+    (".home", "지금 코스로는 {home}에 돌아와요."),
+    (".via_saved", "찜해 두신 {via}에 들르면 {home_via}에 돌아올 예정이에요."),
+    (".via", "가는 길에 {via}에 들르면 {home_via}에 돌아올 예정이에요."),
+)
+
+
+def _preview_ids():
+    parts = dict(COURSE_PREVIEW_PARTS)
+    for saved in ("", ".saved"):
+        for home in ("", ".home"):
+            for via in ("", ".via_saved", ".via"):
+                keys = [k for k in (saved, home, via) if k]
+                if keys:
+                    yield COURSE_PREVIEW + "".join(keys), " ".join(parts[k] for k in keys)
+
+
+for _id, _text in _preview_ids():
+    _TEMPLATES[_id] = _text
 
 TEMPLATE_IDS = tuple(_TEMPLATES)
 
 
+# 조사: 앞말의 받침에 맞춰 고른다. (받침 있음, 받침 없음). "으로"는 ㄹ 받침도 "로"다.
+_PARTICLES = {"이에요": ("이에요", "예요"), "을": ("을", "를"), "와": ("과", "와"), "으로": ("으로", "로")}
+_RIEUL = 8  # 종성 ㄹ의 번호
+
+
+def particle(word: str, spec: str) -> str:
+    """word 뒤에 조사를 붙인다(spec은 _PARTICLES의 키). 한글이 아니면 받침 없음으로 본다."""
+    with_final, without = _PARTICLES[spec]
+    last = ord(word[-1]) - 0xAC00 if word else -1
+    final = last % 28 if 0 <= last < 11172 else 0
+    if spec == "으로" and final == _RIEUL:
+        final = 0
+    return word + (with_final if final else without)
+
+
 class _Word(str):
-    """"{name:이에요}"는 앞말의 받침에 맞춰 이에요/예요를 붙인다(한글이 아니면 예요)."""
+    """"{name:이에요}"·"{name:을}"·"{name:와}"·"{name:으로}"는 앞말의 받침에 맞춰 조사를 붙인다(particle)."""
 
     def __format__(self, spec: str) -> str:
-        if spec != "이에요":
+        if spec not in _PARTICLES:
             return super().__format__(spec)
-        last = ord(self[-1]) - 0xAC00 if self else -1
-        return str(self) + ("이에요" if 0 <= last < 11172 and last % 28 else "예요")
+        return particle(str(self), spec)
 
 
 def render(template_id: str, values: Dict[str, Any]) -> str:

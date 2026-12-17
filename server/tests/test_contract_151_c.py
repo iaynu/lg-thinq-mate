@@ -274,7 +274,7 @@ def test_midnight_button_then_reorder_depart_and_nearby(http):
     voice.say("순서 바꿔줘", proposal_id=draft.id)
     [turned] = open_proposals(voice)
     assert [x.place_id for x in turned.proposed.stops] == [x.place_id for x in draft.proposed.stops][::-1]
-    assert voice.say("응", proposal_id=turned.id).template_id == "ack.approved"
+    assert voice.say("응", proposal_id=turned.id).template_id == "ack.approved.course"  # 첫 코스 초안의 승인: "코스를 확정했어요. 첫 목적지인 …로 안내할게요."
     assert voice.say("다음 목적지로 가자").template_id == "ack.depart"
     assert inject(voice, "nearby", {}).status_code == 200
     [near] = open_proposals(voice)

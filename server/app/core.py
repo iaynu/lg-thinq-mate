@@ -34,12 +34,13 @@ from datetime import datetime
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 import stubs
-from app import clock, drive
+from app import clock, course_speech, drive
 from app.errors import ApiError
 from app.events import EventBus, ws_event
 from app.metrics import MetricStore
 from app.store import Idempotent, SessionQuestion, SessionRecord, Store, TripRecord, TurnRecord
 from app.times import due_at, is_hhmm, ledger_order_violation
+from nlu import templates
 from schemas import (MAX_CANDIDATES, MAX_CANDIDATES_PER_THEME, MAX_COURSE_PICK, MAX_THEMED_CANDIDATES, MOOD_VALUES,
                      TIME_CONDITION_KEYS, UI_ACTIONS)
 from schemas import (
@@ -936,8 +937,11 @@ def new_proposal_id() -> str:
 def _open_proposal(w: Work, record: TripRecord, origin: str, trigger: str, reason: str,
                    proposed: Itinerary, diff: Any = None, violations: Sequence[ConditionCheck] = (),
                    proposal_id: Optional[str] = None, situation_version: Optional[int] = None,
-                   via_options: Optional[Sequence[Any]] = None) -> ChangeProposal:
+                   via_options: Optional[Sequence[Any]] = None,
+                   announce: Optional[Callable[[ChangeProposal, TripRecord], Optional[TurnReply]]] = None
+                   ) -> ChangeProposal:
     """situation_version은 계산을 시작할 때 읽은 값. 그 뒤에 상황이 들어왔으면 낡은 판정이라 열지 않는다.
+    announce가 있으면 연 변경안을 읽어 주는 한 줄을 proposal.open의 announce로 싣는다(턴 없는 경로만).
     via_options는 사용자 초안의 경유 후보(서버 ⑦). None이면 계산하지 않은 것이다."""
     trip = record.trip
     if record.situation_pending or (situation_version is not None and situation_version != record.situation_version):
@@ -965,13 +969,17 @@ def _open_proposal(w: Work, record: TripRecord, origin: str, trigger: str, reaso
         via_options=None if via_options is None else list(via_options),
     )
     w.put_proposal(proposal)
-    w.publish(trip.session_id, "proposal.open", {"trip_id": trip.id, "proposal": proposal}, origin)
+    said = announce(proposal, record) if announce is not None else None
+    if said is not None:  # 서버 TTS: 소리가 캐시에 있으면 그 speech_id(없으면 None, 단말 TTS)
+        said.speech_id = speech_cached(said.text)
+    w.publish(trip.session_id, "proposal.open", {"trip_id": trip.id, "proposal": proposal, "announce": said}, origin)
     return proposal
 
 
 def _op_open_itinerary(w: Work, trip_id: str, list_version: Optional[int], candidate_ids: Sequence[str],
                        proposed: Itinerary, origin: str, proposal_id: Optional[str] = None,
-                       situation_version: Optional[int] = None, via_options: Optional[Sequence[Any]] = None
+                       situation_version: Optional[int] = None, via_options: Optional[Sequence[Any]] = None,
+                       announce: Optional[Callable[[ChangeProposal, TripRecord], Optional[TurnReply]]] = None
                        ) -> ChangeProposal:
     record = _require_trip(w, trip_id, origin)
     _require_travel(w, record.trip.session_id, origin)
@@ -981,7 +989,17 @@ def _op_open_itinerary(w: Work, trip_id: str, list_version: Optional[int], candi
     _require_list_matches_ledger(record, origin)
     _stops(record, candidate_ids, origin)
     return _open_proposal(w, record, origin, "user", "코스 초안", proposed, proposal_id=proposal_id,
-                          situation_version=situation_version, via_options=via_options)
+                          situation_version=situation_version, via_options=via_options, announce=announce)
+
+
+def course_preview_announce(proposal: ChangeProposal, record: TripRecord) -> Optional[TurnReply]:
+    """화면의 코스 미리보기(POST /v1/itineraries)로 연 초안을 읽어 주는 한 줄(확정 시연 대본 05, app/course_speech.py).
+    문장 값은 초안(M5 값)과 지금 후보 목록의 찜 표시로만 만든다. 들어갈 것이 없으면 None."""
+    found = course_speech.preview(proposal, course_speech.saved_place_ids(record.candidates))
+    if found is None:
+        return None
+    template_id, values = found
+    return TurnReply(template_id=template_id, values=values, text=templates.render(template_id, values))
 
 
 def pick_limit(ledger: ConditionLedger) -> int:
@@ -1842,7 +1860,7 @@ class Core:
         options = None if via is None else await _via_options(via, proposed, snapshot, deadline)
         return self._run(body.request_id, fp, lambda w: ProposalResult(proposal=_op_open_itinerary(
             w, body.trip_id, body.list_version, body.candidate_ids, proposed, body.request_id,
-            situation_version=seen, via_options=options)))
+            situation_version=seen, via_options=options, announce=course_preview_announce)))
 
     async def revert(self, trip_id: str, body: RevertRequest, replan: ReplanFn) -> ProposalResult:
         """되돌리기안은 지금 조건·시각으로 다시 계산한다(M5 replan). 옛 확정본을 그대로 복사하지 않는다."""

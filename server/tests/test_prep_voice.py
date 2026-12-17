@@ -61,18 +61,28 @@ def listed(demo):
 def test_three_answers_in_order_then_a_recommendation(http):
     voice = at_companions(http)
     reply = voice.say("가족이랑")
-    assert (reply.template_id, reply.text) == ("prep.set.ask_mood", "좋아요, 반영했어요. 어떤 여행이 끌리세요?")
+    assert (reply.template_id, reply.text) == ("prep.set.ask_mood", "오늘은 어떤 여행이 끌리세요?")
     reply = voice.say("여유롭게")
     assert (reply.template_id, reply.pending_question.question_id) == (
         "prep.set.ask_return_by", "prep:%s:return_by" % voice.trip_id)
     assert listed(voice) is None  # 추천은 마지막 답 뒤로 미룬다
     reply = voice.say("여섯 시까지 돌아와야 해")
-    assert reply.template_id.startswith("rec.") and reply.template_id.endswith(".time")  # 되읽기 + 추천
-    assert "오후 6시" in reply.text and reply.pending_question is None and waiting(voice) is None
+    assert (reply.template_id, reply.text) == ("rec.theme", "쉼이 필요한 오늘, 대숲 산책은 어때요?")  # 맨 앞 주제 제목만
+    assert reply.pending_question is None and waiting(voice) is None
     assert listed(voice) is not None
     assert (kept(voice, "companions"), kept(voice, "mood"), kept(voice, "return_by")) == (
         ("family", "trip"), ("relaxed", "trip"), ("18:00", "trip"))
     assert "arrive_by" not in stored(voice)[1]  # 이 흐름은 도착 시각을 묻지 않는다
+
+
+def test_past_return_time_reads_back_instead_of_the_theme_title(http):
+    """오늘 이미 지난 귀가 시각(시연 시계 10:00에 오전 9시)이면 주제 제목(rec.theme) 대신 기존 되읽기 문장을 쓴다."""
+    voice = at_return(http)
+    reply = voice.say("오전 아홉 시까지 돌아와야 해")
+    assert reply.template_id.startswith("rec.") and reply.template_id.endswith(".time.past"), reply.template_id
+    assert "오전 9시" in reply.text and "이미 지난 시각이라 다음에 오는 그 시각으로 볼게요." in reply.text
+    assert reply.pending_question is None and waiting(voice) is None and listed(voice) is not None
+    assert kept(voice, "return_by") == ("09:00", "trip")
 
 
 def test_unlimited_return_answer_also_recommends(http):

@@ -599,19 +599,17 @@ SCRIPT_TEXTS = SERVER / "tts" / "pregen_texts_script.txt"
 def test_script_texts_expand_the_confirmed_script_sentences():
     lines = pregen.read_texts(SCRIPT_TEXTS)
     assert lines == [
-        "오늘은 어떤 여행이 끌리세요?",
         "당일치기 여행으로 경주는 어때요?",
         "찜해 두셨던 월정교와 여미온을 넣었어요.",
-        "지금 코스로는 오후 1시 34분에 돌아와요.",
-        "찜해 두신 대왕암공원에 들르면 오후 2시 45분에 돌아올 예정이에요.",
+        "지금 코스로는 오후 3시 37분에 돌아와요.",
+        "찜해 두신 대왕암공원에 들르면 오후 5시 21분에 돌아올 예정이에요.",
         "첫 번째 추천인 대왕암공원을 경유지로 추가했어요.",
-        "예상 귀가 시각은 오후 2시 45분이에요.",
-        "이 코스로 출발할까요?",
-        "코스를 확정했어요.",
+        "예상 귀가 시각은 오후 5시 21분이에요.",
         "첫 목적지인 월정교로 안내할게요.",
     ]
     assert all(len(split_sentences(line)) == 1 for line in lines)  # 한 줄이 문장 하나
     assert not set(lines) & set(fixed_texts())
+    assert {"오늘은 어떤 여행이 끌리세요?", "이 코스로 출발할까요?", "코스를 확정했어요."} <= set(fixed_texts())  # 대본 문장이 템플릿 고정 문장(PR #104)
 
 
 def test_script_time_sentences_read_as_the_script_says():
@@ -635,4 +633,4 @@ def test_script_texts_dry_run_texts_only_counts_without_calling(monkeypatch, cap
 
     monkeypatch.setattr(engine.OpenAiTtsEngine, "synthesize", boom)
     assert pregen_tts.main(["--texts-only", "--texts", str(SCRIPT_TEXTS), "--out", str(tmp_path)]) == 0
-    assert "대상 10문장" in capsys.readouterr().out
+    assert "대상 7문장" in capsys.readouterr().out
