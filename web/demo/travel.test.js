@@ -1,0 +1,568 @@
+// 실행: node --test web/demo/travel.test.js
+// 새 화면(travel.html)의 규칙(flow.js), talk.js의 1.5.2 연결(speech_url·stt_id·say), 노트북 브리지(laptop-bridge.js).
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert");
+const F = require("./flow.js");
+const { createTalk } = require("./talk.js");
+const B = require("./laptop-bridge.js");
+
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+// --- 질문 보기 ------------------------------------------------------------
+
+const prep = (key, choices) => ({
+  question_id: "prep:t1:" + key, kind: "condition_value", condition_key: key,
+  choices: choices.map(([value, label]) => ({ value, label })),
+});
+const COMPANIONS = prep("companions", [["solo", "혼자"], ["friends", "친구·연인과"], ["family", "가족과"], ["skip", "건너뛰기"]]);
+const MOOD = prep("mood", [["relaxed", "휴식"], ["food", "맛집"], ["culture", "문화·전시"], ["view", "경치"], ["skip", "건너뛰기"]]);
+const RETURN = prep("return_by", [["18:00", "오후 6시"], ["21:00", "밤 9시"], ["00:00", "자정"], ["unlimited", "내일 아무 때나"]]);
+
+test("준비 질문: 연인과는 friends, 휴식은 relaxed, 자연은 view, 즉흥은 skip으로 보낸다", () => {
+  const who = F.questionView(COMPANIONS);
+  assert.strictEqual(who.questionId, "prep:t1:companions");
+  assert.deepStrictEqual(who.options.map((o) => [o.label, o.value]),
+    [["혼자", "solo"], ["연인과", "friends"], ["친구와", "friends"], ["가족과", "family"], ["건너뛰기", "skip"]]);
+  const mood = F.questionView(MOOD);
+  assert.deepStrictEqual(mood.options.map((o) => [o.id, o.value]),
+    [["rest", "relaxed"], ["food", "food"], ["culture", "culture"], ["nature", "view"], ["any", "skip"]]);
+  assert.deepStrictEqual(F.questionView(RETURN).options.map((o) => o.value), ["18:00", "21:00", "00:00", "unlimited"]);
+});
+
+test("준비 질문: 서버 보기에 없는 값의 버튼은 그리지 않는다(서버가 받지 않는 choice를 보내지 않는다)", () => {
+  const narrow = prep("mood", [["relaxed", "휴식"], ["food", "맛집"]]);
+  assert.deepStrictEqual(F.questionView(narrow).options.map((o) => o.value), ["relaxed", "food"]);
+  const noSkip = prep("companions", [["solo", "혼자"]]);
+  assert.deepStrictEqual(F.questionView(noSkip).options.map((o) => o.value), ["solo"]);
+});
+
+test("준비 질문이 아닌 질문은 서버 라벨 그대로, 질문이 없으면 null", () => {
+  const q = { question_id: "mode_switch:t1", kind: "mode_switch", choices: [{ value: "keep", label: "유지" }] };
+  assert.deepStrictEqual(F.questionView(q).options.map((o) => [o.label, o.value]), [["유지", "keep"]]);
+  assert.strictEqual(F.questionView(null), null);
+});
+
+test("준비 질문이라도 서버 보기가 하나라도 화면 표에 없으면 서버 라벨 그대로(오전·오후 되묻기)", () => {
+  const noonMidnight = prep("return_by", [["12:00", "정오"], ["00:00", "자정"]]);
+  assert.deepStrictEqual(F.questionView(noonMidnight).options.map((o) => [o.label, o.value]), [["정오", "12:00"], ["자정", "00:00"]]);
+  assert.strictEqual(F.questionView(noonMidnight).ask, null);
+  const amPm = prep("return_by", [["07:00", "오전 7시"], ["19:00", "오후 7시"]]);
+  assert.deepStrictEqual(F.questionView(amPm).options.map((o) => [o.label, o.value]), [["오전 7시", "07:00"], ["오후 7시", "19:00"]]);
+  assert.strictEqual(F.questionView(amPm).questionId, "prep:t1:return_by");
+  // 모두 표에 있으면 새 UI 버튼(라벨은 화면 말)
+  assert.deepStrictEqual(F.questionView(prep("return_by", [["21:00", "밤 9시"], ["skip", "건너뛰기"]])).options.map((o) => o.label),
+    ["밤 9시까지", "건너뛰기"]);
+  // 보기가 없으면 버튼 없음(서버 라벨 길)
+  assert.deepStrictEqual(F.questionView(prep("mood", [])).options, []);
+});
+
+test("준비 화면: 질문은 받은 지 60초까지만, 그 뒤·사라진 질문은 '질문이 지나갔어요', 세 답이 모이면 추천 준비", () => {
+  const base = { question: COMPANIONS, questionAt: 1000, now: 1000, expired: false, turnPending: false, prepDone: false, replyAt: 0 };
+  assert.strictEqual(F.setupState(base), "ask");
+  assert.strictEqual(F.setupState(Object.assign({}, base, { now: 60999 })), "ask");
+  assert.strictEqual(F.setupState(Object.assign({}, base, { now: 61000 })), "expired");
+  assert.strictEqual(F.setupState(Object.assign({}, base, { question: null, expired: true })), "expired");
+  assert.strictEqual(F.setupState(Object.assign({}, base, { question: null, turnPending: true })), "checking");
+  // 답을 보낸 직후·마지막 답 뒤 추천을 기다리는 동안은 지나갔다고 하지 않는다
+  assert.strictEqual(F.setupState(Object.assign({}, base, { question: null, replyAt: 900, now: 1000 })), "preparing");
+  assert.strictEqual(F.setupState(Object.assign({}, base, { question: null, prepDone: true, replyAt: 0, now: 99999 })), "preparing");
+  // 세 답이 모이지 않았는데 질문 없이 2초가 지나면(서버가 질문을 버렸다) 다시 받기
+  assert.strictEqual(F.setupState(Object.assign({}, base, { question: null, replyAt: 900, now: 2900 })), "expired");
+});
+
+// --- 조건 한 화면(PATCH) ----------------------------------------------------
+
+test("조건 수정: 연인과=friends, 분위기 여러 개는 목록, 하나는 문자열, 귀가 아무 때나는 제한 없음", () => {
+  const many = F.planPatch([], { party: "couple", moods: ["rest", "nature"], back: "any" });
+  assert.deepStrictEqual(many.set.map((s) => [s.key, s.value]),
+    [["companions", "friends"], ["mood", ["relaxed", "view"]], ["return_by", null]]);
+  assert.strictEqual(many.set[2].stated_unlimited, true);
+  const one = F.planPatch([], { party: "", moods: ["food"], back: "21" });
+  assert.deepStrictEqual(one.set.map((s) => [s.key, s.value]), [["mood", "food"], ["return_by", "21:00"]]);
+  assert.deepStrictEqual(one.remove, []);
+});
+
+test("조건 수정: 즉흥만 고르면 분위기를 원장에 넣지 않고, 있던 분위기는 지운다", () => {
+  const had = [{ key: "mood", value: "food" }];
+  assert.deepStrictEqual(F.planPatch(had, { party: "", moods: ["any"], back: "" }), { set: [], remove: ["mood"] });
+  assert.deepStrictEqual(F.planPatch([], { party: "", moods: ["any"], back: "" }), { set: [], remove: [] });
+});
+
+test("조건 수정: 귀가 시각의 여유(margin)는 그대로 둔다", () => {
+  const had = [{ key: "return_by", value: "18:00", margin_min: 20 }];
+  assert.strictEqual(F.planPatch(had, { party: "", moods: [], back: "21" }).set[0].margin_min, 20);
+});
+
+test("원장 → 조건 화면의 처음 값, 원장 값 → 화면 말", () => {
+  const ledger = [{ key: "companions", value: "family" }, { key: "mood", value: ["relaxed", "view"] },
+    { key: "return_by", value: null, stated_unlimited: true }];
+  assert.deepStrictEqual(F.planFromLedger(ledger), { party: "family", moods: ["rest", "nature"], back: "any" });
+  assert.strictEqual(F.conditionText({ key: "companions", value: "friends" }), "친구·연인과");
+  assert.strictEqual(F.conditionText({ key: "mood", value: ["relaxed", "view"] }), "느긋한 휴식, 바다와 자연");
+  assert.strictEqual(F.conditionText({ key: "return_by", value: "18:00" }), "오후 6시까지");
+  assert.strictEqual(F.conditionText(ledger[2]), "내일 아무 때나");
+});
+
+// --- 담기 상한·주제·코스 ---------------------------------------------------
+
+test("담기 상한: 4곳, 목적지가 있으면 3곳. 상한에서는 담지 않고 빼기는 된다", () => {
+  assert.strictEqual(F.pickLimit([]), 4);
+  assert.strictEqual(F.pickLimit([{ key: "destination", value: { place_id: "x", name: "경주" } }]), 3);
+  let r = { selected: [] };
+  for (const id of ["a", "b", "c"]) r = F.togglePick(r.selected, id, 3);
+  assert.deepStrictEqual(r.selected, ["a", "b", "c"]);
+  r = F.togglePick(r.selected, "d", 3);
+  assert.deepStrictEqual(r, { selected: ["a", "b", "c"], refused: true });
+  r = F.togglePick(r.selected, "b", 3);
+  assert.deepStrictEqual(r, { selected: ["a", "c"], refused: false });
+});
+
+const cand = (id, rank, theme, extra) => Object.assign({ id, rank, theme, place_id: "tour-" + rank, origin: "discover", checks: [] }, extra);
+
+test("주제: 서버 themes 순서와 후보 순서 그대로, 다시 정렬하지 않는다", () => {
+  const list = { themes: ["바다", "역사"], candidates: [cand("c1", 1, "역사"), cand("c2", 2, "바다"), cand("c3", 3, "역사")] };
+  const pages = F.themePages(list);
+  assert.deepStrictEqual(pages.map((p) => [p.title, p.candidates.map((c) => c.rank)]), [["바다", [2]], ["역사", [1, 3]]]);
+  assert.deepStrictEqual(F.tabCandidates(list, "all", 0).map((c) => c.rank), [1, 2, 3]);
+  assert.deepStrictEqual(F.tabCandidates(list, "pick", 1).map((c) => c.rank), [1, 3]);
+});
+
+test("시연 16곳 둘러보기(rain·rest·day·sea 4·4·4·3, 찜 2곳): 쪽·탭·번호가 서버 그대로", () => {
+  const T = { rain: "비가 오는 오늘, 실내 나들이는 어때요?", rest: "쉼이 필요한 오늘, 대숲 산책은 어때요?",
+    day: "당일치기 여행으로 경주는 어때요?", sea: "바다가 보고 싶은 오늘, 동해안은 어때요?" };
+  const plan = [["rain", 4], ["rest", 4], ["day", 4], ["sea", 3]];
+  const candidates = [];
+  plan.forEach(([key, n]) => { for (let i = 0; i < n; i += 1) candidates.push(cand("c" + (candidates.length + 1), candidates.length + 1, T[key])); });
+  candidates[0].origin = "saved_exact";   // 여미온(rain 맨 앞)
+  candidates[8].origin = "saved_exact";   // 첨성대(day 맨 앞)
+  const list = { themes: plan.map(([key]) => T[key]), candidates, shortage: true };
+  const pages = F.themePages(list);
+  assert.strictEqual(pages.length, 4);
+  assert.deepStrictEqual(pages.map((p) => p.candidates.map((c) => c.rank)),
+    [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15]]);
+  assert.deepStrictEqual(F.tabCandidates(list, "pick", 3).map((c) => c.rank), [13, 14, 15]);
+  assert.deepStrictEqual(F.tabCandidates(list, "pick", 4).map((c) => c.rank), [1, 2, 3, 4]); // 넘기면 처음으로
+  assert.deepStrictEqual(F.tabCandidates(list, "saved", 0).map((c) => c.rank), [1, 9]);
+  assert.deepStrictEqual(F.tabCandidates(list, "all", 0).map((c) => c.rank), Array.from({ length: 15 }, (_, i) => i + 1));
+  // 주제가 없거나 themes에 없는 주제의 후보: 전체 탭에만 나오고 주제 쪽은 그대로(쪽 수·번호 바뀌지 않음)
+  const odd = Object.assign({}, list, { candidates: candidates.concat(cand("c16", 16, null), cand("c17", 17, "모르는 주제")) });
+  assert.deepStrictEqual(F.themePages(odd).map((p) => p.candidates.length), [4, 4, 4, 3]);
+  assert.strictEqual(F.tabCandidates(odd, "all", 0).length, 17);
+  // 후보가 하나도 없는 주제가 themes에 남아 있어도 빈 쪽으로 돌 뿐 깨지지 않는다
+  const empty = { themes: [T.rain, T.sea], candidates: [cand("c1", 1, T.rain)] };
+  assert.deepStrictEqual(F.tabCandidates(empty, "pick", 1), []);
+});
+
+test("주제가 없으면(지금 서버의 5곳 목록) 한 쪽에 모두", () => {
+  const list = { candidates: [cand("c1", 1), cand("c2", 2)] };
+  assert.deepStrictEqual(F.themePages(list).map((p) => p.candidates.length), [2]);
+  assert.deepStrictEqual(F.tabCandidates(list, "pick", 5).map((c) => c.id), ["c1", "c2"]);
+});
+
+test("다음·이전 추천은 받은 주제 안에서 돈다", () => {
+  assert.strictEqual(F.turnPage(0, 4, 1), 1);
+  assert.strictEqual(F.turnPage(3, 4, 1), 0);
+  assert.strictEqual(F.turnPage(0, 4, -1), 3);
+  assert.strictEqual(F.turnPage(2, 0, 1), 0);
+});
+
+test("영상 찜 탭: 찜한 곳이나 영상에서 온 곳만", () => {
+  const list = { candidates: [cand("c1", 1, null, { origin: "saved_exact" }), cand("c2", 2),
+    cand("c3", 3, null, { place: { name: "x", data_source: "video" } })] };
+  assert.deepStrictEqual(F.tabCandidates(list, "saved", 0).map((c) => c.id), ["c1", "c3"]);
+});
+
+test("서버가 골라 둔 코스: 목록에 있는 ID만 그 순서로", () => {
+  const list = { candidates: [cand("c1", 1), cand("c2", 2)], course_pick: ["c2", "zz", "c1"] };
+  assert.deepStrictEqual(F.coursePick(list), ["c2", "c1"]);
+  assert.deepStrictEqual(F.coursePick({ candidates: [], course_pick: [] }), []);
+  assert.deepStrictEqual(F.coursePick(null), []);
+});
+
+// --- 사진 ----------------------------------------------------------------
+
+test("사진: 폴더 목록·index.json에서 파일명을 읽고, DB번호 먼저 이름 다음으로 맞춘다", () => {
+  const html = '<li><a href="3367497_%EB%AF%B8%EC%B6%94%EC%99%95%EB%A6%89.jpg">x</a></li><li><a href="126207_불국사.jpg">y</a></li><a href="../">up</a>';
+  const files = F.photoFiles(html);
+  assert.deepStrictEqual(files, ["3367497_미추왕릉.jpg", "126207_불국사.jpg"]);
+  assert.deepStrictEqual(F.photoFiles('["1_a.jpg","notes.txt"]'), ["1_a.jpg"]);
+  assert.strictEqual(F.photoFor("tour-3367497", "다른 이름", files), "3367497_미추왕릉.jpg");
+  assert.strictEqual(F.photoFor("kakao:9", "불국사", files), "126207_불국사.jpg");
+  assert.strictEqual(F.photoFor("tour-1", "없는 곳", files), null);
+  assert.strictEqual(F.photoFor("tour-1", "없는 곳", []), null);
+  assert.strictEqual(F.photoFor("tour-1", "없는 곳", undefined), null);
+});
+
+test("사진: place_id.jpg(tour-<contentid>.jpg)를 먼저, 없으면 예전 이름, 그것도 없으면 기본 그림", () => {
+  const files = F.photoFiles('<a href="tour-126166.jpg">a</a><a href="126166_%EB%B6%88%EA%B5%AD%EC%82%AC.jpg">b</a>'
+    + '<a href="3367497_미추왕릉.jpg">c</a><a href="tour-126207.jpg">d</a><a href="credits.json">e</a>');
+  assert.deepStrictEqual(files, ["tour-126166.jpg", "126166_불국사.jpg", "3367497_미추왕릉.jpg", "tour-126207.jpg"]);
+  assert.strictEqual(F.photoFor("tour-126166", "불국사", files), "tour-126166.jpg");
+  assert.strictEqual(F.photoFor("tour-3367497", "미추왕릉", files), "3367497_미추왕릉.jpg");
+  assert.strictEqual(F.photoFor("kakao:9", "미추왕릉", files), "3367497_미추왕릉.jpg");
+  // 이름 맞추기는 place_id 이름 파일을 보지 않는다(이름 "tour"가 tour-126207.jpg에 붙지 않는다).
+  assert.strictEqual(F.photoFor("kakao:1", "tour", ["tour-126207.jpg"]), null);
+  assert.strictEqual(F.photoFor("tour-999", "없는 곳", files), null);
+  // 서버 16곳 이름 그대로의 사진 폴더(사진 16장 + README·credits)
+  const sixteen = F.photoFiles(JSON.stringify(["README.md", "credits.json", "tour-126134.jpg", "tour-126166.jpg"]));
+  assert.deepStrictEqual(sixteen, ["tour-126134.jpg", "tour-126166.jpg"]);
+  assert.strictEqual(F.photoFor("tour-126134", "아무 이름", sixteen), "tour-126134.jpg");
+});
+
+test("화면 동작: 후보 화면에서만 주제 넘기기·전체 보기를 알린다", () => {
+  assert.deepStrictEqual(F.uiActions("places").sort(),
+    ["next_recommendation", "prev_recommendation", "show_all_places", "show_recommended"]);
+  assert.deepStrictEqual(F.uiActions("setup"), []);
+});
+
+test("승인 질문(pending_question.proposal_id)이 오면 코스 화면으로, 아니면 지금 화면 그대로", () => {
+  const approve = { question_id: "approve:p1", kind: "approve_proposal", proposal_id: "p1", choices: [] };
+  assert.strictEqual(F.viewForReply("places", approve), "review");
+  assert.strictEqual(F.viewForReply("setup", approve), "review");
+  assert.strictEqual(F.viewForReply("finish", approve), "finish");
+  assert.strictEqual(F.viewForReply("places", COMPANIONS), "places");
+  assert.strictEqual(F.viewForReply("places", null), "places");
+});
+
+// --- talk.js: 1.5.2 ---------------------------------------------------------
+
+function talkSetup(extra) {
+  const spoken = [];
+  const turns = [];
+  const notices = [];
+  let n = 0;
+  const bridge = {
+    speak: (text, id, options) => spoken.push({ text, id, options }),
+    cancelSpeech: () => {}, startListening: () => {}, stopListening: () => {},
+  };
+  const talk = createTalk(Object.assign({
+    bridge, sessionId: "s1", uuid: () => "id-" + ++n,
+    observed: () => ({ question_id: null }), canSend: () => true, canSendWords: () => true,
+    postTurn: (body) => { turns.push(body); return Promise.resolve({}); },
+    postCancel: () => Promise.resolve({}),
+    onSent: () => {}, onReply: () => {}, onNotice: (t) => notices.push(t), onChange: () => {},
+    speechUrl: (id) => "http://api/v1/speech/" + id,
+  }, extra));
+  return { talk, spoken, turns, notices };
+}
+
+test("서버 소리: speech_id가 있으면 speech_url을 넘기고, 없으면 글만 넘겨 기기 음성으로 읽는다", () => {
+  const { talk, spoken, turns } = talkSetup();
+  talk.sendText("혼자");
+  talk.turnState({ turn_id: turns[0].id, state: "speaking", reply: { text: "어떤 여행이 끌리세요?", speech_id: "sp1" } });
+  assert.deepStrictEqual(spoken[0].options, { speech_url: "http://api/v1/speech/sp1" });
+  talk.announce({ text: "누구와 함께 가세요?", speech_id: null }, "ask-1");
+  assert.strictEqual(spoken.length, 1); // 읽는 중이면 알림은 읽지 않는다
+  talk.stopSpeech();
+  talk.announce({ text: "누구와 함께 가세요?", speech_id: null }, "ask-2");
+  assert.strictEqual(spoken[1].options, undefined);
+  talk.dispose();
+});
+
+test("서버 STT: stt_final의 stt_id는 voice 턴에만 싣는다", async () => {
+  const { talk, turns } = talkSetup();
+  talk.bridgeEvent({ name: "stt_final", text: "혼자 가요", stt_id: "stt-9" });
+  talk.sendText("글로 보냄");
+  talk.sendChoice("solo", "혼자", "prep:t1:companions");
+  assert.strictEqual(turns[0].input_mode, "voice");
+  assert.strictEqual(turns[0].stt_id, "stt-9");
+  assert.strictEqual("stt_id" in turns[1], false);
+  assert.strictEqual("stt_id" in turns[2], false);
+  assert.strictEqual(turns[2].observed.question_id, "prep:t1:companions");
+  assert.strictEqual(turns[2].choice, "solo");
+  talk.dispose();
+});
+
+test("서버 STT 실패: say가 있으면 그 문장, 없으면 화면 기본 문장", () => {
+  const { talk, notices } = talkSetup();
+  talk.bridgeEvent({ name: "error", error_code: "STT_EMPTY", say: "다시 말씀해 주세요" });
+  talk.bridgeEvent({ name: "error", error_code: "STT_FAILED" });
+  assert.strictEqual(notices[0], "다시 말씀해 주세요");
+  assert.match(notices[1], /STT_FAILED/);
+  talk.dispose();
+});
+
+// --- 노트북 브리지 ---------------------------------------------------------------
+
+test("WAV: 16kHz 모노 16bit 머리말과 길이", () => {
+  const wav = new DataView(B.encodeWav(new Float32Array([0, 1, -1, 0.5]), 16000));
+  const text = (o, n) => String.fromCharCode(...Array.from({ length: n }, (_, i) => wav.getUint8(o + i)));
+  assert.strictEqual(text(0, 4), "RIFF");
+  assert.strictEqual(text(8, 4), "WAVE");
+  assert.strictEqual(wav.getUint16(22, true), 1);
+  assert.strictEqual(wav.getUint32(24, true), 16000);
+  assert.strictEqual(wav.getUint16(34, true), 16);
+  assert.strictEqual(wav.getUint32(40, true), 8);
+  assert.strictEqual(wav.getInt16(46, true), 32767);
+  assert.strictEqual(wav.getInt16(48, true), -32768);
+});
+
+test("줄이기: 48kHz → 16kHz는 세 표본 평균", () => {
+  const out = B.downsample(new Float32Array([0.3, 0.3, 0.3, 0.6, 0.6, 0.6]), 48000, 16000);
+  assert.strictEqual(out.length, 2);
+  assert.ok(Math.abs(out[0] - 0.3) < 1e-6 && Math.abs(out[1] - 0.6) < 1e-6);
+});
+
+test("말 끝 찾기: 말한 뒤 조용하면 멈추고, 말을 안 하면 기다렸다 멈추고, 15초면 멈춘다", () => {
+  const e = B.endpointer({ silenceMs: 1000, noSpeechMs: 5000, maxMs: 15000 });
+  assert.strictEqual(e.feed(0.001, 0), "go");
+  assert.strictEqual(e.feed(0.1, 500), "go");
+  assert.strictEqual(e.feed(0.001, 900), "go");
+  assert.strictEqual(e.feed(0.001, 1800), "go");
+  assert.strictEqual(e.feed(0.001, 1950), "stop");
+  assert.ok(e.heard());
+  const quiet = B.endpointer({ noSpeechMs: 5000 });
+  assert.strictEqual(quiet.feed(0, 4000), "go");
+  assert.strictEqual(quiet.feed(0, 5000), "stop");
+  assert.strictEqual(quiet.heard(), false);
+  assert.strictEqual(B.endpointer().feed(0.5, 15000), "stop");
+});
+
+function laptop(fetchImpl) {
+  const target = new EventTarget();
+  const events = [];
+  target.addEventListener("mate:bridge", (e) => events.push(e.detail));
+  const made = B.createLaptopBridge({ target, fetch: fetchImpl, now: () => 1000 });
+  return { made, events };
+}
+const reply = (status, body) => Promise.resolve({ ok: status === 200, status, json: () => Promise.resolve(body) });
+
+test("서버 STT 올리기: ok면 stt_final(text, stt_id), 아니면 error(error_code, say)", async () => {
+  const sent = [];
+  const { made, events } = laptop((url, init) => {
+    sent.push({ url, type: init.headers["Content-Type"] });
+    return reply(200, sent.length === 1 ? { status: "ok", text: "혼자", stt_id: "s-1" }
+      : { status: "empty", error_code: "STT_EMPTY", say: "다시 말씀해 주세요" });
+  });
+  await made.controls.upload("http://api/v1/sessions/x/stt", new ArrayBuffer(4), 900);
+  await made.controls.upload("http://api/v1/sessions/x/stt", new ArrayBuffer(4), 900);
+  await tick();
+  assert.deepStrictEqual(sent[0], { url: "http://api/v1/sessions/x/stt", type: "audio/wav" });
+  assert.deepStrictEqual(events.map((e) => [e.name, e.text || e.error_code, e.stt_id || e.say]),
+    [["stt_final", "혼자", "s-1"], ["error", "STT_EMPTY", "다시 말씀해 주세요"]]);
+  assert.strictEqual(events[0].t_speech_end, 900);
+});
+
+test("서버 STT 올리기 실패(422·네트워크)는 say 없는 STT_FAILED", async () => {
+  let n = 0;
+  const { made, events } = laptop(() => (++n === 1 ? reply(422, {}) : Promise.reject(new Error("down"))));
+  await made.controls.upload("u", new ArrayBuffer(4), 1);
+  await made.controls.upload("u", new ArrayBuffer(4), 1);
+  await tick();
+  assert.deepStrictEqual(events.map((e) => [e.name, e.error_code, "say" in e]), [["error", "STT_FAILED", false], ["error", "STT_FAILED", false]]);
+});
+
+test("글로 말하기: 읽는 중이면 먼저 멈추고 speech_start → stt_final 순서", async () => {
+  const { made, events } = laptop(() => reply(200, {}));
+  made.bridge.speak("긴 안내", "turn-1");
+  made.controls.say("2번");
+  await tick();
+  assert.deepStrictEqual(events.map((e) => e.name), ["tts_stopped", "speech_start", "stt_final"]);
+  assert.strictEqual(events[0].turn_id, "turn-1");
+  made.bridge.cancelSpeech();
+});
+
+// --- 지도(map.js) -----------------------------------------------------------
+
+const MAP = require("./map.js");
+const DEMO16 = ["tour-129778", "tour-130649", "tour-2904241", "tour-126134", "tour-128202", "tour-126186", "tour-127515",
+  "tour-2603509", "tour-1492402", "tour-128526", "tour-2614515", "tour-126166", "tour-3043602", "tour-128022",
+  "tour-126207", "tour-3032505"];
+
+test("지도: 16곳 좌표가 모두 있고, 간절곶만 지도 자료 범위(위도 35.42) 밖이다", () => {
+  const outside = DEMO16.filter((id) => {
+    const xy = MAP.placeXY(id, null);
+    assert.ok(xy, id + " 좌표 없음");
+    return !MAP.inBounds(xy);
+  });
+  assert.deepStrictEqual(outside, ["tour-128022"]);
+  assert.ok(MAP.inBounds(MAP.START.xy));
+  assert.deepStrictEqual(MAP.START.xy, [129.35327, 35.53867]); // 울산 태화강역
+});
+
+test("지도: 서버가 place.location을 주면 표보다 먼저 쓰고, 둘 다 없으면 null", () => {
+  assert.deepStrictEqual(MAP.placeXY("tour-129778", { location: { lat: 35.1, lng: 129.1 } }), [129.1, 35.1]);
+  assert.strictEqual(MAP.placeXY("tour-없음", { name: "x" }), null);
+});
+
+test("지도: 투영은 점들을 칸 안에 넣고, 동쪽은 오른쪽·북쪽은 위로, invert는 되돌린다", () => {
+  const pts = [MAP.START.xy].concat(DEMO16.map((id) => MAP.placeXY(id)));
+  const box = [70, 80, 530, 620];
+  const p = MAP.fit(pts, box);
+  pts.forEach((xy) => {
+    const [x, y] = p(xy);
+    assert.ok(x >= box[0] - 1e-6 && x <= box[2] + 1e-6 && y >= box[1] - 1e-6 && y <= box[3] + 1e-6, JSON.stringify(xy));
+  });
+  const gyeongju = p(MAP.placeXY("tour-126207")), ulsan = p(MAP.START.xy), daewangam = p(MAP.placeXY("tour-127515"));
+  assert.ok(gyeongju[1] < ulsan[1], "경주가 울산보다 위");
+  assert.ok(daewangam[0] > ulsan[0], "대왕암이 태화강역보다 오른쪽");
+  const back = p.invert(p([129.2, 35.8]));
+  assert.ok(Math.abs(back[0] - 129.2) < 1e-9 && Math.abs(back[1] - 35.8) < 1e-9);
+});
+
+test("지도: 점이 한 곳이거나 몰려 있어도 최소 폭까지만 확대한다", () => {
+  const one = MAP.fit([[129.21, 35.83]], [0, 0, 600, 600], 0.06);
+  const left = one([129.18, 35.83]), right = one([129.24, 35.83]);
+  assert.ok(Math.abs(right[0] - left[0] - 600) < 1, "0.06도가 칸 폭");
+});
+
+test("지도: 가까운 번호는 벌리고, 고정한 점(출발지)은 움직이지 않는다", () => {
+  const out = MAP.spread([[100, 100], [101, 100], [102, 101]], 30, [0]);
+  assert.deepStrictEqual(out[0], [100, 100]);
+  for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length; j++) {
+    assert.ok(Math.hypot(out[i][0] - out[j][0], out[i][1] - out[j][1]) >= 29.9);
+  }
+});
+
+test("지도 모델: 후보 화면은 출발지 + 보이는 후보(번호=rank), 담은 곳은 탭 밖이어도 이름과 함께", () => {
+  const c = (id, place_id, rank, name) => ({ id, place_id, rank, place: { name } });
+  const all = [c("c1", "tour-129778", 1, "국립경주박물관"), c("c2", "tour-126134", 2, "보문호"), c("c3", "tour-없음", 3, "모름")];
+  const m = MAP.model({ view: "places", candidates: [all[0], all[2]], all, picked: ["c2"] });
+  assert.deepStrictEqual(m.pins.map((p) => [p.kind, p.number || null, p.name]),
+    [["start", null, "울산 태화강역"], ["cand", 1, ""], ["picked", 2, "보문호"]]);
+  assert.strictEqual(m.missing, 1);
+  assert.strictEqual(m.route, null);
+  assert.strictEqual(m.region.length, 3);
+});
+
+test("지도 모델: 코스 화면은 출발 → 정류지 순서 → 귀가로 선을 잇고, 초안(review)은 draft", () => {
+  const stops = [{ place_id: "tour-126207", place: { name: "첨성대" } }, { place_id: "tour-126134" }];
+  const m = MAP.model({ view: "review", stops, names: { "tour-126134": "보문호" } });
+  assert.strictEqual(m.draft, true);
+  assert.deepStrictEqual(m.route, [MAP.START.xy, MAP.placeXY("tour-126207"), MAP.placeXY("tour-126134"), MAP.START.xy]);
+  assert.deepStrictEqual(m.pins.slice(1).map((p) => [p.number, p.name]), [[1, "첨성대"], [2, "보문호"]]);
+  assert.strictEqual(MAP.model({ view: "course", stops }).draft, false);
+  assert.strictEqual(MAP.model({ view: "course", stops: [{ place_id: "tour-없음" }] }).route, null);
+});
+
+// --- 블루투스 스피커 깨우기(laptop-bridge.js) ----------------------------------
+
+function fakeAudioWorld() {
+  const log = [];
+  let clock = 0;
+  const timers = [];
+  const ctx = {
+    state: "suspended", sampleRate: 1000, destination: {},
+    resume() { log.push("resume"); this.state = "running"; return Promise.resolve(); },
+    suspend() { log.push("suspend"); this.state = "suspended"; return Promise.resolve(); },
+    createBuffer(ch, frames) { const data = new Float32Array(frames); return { frames, getChannelData: () => data }; },
+    createBufferSource() {
+      const src = { connect() {}, start() { log.push("feed:" + (src.loop ? "loop" : "once") + ":" + src.buffer.frames + ":" + (src.buffer.getChannelData(0).some((v) => v !== 0) ? "noise" : "zero")); } };
+      return src;
+    },
+  };
+  const env = {
+    makeContext: () => { log.push("context"); return ctx; }, now: () => clock,
+    setTimer: (fn, ms) => { timers.push({ fn, at: clock + ms, live: true }); return timers.length - 1; },
+    clearTimer: (id) => { if (timers[id]) timers[id].live = false; },
+  };
+  const advance = (ms) => {
+    clock += ms;
+    for (const t of timers) if (t.live && t.at <= clock) { t.live = false; t.fn(); }
+  };
+  return { ctx, env, log, advance };
+}
+
+test("블루투스 lead(기본): 쉬던 장치는 깨우고 0.3초 무음 뒤 읽고, 깨어 있으면 바로, 5초 조용하면 쉬게 한다", () => {
+  const w = fakeAudioWorld();
+  const waker = B.createWaker(Object.assign({ mode: "lead" }, w.env));
+  let went = 0;
+  waker.before(() => went++);
+  assert.strictEqual(went, 0);
+  assert.deepStrictEqual(w.log, ["context", "resume", "feed:once:400:zero"]);
+  w.advance(299);
+  assert.strictEqual(went, 0);
+  w.advance(1);
+  assert.strictEqual(went, 1);
+  waker.after();
+  w.advance(1000);
+  waker.before(() => went++); // 이미 깨어 있다: 기다리지 않는다
+  assert.strictEqual(went, 2);
+  waker.after();
+  w.advance(5000);
+  assert.strictEqual(w.ctx.state, "suspended");
+  waker.before(() => went++); // 쉬었으면 다시 0.3초
+  assert.strictEqual(went, 2);
+  w.advance(300);
+  assert.strictEqual(went, 3);
+});
+
+test("블루투스 lead: 깨우는 동안 취소하면 읽지 않는다, 소리 길이 없거나 off면 바로 읽는다", () => {
+  const w = fakeAudioWorld();
+  const waker = B.createWaker(Object.assign({ mode: "lead" }, w.env));
+  let went = 0;
+  const cancel = waker.before(() => went++);
+  cancel();
+  w.advance(1000);
+  assert.strictEqual(went, 0);
+  B.createWaker({ mode: "lead" }).before(() => went++); // AudioContext 없음
+  B.createWaker(Object.assign({ mode: "off" }, w.env)).before(() => went++);
+  B.createWaker(Object.assign({ mode: "lead", leadMs: 0 }, w.env)).before(() => went++);
+  assert.strictEqual(went, 3);
+});
+
+test("블루투스 keep: 처음 누를 때 아주 작은 잡음을 반복해 흘리고 쉬게 하지 않는다", () => {
+  const w = fakeAudioWorld();
+  const waker = B.createWaker(Object.assign({ mode: "keep" }, w.env));
+  waker.prime();
+  assert.deepStrictEqual(w.log, ["context", "resume", "feed:loop:1000:noise"]);
+  w.advance(500);
+  let went = 0;
+  waker.before(() => went++);
+  assert.strictEqual(went, 1);
+  waker.after();
+  w.advance(60000);
+  assert.ok(!w.log.includes("suspend"));
+  assert.strictEqual(w.log.filter((x) => x.startsWith("feed")).length, 1);
+});
+
+test("읽기: speech_url이 없으면(쉼 중 speech_id null) 소리를 받지 않고 기기 음성, 받기 실패(404)도 기기 음성", async () => {
+  const opened = [];
+  const said = [];
+  function FakeAudio(url) {
+    opened.push(url);
+    this.pause = () => {};
+    this.play = () => { setImmediate(() => this.onerror && this.onerror()); return Promise.resolve(); }; // 404 = 미디어 오류
+  }
+  function Utterance(text) { this.text = text; }
+  const synth = { cancel() {}, speak(line) { said.push(line.text); setImmediate(() => line.onend && line.onend()); } };
+  const target = new EventTarget();
+  const events = [];
+  target.addEventListener("mate:bridge", (e) => events.push(e.detail));
+  const made = B.createLaptopBridge({ target, now: () => 1, Audio: FakeAudio, speechSynthesis: synth, SpeechSynthesisUtterance: Utterance });
+  made.bridge.speak("쉬는 중이에요", "t1");
+  await tick();
+  await tick();
+  assert.deepStrictEqual(opened, []);
+  assert.deepStrictEqual(said, ["쉬는 중이에요"]);
+  made.bridge.speak("소리가 없어요", "t2", { speech_url: "http://api/v1/speech/gone" });
+  for (let i = 0; i < 4; i += 1) await tick();
+  assert.deepStrictEqual(opened, ["http://api/v1/speech/gone"]);
+  assert.deepStrictEqual(said, ["쉬는 중이에요", "소리가 없어요"]);
+  assert.deepStrictEqual(events.map((e) => [e.name, e.turn_id]), [["tts_done", "t1"], ["tts_done", "t2"]]);
+});
+
+test("읽기: 깨우는 동안 cancelSpeech면 서버 소리를 열지 않고 tts_stopped, 끝나면 tts_done", async () => {
+  const w = fakeAudioWorld();
+  const waker = B.createWaker(Object.assign({ mode: "lead" }, w.env));
+  const opened = [];
+  function FakeAudio(url) {
+    opened.push(url);
+    this.pause = () => opened.push("pause");
+    this.play = () => { setImmediate(() => this.onended && this.onended()); return Promise.resolve(); };
+  }
+  const target = new EventTarget();
+  const events = [];
+  target.addEventListener("mate:bridge", (e) => events.push(e.detail));
+  const made = B.createLaptopBridge({ target, now: () => 1, waker, Audio: FakeAudio });
+  made.bridge.speak("안녕", "t1", { speech_url: "http://api/v1/speech/a" });
+  made.bridge.cancelSpeech();
+  w.advance(1000);
+  assert.deepStrictEqual(opened, []);
+  made.bridge.speak("또", "t2", { speech_url: "http://api/v1/speech/b" });
+  assert.deepStrictEqual(opened, ["http://api/v1/speech/b"]); // 앞 speak가 1초 전에 깨웠다: 기다리지 않는다
+  await tick();
+  await tick();
+  assert.deepStrictEqual(events.map((e) => [e.name, e.turn_id]), [["tts_stopped", "t1"], ["tts_done", "t2"]]);
+});

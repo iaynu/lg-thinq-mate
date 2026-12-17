@@ -19,6 +19,7 @@
    *   postTurn(body)    Promise. 실패하면 {code}로 reject
    *   postCancel(id, body) Promise
    *   onSent(text), onReply(reply), onNotice(text), onChange()
+   *   speechUrl(id)     (선택, 1.5.2) 서버 소리 주소. reply.speech_id가 있으면 speak의 options.speech_url로 넘긴다
    *   pendingTurnId     새로 고침 전에 남은 값
    */
   function createTalk(options) {
@@ -47,10 +48,13 @@
       bridge.cancelSpeech();
     }
 
-    function read(text, id) {
+    /** 서버가 만든 소리(speech_id)가 있으면 그 주소를 넘긴다. 받지 못하면 셸이 기기 음성으로 text를 읽는다(1.5.2). */
+    function read(reply, id) {
+      var text = reply.text;
       state.playing = true;
       try {
-        bridge.speak(text, id);
+        if (reply.speech_id && options.speechUrl) bridge.speak(text, id, { speech_url: options.speechUrl(reply.speech_id) });
+        else bridge.speak(text, id);
       } catch (error) {
         state.playing = false;
         options.onNotice("읽어 주기를 쓸 수 없어요. 화면의 글을 확인해 주세요.");
@@ -80,6 +84,7 @@
         text: fields.text,
         observed: options.observed(),
       };
+      if (fields.stt_id && fields.input_mode === "voice") body.stt_id = fields.stt_id; // voice 턴에만(1.5.2)
       if (fields.choice !== undefined) {
         body.choice = fields.choice;
         body.observed.question_id = fields.question_id;
@@ -132,13 +137,14 @@
           announceId = null;
         }
       } else if (event.name === "stt_final") {
-        return send({ input_mode: "voice", text: event.text }, event.text);
+        return send({ input_mode: "voice", text: event.text, stt_id: event.stt_id }, event.text);
       } else if (event.name === "error") {
         if (event.turn_id && (event.turn_id === state.currentTurnId || event.turn_id === announceId)) {
           state.playing = false;
           state.currentTurnId = announceId = null;
         }
-        options.onNotice(event.error_code === "MIC_DENIED"
+        // 서버 STT 결과의 안내 문장(say)이 있으면 그것을 쓴다(1.5.2).
+        options.onNotice(event.say ? event.say : event.error_code === "MIC_DENIED"
           ? "마이크 권한이 없어요. 글이나 버튼으로 해 주세요."
           : "음성 기능에 문제가 있어요(" + event.error_code + "). 글이나 버튼으로 해 주세요.");
       }
@@ -153,7 +159,7 @@
       if (data.state === "speaking" && data.reply) {
         clearTimer();
         options.onReply(data.reply);
-        if (data.reply.speak !== false && canSpeak()) read(data.reply.text, turnId);
+        if (data.reply.speak !== false && canSpeak()) read(data.reply, turnId);
         else state.currentTurnId = null;
       } else if (data.state !== "processing") {
         clearTimer();
@@ -186,7 +192,7 @@
         options.onReply(reply);
         if (reply.speak === false || state.currentTurnId || state.playing || !canSpeak()) return;
         announceId = id;
-        read(reply.text, id);
+        read(reply, id);
         changed();
       },
       stopSpeech: function () {
