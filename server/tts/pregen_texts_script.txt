@@ -1,0 +1,24 @@
+# 확정 시연 대본(LG_Mate_시연_확정대본.md) 01~07의 AI 문장. 문장 단위로 적는다(서버가 tts.sentences로 자른 조각과 같아야 한다).
+# 문구는 대본 그대로다. 시각은 서버가 되읽는 글("오후 1시 34분", 읽을 때 "오후 한 시 삼십사 분")이므로 HH:MM 값으로 적는다.
+# 자리표시: "@이름 = 값 | 값" 줄이 값 목록, 뒤 줄의 {이름}이 값마다 펼쳐진다(tts/pregen.read_texts). 대본 값이 바뀌면 이 줄만 고친다.
+# 고정 목록(서버 계산값, 시연 시계 10:30 고정 TRAVEL_SIM_FREEZE=1): 귀가 15:37, 경유 뒤 17:21(대본 13:34·14:45 대신, 주인 결정 2026-12-17, docs/iaynu/script-align.md 3·5절). 10분 격자는 따로 두지 않았다(docs/iaynu/tts-script-texts.md).
+# 쓰는 법: python -m scripts.pregen_tts --run --texts tts/pregen_texts_script.txt   (서버: TTS_PREGEN_TEXTS=tts/pregen_texts_script.txt)
+
+# 01~04 (01 "누구와 함께 가세요?", 02 "오늘은 어떤 여행이 끌리세요?", 03 "언제까지 집에 돌아오면 될까요?"는 고정 문장에 이미 있다. 02는 PR #104 템플릿)
+당일치기 여행으로 경주는 어때요?
+
+# 05 코스 미리보기
+@saved = 월정교와 여미온
+@via = 대왕암공원
+@home = 15:37
+@home_via = 17:21
+찜해 두셨던 {saved}을 넣었어요.
+지금 코스로는 {home}에 돌아와요.
+찜해 두신 {via}에 들르면 {home_via}에 돌아올 예정이에요.
+
+# 06 경유 추가 ("이 코스로 출발할까요?"는 PR #104 템플릿 revise.added.first의 고정 문장이라 뺐다)
+첫 번째 추천인 {via}을 경유지로 추가했어요.
+예상 귀가 시각은 {home_via}이에요.
+
+# 07 출발 승인 ("코스를 확정했어요."는 PR #104 템플릿 ack.approved.course의 고정 문장이라 뺐다)
+첫 목적지인 월정교로 안내할게요.

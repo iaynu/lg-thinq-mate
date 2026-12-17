@@ -1,0 +1,278 @@
+/*
+ * 새 화면(travel.html)의 규칙만 모은 순수 함수. DOM·통신을 쓰지 않는다(브라우저와 node --test가 같이 쓴다).
+ * 값 이름은 계약 1.5.3을 따른다: 동행 solo·friends·family("연인과"는 friends), 분위기 relaxed·food·culture·view
+ * (화면의 휴식=relaxed, 자연=view, 즉흥=skip). 질문 순서·주제 순서·코스 후보는 서버가 정하고 화면은 받은 대로 그린다.
+ */
+(function (root) {
+  "use strict";
+
+  var MAX_STOPS = 4; // schemas.MAX_STOPS: 목적지 포함 방문지 상한
+
+  // [화면 ID, 라벨, 아이콘, 설명, 서버 값]. 서버 값이 그 질문의 보기에 없으면 버튼을 그리지 않는다.
+  var PARTY = [
+    ["solo", "혼자", "user-round", "내 페이스로", "solo"],
+    ["couple", "연인과", "heart", "둘이서 나란히", "friends"],
+    ["friends", "친구와", "users-round", "함께 즐기는 코스", "friends"],
+    ["family", "가족과", "heart-handshake", "편하게 둘러볼 수 있게", "family"],
+  ];
+  var MOODS = [
+    ["rest", "느긋한 휴식", "leaf", "풍경을 보며 잠시 쉬고 싶어요", "relaxed"],
+    ["food", "맛집 중심", "utensils", "한 끼와 함께 동네를 즐기고 싶어요", "food"],
+    ["culture", "문화와 산책", "landmark", "이야기가 있는 곳을 걷고 싶어요", "culture"],
+    ["nature", "바다와 자연", "waves", "탁 트인 풍경을 보고 싶어요", "view"],
+    ["any", "즉흥 여행", "shuffle", "발길 닿는 대로 가고 싶어요", "skip"],
+  ];
+  var RETURNS = [
+    ["18", "오후 6시까지", "sunset", "해 지기 전에 돌아와요", "18:00"],
+    ["21", "밤 9시까지", "moon", "저녁까지 여유 있게", "21:00"],
+    ["24", "자정까지", "clock", "야경까지 보고 와요", "00:00"],
+    ["any", "내일 아무 때나", "calendar-clock", "시간은 신경 쓰지 않아요", "unlimited"],
+  ];
+  var PREP = {
+    companions: { ask: "누구와 함께 가세요?", hint: "“혼자”, “친구랑”, “가족과”처럼 말해 보세요.", rows: PARTY },
+    mood: { ask: "오늘은 어떤 여행이 끌리세요?", hint: "“쉬고 싶어”, “맛집 가자”, “산책하고 싶어”처럼 말해 보세요.", rows: MOODS },
+    return_by: { ask: "언제까지 집에 돌아오면 될까요?", hint: "“9시까지”, “자정까지”, “내일 아무 때나”처럼 말해 보세요.", rows: RETURNS },
+  };
+  var SKIP_ROW = ["skip", "건너뛰기", "skip-forward", "나중에 정할게요", "skip"];
+
+  /**
+   * 서버 질문(PendingQuestion)을 화면 질문으로. 버튼은 서버 보기(choices)에 있는 값만 만든다.
+   * 준비 질문(동행·분위기·귀가)은 새 UI의 버튼 모양으로, 그 밖의 질문은 서버 라벨 그대로 그린다.
+   * 버튼은 터치 턴(choice + observed.question_id)으로 보낸다(PATCH가 아니다, 계약 1.5.3).
+   */
+  function questionView(question) {
+    if (!question || !question.question_id) return null;
+    var values = (question.choices || []).map(function (c) { return c.value; });
+    var prep = question.kind === "condition_value" && PREP[question.condition_key];
+    var rows = prep ? prep.rows.slice() : [];
+    if (values.indexOf("skip") >= 0 && !rows.some(function (r) { return r[4] === "skip"; })) rows.push(SKIP_ROW);
+    // 서버 보기가 모두 화면 표에 있을 때만 새 UI 버튼. 하나라도 없으면(예: 오전·오후를 되묻는 [정오, 자정]) 서버 라벨 그대로.
+    // 질문 ID는 해석하지 않는다.
+    var known = !!prep && values.length > 0 && values.every(function (v) { return rows.some(function (r) { return r[4] === v; }); });
+    if (!known) {
+      return {
+        key: question.condition_key || question.kind, ask: null, hint: "", questionId: question.question_id,
+        options: (question.choices || []).map(function (c) {
+          return { id: c.value, label: c.label, glyph: "circle-check", detail: "", value: c.value };
+        }),
+      };
+    }
+    return {
+      key: question.condition_key, ask: prep.ask, hint: prep.hint, questionId: question.question_id,
+      options: rows.filter(function (r) { return values.indexOf(r[4]) >= 0; }).map(function (r) {
+        return { id: r[0], label: r[1], glyph: r[2], detail: r[3], value: r[4] };
+      }),
+    };
+  }
+
+  function find(conditions, key) {
+    return (conditions || []).filter(function (c) { return c.key === key; })[0];
+  }
+
+  /** 원장 값을 화면 말로(답한 질문 줄·조건 배지). 모르는 값은 그대로. */
+  function conditionText(c) {
+    if (!c) return "";
+    if (c.stated_unlimited && c.key === "return_by") return "내일 아무 때나";
+    if (c.stated_unlimited) return "제한 없음";
+    var rows = c.key === "companions" ? PARTY : c.key === "mood" ? MOODS : c.key === "return_by" ? RETURNS : null;
+    var values = [].concat(c.value);
+    if (!rows) return values.join(", ");
+    return values.map(function (v) {
+      if (c.key === "companions" && v === "friends") return "친구·연인과";
+      var row = rows.filter(function (r) { return r[4] === v; })[0];
+      return row ? row[1] : String(v);
+    }).join(", ");
+  }
+
+  /** 조건 한 화면(조건 수정)의 고른 값 → PATCH. 바뀐 것만 보낸다(같은 값을 다시 보내도 서버가 거른다). */
+  function planPatch(conditions, pick) {
+    var sets = [], removes = [];
+    var party = PARTY.filter(function (r) { return r[0] === pick.party; })[0];
+    if (party) sets.push({ key: "companions", value: party[4], scope: "trip", source: "touch" });
+    var moods = MOODS.filter(function (r) { return (pick.moods || []).indexOf(r[0]) >= 0 && r[4] !== "skip"; })
+      .map(function (r) { return r[4]; });
+    if (moods.length) sets.push({ key: "mood", value: moods.length === 1 ? moods[0] : moods, scope: "trip", source: "touch" });
+    else if ((pick.moods || []).length && find(conditions, "mood")) removes.push("mood"); // 즉흥만 고르면 분위기를 지운다
+    var back = RETURNS.filter(function (r) { return r[0] === pick.back; })[0];
+    if (back) {
+      var current = find(conditions, "return_by");
+      var margin = current && typeof current.margin_min === "number" ? current.margin_min : null;
+      sets.push(back[4] === "unlimited"
+        ? { key: "return_by", value: null, stated_unlimited: true, scope: "trip", source: "touch" }
+        : { key: "return_by", value: back[4], scope: "trip", source: "touch", margin_min: margin });
+    }
+    return { set: sets, remove: removes };
+  }
+
+  /** 원장 → 조건 한 화면의 처음 값. */
+  function planFromLedger(conditions) {
+    var pick = { party: "", moods: [], back: "" };
+    var c = find(conditions, "companions");
+    if (c) pick.party = c.value === "friends" ? "friends" : (PARTY.filter(function (r) { return r[4] === c.value; })[0] || [""])[0];
+    var m = find(conditions, "mood");
+    if (m) pick.moods = MOODS.filter(function (r) { return [].concat(m.value).indexOf(r[4]) >= 0; }).map(function (r) { return r[0]; });
+    var b = find(conditions, "return_by");
+    if (b) pick.back = b.stated_unlimited ? "any" : (RETURNS.filter(function (r) { return r[4] === b.value; })[0] || [""])[0];
+    return pick;
+  }
+
+  /** 담을 수 있는 곳 수: 목적지가 있으면 목적지가 마지막 방문지로 붙어 하나 줄어든다(계약 1.5.3). */
+  function pickLimit(conditions) {
+    var destination = find(conditions, "destination");
+    return MAX_STOPS - (destination && destination.value ? 1 : 0);
+  }
+
+  /** 담기·빼기. 상한이면 담지 않고 refused. */
+  function togglePick(selected, id, limit) {
+    if (selected.indexOf(id) >= 0) return { selected: selected.filter(function (x) { return x !== id; }), refused: false };
+    if (selected.length >= limit) return { selected: selected, refused: true };
+    return { selected: selected.concat(id), refused: false };
+  }
+
+  /** 맞춤 추천의 쪽: 서버 themes 순서 그대로, 주제마다 서버 목록 순서 그대로. themes가 없으면 한 쪽. */
+  function themePages(list) {
+    if (!list) return [];
+    var cands = list.candidates || [];
+    if (!list.themes || !list.themes.length) return [{ title: null, candidates: cands }];
+    return list.themes.map(function (title) {
+      return { title: title, candidates: cands.filter(function (c) { return c.theme === title; }) };
+    });
+  }
+
+  /** 다음·이전 추천: 서버를 다시 부르지 않고 받은 주제 안에서 넘긴다. */
+  function turnPage(index, count, step) {
+    if (!count) return 0;
+    return ((index + step) % count + count) % count;
+  }
+
+  function isSaved(c) {
+    return c.origin === "saved_exact" || !!(c.place && c.place.data_source === "video");
+  }
+
+  /**
+   * 탭별 후보: all = 서버 목록 순서, saved = 찜·영상에서 온 곳, pick = 지금 주제.
+   * 주제 쪽(themes가 있을 때)에는 다른 주제에 든 찜도 함께 보인다: 이 주제의 찜 → 다른 주제의 찜 → 이 주제의 나머지.
+   * 서버도 찜을 묶음 맨 앞에 두므로 찜끼리·나머지끼리는 서버 순서 그대로이고 번호(rank)도 서버 값이다.
+   * 예: 시연 대본 05에서 경주 쪽(day: 월정교·불국사·…)에 실내 식당이라 rain에 든 찜 여미온도 보인다.
+   * 묶음은 서버가 정한 그대로다(쪽 수·주제 제목은 바뀌지 않는다).
+   */
+  function tabCandidates(list, tab, page) {
+    if (!list) return [];
+    if (tab === "all") return list.candidates || [];
+    if (tab === "saved") return (list.candidates || []).filter(isSaved);
+    var pages = themePages(list);
+    if (!pages.length) return [];
+    var own = pages[turnPage(page, pages.length, 0)];
+    if (!own.title) return own.candidates;
+    var others = (list.candidates || []).filter(function (c) { return isSaved(c) && c.theme !== own.title; });
+    return own.candidates.filter(isSaved).concat(others, own.candidates.filter(function (c) { return !isSaved(c); }));
+  }
+
+  /** 서버가 골라 둔 코스 후보 중 지금 목록에 있는 것(순서 그대로). */
+  function coursePick(list) {
+    if (!list || !list.course_pick) return [];
+    var ids = (list.candidates || []).map(function (c) { return c.id; });
+    return list.course_pick.filter(function (id) { return ids.indexOf(id) >= 0; });
+  }
+
+  // --- 코스 초안 방문지 줄 ------------------------------------------------------
+  // 방문지 빼기(POST /v1/proposals/{id}/revise op=remove_stop)는 서버가 아직 받지 않는다(app/core.py: 409 INVALID_STATE
+  // "방문지 빼기는 아직 할 수 없습니다", 음성도 "지금은 할 수 없어요"). 서버가 받기 전까지 [x 빼기] 버튼을 그리지 않는다.
+  var CAN_REMOVE_STOP = false;
+
+  /** 방문지 한 줄의 칸(travel.js stopRows, travel.css .gm-stop의 열과 같은 순서). 빼기를 못 하면 끌기 손잡이도 없다. */
+  function stopCells(canRemove) {
+    var cells = ["node", "photo", "text"];
+    return canRemove ? cells.concat("remove", "drag") : cells;
+  }
+
+  // --- 사진 ---------------------------------------------------------------
+  // assets/places/<place_id>.jpg(tour-<contentid>.jpg, places-16 이름 규칙)를 먼저 찾는다. 없으면 예전 이름
+  // <DB번호>_<이름>.jpg(DB번호 = place_id 끝의 숫자, tour-3367497 → 3367497), 그다음 이름으로 찾는다.
+  // 사진은 저장소에 없다(.gitignore). 아무것도 없으면 기본 그림을 쓴다.
+
+  /** http.server 폴더 목록 HTML이나 index.json(파일명 배열)에서 사진 파일명을 뽑는다. */
+  function photoFiles(text) {
+    var names = [];
+    try {
+      var data = JSON.parse(text);
+      if (Array.isArray(data)) return data.filter(function (n) { return typeof n === "string" && /\.(jpe?g|png|webp)$/i.test(n); });
+    } catch (error) { /* HTML 목록 */ }
+    var re = /href="([^"?#]+\.(?:jpe?g|png|webp))"/gi, m;
+    while ((m = re.exec(String(text || "")))) {
+      var name = m[1].split("/").pop();
+      try { name = decodeURIComponent(name); } catch (error) { /* 그대로 */ }
+      if (names.indexOf(name) < 0) names.push(name);
+    }
+    return names;
+  }
+
+  function squash(text) { return String(text || "").replace(/\s+/g, "").normalize("NFC"); }
+
+  var ID_FILE = /^[a-z]+-\d+\.[^.]+$/i; // place_id 이름의 사진(tour-126166.jpg). 이름 맞추기에서는 뺀다.
+
+  /**
+   * 후보·정류지의 사진 파일명. <place_id>.jpg가 있으면 그것, 아니면 DB번호가 맞는 것, 아니면 이름이 같은 것,
+   * 없으면 null(기본 그림).
+   */
+  function photoFor(placeId, name, files) {
+    files = files || [];
+    var id = String(placeId || "");
+    if (id && files.indexOf(id + ".jpg") >= 0) return id + ".jpg";
+    var num = (id.match(/(\d+)$/) || [])[1];
+    var hit = null;
+    if (num) hit = files.filter(function (f) { return f.indexOf(num + "_") === 0; })[0];
+    if (!hit && name) {
+      var target = squash(name);
+      hit = files.filter(function (f) {
+        if (ID_FILE.test(f)) return false;
+        var bare = squash(f.replace(/\.[^.]+$/, "").replace(/^\d+_/, ""));
+        return bare && (bare === target || target.indexOf(bare) >= 0 || bare.indexOf(target) >= 0);
+      })[0];
+    }
+    return hit || null;
+  }
+
+  // --- 화면 동작(ui_action) --------------------------------------------------
+
+  /** 지금 화면에서 할 수 있는 화면 동작 이름(observed.ui_actions). */
+  function uiActions(view) {
+    if (view === "places") return ["next_recommendation", "prev_recommendation", "show_all_places", "show_recommended"];
+    return [];
+  }
+
+  var QUESTION_TTL_MS = 60000; // 서버는 처음 물은 지 60초가 지난 질문을 버린다(dev-a-rules 승인 규칙)
+  var REPLY_GRACE_MS = 2000;   // 마지막 답 뒤 추천(candidates.ready)이 올 때까지 기다리는 시간
+
+  /**
+   * 준비 화면에 무엇을 보일지. ask = 질문과 보기, checking = 답을 확인하는 중, expired = 질문이 지나갔다(다시 받기),
+   * preparing = 세 답이 모여 추천을 기다린다. 질문 시각은 화면이 그 질문을 처음 받은 때(서버보다 늦거나 같다).
+   * s: {question, questionAt, now, turnPending, expired, prepDone, replyAt}
+   */
+  function setupState(s) {
+    var fresh = !!s.question && s.now - (s.questionAt || 0) < QUESTION_TTL_MS;
+    if (fresh) return "ask";
+    if (s.turnPending) return "checking";
+    if (s.question || s.expired) return "expired";
+    if (!s.prepDone && s.now - (s.replyAt || 0) >= REPLY_GRACE_MS) return "expired";
+    return "preparing";
+  }
+
+  /** 응답의 질문이 변경안을 가리키면(pending_question.proposal_id) 코스 화면으로, 아니면 지금 화면 그대로. */
+  function viewForReply(view, question) {
+    if (question && question.proposal_id && view !== "finish") return "review";
+    return view;
+  }
+
+  var api = {
+    MAX_STOPS: MAX_STOPS, PARTY: PARTY, MOODS: MOODS, RETURNS: RETURNS,
+    questionView: questionView, conditionText: conditionText, planPatch: planPatch, planFromLedger: planFromLedger,
+    pickLimit: pickLimit, togglePick: togglePick, themePages: themePages, turnPage: turnPage, isSaved: isSaved,
+    tabCandidates: tabCandidates, coursePick: coursePick, photoFiles: photoFiles, photoFor: photoFor,
+    CAN_REMOVE_STOP: CAN_REMOVE_STOP, stopCells: stopCells,
+    uiActions: uiActions, viewForReply: viewForReply,
+    QUESTION_TTL_MS: QUESTION_TTL_MS, REPLY_GRACE_MS: REPLY_GRACE_MS, setupState: setupState,
+  };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.MateFlow = api;
+})(this);

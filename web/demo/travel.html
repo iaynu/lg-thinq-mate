@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LG AI Mate · Travel 시연 화면</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="travel.css">
+</head>
+<body>
+<div class="prototype-page">
+<div id="lg-mate-gyeongju" data-theme="dark" data-ltm-theme="dark" data-view="home" data-travel="false" data-moving="false" data-overlay="">
+  <div class="gm-preview">
+    <span class="gm-preview-text">차량용 디스플레이 1600×900 · 시연 화면(서버 연결)</span>
+    <div class="gm-preview-tools">
+      <span id="conn" class="tm-conn" data-state="connecting" role="status">서버 연결 중</span>
+      <span id="sttMode" class="tm-conn" data-state="info"></span>
+      <button type="button" id="restart" class="gm-restart cursor-interaction">처음부터</button>
+      <div class="gm-themes" role="group" aria-label="디스플레이 테마">
+        <button type="button" data-theme="dark" class="cursor-interaction">블랙</button>
+        <button type="button" data-theme="light" class="cursor-interaction">화이트</button>
+      </div>
+      <button type="button" id="sound" class="gm-sound cursor-interaction" aria-pressed="true">음성 안내 켬</button>
+    </div>
+  </div>
+  <div class="ltm-stage">
+  <div class="gm-display ltm-screen" aria-label="LG AI Mate 차량용 화면">
+    <header class="gm-header ltm-topbar">
+      <div class="ltm-topbar__left">
+        <span id="brand" class="gm-brand"><canvas class="gm-strand" data-fixed="idle" aria-hidden="true"></canvas>AI Mate</span>
+        <button type="button" id="back" class="gm-back ltm-btn cursor-interaction" hidden></button>
+        <time id="clock" class="gm-clock ltm-topbar__clock"></time>
+        <span id="date" class="gm-date ltm-topbar__date"></span>
+        <span id="modeFlag" class="gm-active-mode ltm-badge ltm-badge--accent" hidden>Travel Mate</span>
+      </div>
+      <div class="ltm-topbar__right">
+        <span id="convo" class="ltm-convo" data-state="idle" role="status"><canvas class="gm-strand" aria-hidden="true"></canvas><i class="ltm-dot" aria-hidden="true"></i><span class="ltm-convo__text">호출어 대기 · “하이 메이트”</span></span>
+        <span id="gear" class="gm-gear ltm-segment ltm-segment--sm" aria-label="기어"><b aria-current="true">P</b><b aria-current="false">R</b><b aria-current="false">N</b><b aria-current="false">D</b><span>정차</span></span>
+        <span class="ltm-topbar__stat" data-icon="cloud-rain">14°</span>
+        <span class="ltm-topbar__stat" data-icon="bluetooth" aria-label="블루투스 연결"></span>
+        <span class="ltm-topbar__stat">5G</span>
+        <span class="ltm-topbar__stat" data-icon="battery-medium">82%</span>
+        <span class="ltm-topbar__avatar" aria-label="운전자 프로필">나</span>
+      </div>
+    </header>
+    <div class="gm-stage ltm-body">
+      <main id="content" class="gm-content" aria-label="메이트 화면"></main>
+      <div id="mate" class="gm-floater ltm-mate" data-state="idle" data-size="md" data-mode="travel" style="--ltm-mate-tint:#a56bff">
+        <button type="button" id="bot" class="gm-bot cursor-interaction" aria-label="메이트 부르기">
+          <span class="ltm-mate__halo" aria-hidden="true"></span>
+          <span class="ltm-mate__shadow" aria-hidden="true"></span>
+          <span class="gm-bot-art ltm-mate__figure" aria-hidden="true">
+            <img data-pose="idle0" src="assets/mate/idle0.webp" alt="">
+            <img data-pose="idle1" src="assets/mate/idle1.webp" alt="" class="gm-on">
+            <img data-pose="listen0" src="assets/mate/listen0.webp" alt="">
+            <img data-pose="listen1" src="assets/mate/listen1.webp" alt="">
+            <img data-pose="speak0" src="assets/mate/speak0.webp" alt="">
+            <img data-pose="speak1" src="assets/mate/speak1.webp" alt="">
+            <img data-pose="sleep0" src="assets/mate/sleep0.webp" alt="">
+          </span>
+        </button>
+        <div id="bubble" class="gm-bubble ltm-bubble ltm-glass" hidden><span class="ltm-bubble__who">메이트</span><p></p></div>
+      </div>
+      <section id="voice" class="gm-voice ltm-glass" aria-label="음성 인식" hidden>
+        <div class="gm-voice__main">
+          <canvas class="gm-strand gm-strand--voice" aria-hidden="true"></canvas>
+          <div class="gm-voice__text" role="status"><b class="gm-voice__title" id="voiceTitle"></b><span class="gm-voice__sub" id="voiceSub"></span></div>
+          <button type="button" id="voiceStop" class="gm-voice__close ltm-btn ltm-btn--icon cursor-interaction" aria-label="그만 듣기"></button>
+        </div>
+      </section>
+      <div id="banner" class="tm-banner ltm-glass" role="alert" hidden></div>
+    </div>
+    <nav class="gm-nav ltm-dock" aria-label="차량 조작">
+      <div class="gm-climate" aria-label="운전석 온도와 열선">
+        <div class="gm-temp"><button type="button" id="tempDown" class="gm-round cursor-interaction" aria-label="온도 내리기" data-icon="minus"></button><span><small>운전석</small><b id="temp">22.0°</b></span><button type="button" id="tempUp" class="gm-round cursor-interaction" aria-label="온도 올리기" data-icon="plus"></button></div>
+        <button type="button" id="seat" class="gm-seat cursor-interaction" aria-label="열선 시트 꺼짐" aria-pressed="false"><span data-icon="heater"></span><span>열선<small id="seatState">꺼짐</small></span></button>
+        <span class="gm-climate__still"><small>운전석</small><b id="tempStill">22.0°</b></span>
+      </div>
+      <div class="gm-player" aria-label="미디어"><span class="gm-track__art gm-track__art--0" data-icon="music"></span><span class="gm-player__text"><b>파도를 따라</b><small id="trackState">드라이브 믹스 · 재생 대기</small></span><button type="button" class="gm-round cursor-interaction" aria-label="이전 곡" data-icon="skip-back"></button><button type="button" id="trackPlay" class="gm-round cursor-interaction" aria-label="음악 재생" data-icon="play"></button><button type="button" class="gm-round cursor-interaction" aria-label="다음 곡" data-icon="skip-forward"></button></div>
+      <div class="gm-call"><button type="button" id="mic" class="gm-mic cursor-interaction" data-state="idle" aria-pressed="false"><canvas class="gm-strand" aria-hidden="true"></canvas><span>메이트 부르기</span></button></div>
+      <div class="gm-drive" aria-label="주행 중 버튼"><button type="button" id="driveMic" class="gm-drive__btn gm-drive__btn--main cursor-interaction"><span data-icon="mic"></span><span>말로 요청하기</span></button><button type="button" id="drivePause" class="gm-drive__btn cursor-interaction"><span data-icon="pause"></span><span>안내 일시정지</span></button></div>
+    </nav>
+    <nav id="rail" class="gm-rail" aria-label="주요 메뉴">
+      <button type="button" class="gm-rail__item cursor-interaction" data-rail="home" data-icon="house"><span>홈</span></button>
+      <button type="button" class="gm-rail__item cursor-interaction" data-rail="plan" data-icon="compass"><span>여행 모드</span></button>
+      <button type="button" class="gm-rail__item cursor-interaction" data-rail="saved" data-icon="bookmark"><span>저장 장소</span></button>
+      <button type="button" class="gm-rail__item cursor-interaction" data-rail="map" data-icon="map"><span>지도</span></button>
+      <button type="button" class="gm-rail__item cursor-interaction" data-rail="care" data-icon="heart-pulse"><span>쉬어가기</span></button>
+      <button type="button" class="gm-rail__item cursor-interaction" data-rail="media" data-icon="music"><span>미디어</span></button>
+      <button type="button" class="gm-rail__item cursor-interaction" data-rail="settings" data-icon="settings"><span>설정</span></button>
+    </nav>
+  </div>
+  </div>
+  <!-- 차량 화면 밖: 시연 조작(글로 말하기·말 예시). 영상에서는 화면만 잘라 쓴다. -->
+  <div class="tm-operator">
+    <form id="say" class="tm-say">
+      <label class="gm-sr" for="text">글로 말하기</label>
+      <input id="text" autocomplete="off" maxlength="200" placeholder="글로 말하기 (예: 혼자 가요)">
+      <button type="submit" id="sendText" class="ltm-btn cursor-interaction">보내기</button>
+    </form>
+    <div id="suggest" class="tm-suggest" aria-label="이렇게 말해 보세요"></div>
+    <ol id="log" class="tm-log" aria-label="대화 기록" aria-live="polite"></ol>
+  </div>
+</div>
+</div>
+
+<div id="consent" class="tm-consent" role="dialog" aria-modal="true" aria-labelledby="consentTitle" hidden>
+  <div class="tm-consent__box">
+    <h2 id="consentTitle"></h2>
+    <p id="consentNotice"></p>
+    <details><summary id="consentMore"></summary><dl id="consentDetails"></dl></details>
+    <div class="tm-consent__row">
+      <button type="button" id="agree" class="tm-consent__btn tm-consent__btn--primary"></button>
+      <button type="button" id="decline" class="tm-consent__btn"></button>
+    </div>
+  </div>
+</div>
+
+<!-- 진짜 브리지(Android)가 있으면 노트북 브리지는 설치되지 않는다. -->
+<script src="laptop-bridge.js"></script>
+<script src="logic.js"></script>
+<script src="explain.js"></script>
+<script src="talk.js"></script>
+<script src="flow.js"></script>
+<script src="icons.js"></script>
+<script src="map.js"></script>
+<script src="travel.js"></script>
+</body>
+</html>

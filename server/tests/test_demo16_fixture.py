@@ -220,10 +220,12 @@ def test_demo16_browse_recommend_lists_fifteen_in_four_themes(monkeypatch):
 
 
 def test_photos_are_named_by_place_id_and_listed_in_credits():
-    """사진 파일은 저장소에 올리지 않는다. 이름은 tour-<contentid>.jpg이고 credits.json이 16곳을 모두 적는다."""
+    """사진 이름은 tour-<contentid>.jpg이고 credits.json이 16곳을 모두 적는다(출처 확인 전, 시연용)."""
     from pathlib import Path
     places_dir = Path(__file__).resolve().parents[2] / "web" / "demo" / "assets" / "places"
-    credits = json.loads((places_dir / "credits.json").read_text(encoding="utf-8"))["photos"]
+    doc = json.loads((places_dir / "credits.json").read_text(encoding="utf-8"))
+    assert doc["status"] == "출처 확인 전, 시연용"
+    credits = doc["photos"]
     places = data()["places"]
     assert set(credits) == {p["place_id"] for p in places}
     for p in places:
@@ -234,3 +236,33 @@ def test_photos_are_named_by_place_id_and_listed_in_credits():
     assert (places_dir / "README.md").is_file()
     ignore = (places_dir.parents[3] / ".gitignore").read_text(encoding="utf-8")
     assert "web/demo/assets/places/*" in ignore
+    assert "!web/demo/assets/places/tour-*.jpg" in ignore
+
+
+def test_committed_photos_are_the_small_copies_without_exif():
+    """올린 사진은 화면용으로 줄인 16장뿐이다. 원본(큰 파일, EXIF·GPS)이 섞이지 않았는지 본다."""
+    from pathlib import Path
+    places_dir = Path(__file__).resolve().parents[2] / "web" / "demo" / "assets" / "places"
+    photos = sorted(p for p in places_dir.iterdir() if p.suffix.lower() in (".jpg", ".jpeg"))
+    assert [p.name for p in photos] == sorted(pl["place_id"] + ".jpg" for pl in data()["places"])
+    total = 0
+    for p in photos:
+        raw = p.read_bytes()
+        total += len(raw)
+        assert len(raw) <= 450 * 1024, p.name
+        assert "APP1" not in _jpeg_header_markers(raw), p.name  # EXIF·XMP(GPS 포함)는 APP1에 든다
+    assert total <= 5.5 * 1024 * 1024
+
+
+def _jpeg_header_markers(raw):
+    """JPEG 머리(SOS 앞)의 마커 이름. APP1=0xE1, APP2=0xE2(색 프로필)."""
+    assert raw[:2] == b"\xff\xd8"
+    names, i = [], 2
+    while i + 4 <= len(raw):
+        assert raw[i] == 0xFF
+        marker = raw[i + 1]
+        if marker == 0xDA:  # SOS: 그림 데이터 시작
+            break
+        names.append("APP%d" % (marker - 0xE0) if 0xE0 <= marker <= 0xEF else "%02X" % marker)
+        i += 2 + int.from_bytes(raw[i + 2:i + 4], "big")
+    return names

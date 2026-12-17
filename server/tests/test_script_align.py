@@ -7,6 +7,7 @@
 
 import asyncio
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -21,7 +22,11 @@ from nlu.understand import understand_rules
 from planner import demo_via
 from test_destination_voice import Voice
 from test_mvp_flow import itinerary_version, open_proposals
+from travel import context as travel_context
+from tts import pregen
+from tts.sentences import split_sentences
 
+SERVER = Path(__file__).resolve().parents[1]
 KST = timezone(timedelta(hours=9))
 START = datetime(2026, 12, 19, 10, 30, tzinfo=KST)  # 대본: 울산 태화강역 10:30 출발
 WOLJEONGGYO, YEOMION, DAEWANGAM = "tour-2603509", "tour-2904241", "tour-127515"
@@ -174,6 +179,20 @@ def test_late_go_phrase_for_the_replaced_draft_approves_nothing(script_server):
     assert voice.say("이 코스로 출발해줘", proposal_id=new.id).template_id == "ack.approved.course"
     again = voice.say("이 코스로 출발해줘", proposal_id=new.id)
     assert again.template_id != "ack.approved.course" and itinerary_version(voice) == 1
+
+
+@pytest.mark.pipeline
+def test_frozen_clock_sentences_are_in_the_pregen_list(monkeypatch, script_server):
+    """시연 시계를 10:30에 멈추면(TRAVEL_SIM_FREEZE=1, PR #106) 05·06 문장이 미리 만든 목록(PR #102) 또는 고정 문장에 그대로 있다.
+    목록의 귀가 시각(@home 15:37, @home_via 17:21)은 서버 계산값이다(3·5절). 엔진·지역 파일이 바뀌면 이 테스트가 알린다."""
+    monkeypatch.setenv(travel_context.SIM_FREEZE_ENV, "1")
+    listed = {text for _, text in pregen.sentences(pregen.read_texts(SERVER / "tts" / "pregen_texts_script.txt"))}  # 고정 문장 + 목록
+    voice, draft = to_course_preview(script_server, "오후 6시까지 돌아올래")
+    assert (at(draft["proposed"]["return_eta"]).strftime("%H:%M"), at(draft["via_options"][0]["return_eta"]).strftime("%H:%M"))         == ("15:37", "17:21")
+    [said] = announced(voice)
+    reply = voice.say("가는 길에 한 곳 들르자", proposal_id=draft["id"])
+    spoken = split_sentences(said.text) + split_sentences(reply.text)
+    assert len(spoken) == 6 and set(spoken) <= listed, sorted(set(spoken) - listed)
 
 
 # --- 3. 시연 전용 경유 규칙은 꺼져 있으면 아무것도 바꾸지 않는다 --------------------------------------------------

@@ -14,6 +14,7 @@
 
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -60,13 +61,44 @@ def fixed_sentences() -> List[Tuple[str, str]]:
     return list(found.values())
 
 
+_VARIABLE = re.compile(r"^@([^\s=]+)\s*=\s*(.+)$")
+_PLACEHOLDER = re.compile(r"\{([^{}\s]+)\}")
+
+
+def _value_text(value: str) -> str:
+    """변수 값의 글. "HH:MM"이면 서버가 되읽는 말(app/times.label, "13:34" → "오후 1시 34분"), 아니면 그대로."""
+    from app import times  # 지연 가져오기(고정 문장 쪽과 같은 이유)
+
+    return times.label(value) if times.is_hhmm(value) else value
+
+
+def _expand(line: str, variables: Dict[str, List[str]]) -> List[str]:
+    names = list(dict.fromkeys(_PLACEHOLDER.findall(line)))
+    for name in names:
+        if name not in variables:
+            raise ValueError("글 목록의 자리표시 {%s}에 @%s = 값 | 값 줄이 없다" % (name, name))
+    results = [line]
+    for name in names:
+        results = [text.replace("{%s}" % name, _value_text(value)) for text in results for value in variables[name]]
+    return results
+
+
 def read_texts(path: Path) -> List[str]:
-    """글 목록 파일: 한 줄에 한 문장(UTF-8). 빈 줄과 #으로 시작하는 줄은 건너뛴다. 같은 글은 한 번만."""
+    """글 목록 파일: 한 줄에 한 문장(UTF-8). 빈 줄과 #으로 시작하는 줄은 건너뛴다. 같은 글은 한 번만.
+    자리표시: "@이름 = 값 | 값" 줄로 값 목록을 정하면, 그 뒤 줄의 {이름}이 값마다 하나씩 펼쳐진다(값이 "HH:MM"이면
+    "오후 1시 34분"처럼 서버가 되읽는 글로). 자리표시가 여럿이면 조합 전부. 변수는 줄보다 먼저 정해져 있어야 한다."""
     seen: Dict[str, None] = {}
+    variables: Dict[str, List[str]] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         text = line.strip()
-        if text and not text.startswith("#"):
-            seen.setdefault(text, None)
+        if not text or text.startswith("#"):
+            continue
+        declared = _VARIABLE.match(text)
+        if declared:
+            variables[declared.group(1)] = [value.strip() for value in declared.group(2).split("|") if value.strip()]
+            continue
+        for expanded in _expand(text, variables):
+            seen.setdefault(expanded, None)
     return list(seen)
 
 
@@ -116,7 +148,7 @@ def load(service, directory: Optional[Path], texts_path: Optional[Path] = None) 
     if texts_path is not None:
         try:
             texts = read_texts(texts_path)
-        except (OSError, UnicodeDecodeError):
+        except (OSError, UnicodeDecodeError, ValueError):
             log.warning("TTS 글 목록 파일(TTS_PREGEN_TEXTS)을 읽지 못해 고정 문장만 올린다")
     items = sentences(texts)
     service.cache.unpin_all()
