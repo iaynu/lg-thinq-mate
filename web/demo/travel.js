@@ -83,7 +83,7 @@
     tvStep: 0,                             // U3: 0 = 영상 목록, 1 = 장면 칩·감지 장소 카드
     advisoryFor: null,                     // U6: 출발 전 확인 모달을 띄운 변경안 ID
     questionAsk: "",                       // U8: 지금 질문을 물은 메이트 문장(서버 reply.text, 회고 모달 제목)
-    rating: null,                          // U8: {id: 띄운 회고 질문 ID, sent: 버튼으로 보낸 값, saved: 저장 문구를 보이는 중}
+    rating: null,                          // U8: {id: 띄운 회고 질문 ID, sent: 버튼으로 보낸 값, said: 답한 뒤 서버 문장 {saved, text}}
     airOn: false,                          // U9: ThinQ 모의의 공기청정기 표시(화면 상태만, 서버에 보내지 않는다)
     clock: null,                           // 시연 시계(GET /v1/demo/clock + 받은 때). 없으면 기기 시각
     question: saved.question || null,   // 서버가 기다리는 질문(PendingQuestion)
@@ -355,19 +355,25 @@
   }
 
   function endTrip() {
+    talk.stopSpeech(); // 버튼으로 끝낼 때만 읽던 소리를 멈춘다. 말 종료·세션 따라가기는 서버 회고 질문 소리를 끊지 않는다
     act(function () {
       return mutate("POST", tripPath("/end"), {}).then(showSummary);
     });
   }
 
   function showSummary(summary) {
-    talk.stopSpeech();
     state.summary = summary;
     state.trip.status = summary.trip.status;
     state.proposals = [];
-    ui.question = null;
+    // 회고 질문(U8): 종료 응답의 reply(버튼 종료도 말 종료와 같은 문장·질문)를 띄우고 읽는다. reply가 없으면(재전송,
+    // 말 종료 뒤 화면이 보낸 종료) 말 종료가 이미 건 회고 질문을 지우지 않는다(F.afterEnd).
+    var next = F.afterEnd(ui.question, ui.questionAsk, summary);
+    ui.question = next.question;
+    ui.questionAsk = next.ask;
+    if (next.question) { ui.questionAt = Date.now(); ui.expired = false; }
     go("finish");
-    syncSession(); // 여행이 끝나면 서버가 회고 질문(rating)을 걸어 둘 수 있다: 세션에서 읽어 U8 모달을 띄운다
+    if (next.reply) talk.announce(next.reply, "end-" + summary.trip.id); // speech_id 없음: 셸이 text를 읽는다
+    syncSession(); // 세션에 걸린 회고 질문(rating)도 읽어 U8 모달을 띄운다
   }
 
   /** 처음부터: 진행 중 여행을 서버에서 끝내고(실패해도) 새 세션으로 연다. */
@@ -406,7 +412,7 @@
         ui.view = next;
       }
       var waiting = session && L.knownQuestion(session.pending_question);
-      if (F.isRating(waiting)) setQuestion(waiting); // 끝난 여행의 회고 질문(U8). 다른 질문은 아래 규칙 그대로
+      if (F.isRating(waiting)) setQuestion(waiting, F.ratingAsk(waiting, state.summary)); // 끝난 여행의 회고 질문(U8). 다른 질문은 아래 규칙 그대로
       var change = L.tripChange(state, session);
       if (change === "started") {
         var id = session.active_trip_id;
@@ -789,6 +795,7 @@
   /** S15 엔딩 화면에 들어가기(시연 마지막 장면). 읽던 소리는 멈춘다. */
   function showEnding() {
     if (talk) talk.stopSpeech();
+    ui.rating = null; // 엔딩 위에 회고 모달이 남지 않게(서버 호출 없음)
     go("ending");
   }
 
@@ -1271,10 +1278,10 @@
 
   // U8 여행 회고(S13) -----------------------------------------------------------
   // 서버가 건 rating 질문의 보기를 그대로 그리고, 누르면 터치 턴(choice + observed.question_id)으로 보낸다.
-  // 말로 답해도 같은 질문으로 간다. 답한 뒤 응답이 오면 F.ratingOutcome으로 "기억해 둘게요."를 보이거나 닫는다.
+  // 말로 답해도 같은 질문으로 간다. 답한 뒤 응답이 오면 F.ratingOutcome으로 서버 문장을 보이거나 닫는다.
 
   function sendRating(view, option) {
-    ui.rating = { id: view.questionId, sent: option.value, saved: false };
+    ui.rating = { id: view.questionId, sent: option.value, said: null };
     ui.question = null;
     talk.sendChoice(option.value, option.label, view.questionId);
     render();
@@ -1282,30 +1289,30 @@
 
   /** 응답이 오면 띄워 둔 회고 질문의 결과를 정한다(버튼·말 같은 규칙). */
   function settleRating(reply) {
-    if (!ui.rating || ui.rating.saved || !ui.rating.awaiting) return; // 모달이 열린 뒤 보낸 턴(버튼·말)의 응답만
-    var outcome = F.ratingOutcome(ui.rating.id, reply.pending_question, ui.rating.sent, reply.template_id);
-    if (outcome === "open") { ui.rating.sent = null; ui.rating.awaiting = false; }
-    else if (outcome === "saved") ui.rating.saved = true;
-    else ui.rating = null;
+    if (!ui.rating || ui.rating.said || !ui.rating.awaiting) return; // 모달이 열린 뒤 보낸 턴(버튼·말)의 응답만
+    var outcome = F.ratingOutcome(ui.rating.id, reply);
+    if (outcome.kind === "open") { ui.rating.sent = null; ui.rating.awaiting = false; }
+    else if (outcome.kind === "closed") ui.rating = null;
+    else ui.rating.said = { saved: outcome.kind === "saved", text: outcome.text }; // 서버 문장 그대로
   }
 
   function ratingModal() {
-    var view = F.ratingView(ui.question, ui.questionAsk, state.itinerary, state.names);
-    if (view && (!ui.rating || ui.rating.id !== view.questionId)) ui.rating = { id: view.questionId, sent: null, saved: false };
-    // 질문이 없어졌는데 버튼으로 보낸 답도 저장 문구도 없으면(말로 답하기 전 만료 등) 모달을 닫는다.
-    if (!view && ui.rating && !ui.rating.saved && ui.rating.sent === null) ui.rating = null;
+    var view = F.ratingView(ui.question, ui.questionAsk, state.summary && state.summary.visits, state.names, state.itinerary);
+    if (view && (!ui.rating || ui.rating.id !== view.questionId)) ui.rating = { id: view.questionId, sent: null, said: null };
+    // 질문이 없어졌는데 버튼으로 보낸 답도 서버 문장도 없으면(말로 답하기 전 만료 등) 모달을 닫는다.
+    if (!view && ui.rating && !ui.rating.said && ui.rating.sent === null) ui.rating = null;
     if (!view && !ui.rating) return null;
     function close() { ui.rating = null; render(); }
     var body;
-    if (!view) { // 버튼으로 답을 보내고 응답을 기다리는 중, 또는 저장 문구
-      var saved = ui.rating.saved;
-      body = [h("span", { class: "gm-dialog__mate", "aria-hidden": "true" }, mateFigure("Travel", { move: saved ? "M08" : "M02", sleep: false })),
-        h("h2", { id: "gm-dialog-title", role: "status" }, saved ? F.RATING.saved : "답을 전하고 있어요."),
+    if (!view) { // 버튼으로 답을 보내고 응답을 기다리는 중, 또는 답한 뒤 서버 문장(저장·건너뛰기·지나감)
+      var said = ui.rating.said;
+      body = [h("span", { class: "gm-dialog__mate", "aria-hidden": "true" }, mateFigure("Travel", { move: said && said.saved ? "M08" : "M02", sleep: false })),
+        h("h2", { id: "gm-dialog-title", role: "status" }, said ? said.text : "답을 전하고 있어요."),
         h("div", { class: "gm-dialog__actions gm-dialog__actions--one" },
-          saved ? primary(F.RATING.close, close) : btn(F.RATING.close, close, { cls: "ltm-btn ltm-btn--lg ltm-btn--ghost" }))];
+          said ? primary(F.RATING.close, close) : btn(F.RATING.close, close, { cls: "ltm-btn ltm-btn--lg ltm-btn--ghost" }))];
     } else {
       body = [h("span", { class: "gm-dialog__mate", "aria-hidden": "true" }, mateFigure("Travel", { move: "M02", sleep: false })),
-        h("h2", { id: "gm-dialog-title" }, view.title),
+        view.title ? h("h2", { id: "gm-dialog-title" }, view.title) : h("h2", { id: "gm-dialog-title", class: "gm-sr" }, "여행 회고"),
         view.places.length ? h("p", { class: "gm-dialog__sub" }, "오늘 들른 곳 · " + view.places.join(" · ")) : null,
         h("div", { class: "gm-rating", role: "group", "aria-label": "답 보기" }, view.options.map(function (o) {
           return h("button", { type: "button", class: "gm-feel cursor-interaction", disabled: ui.busy, "aria-pressed": "false",
@@ -1440,7 +1447,7 @@
     root.dataset.theme = root.dataset.ltmTheme = ui.theme; // 지도 색(CSS 변수)을 그리기 전에 테마부터
     root.dataset.view = ui.view;
     $("content").replaceChildren((VIEWS[ui.view] || viewHome)());
-    placeModal(departModal() || ratingModal());
+    placeModal(departModal() || (F.ratingAllowed(ui.view) ? ratingModal() : null));
     drawMap();
     var next = document.querySelector(".gm-scroll");
     if (next && page === render.page) next.scrollTop = top;
@@ -1615,7 +1622,7 @@
         ui.partial = "";
         ui.userAt = Date.now();
         ui.userTouch = inputMode === "touch"; // 보기 버튼 터치는 자막에 사용자 말로 띄우지 않는다(기록에는 남긴다)
-        if (ui.rating && !ui.rating.saved) ui.rating.awaiting = true; // 회고 모달이 열린 동안 보낸 답(U8)
+        if (ui.rating && !ui.rating.said) ui.rating.awaiting = true; // 회고 모달이 열린 동안 보낸 답(U8)
         say("me", text); // 자막을 플레이어로 되돌리는 때는 paintCaption이 정한다
       },
       onReply: function (reply) {

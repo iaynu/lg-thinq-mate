@@ -1123,11 +1123,11 @@ test("U6: advisories가 없으면 모달 없이 승인(null)", () => {
   assert.strictEqual(F.departCheck({ id: "p1", advisories: [] }), null);
 });
 
-test("U6: rain 안내(모의 데이터)면 모달. 문장은 서버 text 그대로, simulated면 시연 안내 줄", () => {
+test("U6: rain 안내면 모달. 문장·단서는 서버 text·note 그대로(화면에 단서 문장을 두지 않는다)", () => {
   const proposal = {
     id: "p1", status: "open",
     advisories: [{ kind: "rain", place_ids: ["tour-2603509"], until: "2026-12-19T15:00:00+09:00",
-      text: "월정교에 도착할 때 비 예보가 있어요.", simulated: true }],
+      text: "월정교에 도착할 때 비 예보가 있어요.", simulated: true, note: "날씨는 시연 예시이고, 실시간 교통은 반영하지 않았어요." }],
   };
   assert.deepStrictEqual(F.departCheck(proposal), {
     title: "출발 전에 확인해 주세요",
@@ -1135,8 +1135,11 @@ test("U6: rain 안내(모의 데이터)면 모달. 문장은 서버 text 그대�
     note: "날씨는 시연 예시이고, 실시간 교통은 반영하지 않았어요.",
     edit: "다시 설정", confirm: "그래도 확정",
   });
-  const real = { advisories: [{ kind: "rain", text: "비 예보가 있어요." }] };
-  assert.strictEqual(F.departCheck(real).note, null);
+  // note가 없으면(simulated여도) 단서 줄 없음. 서버가 다른 문장을 주면 그 문장 그대로.
+  assert.strictEqual(F.departCheck({ advisories: [{ kind: "rain", text: "비 예보가 있어요.", simulated: true }] }).note, null);
+  assert.strictEqual(F.departCheck({ advisories: [{ kind: "rain", text: "비", note: "  " }] }).note, null);
+  assert.strictEqual(F.departCheck({ advisories: [{ kind: "rain", text: "비", note: "서버 단서" }] }).note, "서버 단서");
+  assert.strictEqual(F.ADVISORY_NOTE, undefined);
 });
 
 test("U6: 모르는 kind와 빈 문장은 무시하고, 남는 것이 없으면 모달 없이 승인", () => {
@@ -1224,9 +1227,13 @@ test("모달 자리: 같은 모달은 틀을 두고 안만 바꾼다(등장 애�
 
 const RATING_Q = {
   question_id: "rating:t1", kind: "rating", target_id: "t1",
-  choices: [{ value: "5", label: "아주 좋았어요" }, { value: "3", label: "보통이에요" }, { value: "skip", label: "나중에 할게요" }],
+  choices: [{ value: "again:tour-c", label: "월정교 · 또 가고 싶어요" }, { value: "good:tour-c", label: "월정교 · 좋았어요" },
+    { value: "good:tour-b", label: "대릉원 · 좋았어요" }, { value: "skip", label: "나중에 할게요" }],
 };
+const RATING_ASK = "여행을 마칠게요. 오늘 들른 곳 중에 어디가 제일 좋았어요?";
 const VISITED = { stops: [{ place_id: "tour-a", place: { name: "여미온 황리단길점" } }, { place_id: "tour-b" }, { place_id: "tour-c", place: { name: "월정교" } }] };
+const VISITS = [{ place_id: "tour-c", arrive: "2026-12-19T13:00:00+09:00", depart: "2026-12-19T13:40:00+09:00", memory_id: "visit-t1-1" },
+  { place_id: "tour-b", arrive: "2026-12-19T14:00:00+09:00", depart: "2026-12-19T14:40:00+09:00", memory_id: "visit-t1-2" }];
 
 test("U8: rating 질문만 회고 모달. kind만 보고 question_id 모양은 보지 않는다", () => {
   assert.strictEqual(F.isRating(RATING_Q), true);
@@ -1234,39 +1241,113 @@ test("U8: rating 질문만 회고 모달. kind만 보고 question_id 모양은 �
   assert.strictEqual(F.isRating({ question_id: "q-7", kind: "rating" }), true);
   assert.strictEqual(F.isRating(COMPANIONS), false);
   assert.strictEqual(F.isRating(null), false);
-  assert.strictEqual(F.ratingView(COMPANIONS, "누구와 가세요?", VISITED), null);
+  assert.strictEqual(F.ratingView(COMPANIONS, "누구와 가세요?", VISITS), null);
 });
 
-test("U8: 제목은 서버 질문 문장, 보기는 서버 값·라벨 그대로(skip은 보조 버튼), 화면이 숫자·시각을 만들지 않는다", () => {
-  const m = F.ratingView(RATING_Q, "오늘 여행은 몇 점이었어요?", VISITED, { "tour-b": "대릉원" });
+test("U8: 제목은 서버 문장, 보기는 서버 choices 그대로(skip은 보조 버튼), 들른 곳은 서버 visits(코스 전체가 아님)", () => {
+  const m = F.ratingView(RATING_Q, RATING_ASK, VISITS, { "tour-b": "대릉원" }, VISITED);
   assert.strictEqual(m.key, "rating:rating:t1");
   assert.strictEqual(m.questionId, "rating:t1");
-  assert.strictEqual(m.title, "오늘 여행은 몇 점이었어요?");
-  assert.deepStrictEqual(m.options, [{ value: "5", label: "아주 좋았어요" }, { value: "3", label: "보통이에요" }]);
+  assert.strictEqual(m.title, RATING_ASK);
+  assert.deepStrictEqual(m.options.map((o) => o.value), ["again:tour-c", "good:tour-c", "good:tour-b"]);
   assert.deepStrictEqual(m.later, { value: "skip", label: "나중에 할게요" });
-  assert.deepStrictEqual(m.places, ["여미온 황리단길점", "대릉원", "월정교"]);
+  // 서버 순서(월정교 → 대릉원), 확정 코스에만 있는 여미온 황리단길점은 빠진다
+  assert.deepStrictEqual(m.places, ["월정교", "대릉원"]);
   assert.ok(!/\d/.test(JSON.stringify([m.title, m.places, m.hint])));
-  // 질문 문장이 없으면(세션에서 질문만 받음) 명세 문장, 보기가 없으면 말로 답하기만.
-  const bare = F.ratingView({ question_id: "rating:t1", kind: "rating" }, "", null);
-  assert.strictEqual(bare.title, "오늘 들른 곳 중에 어디가 제일 좋았어요?");
-  assert.deepStrictEqual([bare.options, bare.later, bare.places], [[], null, []]);
 });
 
-test("U8: 답한 뒤 응답 — 같은 질문이 다시 걸리면 open, 건너뛰기·다른 질문이면 닫고, 그 밖에는 '기억해 둘게요.'", () => {
-  assert.strictEqual(F.RATING.saved, "기억해 둘게요.");
-  assert.strictEqual(F.ratingOutcome("rating:t1", null, "5", "ack.rating"), "saved");
-  assert.strictEqual(F.ratingOutcome("rating:t1", null, null, "ack.rating"), "saved"); // 말로 답함
-  assert.strictEqual(F.ratingOutcome("rating:t1", null, "skip", "ack.rating"), "closed");
-  assert.strictEqual(F.ratingOutcome("rating:t1", null, null, "ack.rating.skip"), "closed");
-  assert.strictEqual(F.ratingOutcome("rating:t1", RATING_Q, null, "clarify.rating"), "open"); // 되묻기
-  assert.strictEqual(F.ratingOutcome("rating:t1", COMPANIONS, null, "ask.companions"), "closed"); // 답이 아닌 말
+test("U8: 고정 제목이 없다 — 질문 문장이 없으면 빈 제목, visits가 없으면 들른 곳 없음(코스로 대신하지 않는다)", () => {
+  assert.strictEqual(F.RATING.title, undefined);
+  assert.strictEqual(F.RATING.saved, undefined);
+  const bare = F.ratingView({ question_id: "rating:t1", kind: "rating" }, "", null, null, VISITED);
+  assert.strictEqual(bare.title, "");
+  assert.deepStrictEqual([bare.options, bare.later, bare.places], [[], null, []]);
+  // 이름을 모르는 곳은 빼고 보인다
+  assert.deepStrictEqual(F.ratingView(RATING_Q, "", [{ place_id: "tour-x" }, VISITS[0]], {}, VISITED).places, ["월정교"]);
+});
+
+test("U8: 답한 뒤 — answer.rating일 때만 저장(서버 문장), 건너뛰기·지나간 질문은 그 서버 문장 그대로", () => {
+  assert.deepStrictEqual(F.ratingOutcome("rating:t1", { template_id: "answer.rating", text: "기억해 둘게요.", pending_question: null }),
+    { kind: "saved", text: "기억해 둘게요." });
+  assert.deepStrictEqual(F.ratingOutcome("rating:t1", { template_id: "answer.rating.skip", text: "알겠어요. 다음에 들려주세요." }),
+    { kind: "said", text: "알겠어요. 다음에 들려주세요." });
+  const late = F.ratingOutcome("rating:t1", { template_id: "answer.expired", text: "그 질문은 이미 지나갔어요." });
+  assert.deepStrictEqual(late, { kind: "said", text: "그 질문은 이미 지나갔어요." });
+  assert.notStrictEqual(late.text, "기억해 둘게요.");
+});
+
+test("U8: 답한 뒤 — 같은 질문이 다시 걸리면 open, 다른 질문·빈 문장이면 닫는다", () => {
+  assert.strictEqual(F.ratingOutcome("rating:t1", { template_id: "clarify.rating", text: "다시 말씀해 주세요.", pending_question: RATING_Q }).kind, "open");
+  assert.strictEqual(F.ratingOutcome("rating:t1", { template_id: "ask.companions", text: "누구와 가세요?", pending_question: COMPANIONS }).kind, "closed");
+  assert.strictEqual(F.ratingOutcome("rating:t1", { template_id: "answer.rating", text: " " }).kind, "closed");
+  assert.strictEqual(F.ratingOutcome("rating:t1", null).kind, "closed");
+});
+
+test("U8: 버튼 종료 — TripSummary.reply의 문장·질문을 띄우고 읽을 reply로 넘긴다", () => {
+  const reply = { text: RATING_ASK, template_id: "ack.end_trip.rating", pending_question: RATING_Q };
+  const next = F.afterEnd(null, "", { trip: { id: "t1" }, visits: VISITS, reply });
+  assert.deepStrictEqual(next, { question: RATING_Q, ask: RATING_ASK, reply });
+  assert.strictEqual(next.reply.speech_id, undefined); // speech_id 없음: 화면이 셸 TTS로 text를 읽는다
+});
+
+test("U8: 말 종료 뒤 화면이 보낸 종료(reply 없음, replayed)는 걸린 회고 질문을 지우지 않는다", () => {
+  const next = F.afterEnd(RATING_Q, RATING_ASK, { trip: { id: "t1" }, visits: VISITS, reply: null, replayed: true });
+  assert.deepStrictEqual(next, { question: RATING_Q, ask: RATING_ASK, reply: null });
+  // 회고가 아닌 질문은 끝난 여행의 질문이라 지운다. 질문을 걸지 않은 종료(스위치 꺼짐)도 질문 없음.
+  assert.deepStrictEqual(F.afterEnd(COMPANIONS, "누구와 가세요?", { trip: { id: "t1" }, reply: null }), { question: null, ask: "", reply: null });
+  assert.deepStrictEqual(F.afterEnd(null, "", { trip: { id: "t1" } }), { question: null, ask: "", reply: null });
+});
+
+test("U8: 세션에서 질문만 받으면 제목은 종료 응답이 같은 질문을 물은 문장(다른 질문이면 빈 제목)", () => {
+  const summary = { reply: { text: RATING_ASK, pending_question: RATING_Q } };
+  assert.strictEqual(F.ratingAsk(RATING_Q, summary), RATING_ASK);
+  assert.strictEqual(F.ratingAsk({ question_id: "rating:t2", kind: "rating" }, summary), "");
+  assert.strictEqual(F.ratingAsk(RATING_Q, { reply: null }), "");
+  assert.strictEqual(F.ratingAsk(RATING_Q, null), "");
+});
+
+test("U8: 건너뛰기 보기는 터치 턴 skip으로 가고, 응답 문장(answer.rating.skip)으로 모달이 닫힐 준비를 한다", () => {
+  const { talk, turns } = talkSetup({ observed: () => ({ question_id: "rating:t1" }) });
+  const m = F.ratingView(RATING_Q, RATING_ASK, VISITS);
+  talk.sendChoice(m.later.value, m.later.label, m.questionId);
+  assert.strictEqual(turns[0].choice, "skip");
+  assert.strictEqual(F.ratingOutcome(m.questionId, { template_id: "answer.rating.skip", text: "알겠어요. 다음에 들려주세요." }).kind, "said");
+  talk.dispose();
+});
+
+test("U8: 버튼 종료 reply는 talk.announce로 셸 TTS가 text를 직접 읽는다(speech_url 없음)", () => {
+  const spoken = [];
+  const bridge = { speak: (text, id, opts) => spoken.push([text, id, opts]), cancelSpeech: () => {} };
+  const talk = createTalk({ bridge, uuid: () => "u", sessionId: "s", observed: () => ({}), canSend: () => true,
+    canSendWords: () => true, postTurn: () => Promise.resolve(), postCancel: () => Promise.resolve(),
+    onSent() {}, onReply() {}, onNotice() {}, onChange() {}, speechUrl: (id) => "/v1/speech/" + id });
+  const next = F.afterEnd(null, "", { trip: { id: "t1" }, reply: { text: RATING_ASK, pending_question: RATING_Q } });
+  talk.announce(next.reply, "end-t1");
+  assert.deepStrictEqual(spoken, [[RATING_ASK, "end-t1", undefined]]);
+  talk.dispose();
+});
+
+test("U8: 말 종료 뒤 회고 질문 소리는 끊기지 않는다(speak 다음 cancelSpeech 없음, 정지는 버튼 종료 경로에서만)", () => {
+  const calls = [];
+  const bridge = { speak: () => calls.push("speak"), cancelSpeech: () => calls.push("cancelSpeech") };
+  const talk = createTalk({ bridge, uuid: () => "u", sessionId: "s", observed: () => ({}), canSend: () => true,
+    canSendWords: () => true, postTurn: () => Promise.resolve(), postCancel: () => Promise.resolve(),
+    onSent() {}, onReply() {}, onNotice() {}, onChange() {}, speechUrl: (id) => "/v1/speech/" + id });
+  talk.announce({ text: RATING_ASK, speech_id: null }, "end-t1"); // 세션 따라가기(showSummary)는 stopSpeech를 부르지 않는다
+  assert.deepStrictEqual(calls, ["speak"]);
+  talk.dispose();
+});
+
+test("U8: 엔딩(S15) 화면에서는 회고 모달을 그리지 않는다", () => {
+  assert.strictEqual(F.ratingAllowed("ending"), false);
+  assert.strictEqual(F.ratingAllowed("finish"), true);
 });
 
 test("U8: 보기 버튼은 터치 턴(choice + observed.question_id)으로 서버 값을 그대로 보낸다(말과 같은 질문)", () => {
   const { talk, turns } = talkSetup({ observed: () => ({ question_id: "rating:t1" }) });
-  const m = F.ratingView(RATING_Q, "", VISITED);
+  const m = F.ratingView(RATING_Q, "", VISITS);
   talk.sendChoice(m.options[0].value, m.options[0].label, m.questionId);
-  assert.strictEqual(turns[0].choice, "5");
+  assert.strictEqual(turns[0].choice, "again:tour-c");
   assert.strictEqual(turns[0].input_mode, "touch");
   assert.strictEqual(turns[0].observed.question_id, "rating:t1");
   talk.dispose();
