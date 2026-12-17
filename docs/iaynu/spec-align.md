@@ -50,7 +50,7 @@
 
 `demo16-spec.json`은 `scripts/make_demo16_spec.py`가 `demo16.json`에서 만든다(`demo16.json`은 그대로). 테스트가 파일과 스크립트 결과가 같은지 본다.
 - 장소 "보문호반길"(`spec-bomun-lakeside`, 카페, 가상 시연 장소, 보문호 북쪽)을 더했다. 다른 지점과의 구간은 `demo16.json`과 같은 추정식(직선거리 × 1.3 ÷ 40km/h)이다. 보문호(`tour-126134`)는 바꾸지 않았다.
-- 명세 숫자에 맞춘 구간(방향별): 태화강역 → 여미온 46분(S4·S7의 11:16 도착), 태화강역 → 대릉원 47분, 태화강역 → 월정교 47.5분(명세 S4 카드 46분 근처. 셋이 46분 동률이면 월정교가 첫 방문지가 될 수 있어 1~1.5분 차이를 둔다), 여미온·대릉원·월정교 → 태화강역 80분(경주에서 돌아오는 저녁 길, S10), 월정교 → 보문호반길 10분, 보문호반길 → 태화강역 80분. 거리는 추정값 그대로다.
+- 명세 숫자에 맞춘 구간(방향별): 태화강역 → 여미온 46분(S4·S7의 11:16 도착), 태화강역 → 대릉원 47분, 태화강역 → 월정교 47.5분(명세 S4 카드 46분 근처. 셋이 46분 동률이면 월정교가 첫 방문지가 될 수 있어 1~1.5분 차이를 둔다), 여미온·대릉원·월정교 → 태화강역 80분(경주에서 돌아오는 저녁 길, S10), 여미온·대릉원·월정교 → 보문호반길 10분(S7에서 [빠른 순서 적용하기] 없이 승인해 마지막 방문지가 여미온·대릉원이어도 16:00 장면이 17:20·17:55·18:15), 보문호반길 → 태화강역 80분. 거리는 추정값 그대로다.
 - 머무는 분(명세 스토리보드 값): 여미온 55, 대릉원 45, 월정교 35, 보문호반길 20(+ 대기 5).
 - 비 시간대: 11:00~15:00, 80%(S8 "오후 3시쯤 그쳐요").
 - 찜: 월정교 하나(명세: 영상 힌트 월정교, 나머지는 추천에서 담는다). `demo_themes`는 `demo16.json`과 같다(엔진이 묶음을 정한다. 이 칸은 문서용이다).
@@ -93,7 +93,7 @@
 2. `revise_draft` 머리에 키워드 인자 `*, to_rank: Optional[int] = None`. 기존 호출(`revise_draft(op, 초안, 원장, place_id)`)은 그대로 돈다. 서버는 `move`일 때만 `to_rank`를 키워드로 넘긴다.
 3. `revise_draft` 첫 줄의 분기 `if op in order.ORDER_OPS: return order.revise(op, itinerary, snapshot, place_id, to_rank)`. `move`·`fastest`일 때만 돌고, `reorder`·`add_stop`·`remove_stop`은 예전 계산 그대로다.
 
-계산은 `planner/order.py`(개발 A)에 있다. `move`는 `plan_best(fixed_order=True)`, `fastest`는 `plan_best(fixed_order=False)`이고 숫자는 엔진 값 그대로다. `diff`의 귀가 차이는 `revise._delta`(같은 올림 규칙)를 쓴다. 엔진(`travel/engine/**`)은 고치지 않았다.
+계산은 `planner/order.py`(개발 A)에 있다. `move`는 `plan_best(fixed_order=True)`, `fastest`는 `plan_best(fixed_order=False)`이고 숫자는 엔진 값 그대로다. `diff`의 귀가 차이(`return_delta_min`)는 분 아래를 버린 두 귀가 시각의 차이다(`order._shown_delta`, 화면에 나란히 보이는 두 시각과 맞춘다. 초 차이 올림인 `revise._delta`는 61초를 2분으로 셌다). 엔진(`travel/engine/**`)은 고치지 않았다.
 
 끄는 법: 3번 분기를 지우면 `move`·`fastest`는 `revise_draft` 끝의 INVALID_STATE("방문지 빼기는 아직 할 수 없습니다")로 거절된다(버튼 409, 말은 고치기 실패 안내 `revise.failed`). 계약의 값은 남는다.
 지우는 법: 1~3을 되돌리고 `planner/order.py`를 지운다. `tests/test_contract_16.py`의 move·fastest 테스트도 같이 지운다.
