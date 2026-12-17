@@ -62,6 +62,9 @@
   // 노트북 음성 인식: 기본은 브라우저 인식(Chrome), ?stt=server면 녹음을 서버 STT로 올린다(계약 1.5.2).
   var nativeBridge = !window.laptopBridge && !!window.mateBridge;
   var STT_SERVER = params.get("stt") === "server";
+  // 명세 시연(?scenario=spec, 서버 TRAVEL_DEMO_SCENARIO=spec과 같이 쓴다): 장소 카드에 서버의 지역·운전 분을 보인다(결정 D9).
+  // 확정 대본(기본)은 시연 지시대로 숨긴다.
+  var SHOW_DRIVE = params.get("scenario") === "spec";
 
   function load() {
     try { return JSON.parse(sessionStorage.getItem(STORE_KEY)) || {}; } catch (error) { return {}; }
@@ -79,6 +82,10 @@
     mateAt: 0,                             // 메이트 말을 받은 때(소리를 껐을 때 자막에 잠깐 남긴다)
     tvStep: 0,                             // U3: 0 = 영상 목록, 1 = 장면 칩·감지 장소 카드
     advisoryFor: null,                     // U6: 출발 전 확인 모달을 띄운 변경안 ID
+    questionAsk: "",                       // U8: 지금 질문을 물은 메이트 문장(서버 reply.text, 회고 모달 제목)
+    rating: null,                          // U8: {id: 띄운 회고 질문 ID, sent: 버튼으로 보낸 값, saved: 저장 문구를 보이는 중}
+    airOn: false,                          // U9: ThinQ 모의의 공기청정기 표시(화면 상태만, 서버에 보내지 않는다)
+    clock: null,                           // 시연 시계(GET /v1/demo/clock + 받은 때). 없으면 기기 시각
     question: saved.question || null,   // 서버가 기다리는 질문(PendingQuestion)
     questionAt: saved.questionAt || Date.now(), // 화면이 그 질문을 처음 받은 때
     expired: !!saved.expired,            // 질문이 60초를 넘겨 사라졌다(준비 화면에 다시 받기)
@@ -274,14 +281,16 @@
   }
 
   /** 조건 수정 화면: 고른 값을 PATCH로 저장한 뒤 추천을 다시 부른다(PATCH는 추천을 다시 계산하지 않는다, 1.5.3). */
-  function savePlan() {
+  function savePlan(tab) {
     var change = F.planPatch(state.ledger.conditions, ui.plan);
     act(function () {
       var saving = change.set.length || change.remove.length
         ? mutate("PATCH", tripPath("/conditions"), { base_version: state.ledger.version, set: change.set, remove: change.remove })
           .then(function (ledger) { L.applyLedger(state, ledger); })
         : Promise.resolve();
-      return saving.then(recommend);
+      return saving.then(recommend).then(function () {
+        if (tab) ui.tab = tab; // [장소 직접 고르기]는 전체 탭으로(act가 끝나며 다시 그린다)
+      });
     });
   }
 
@@ -358,6 +367,7 @@
     state.proposals = [];
     ui.question = null;
     go("finish");
+    syncSession(); // 여행이 끝나면 서버가 회고 질문(rating)을 걸어 둘 수 있다: 세션에서 읽어 U8 모달을 띄운다
   }
 
   /** 처음부터: 진행 중 여행을 서버에서 끝내고(실패해도) 새 세션으로 연다. */
@@ -389,7 +399,12 @@
   }
   function followSession() {
     return http("GET", "/v1/sessions/" + encodeURIComponent(sessionId)).then(function (session) {
-      if (session && session.mode) ui.mate = F.mateForMode(session.mode); // 메이트 표시는 서버 모드를 따른다
+      if (session && session.mode) {
+        ui.mate = F.mateForMode(session.mode); // 메이트 표시는 서버 모드를 따른다
+        ui.view = F.viewForMode(ui.view, session.mode); // 말로 부른 ThinQ Mate도 버튼과 같이 ThinQ 화면으로
+      }
+      var waiting = session && L.knownQuestion(session.pending_question);
+      if (F.isRating(waiting)) setQuestion(waiting); // 끝난 여행의 회고 질문(U8). 다른 질문은 아래 규칙 그대로
       var change = L.tripChange(state, session);
       if (change === "started") {
         var id = session.active_trip_id;
@@ -411,8 +426,11 @@
   // --- 질문 ----------------------------------------------------------------
 
   /** 서버 질문을 받는다. 새 질문(다른 question_id)이면 받은 시각을 새로 찍는다(같은 질문은 시간을 다시 세지 않는다). */
-  function setQuestion(q) {
-    if (q && (!ui.question || ui.question.question_id !== q.question_id)) ui.questionAt = Date.now();
+  function setQuestion(q, ask) {
+    if (q && (!ui.question || ui.question.question_id !== q.question_id)) {
+      ui.questionAt = Date.now();
+      ui.questionAsk = ask || "";
+    }
     ui.question = q;
     if (q) ui.expired = false;
   }
@@ -448,7 +466,7 @@
 
   /** 서버 질문이 준비 질문이면 질문 화면으로 간다(사용자가 두고 온 같은 질문이면 그대로). */
   function followQuestion() {
-    ui.view = F.viewForQuestion(ui.view, ui.question, ui.leftQuestionId);
+    ui.view = F.viewForQuestion(ui.view, ui.question, ui.leftQuestionId, active());
   }
 
   // --- 그리기 ---------------------------------------------------------------
@@ -618,6 +636,60 @@
         go(choice.view);
       });
     });
+  }
+
+  /** 왼쪽 메뉴(F.railChoice): 진행 중 여행이면 [여행 모드]·[지도]도 Travel 카드와 같은 PUT mode=travel을 먼저 거친다. */
+  function chooseRail(rail) {
+    var choice = F.railChoice(rail, active(), !!state.itineraryVersion);
+    if (!choice) return;
+    function then() {
+      if (choice.then === "mates") go("mates");
+      else if (choice.then === "plan") openPlan();
+      else if (choice.then === "course") go("course");
+      else resume();
+    }
+    if (!choice.mode) { then(); return; }
+    act(function () {
+      return mutate("PUT", "/v1/sessions/" + encodeURIComponent(sessionId) + "/mode", { mode: choice.mode }).then(function (result) {
+        ui.mate = F.mateForMode(result && result.session ? result.session.mode : choice.mode);
+        then();
+      });
+    });
+  }
+
+  // S14 ThinQ 제안·ThinQ 모의(U9) -------------------------------------------------
+  // 화면 모의만: [ThinQ Mate 부르기]는 서버 모드만 thinq로 바꾸고(S1 카드와 같은 PUT), 가전 상태와 [응, 부탁해]는 화면 표시다.
+
+  function viewThinqOffer() {
+    var lines = F.THINQ.offer.replace("전에 ", "전에|").replace("메이트를 ", "메이트를|").split("|"); // UI.html처럼 세 줄로
+    var title = [];
+    lines.forEach(function (line, i) { if (i) title.push(h("br")); title.push(line); });
+    return h("section", { class: "ltm-main ltm-main--focus" },
+      h("div", { class: "ltm-card ltm-card--hero dm-hello" },
+        h("span", { class: "ltm-eyebrow" }, icon("compass"), "Travel Mate"),
+        h("h1", { "aria-label": F.THINQ.offer }, title),
+        h("div", { class: "dm-row" },
+          primary(F.THINQ.call, function () { chooseMate("ThinQ"); }, { glyph: "house-plug" }),
+          btn(F.THINQ.skip, showEnding, { cls: "ltm-btn ltm-btn--lg" })),
+        h("span", { class: "dm-hello__art", "aria-hidden": "true", style: "--ltm-mate-tint:" + tint("ThinQ") }, mateFigure("ThinQ", { move: "M05", sleep: false }))));
+  }
+
+  function viewThinq() {
+    var m = F.thinqView(ui.airOn);
+    return h("section", { class: "ltm-main ltm-main--focus" },
+      h("div", { class: "ltm-sheet gm-thinq" },
+        h("span", { class: "ltm-eyebrow" }, icon("house-plug"), "ThinQ Mate"),
+        h("h1", { class: "ltm-sheet__title" }, m.title),
+        h("ul", { class: "gm-appliances" }, m.appliances.map(function (a) {
+          return h("li", {}, icon(a.glyph), h("b", {}, a.name), h("small", {}, a.detail),
+            h("span", { class: "ltm-badge" + (a.now === "작동 중" ? " ltm-badge--ok" : "") }, a.now));
+        })),
+        h("div", { class: "dm-idea", role: "status" }, icon("fan"),
+          h("div", {}, h("span", { class: "dm-tag dm-tag--idea" }, m.idea.tag), h("b", {}, m.idea.text)),
+          m.idea.confirm
+            ? h("div", { class: "dm-row" }, primary(m.idea.confirm, function () { ui.airOn = true; render(); }))
+            : btn(F.THINQ.finish, showEnding, { cls: "ltm-btn ltm-btn--lg", glyph: "sparkles" })),
+        h("p", { class: "gm-foot-note" }, m.note)));
   }
 
   function viewMates() {
@@ -819,7 +891,7 @@
     var ready = !!(p.party || p.moods.length || p.back);
     return h("section", { class: "ltm-main gm-plan" },
       h("div", { class: "ltm-sheet gm-plan__main" }, h("span", { class: "ltm-eyebrow" }, icon("compass"), "여행 모드"),
-        h("h1", { class: "ltm-sheet__title" }, "오늘은 어떤 여행을 떠나고 싶으세요?"),
+        h("h1", { class: "ltm-sheet__title" }, "어떤 여행을 떠날까요?"),
         h("h2", { class: "gm-plan__q" }, h("i", {}, "1"), "누구와 떠나세요?"),
         h("div", { class: "gm-whos", role: "group", "aria-label": "동행" }, people),
         h("h2", { class: "gm-plan__q" }, h("i", {}, "2"), "어떤 분위기를 원하세요? ", h("small", {}, "여러 개 고를 수 있어요")),
@@ -831,7 +903,12 @@
           h("b", {}, ready ? [p.party && F.PARTY.filter(function (r) { return r[0] === p.party; })[0][1],
             p.moods.map(function (id) { return F.MOODS.filter(function (r) { return r[0] === id; })[0][1]; }).join(", ")]
             .filter(Boolean).join(", ") || "귀가 시각만 정했어요" : "동행과 분위기를 골라 주세요.")),
-        primary("저장하고 추천 받기", savePlan, { glyph: "sparkles", disabled: !active(), cls: "gm-primary ltm-btn ltm-btn--primary ltm-btn--lg ltm-btn--block" }),
+        // 명세 S6: [맞춤 코스 만들기] = 저장하고 맞춤 추천 탭(S5), [장소 직접 고르기] = 저장하고 전체 탭. 고른 것이 없으면 둘 다 막는다.
+        // "찜한 장소 먼저 추천"은 서버가 늘 하는 일이라 켬으로 보이기만 한다(끄는 서버 값이 없다).
+        h("div", { class: "gm-switch", role: "switch", "aria-checked": "true", "aria-disabled": "true" },
+          h("span", {}, h("b", {}, "찜한 장소 먼저 추천"), h("small", {}, "찜한 곳을 늘 먼저 보여 드려요.")), h("i")),
+        primary("맞춤 코스 만들기", function () { savePlan("pick"); }, { glyph: "sparkles", disabled: !active() || !ready, cls: "gm-primary ltm-btn ltm-btn--primary ltm-btn--lg ltm-btn--block" }),
+        btn("장소 직접 고르기", function () { savePlan("all"); }, { cls: "gm-secondary ltm-btn ltm-btn--outline ltm-btn--block", glyph: "map-pin", disabled: !active() || !ready }),
         btn("질문으로 다시 답하기", askAgain, { cls: "gm-secondary ltm-btn ltm-btn--ghost ltm-btn--block", disabled: !active() })));
   }
 
@@ -849,7 +926,8 @@
     if (opts.legend) {
       legend = opts.view === "places"
         ? h("div", { class: "ltm-route-legend ltm-glass" }, h("span", {}, h("i", { class: "tm-key tm-key--start" }), "출발"),
-          h("span", {}, h("i", { class: "tm-key tm-key--cand" }), "추천 장소(번호)"), h("span", {}, h("i", { class: "tm-key tm-key--picked" }), "담은 곳"))
+          h("span", {}, h("i", { class: "tm-key tm-key--hint" }), "영상 힌트"),
+          h("span", {}, h("i", { class: "tm-key tm-key--cand" }), "추천 장소"), h("span", {}, h("i", { class: "tm-key tm-key--picked" }), "담은 곳"))
         : h("div", { class: "ltm-route-legend ltm-glass" }, h("span", {}, h("i", { class: "tm-key tm-key--start" }), "출발·귀가"),
           h("span", {}, h("i", { class: "tm-key " + (opts.view === "review" ? "tm-key--draft" : "tm-key--picked") }),
             opts.view === "review" ? "승인 대기 코스(순서)" : "확정 코스(순서)"));
@@ -873,7 +951,7 @@
   function placeTags(c) {
     var place = c.place || {};
     var tags = [h("span", { class: "gm-tag" }, place.category || L.ORIGIN_LABEL[c.origin] || "추천")];
-    if (F.isSaved(c)) tags.unshift(h("span", { class: "gm-tag gm-tag--saved" }, icon("circle-play"), "영상 찜"));
+    if (F.isSaved(c)) tags.unshift(h("span", { class: "gm-tag gm-tag--saved" }, icon("circle-play"), "영상 힌트"));
     return tags;
   }
 
@@ -891,6 +969,7 @@
           h("span", { class: "gm-place__text" },
             h("span", { class: "gm-tags" }, placeTags(c)),
             h("b", { class: "ltm-place__name" }, place.name || L.UNKNOWN_NAME),
+            SHOW_DRIVE && F.placeMeta(c) ? h("span", { class: "ltm-place__meta gm-place__drive" }, F.placeMeta(c)) : null,
             why.good ? h("span", { class: "ltm-place__meta" }, why.good) : null,
             why.bad ? h("span", { class: "ltm-place__desc tm-bad" }, why.bad) : null)),
         h("button", { type: "button", class: "gm-place__add ltm-btn cursor-interaction", "aria-pressed": String(picked),
@@ -922,16 +1001,17 @@
           btn("", function () { ui.page = F.turnPage(page, pages.length, 1); render(); }, { cls: "gm-secondary ltm-btn ltm-btn--icon", glyph: "chevron-right", aria: "다음 추천", disabled: pages.length < 2 })));
     } else {
       head = h("div", { class: "gm-places-head" }, h("div", {},
-        h("span", { class: "ltm-eyebrow" }, icon(ui.tab === "saved" ? "circle-play" : "map-pin"), ui.tab === "saved" ? "영상에서 저장한 곳" : "장소 탐색"),
+        h("span", { class: "ltm-eyebrow" }, icon(ui.tab === "saved" ? "circle-play" : "map-pin"), ui.tab === "saved" ? "영상 힌트" : "장소 탐색"),
         h("h1", { class: "ltm-sheet__title" }, ui.tab === "saved" ? "영상에서 본 그곳, 가볼까요?" : "어디에 들러볼까요?")));
     }
-    var tabs = h("div", { class: "gm-tabs", role: "group", "aria-label": "장소 필터" }, [["all", "전체"], ["saved", "영상 찜"], ["pick", "맞춤 추천"]].map(function (t) {
+    var tabs = h("div", { class: "gm-tabs", role: "group", "aria-label": "장소 필터" }, [["all", "전체"], ["saved", "영상 힌트"], ["pick", "맞춤 추천"]].map(function (t) {
       return h("button", { type: "button", class: "cursor-interaction", "aria-pressed": String(ui.tab === t[0]),
         onclick: function () { ui.tab = t[0]; render(); } }, t[0] === "saved" ? icon("circle-play") : null, t[1]);
     }));
     var outdated = list && !current ? h("p", { class: "ltm-alert ltm-alert--warn", role: "status" },
       "조건이 바뀌어 이 목록은 옛 것이에요. 추천을 다시 받아 주세요.") : null;
     var picks = F.coursePick(list);
+    var sum = F.pickSummary(state.selected.length, limit); // 상한은 서버 MAX_STOPS(목적지가 있으면 하나 적다)
     // 승인 대기 중인 초안이 있으면 새 코스를 만들지 않는다: 초안을 보러 가고, 바꾸려면 거기서 [다시 고르기](거절)를 거친다.
     var draft = L.frontProposal(state);
     var foot = draft
@@ -940,8 +1020,7 @@
           h("span", {}, "코스를 바꾸려면 그 화면에서 [다시 고르기]를 눌러 주세요.")),
         primary("승인 대기 중인 코스 보기", function () { state.frontId = draft.id; go("review"); }))
       : h("div", { class: "ltm-sheet__foot" },
-        h("div", { class: "gm-pick-summary", role: "status" }, h("strong", {}, state.selected.length + "/" + limit + "곳 담음"),
-          h("span", {}, state.selected.length ? "담은 곳으로 코스를 확인해요." : "번호를 말하거나 담기를 눌러 고르세요.")),
+        h("div", { class: "gm-pick-summary", role: "status" }, h("strong", {}, sum.count), h("span", {}, sum.hint)),
         current ? null : btn("추천 다시 받기", function () { act(recommend); }, { cls: "gm-secondary ltm-btn ltm-btn--lg" }),
         btn("맞춤 코스", function () { makeCourse(picks); }, { cls: "gm-secondary ltm-btn ltm-btn--lg", glyph: "sparkles", disabled: !current || !list }),
         primary("코스 확인하기", function () { makeCourse(state.selected); }, { disabled: !current || !state.selected.length }));
@@ -1085,7 +1164,7 @@
     var m = F.departCheck(p);
     if (!m) { ui.advisoryFor = null; return null; }
     function close() { ui.advisoryFor = null; render(); }
-    return h("div", { class: "gm-modal", onclick: function (e) { if (e.target === e.currentTarget) close(); } },
+    return h("div", { class: "gm-modal", "data-key": "advisory:" + p.id, onclick: function (e) { if (e.target === e.currentTarget) close(); } },
       h("div", { class: "gm-dialog gm-dialog--warn", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "gm-dialog-title" },
         h("span", { class: "gm-dialog__mate", "aria-hidden": "true" }, mateFigure("Travel", { move: "M06", sleep: false })),
         h("h2", { id: "gm-dialog-title" }, m.title),
@@ -1172,8 +1251,60 @@
             h("div", { class: "gm-stop__text" }, h("b", {}, name), h("small", {}, L.clockText(v.arrive) + " 도착")));
         })) : h("p", { class: "gm-empty" }, "방문 기록이 없어요.")),
         // 시연 마지막 장면(S15 엔딩)으로 가는 버튼. 조작 키 E(글 입력 중이 아닐 때)로도 간다.
+        // [마치기] = S14 ThinQ 제안(명세 순서 S13 → S14 → S15). 조작 키 E는 바로 엔딩.
         h("div", { class: "ltm-sheet__foot" }, btn("처음으로", restart, { cls: "ltm-btn ltm-btn--lg", glyph: "rotate-ccw" }),
-          primary("마치기", showEnding, { glyph: "sparkles" }))));
+          primary("마치기", function () { go("thinqOffer"); }, { glyph: "sparkles" }))));
+  }
+
+  // U8 여행 회고(S13) -----------------------------------------------------------
+  // 서버가 건 rating 질문의 보기를 그대로 그리고, 누르면 터치 턴(choice + observed.question_id)으로 보낸다.
+  // 말로 답해도 같은 질문으로 간다. 답한 뒤 응답이 오면 F.ratingOutcome으로 "기억해 둘게요."를 보이거나 닫는다.
+
+  function sendRating(view, option) {
+    ui.rating = { id: view.questionId, sent: option.value, saved: false };
+    ui.question = null;
+    talk.sendChoice(option.value, option.label, view.questionId);
+    render();
+  }
+
+  /** 응답이 오면 띄워 둔 회고 질문의 결과를 정한다(버튼·말 같은 규칙). */
+  function settleRating(reply) {
+    if (!ui.rating || ui.rating.saved || !ui.rating.awaiting) return; // 모달이 열린 뒤 보낸 턴(버튼·말)의 응답만
+    var outcome = F.ratingOutcome(ui.rating.id, reply.pending_question, ui.rating.sent, reply.template_id);
+    if (outcome === "open") { ui.rating.sent = null; ui.rating.awaiting = false; }
+    else if (outcome === "saved") ui.rating.saved = true;
+    else ui.rating = null;
+  }
+
+  function ratingModal() {
+    var view = F.ratingView(ui.question, ui.questionAsk, state.itinerary, state.names);
+    if (view && (!ui.rating || ui.rating.id !== view.questionId)) ui.rating = { id: view.questionId, sent: null, saved: false };
+    // 질문이 없어졌는데 버튼으로 보낸 답도 저장 문구도 없으면(말로 답하기 전 만료 등) 모달을 닫는다.
+    if (!view && ui.rating && !ui.rating.saved && ui.rating.sent === null) ui.rating = null;
+    if (!view && !ui.rating) return null;
+    function close() { ui.rating = null; render(); }
+    var body;
+    if (!view) { // 버튼으로 답을 보내고 응답을 기다리는 중, 또는 저장 문구
+      var saved = ui.rating.saved;
+      body = [h("span", { class: "gm-dialog__mate", "aria-hidden": "true" }, mateFigure("Travel", { move: saved ? "M08" : "M02", sleep: false })),
+        h("h2", { id: "gm-dialog-title", role: "status" }, saved ? F.RATING.saved : "답을 전하고 있어요."),
+        h("div", { class: "gm-dialog__actions gm-dialog__actions--one" },
+          saved ? primary(F.RATING.close, close) : btn(F.RATING.close, close, { cls: "ltm-btn ltm-btn--lg ltm-btn--ghost" }))];
+    } else {
+      body = [h("span", { class: "gm-dialog__mate", "aria-hidden": "true" }, mateFigure("Travel", { move: "M02", sleep: false })),
+        h("h2", { id: "gm-dialog-title" }, view.title),
+        view.places.length ? h("p", { class: "gm-dialog__sub" }, "오늘 들른 곳 · " + view.places.join(" · ")) : null,
+        h("div", { class: "gm-rating", role: "group", "aria-label": "답 보기" }, view.options.map(function (o) {
+          return h("button", { type: "button", class: "gm-feel cursor-interaction", disabled: ui.busy, "aria-pressed": "false",
+            onclick: function () { sendRating(view, o); } }, o.label);
+        })),
+        h("p", { class: "gm-dialog__note" }, canSendWords() ? view.hint : "버튼으로 골라 주세요."),
+        h("div", { class: "gm-dialog__actions" + (view.later ? "" : " gm-dialog__actions--one") },
+          view.later ? btn(view.later.label, function () { sendRating(view, view.later); }, { cls: "ltm-btn ltm-btn--lg ltm-btn--ghost" }) : null,
+          btn(ui.listening ? "듣고 있어요" : "말로 답하기", toggleMic, { cls: "ltm-btn ltm-btn--lg ltm-btn--outline", glyph: "mic", disabled: !canSendWords(), pressed: String(ui.listening) }))];
+    }
+    return h("div", { class: "gm-modal", "data-key": "rating:" + (view ? view.questionId : ui.rating.id) },
+      h("div", { class: "gm-dialog gm-dialog--feedback", role: "dialog", "aria-modal": "true", "aria-labelledby": "gm-dialog-title" }, body));
   }
 
   // 대화 상태·메이트 -------------------------------------------------------------
@@ -1205,17 +1336,24 @@
     bubble.querySelector("p").textContent = last;
   }
 
+  var captionTimer = null;
+
   /** 하단 중앙 자막 바(F.caption): 말이 있으면 플레이어 자리에 "성민 …"/"Travel Mate …", 없으면 플레이어. */
   function paintCaption(now) {
     var row = F.MATES.filter(function (m) { return m[0] === ui.mate; })[0];
-    var line = F.caption({
+    var captionInput = {
       listening: ui.listening, partial: ui.partial, speaking: now === "speaking", mateText: lastMateText(), mateAt: ui.mateAt, sound: ui.sound,
       userText: (log.filter(function (m) { return m.who === "me"; }).slice(-1)[0] || {}).text, userAt: ui.userAt, userTouch: ui.userTouch, now: Date.now(),
       userName: USER, mateName: row ? row[1] : "Travel Mate",
-    });
+    };
+    var line = F.caption(captionInput);
     var node = $("caption");
     node.hidden = !line;
     root.dataset.caption = String(!!line);
+    // 자막을 플레이어로 되돌리는 타이머는 하나만: 그릴 때마다 지금 줄이 끝나는 때로 다시 건다.
+    clearTimeout(captionTimer);
+    var left = F.captionExpiresIn(captionInput);
+    captionTimer = left === null ? null : setTimeout(renderChrome, left + 50);
     if (!line) return;
     node.dataset.who = line.who;
     node.querySelector(".gm-caption__who").textContent = line.name;
@@ -1228,7 +1366,8 @@
     $("log").replaceChildren.apply($("log"), lines);
   }
 
-  var RAIL_FOR = { mates: "home", hello: "plan", tv: "plan", home: "home", setup: "plan", plan: "plan", places: "plan", review: "plan", course: "map", finish: "plan" };
+  var RAIL_FOR = { mates: "home", hello: "plan", tv: "plan", home: "home", setup: "plan", plan: "plan", places: "plan", review: "plan", course: "map", finish: "plan",
+    thinqOffer: "plan", thinq: "home" };
 
   function renderChrome() {
     root.dataset.view = ui.view;
@@ -1272,7 +1411,8 @@
     $("consent").hidden = consent !== null;
   }
 
-  var VIEWS = { mates: viewMates, hello: viewHello, tv: viewTv, ending: viewEnding, home: viewHome, setup: viewSetup, plan: viewPlan, places: viewPlaces, review: viewReview, course: viewCourse, finish: viewFinish };
+  var VIEWS = { mates: viewMates, hello: viewHello, tv: viewTv, ending: viewEnding, home: viewHome, setup: viewSetup, plan: viewPlan, places: viewPlaces, review: viewReview, course: viewCourse, finish: viewFinish,
+    thinqOffer: viewThinqOffer, thinq: viewThinq };
 
   function render() {
     if (!talk) return;
@@ -1287,17 +1427,36 @@
     root.dataset.theme = root.dataset.ltmTheme = ui.theme; // 지도 색(CSS 변수)을 그리기 전에 테마부터
     root.dataset.view = ui.view;
     $("content").replaceChildren((VIEWS[ui.view] || viewHome)());
-    var screen = root.querySelector(".ltm-screen"); // 모달은 차량 화면 전체를 덮는다(UI.html과 같은 자리)
-    var oldModal = screen.querySelector(":scope > .gm-modal");
-    if (oldModal) oldModal.remove();
-    var modal = departModal();
-    if (modal) screen.appendChild(modal);
+    placeModal(departModal() || ratingModal());
     drawMap();
     var next = document.querySelector(".gm-scroll");
     if (next && page === render.page) next.scrollTop = top;
     render.page = page;
     renderChrome();
     save();
+  }
+
+  /**
+   * 모달은 차량 화면 전체를 덮는다(UI.html과 같은 자리). 같은 모달(data-key)이면 틀(.gm-modal·.gm-dialog)과 메이트 그림을
+   * 그대로 두고 안의 글·버튼만 바꾼다: 다른 그리기가 있어도 등장 애니메이션이 다시 재생되지 않는다(F.modalStep).
+   */
+  function placeModal(modal) {
+    var screen = root.querySelector(".ltm-screen");
+    var old = screen.querySelector(":scope > .gm-modal");
+    var step = F.modalStep(old && old.dataset.key, modal && modal.dataset.key);
+    if (step === "remove" || step === "replace") old.remove();
+    if (step === "add" || step === "replace") screen.appendChild(modal);
+    if (step !== "update") return;
+    old.onclick = modal.onclick;
+    var box = old.firstChild, next = modal.firstChild;
+    ["class", "role"].forEach(function (name) { box.setAttribute(name, next.getAttribute(name)); });
+    var keep = box.querySelector(":scope > .gm-dialog__mate");
+    var face = next.querySelector(":scope > .gm-dialog__mate .gm-mt");
+    if (keep && face) setFace(keep.querySelector(".gm-mt"), { move: face.dataset.move, sleep: false }); // 표정만 바꾼다
+    var parts = Array.from(next.childNodes).map(function (node) {
+      return keep && node.classList && node.classList.contains("gm-dialog__mate") ? keep : node;
+    });
+    box.replaceChildren.apply(box, parts);
   }
 
   // --- 털실 표시(시제품의 대화 상태 그림) ------------------------------------
@@ -1359,10 +1518,23 @@
     stage.style.height = 900 * scale + pad + "px";
   }
 
+  /** 상단 시각: 시연 시계(sim)를 받았으면 그 시각(서버와 같은 KST), 아니면 기기 시각(F.clockShown). */
   function tickClock() {
-    var now = new Date();
-    $("clock").textContent = new Intl.DateTimeFormat("ko-KR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now);
-    $("date").textContent = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", weekday: "long" }).format(now);
+    var shown = F.clockShown(ui.clock, Date.now());
+    var zone = shown.sim ? { timeZone: "Asia/Seoul" } : {};
+    $("clock").textContent = new Intl.DateTimeFormat("ko-KR", Object.assign({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" }, zone)).format(shown.date);
+    $("date").textContent = new Intl.DateTimeFormat("ko-KR", Object.assign({ month: "long", day: "numeric", weekday: "long" }, zone)).format(shown.date);
+  }
+
+  /**
+   * 시연 시계 다시 읽기(GET /v1/demo/clock, 읽기만). 연결될 때와 확정 코스가 다시 매겨졌을 때(itinerary.updated,
+   * 시계 주입 kind=clock 뒤) 부른다. 실패하면(옛 서버 404 등) 기기 시각 그대로.
+   */
+  function readClock() {
+    return http("GET", "/v1/demo/clock?session_id=" + encodeURIComponent(sessionId)).then(function (clock) {
+      ui.clock = clock && clock.now ? Object.assign({}, clock, { readAt: Date.now() }) : null;
+      tickClock();
+    }, function () { /* 기기 시각 그대로 */ });
   }
 
   // --- 대화·음성·WebSocket ----------------------------------------------------
@@ -1430,12 +1602,13 @@
         ui.partial = "";
         ui.userAt = Date.now();
         ui.userTouch = inputMode === "touch"; // 보기 버튼 터치는 자막에 사용자 말로 띄우지 않는다(기록에는 남긴다)
-        setTimeout(renderChrome, F.CAPTION_USER_MS + 50); // 자막을 플레이어로 되돌린다
-        say("me", text);
+        if (ui.rating && !ui.rating.saved) ui.rating.awaiting = true; // 회고 모달이 열린 동안 보낸 답(U8)
+        say("me", text); // 자막을 플레이어로 되돌리는 때는 paintCaption이 정한다
       },
       onReply: function (reply) {
         var q = reply.pending_question;
-        setQuestion(L.knownQuestion(q));
+        settleRating(reply); // 회고 질문에 답한 응답이면 저장 문구·닫기(U8)
+        setQuestion(L.knownQuestion(q), reply.text);
         if (q) ui.leftQuestionId = null; // 메이트가 방금 말로 물은 질문이면 다시 질문 화면으로 따라간다
         ui.replyAt = Date.now();
         setTimeout(render, F.REPLY_GRACE_MS + 100); // 추천이 안 오면 '질문이 지나갔어요'로
@@ -1449,8 +1622,7 @@
         ui.suggestions = reply.suggestions || [];
         runUiAction(reply.ui_action);
         ui.mateAt = Date.now();
-        if (!ui.sound) setTimeout(renderChrome, F.CAPTION_MATE_MS + 50); // 소리를 끈 자막을 플레이어로 되돌린다
-        say("mate", reply.text);
+        say("mate", reply.text); // 소리를 끈 자막을 되돌리는 때도 paintCaption이 정한다(답을 받은 뒤 소리를 꺼도)
       },
       onNotice: function (text) { say("system", text); },
       onChange: function () { renderChrome(); save(); },
@@ -1492,6 +1664,7 @@
       setConnection("open");
       if (wasDown) banner("");
       refresh().catch(function (error) { banner(L.errorText(error)); }).then(render).then(syncSession);
+      readClock();
     };
     ws.onclose = function () {
       setConnection("closed");
@@ -1506,6 +1679,9 @@
       followVoiceDepart(event);
       if (event.type === "turn.state") { talk.turnState(event.data); return; }
       if (event.type === "mode.changed" && event.data.session) ui.mate = F.mateForMode(event.data.session.mode);
+      // 시계 주입(kind=clock) 뒤 서버가 같은 버전의 확정 코스를 새 시각으로 다시 보낸다: 시연 시계도 다시 읽어
+      // 상단 시각과 코스의 귀가 예정(예: S10 17:20)이 함께 바뀌게 한다(시각은 서버 값만 쓴다).
+      if (event.type === "itinerary.updated" && state.trip && event.data.trip_id === state.trip.id) readClock();
       if (!L.applyEvent(state, event)) {
         if (event.type === "mode.changed" && event.data.announce) {
           talk.announce(event.data.announce, "announce-mode-" + event.data.session.mode_version);
@@ -1585,11 +1761,7 @@
     $("trackPlay").onclick = function () { car.playing = !car.playing; paintCar(); };
     paintCar();
     root.querySelectorAll("[data-rail]").forEach(function (b) {
-      b.onclick = function () {
-        if (b.dataset.rail === "home") go("mates");
-        else if (b.dataset.rail === "plan") { if (active()) resume(); else openPlan(); }
-        else if (b.dataset.rail === "map" && state.itineraryVersion) go("course");
-      };
+      b.onclick = function () { chooseRail(b.dataset.rail); };
     });
     $("voiceStop").onclick = function () { bridge.stopListening(); };
     $("back").replaceChildren(icon("arrow-left"), h("span", {}, "되돌아가기"));
@@ -1597,11 +1769,9 @@
       go(F.backTarget(ui.view) || "mates");
     };
     $("restart").onclick = restart;
-    // 시연 조작 키: 마무리 화면에서 E = S15 엔딩(글 입력 칸에 쓰는 중에는 받지 않는다).
+    // 시연 조작 키: 마무리·S14 화면에서 E = S15 엔딩(한글 입력 중이면 code "KeyE", 글 입력 칸에 쓰는 중에는 받지 않는다).
     document.addEventListener("keydown", function (e) {
-      var typing = e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
-      if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
-      if ((e.key === "e" || e.key === "E") && ui.view === "finish") showEnding();
+      if (F.endingKey(e, ui.view)) showEnding();
     });
     $("sound").onclick = function () {
       ui.sound = !ui.sound;

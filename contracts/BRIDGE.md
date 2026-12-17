@@ -213,7 +213,7 @@ Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.
   - 멈춘 시연 시계가 있는 여행만(`TRAVEL_SIM_START` + `TRAVEL_SIM_FREEZE=1`, 시나리오 프로필 `script`·`spec`은 둘 다 켠다). 없거나 흐르는 시계면 409 `INVALID_STATE`, `params`가 `at` 하나가 아니거나 "HH:MM"이 아니면 422 `VALIDATION_ERROR`.
   - 앞으로만 간다. 지금과 같거나 이른 시각은 422 `VALIDATION_ERROR`이고 아무것도 바꾸지 않는다. 시각은 여행 날짜에 붙는다(날짜를 넘길 수 없다).
   - 다른 주입과 같은 길이다: 같은 `request_id`는 `replayed`, 계산하는 동안 승인·다른 주입은 409 `INVALID_STATE`, 옮기면 열린 변경안은 모두 stale(늦은 "응"은 승인이 아니다), 확정 코스가 있는 여행 모드의 여행 하나에만 적용(없으면 접수만).
-  - 변경안을 열지 않는다. 대신 `situation.detected`(`kind=clock`, `simulated=true`, `basis_time`=옮긴 시각)와, 확정본의 시각만 다시 매긴 `itinerary.updated`를 낸다. 이 `itinerary.updated`는 **버전이 그대로**다(방문지·순서·방문 표시 그대로, 도착·출발·귀가 예정과 판정만 새 값). 화면은 같은 버전의 이벤트도 받아 그려야 한다(옛 화면 `logic.js applyItinerary`는 같은 버전을 받는다. `travel.js`는 지금 이 이벤트를 듣지 않으니 시계 주입 뒤 여행을 다시 읽는다). 남은 방문지가 없으면(마지막 방문지에서 출발한 뒤) 귀가 예정은 지금 위치에서 바로 집으로 가는 값이다.
+  - 변경안을 열지 않는다. 대신 `situation.detected`(`kind=clock`, `simulated=true`, `basis_time`=옮긴 시각)와, 확정본의 시각만 다시 매긴 `itinerary.updated`를 낸다. 이 `itinerary.updated`는 **버전이 그대로**다(방문지·순서·방문 표시 그대로, 도착·출발·귀가 예정과 판정만 새 값). 화면은 같은 버전의 이벤트도 받아 그려야 한다(옛 화면 `logic.js applyItinerary`는 같은 버전을 받는다. `travel.js`는 이 이벤트로 확정 코스를 바꾸고 `GET /v1/demo/clock`을 다시 읽어 위 바 시각도 시연 시계로 바꾼다). 남은 방문지가 없으면(마지막 방문지에서 출발한 뒤) 귀가 예정은 지금 위치에서 바로 집으로 가는 값이다.
   - 기록 시각(턴·지표·조건 `updated_at`)은 실제 시각 그대로이고 조건의 `due_at`도 바뀌지 않는다. 시계를 옮긴 뒤 `GET /v1/demo/clock`이 새 시각을 준다.
 - 새 읽기 `GET /v1/demo/clock?session_id=<세션 ID>` → `{now, basis_clock, frozen}`. 그 세션의 진행 중 여행이 판단에 쓰는 시각이다(`basis_clock`이 `sim`이면 시연 시계, `real`이면 서버 시각, `frozen`은 시연 시계가 멈춰 있는가). 읽기만 하고 세션·시계를 만들거나 흐르게 하지 않는다.
 - 회고 질문(`rating`)은 여행 종료 뒤에 묻는다: `target_id`는 끝난 여행 ID이고, 진행 중 여행이 없어도 모드가 그대로면 유효하다. 새 질문 종류·새 의도는 없다.

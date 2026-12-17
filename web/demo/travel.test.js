@@ -952,9 +952,10 @@ test("S1 카드 고르기: Travel은 여행이 없으면 모드를 바꾸지 않
   assert.deepStrictEqual(F.mateChoice("Travel", true), { mode: "travel", view: "home" });
 });
 
-test("S1 카드 고르기: Content·Care·ThinQ는 서버 모드만 바꾸고 S1에 머문다, 모르는 키는 아무것도 안 한다", () => {
+test("S1 카드 고르기: Content·Care는 서버 모드만 바꾸고 S1에 머물고, ThinQ는 모드를 바꾸고 ThinQ 모의 화면(U9), 모르는 키는 아무것도 안 한다", () => {
   assert.deepStrictEqual(F.mateChoice("Care", false), { mode: "care", view: "mates" });
-  assert.deepStrictEqual(F.mateChoice("ThinQ", true), { mode: "thinq", view: "mates" });
+  assert.deepStrictEqual(F.mateChoice("ThinQ", true), { mode: "thinq", view: "thinq" });
+  assert.deepStrictEqual(F.mateChoice("ThinQ", false), { mode: "thinq", view: "thinq" });
   assert.deepStrictEqual(F.mateChoice("Content", false), { mode: "content", view: "mates" });
   assert.deepStrictEqual(F.mateChoice("Daily", false), { mode: null, view: "mates" });
 });
@@ -1152,4 +1153,215 @@ test("talk.onSent: 보낸 말과 함께 입력 방식(voice·text·touch)을 넘
   talk.sendChoice("solo", "혼자", "prep:t1:companions");
   assert.deepStrictEqual(sent, [["혼자 가요", "voice"], ["글로 보냄", "text"], ["혼자", "touch"]]);
   talk.dispose();
+});
+
+// --- 대본 01 직후 한 프레임(followQuestion) ----------------------------------------
+
+test("질문 따라가기: 진행 중 여행이 없으면(tripActive=false) 준비 질문이 와도 지금 화면 그대로, 있으면 질문 화면", () => {
+  assert.strictEqual(F.viewForQuestion("mates", COMPANIONS, null, false), "mates");
+  assert.strictEqual(F.viewForQuestion("hello", COMPANIONS, null, false), "hello");
+  assert.strictEqual(F.viewForQuestion("mates", COMPANIONS, null, true), "setup");
+  // 여행이 없을 때 질문 화면으로 가면 guardView가 여행 홈으로 돌렸다(한 프레임 보인 화면).
+  assert.strictEqual(F.guardView(F.viewForQuestion("mates", COMPANIONS, null, false), false), "mates");
+});
+
+// --- 왼쪽 메뉴(PUT travel) ---------------------------------------------------------
+
+test("왼쪽 메뉴: 진행 중 여행이면 [여행 모드]·[지도]도 Travel 카드처럼 PUT mode=travel을 먼저, 여행이 없으면 부르지 않는다", () => {
+  assert.deepStrictEqual(F.railChoice("plan", true, false), { mode: "travel", then: "resume" });
+  assert.deepStrictEqual(F.railChoice("map", true, true), { mode: "travel", then: "course" });
+  assert.deepStrictEqual(F.railChoice("plan", false, false), { mode: null, then: "plan" });
+  assert.strictEqual(F.railChoice("map", true, false), null); // 확정 코스가 없으면 지도는 아무것도 안 한다
+  assert.strictEqual(F.railChoice("map", false, true), null);
+  assert.deepStrictEqual(F.railChoice("home", true, true), { mode: null, then: "mates" });
+  assert.strictEqual(F.railChoice("settings", true, true), null); // 모양만 있는 메뉴
+  // Travel 카드(진행 중 여행)와 같은 모드 값을 보낸다.
+  assert.strictEqual(F.railChoice("plan", true, false).mode, F.mateChoice("Travel", true).mode);
+});
+
+// --- 작은 것: E 키, 자막 타이머, 모달 자리 ----------------------------------------------
+
+test("E 키: key e·E와 한글 입력 중(code KeyE)도 받고, 마무리·S14 화면에서만, 글 입력 중·조합 키는 받지 않는다", () => {
+  assert.strictEqual(F.endingKey({ key: "e", code: "KeyE" }, "finish"), true);
+  assert.strictEqual(F.endingKey({ key: "E", code: "KeyE" }, "finish"), true);
+  assert.strictEqual(F.endingKey({ key: "ㄷ", code: "KeyE" }, "finish"), true);
+  assert.strictEqual(F.endingKey({ key: "ㄷ", code: "KeyE" }, "thinq"), true);
+  assert.strictEqual(F.endingKey({ key: "e", code: "KeyE" }, "places"), false);
+  assert.strictEqual(F.endingKey({ key: "e", code: "KeyE", ctrlKey: true }, "finish"), false);
+  assert.strictEqual(F.endingKey({ key: "e", code: "KeyE", target: { tagName: "INPUT" } }, "finish"), false);
+  assert.strictEqual(F.endingKey({ key: "r", code: "KeyR" }, "finish"), false);
+});
+
+test("자막 타이머: 소리를 켠 채 답을 받고 6초 안에 끄면 남은 시간 뒤 플레이어로 되돌린다", () => {
+  const reply = { mateText: "누구와 함께 가세요?", mateAt: 1000 };
+  // 소리를 켠 채(말하는 중이 끝난 뒤)에는 자막이 없고 타이머도 없다.
+  assert.strictEqual(F.captionExpiresIn(Object.assign({ sound: true, now: 3000 }, reply)), null);
+  // 3초 뒤 소리를 끄면 남은 3초 뒤에 되돌린다.
+  assert.strictEqual(F.captionExpiresIn(Object.assign({ sound: false, now: 4000 }, reply)), F.CAPTION_MATE_MS - 3000);
+  assert.strictEqual(F.captionExpiresIn(Object.assign({ sound: false, now: 1000 + F.CAPTION_MATE_MS }, reply)), null);
+  // 남긴 사용자 말, 듣는 중·말하는 중(다음 이벤트가 바꾼다), 아무 말 없음.
+  assert.strictEqual(F.captionExpiresIn({ userText: "혼자", userAt: 1000, now: 1500 }), F.CAPTION_USER_MS - 500);
+  assert.strictEqual(F.captionExpiresIn({ listening: true, partial: "혼", now: 1 }), null);
+  assert.strictEqual(F.captionExpiresIn({ speaking: true, mateText: "말", now: 1 }), null);
+  assert.strictEqual(F.captionExpiresIn({ now: 1 }), null);
+});
+
+test("자막 타이머: 따로 걸던 setTimeout(CAPTION_*_MS) 없이 그릴 때 한 타이머로 건다", () => {
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  assert.ok(!/setTimeout\(renderChrome, F\.CAPTION_(USER|MATE)_MS/.test(src));
+  assert.ok(/clearTimeout\(captionTimer\)/.test(src));
+});
+
+test("모달 자리: 같은 모달은 틀을 두고 안만 바꾼다(등장 애니메이션을 다시 재생하지 않는다)", () => {
+  assert.strictEqual(F.modalStep(null, null), "none");
+  assert.strictEqual(F.modalStep(undefined, "rating:q1"), "add");
+  assert.strictEqual(F.modalStep("rating:q1", "rating:q1"), "update");
+  assert.strictEqual(F.modalStep("advisory:p1", "rating:q1"), "replace");
+  assert.strictEqual(F.modalStep("rating:q1", null), "remove");
+});
+
+// --- U8 여행 회고(S13) -------------------------------------------------------------
+
+const RATING_Q = {
+  question_id: "rating:t1", kind: "rating", target_id: "t1",
+  choices: [{ value: "5", label: "아주 좋았어요" }, { value: "3", label: "보통이에요" }, { value: "skip", label: "나중에 할게요" }],
+};
+const VISITED = { stops: [{ place_id: "tour-a", place: { name: "여미온 황리단길점" } }, { place_id: "tour-b" }, { place_id: "tour-c", place: { name: "월정교" } }] };
+
+test("U8: rating 질문만 회고 모달. question_id가 rating으로 시작해도 rating이다", () => {
+  assert.strictEqual(F.isRating(RATING_Q), true);
+  assert.strictEqual(F.isRating({ question_id: "rating:t9", kind: "other" }), true);
+  assert.strictEqual(F.isRating(COMPANIONS), false);
+  assert.strictEqual(F.isRating(null), false);
+  assert.strictEqual(F.ratingView(COMPANIONS, "누구와 가세요?", VISITED), null);
+});
+
+test("U8: 제목은 서버 질문 문장, 보기는 서버 값·라벨 그대로(skip은 보조 버튼), 화면이 숫자·시각을 만들지 않는다", () => {
+  const m = F.ratingView(RATING_Q, "오늘 여행은 몇 점이었어요?", VISITED, { "tour-b": "대릉원" });
+  assert.strictEqual(m.key, "rating:rating:t1");
+  assert.strictEqual(m.questionId, "rating:t1");
+  assert.strictEqual(m.title, "오늘 여행은 몇 점이었어요?");
+  assert.deepStrictEqual(m.options, [{ value: "5", label: "아주 좋았어요" }, { value: "3", label: "보통이에요" }]);
+  assert.deepStrictEqual(m.later, { value: "skip", label: "나중에 할게요" });
+  assert.deepStrictEqual(m.places, ["여미온 황리단길점", "대릉원", "월정교"]);
+  assert.ok(!/\d/.test(JSON.stringify([m.title, m.places, m.hint])));
+  // 질문 문장이 없으면(세션에서 질문만 받음) 명세 문장, 보기가 없으면 말로 답하기만.
+  const bare = F.ratingView({ question_id: "rating:t1", kind: "rating" }, "", null);
+  assert.strictEqual(bare.title, "오늘 들른 곳 중에 어디가 제일 좋았어요?");
+  assert.deepStrictEqual([bare.options, bare.later, bare.places], [[], null, []]);
+});
+
+test("U8: 답한 뒤 응답 — 같은 질문이 다시 걸리면 open, 건너뛰기·다른 질문이면 닫고, 그 밖에는 '기억해 둘게요.'", () => {
+  assert.strictEqual(F.RATING.saved, "기억해 둘게요.");
+  assert.strictEqual(F.ratingOutcome("rating:t1", null, "5", "ack.rating"), "saved");
+  assert.strictEqual(F.ratingOutcome("rating:t1", null, null, "ack.rating"), "saved"); // 말로 답함
+  assert.strictEqual(F.ratingOutcome("rating:t1", null, "skip", "ack.rating"), "closed");
+  assert.strictEqual(F.ratingOutcome("rating:t1", null, null, "ack.rating.skip"), "closed");
+  assert.strictEqual(F.ratingOutcome("rating:t1", RATING_Q, null, "clarify.rating"), "open"); // 되묻기
+  assert.strictEqual(F.ratingOutcome("rating:t1", COMPANIONS, null, "ask.companions"), "closed"); // 답이 아닌 말
+});
+
+test("U8: 보기 버튼은 터치 턴(choice + observed.question_id)으로 서버 값을 그대로 보낸다(말과 같은 질문)", () => {
+  const { talk, turns } = talkSetup({ observed: () => ({ question_id: "rating:t1" }) });
+  const m = F.ratingView(RATING_Q, "", VISITED);
+  talk.sendChoice(m.options[0].value, m.options[0].label, m.questionId);
+  assert.strictEqual(turns[0].choice, "5");
+  assert.strictEqual(turns[0].input_mode, "touch");
+  assert.strictEqual(turns[0].observed.question_id, "rating:t1");
+  talk.dispose();
+});
+
+// --- U9 ThinQ 모의(S14) --------------------------------------------------------------
+
+test("U9: 명세 문구 그대로, 가전 4종(시연 값), 안내 '시연용 상태예요…'", () => {
+  assert.strictEqual(F.THINQ.offer, "집에 도착하기 전에 씽큐 메이트를 불러 볼까요?");
+  assert.deepStrictEqual([F.THINQ.call, F.THINQ.skip], ["ThinQ Mate 부르기", "괜찮아요"]);
+  const m = F.thinqView(false);
+  assert.strictEqual(m.title, "집은 이렇게 지내고 있어요.");
+  assert.strictEqual(m.note, "시연용 상태예요. 실제 가전과 연결되어 있지 않아요.");
+  assert.deepStrictEqual(m.appliances.map((a) => [a.name, a.detail, a.now]), [
+    ["냉장고", "냉장 3° · 냉동 -18°", "정상"], ["세탁기", "표준 코스 12분 남음", "작동 중"],
+    ["에어컨", "꺼짐", "대기"], ["공기청정기", "실내 공기 보통", "대기"],
+  ]);
+  assert.deepStrictEqual(m.idea, { tag: "귀가 연동 구성", text: "거실 공기청정기를 켤까요?", confirm: "응, 부탁해" });
+});
+
+test("U9: [응, 부탁해]는 화면 표시만 바꾼다(공기청정기 작동 중, 버튼 없음)", () => {
+  const m = F.thinqView(true);
+  assert.strictEqual(m.appliances[3].now, "작동 중");
+  assert.deepStrictEqual(m.idea, { tag: "귀가 연동 구성", text: "거실 공기청정기를 켰어요", confirm: null });
+});
+
+test("U9: 말로 부른 ThinQ Mate(모드 thinq)도 버튼처럼 ThinQ 화면, 다른 모드가 되면 S1, 여행 화면은 그대로", () => {
+  assert.strictEqual(F.viewForMode("finish", "thinq"), "thinq");
+  assert.strictEqual(F.viewForMode("thinqOffer", "thinq"), "thinq");
+  assert.strictEqual(F.viewForMode("mates", "thinq"), "thinq");
+  assert.strictEqual(F.viewForMode("places", "thinq"), "places");
+  assert.strictEqual(F.viewForMode("thinq", "thinq"), "thinq");
+  assert.strictEqual(F.viewForMode("thinq", "travel"), "mates");
+  assert.strictEqual(F.viewForMode("finish", "travel"), "finish");
+});
+
+test("U9: S14 화면은 여행 없이 보이고, 되돌아가기는 제안 → 마무리, ThinQ → S1", () => {
+  assert.strictEqual(F.guardView("thinqOffer", false), "thinqOffer");
+  assert.strictEqual(F.guardView("thinq", false), "thinq");
+  assert.strictEqual(F.backTarget("thinqOffer"), "finish");
+  assert.strictEqual(F.backTarget("thinq"), "mates");
+});
+
+// --- 시연 시계(itinerary.updated 뒤 다시 읽기) ----------------------------------------------
+
+test("시연 시계: 멈춘 sim은 서버 시각 그대로, 흐르는 sim은 받은 뒤 지난 만큼, real·없음·잘못된 값은 기기 시각", () => {
+  const at = Date.parse("2026-12-19T16:00:00+09:00");
+  const frozen = { now: "2026-12-19T16:00:00+09:00", basis_clock: "sim", frozen: true, readAt: 1000 };
+  assert.deepStrictEqual(F.clockShown(frozen, 99999), { date: new Date(at), sim: true });
+  assert.strictEqual(F.clockShown(Object.assign({}, frozen, { frozen: false }), 61000).date.getTime(), at + 60000);
+  assert.deepStrictEqual(F.clockShown({ now: frozen.now, basis_clock: "real", frozen: false }, 5), { date: new Date(5), sim: false });
+  assert.deepStrictEqual(F.clockShown(null, 7), { date: new Date(7), sim: false });
+  assert.deepStrictEqual(F.clockShown({ now: "?", basis_clock: "sim", frozen: true }, 7), { date: new Date(7), sim: false });
+});
+
+test("시연 시계: itinerary.updated(같은 버전, 다시 매긴 시각)를 받으면 코스를 바꾸고 시계를 다시 읽는다", () => {
+  const L = require("./logic.js");
+  const state = L.emptyState();
+  state.trip = { id: "t1", status: "active" };
+  const course = (eta) => ({ id: "i1", version: 1, status: "confirmed", stops: [], return_eta: eta });
+  L.applyItinerary(state, course("2026-12-19T14:20:00+09:00"));
+  const event = { type: "itinerary.updated", data: { trip_id: "t1", itinerary: course("2026-12-19T17:20:00+09:00") } };
+  assert.strictEqual(L.applyEvent(state, event), true);
+  assert.strictEqual(L.clockText(state.itinerary.return_eta), "17:20");
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  assert.ok(/event\.type === "itinerary\.updated"[^\n]*readClock\(\)/.test(src));
+  assert.ok(/\/v1\/demo\/clock\?session_id=/.test(src));
+});
+
+// --- U4·U5 장소·조건 문구(S4·S6) ------------------------------------------------------
+
+test("U4: 장소 카드 지역·운전 분은 서버 값만(없으면 null), 담기 줄은 명세 문구와 서버 상한", () => {
+  assert.strictEqual(F.placeMeta({ place: { area: "경주" }, travel_min: 46 }), "경주 · 46분");
+  assert.strictEqual(F.placeMeta({ area: "경주", travel_min: null }), "경주");
+  assert.strictEqual(F.placeMeta({ place: {}, travel_min: 46 }), "46분");
+  assert.strictEqual(F.placeMeta({ place: {} }), null);
+  assert.deepStrictEqual(F.pickSummary(0, 4), { count: "0/4곳 담음", hint: "한 곳만 담아도 코스를 만들 수 있어요." });
+  assert.strictEqual(F.pickSummary(2, 3).count, "2/3곳 담음");
+});
+
+test("U4: 지도 영상 힌트 점(찜·영상에서 온 곳)은 hint, 담으면 picked", () => {
+  const c = (id, place_id, rank, extra) => Object.assign({ id, place_id, rank, place: { name: id } }, extra);
+  const all = [c("c1", "tour-129778", 1, { origin: "saved_exact" }), c("c2", "tour-126134", 2, { place: { name: "c2", data_source: "video" } }),
+    c("c3", "tour-2603509", 3, { origin: "recommended" })];
+  const kinds = (picked) => MAP.model({ view: "places", candidates: all, all, picked }).pins.map((p) => p.kind);
+  assert.deepStrictEqual(kinds([]), ["start", "hint", "hint", "cand"]);
+  assert.deepStrictEqual(kinds(["c1"]), ["start", "picked", "hint", "cand"]);
+});
+
+test("U4·U5: 화면 문구가 명세와 같다(영상 힌트 탭·범례, 조건 화면 제목·버튼)", () => {
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  ["\"영상 힌트\"", "\"어떤 여행을 떠날까요?\"", "\"맞춤 코스 만들기\"", "\"장소 직접 고르기\"", "\"찜한 장소 먼저 추천\"", "\"추천 장소\""].forEach((text) =>
+    assert.ok(src.includes(text), text));
+  assert.ok(!src.includes("\"영상 찜\""));
+  assert.ok(!src.includes("저장하고 추천 받기"));
+  // 즉흥 여행은 서버 말 규칙(prep_answers "즉흥")과 같아야 해 명세 "축제 여행"으로 바꾸지 않았다(버튼·말 동등성).
+  assert.strictEqual(F.MOODS[4][1], "즉흥 여행");
+  assert.strictEqual(F.MOODS[4][4], "skip");
 });

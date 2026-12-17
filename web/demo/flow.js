@@ -20,7 +20,7 @@
     ["food", "맛집 중심", "utensils", "한 끼와 함께 동네를 즐기고 싶어요", "food"],
     ["culture", "문화와 산책", "landmark", "이야기가 있는 곳을 걷고 싶어요", "culture"],
     ["nature", "바다와 자연", "waves", "탁 트인 풍경을 보고 싶어요", "view"],
-    ["any", "즉흥 여행", "shuffle", "발길 닿는 대로 가고 싶어요", "skip"],
+    ["any", "즉흥 여행", "shuffle", "발길 닿는 대로 가고 싶어요", "skip"], // 명세 "축제 여행"은 서버 말 규칙(prep_answers "즉흥")과 계약 BRIDGE.md 1.5.3 때문에 두지 않는다
   ];
   var RETURNS = [
     ["18", "오후 6시까지", "sunset", "해 지기 전에 돌아와요", "18:00"],
@@ -263,8 +263,11 @@
    * 다만 사용자가 그 질문을 두고 직접 다른 화면으로 간 경우(leftId = 그때 열려 있던 question_id)에는
    * 같은 질문으로 되돌리지 않는다(홈 버튼·되돌아가기가 질문 화면으로 튕기던 문제). 새 질문이 오면 다시 따라간다.
    */
-  function viewForQuestion(view, question, leftId) {
+  function viewForQuestion(view, question, leftId, tripActive) {
     var q = question;
+    // 진행 중 여행이 없으면 따라가지 않는다: 대본 01 직후 응답(첫 질문)이 여행을 받아 오기(followSession) 전에 오면
+    // 질문 화면으로 갔다가 guardView가 여행 홈으로 돌려 한 프레임 보였다. 여행을 받으면 followSession이 질문 화면으로 간다.
+    if (tripActive === false) return view;
     var prep = !!q && q.kind === "condition_value" && ["companions", "mood", "return_by"].indexOf(q.condition_key) >= 0;
     if (!prep || ["mates", "home", "hello", "plan", "setup"].indexOf(view) < 0) return view;
     if (leftId && q.question_id === leftId) return view;
@@ -418,13 +421,26 @@
    * Travel + 진행 중 여행 있음: travel로 바꾸고 이어가기 홈으로. 이때 PUT은 새 여행을 만들지 않고 "하던 여행을 이어서
    * 할게요."로 돌아오는 안전한 연산이다. 부르지 않으면 Care 등을 눌렀다 돌아온 뒤에도 서버가 그 모드라 추천이 409가 되고,
    * 걸린 mode_switch 질문에 "아니" 한마디로 여행이 끝날 수 있다.
-   * Content·Care·ThinQ는 서버 모드만 바꾸고 이 화면에 머문다(모드 화면은 다음 작업).
+   * ThinQ는 서버 모드를 바꾸고 S14 ThinQ 모의 화면(thinq)으로 간다. Content·Care는 서버 모드만 바꾸고 이 화면에 머문다.
    */
   function mateChoice(key, tripActive) {
     var row = mateRow(key);
     if (!row) return { mode: null, view: "mates" };
     if (row[3] === "travel") return tripActive ? { mode: "travel", view: "home" } : { mode: null, view: "hello" };
-    return { mode: row[3], view: "mates" };
+    return { mode: row[3], view: row[3] === "thinq" ? "thinq" : "mates" };
+  }
+
+  /**
+   * 왼쪽 메뉴. 진행 중 여행이 있으면 [여행 모드]·[지도]도 S1 Travel 카드와 같이 PUT mode=travel을 먼저 거친다
+   * (Care 등으로 바꾼 뒤 메뉴로 돌아와도 서버가 그 모드라 추천이 409가 되고, 걸린 mode_switch 질문에 "아니" 한마디로
+   * 여행이 끝나는 것을 막는다). 돌려줌: {mode: 보낼 모드(null이면 부르지 않는다), then: 할 일} 또는 null(아무것도 안 함).
+   * then: "mates"(S1), "resume"(하던 단계), "plan"(여행을 열고 조건 한 화면), "course"(확정 코스).
+   */
+  function railChoice(rail, tripActive, hasCourse) {
+    if (rail === "home") return { mode: null, then: "mates" };
+    if (rail === "plan") return tripActive ? { mode: "travel", then: "resume" } : { mode: null, then: "plan" };
+    if (rail === "map" && tripActive && hasCourse) return { mode: "travel", then: "course" };
+    return null;
   }
 
   /** S2 인사 문장(명세 그대로). 화면 제목은 이 문장을 줄 나눔만 해서 쓴다. */
@@ -435,14 +451,15 @@
   var ENDING = { title: "LG AI Mate", line: "내 상황에 맞춰 켜는 친구" };
 
   /** 여행 없이 볼 수 있는 화면. 나머지는 진행 중 여행이 없으면 여행 홈으로 돌린다. */
-  var TRIPLESS_VIEWS = ["mates", "hello", "tv", "home", "finish", "ending"];
+  var TRIPLESS_VIEWS = ["mates", "hello", "tv", "home", "finish", "ending", "thinqOffer", "thinq"];
   function guardView(view, tripActive) {
     if (tripActive || TRIPLESS_VIEWS.indexOf(view) >= 0) return view;
     return "home";
   }
 
   /** 되돌아가기의 목적지. 맨 앞 화면(S1)과 엔딩에는 되돌아가기가 없다(null). */
-  var BACK = { hello: "mates", tv: "hello", home: "mates", setup: "home", plan: "home", places: "plan", review: "places", course: "places", finish: "home" };
+  var BACK = { hello: "mates", tv: "hello", home: "mates", setup: "home", plan: "home", places: "plan", review: "places", course: "places", finish: "home",
+    thinqOffer: "finish", thinq: "mates" };
   function backTarget(view) {
     if (view === "mates" || view === "ending") return null;
     return BACK[view] || "mates";
@@ -473,6 +490,19 @@
     if (silent && (!said || o.mateAt >= o.userAt)) return { who: "mate", name: mate, text: String(o.mateText) };
     if (said) return { who: "user", name: user, text: String(o.userText) };
     return null;
+  }
+
+  /**
+   * 지금 자막 줄이 저절로 바뀔 때까지 남은 ms(그때 화면을 다시 그린다). 바뀔 일이 없으면 null.
+   * 듣는 중 부분 인식·말하는 중 줄은 다음 브리지 이벤트가 바꾸므로 null. 남긴 사용자 말·소리 끈 메이트 말은 남은 시간.
+   * 화면은 타이머를 하나만 두고 그릴 때마다 이 값으로 다시 건다(소리를 켠 채 답을 받고 6초 안에 꺼도 되돌린다).
+   */
+  function captionExpiresIn(s) {
+    var o = s || {};
+    var line = caption(o);
+    if (!line || (o.listening && o.partial) || (o.speaking && o.mateText)) return null;
+    var left = line.who === "mate" ? CAPTION_MATE_MS - (o.now - o.mateAt) : CAPTION_USER_MS - (o.now - o.userAt);
+    return left > 0 ? left : null;
   }
 
   /** 캐릭터 옆 말풍선: 말하는 중이고 듣는 중이 아닐 때만. 질문 화면(setup)은 제목·자막에 같은 문장이 있어 숨긴다. */
@@ -552,7 +582,143 @@
     };
   }
 
+  // --- 모달 자리(U6·U8 공통) ------------------------------------------------------
+  /**
+   * 그릴 때마다 모달을 새로 붙이면 등장 애니메이션이 다시 재생된다. 같은 모달(key)이면 틀을 두고 안만 바꾼다.
+   * 돌려줌: "none"(없음 → 없음), "add", "remove", "update"(같은 key), "replace"(다른 key).
+   */
+  function modalStep(oldKey, newKey) {
+    if (!newKey) return oldKey ? "remove" : "none";
+    if (!oldKey) return "add";
+    return oldKey === newKey ? "update" : "replace";
+  }
+
+  // --- U8 여행 회고(S13, 서버 rating 질문) ----------------------------------------
+  // 화면은 서버가 준 질문(PendingQuestion kind=rating, question_id "rating…")의 보기를 그대로 그리고, 고른 값을 터치 턴
+  // (choice + observed.question_id)으로 보낸다. 말("다섯 점", "건너뛰어")은 같은 질문에 음성 턴으로 간다(같은 길).
+  // 점수·시각을 화면이 만들지 않는다. 방문지 이름은 확정 코스의 값(이름 표시만).
+  var RATING = {
+    title: "오늘 들른 곳 중에 어디가 제일 좋았어요?", // 서버 질문 문장이 없을 때(세션에서 질문만 받은 경우)
+    saved: "기억해 둘게요.",
+    voice: "말로 답해도 돼요.",
+    close: "닫기",
+  };
+
+  function isRating(question) {
+    return !!question && !!question.question_id &&
+      (question.kind === "rating" || String(question.question_id).indexOf("rating") === 0);
+  }
+
+  /**
+   * 회고 모달 모델. 질문이 rating이 아니면 null. 제목은 서버가 그 질문을 물은 문장(ask, 없으면 명세 문장).
+   * 보기는 서버 choices 순서 그대로, skip(약속한 건너뛰기 값)은 보조 버튼으로 맨 뒤. places = 방문지 이름(코스 순서).
+   */
+  function ratingView(question, ask, itinerary, names) {
+    if (!isRating(question)) return null;
+    var choices = (question.choices || []).filter(function (c) { return c && c.value !== undefined && c.label; });
+    var later = choices.filter(function (c) { return c.value === "skip"; })[0] || null;
+    return {
+      key: "rating:" + question.question_id, questionId: question.question_id,
+      title: String(ask || "").trim() || RATING.title,
+      options: choices.filter(function (c) { return c.value !== "skip"; }).map(function (c) { return { value: c.value, label: c.label }; }),
+      later: later ? { value: later.value, label: later.label } : null,
+      places: ((itinerary && itinerary.stops) || []).map(function (s) {
+        return (s.place && s.place.name) || (names && names[s.place_id]) || null;
+      }).filter(Boolean),
+      hint: RATING.voice,
+    };
+  }
+
+  /**
+   * 회고 질문에 답한 뒤 응답이 오면: 같은 질문이 다시 걸렸으면 "open"(되묻기), 건너뛰기면 "closed",
+   * 다른 질문이 걸리면 "closed", 그 밖에는 "saved"(저장 문구 "기억해 둘게요."). sent = 화면 버튼으로 보낸 값(말이면 null),
+   * templateId = 서버 응답 문장 ID(건너뛰기 답은 skip이 든 ID라고 본다, [확인 필요] 서버 2차 문장 ID).
+   */
+  function ratingOutcome(openId, question, sent, templateId) {
+    if (question && question.question_id === openId) return "open";
+    if (question) return "closed"; // 다른 질문으로 넘어갔다(답이 아닌 말): 저장했다고 하지 않는다
+    if (sent === "skip" || /skip/.test(String(templateId || ""))) return "closed";
+    return "saved";
+  }
+
+  // --- U9 ThinQ 모의(S14) ------------------------------------------------------
+  // 화면 모의만(결정 D1): 가전 상태는 고정 시연 값이고 [응, 부탁해]는 화면 표시만 바꾼다. 서버는 모드 전환(thinq)만 한다.
+  var THINQ = {
+    offer: "집에 도착하기 전에 씽큐 메이트를 불러 볼까요?",
+    call: "ThinQ Mate 부르기",
+    skip: "괜찮아요",
+    title: "집은 이렇게 지내고 있어요.",
+    // [아이콘, 이름, 설명, 상태]
+    appliances: [
+      ["refrigerator", "냉장고", "냉장 3° · 냉동 -18°", "정상"],
+      ["washing-machine", "세탁기", "표준 코스 12분 남음", "작동 중"],
+      ["air-vent", "에어컨", "꺼짐", "대기"],
+      ["fan", "공기청정기", "실내 공기 보통", "대기"],
+    ],
+    idea: { tag: "귀가 연동 구성", ask: "거실 공기청정기를 켤까요?", done: "거실 공기청정기를 켰어요", confirm: "응, 부탁해" },
+    note: "시연용 상태예요. 실제 가전과 연결되어 있지 않아요.",
+    finish: "마치기",
+  };
+
+  /** ThinQ 화면 모델. airOn이면 공기청정기를 '작동 중'으로(화면 표시만). */
+  function thinqView(airOn) {
+    return {
+      title: THINQ.title, note: THINQ.note,
+      appliances: THINQ.appliances.map(function (a, i) {
+        return { glyph: a[0], name: a[1], detail: a[2], now: i === 3 && airOn ? "작동 중" : a[3] };
+      }),
+      idea: { tag: THINQ.idea.tag, text: airOn ? THINQ.idea.done : THINQ.idea.ask, confirm: airOn ? null : THINQ.idea.confirm },
+    };
+  }
+
+  /**
+   * 서버 모드가 바뀌었을 때 화면. 말로 "씽큐 메이트 불러 줘"(모드 thinq)를 해도 버튼과 같이 ThinQ 화면으로 간다
+   * (S1·마무리·S14 제안·엔딩에서만). ThinQ 화면에 있는데 다른 모드가 되면 S1로. 그 밖에는 그대로.
+   */
+  function viewForMode(view, mode) {
+    if (mode === "thinq" && ["mates", "finish", "thinqOffer", "ending"].indexOf(view) >= 0) return "thinq";
+    if (view === "thinq" && mode && mode !== "thinq") return "mates";
+    return view;
+  }
+
+  // --- 시연 조작 키 E ---------------------------------------------------------------
+  /** E(한글 입력 중이면 key가 "ㄷ"라 code "KeyE"로도 받는다) = S15 엔딩. 마무리·S14 화면에서만, 글 입력 중·조합 키는 받지 않는다. */
+  function endingKey(e, view) {
+    if (!e || e.ctrlKey || e.metaKey || e.altKey) return false;
+    if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return false;
+    if (["finish", "thinqOffer", "thinq"].indexOf(view) < 0) return false;
+    return e.key === "e" || e.key === "E" || e.code === "KeyE";
+  }
+
+  // --- 시연 시계(계약 1.6 GET /v1/demo/clock) --------------------------------------
+  /**
+   * 상단 시각. clock = {now, basis_clock, frozen, readAt(받은 때 ms)}. sim이고 멈춰 있으면 서버 값 그대로,
+   * sim이고 흐르면 서버 값 + 받은 뒤 지난 시간, 없거나 real이면 기기 시각. 돌려줌: {date, sim}.
+   */
+  function clockShown(clock, nowMs) {
+    var at = clock ? Date.parse(clock.now) : NaN;
+    if (!clock || clock.basis_clock !== "sim" || !isFinite(at)) return { date: new Date(nowMs), sim: false };
+    return { date: new Date(clock.frozen ? at : at + Math.max(0, nowMs - (clock.readAt || nowMs))), sim: true };
+  }
+
+  // --- U4 장소 카드 거리·시간(결정 D9: 명세 프로필에서만) ----------------------------
+  /** 장소 카드의 "경주 · 46분" 줄. 서버 값(place.area·travel_min)만 쓰고, 둘 다 없으면 null. */
+  function placeMeta(c) {
+    var area = c && c.place && c.place.area ? String(c.place.area) : (c && c.area ? String(c.area) : "");
+    var min = c && typeof c.travel_min === "number" && isFinite(c.travel_min) ? c.travel_min + "분" : "";
+    var parts = [area, min].filter(Boolean);
+    return parts.length ? parts.join(" · ") : null;
+  }
+
+  /** U4 장소 화면 담기 줄(명세 S4): 아무것도 안 담았으면 "한 곳만 담아도 코스를 만들 수 있어요." 상한은 서버 값. */
+  function pickSummary(count, limit) {
+    return { count: count + "/" + limit + "곳 담음", hint: count ? "담은 곳으로 코스를 확인해요." : "한 곳만 담아도 코스를 만들 수 있어요." };
+  }
+
   var api = {
+    modalStep: modalStep, RATING: RATING, isRating: isRating, ratingView: ratingView, ratingOutcome: ratingOutcome,
+    THINQ: THINQ, thinqView: thinqView, viewForMode: viewForMode, endingKey: endingKey, clockShown: clockShown,
+    placeMeta: placeMeta, pickSummary: pickSummary, railChoice: railChoice, captionExpiresIn: captionExpiresIn,
     USER_NAME: USER_NAME, userName: userName, MATES: MATES, mateForMode: mateForMode, mateFace: mateFace,
     mateChoice: mateChoice, greeting: greeting, ENDING: ENDING, guardView: guardView, backTarget: backTarget,
     CAPTION_USER_MS: CAPTION_USER_MS, CAPTION_MATE_MS: CAPTION_MATE_MS, caption: caption, bubbleShown: bubbleShown,

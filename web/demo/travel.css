@@ -929,3 +929,24 @@ body{margin:0;background:light-dark(#fff,#131213)}
 #lg-mate-gyeongju .dm-sheet{display:flex;flex-direction:column}
 #lg-mate-gyeongju .dm-offer .gm-tags{display:flex;gap:6px}
 #lg-mate-gyeongju[data-view=tv] .ltm-mate{right:32px;bottom:34px}
+/* U4 지도 범례 영상 힌트(map.js hint 점: 바탕은 추천 장소, 테두리는 제안 색) */
+#lg-mate-gyeongju .tm-key--hint{background:var(--ltm-surface);border:2px solid var(--ltm-route-proposed)}
+#lg-mate-gyeongju .gm-place__drive{font-weight:600}
+/* U8 여행 회고 모달(S13): 서버 보기를 버튼으로, UI.html .gm-feel 모양 */
+#lg-mate-gyeongju .gm-rating{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
+#lg-mate-gyeongju .gm-rating .gm-feel{min-width:150px;padding:0 22px;font-size:18px}
+#lg-mate-gyeongju .gm-dialog__actions--one{grid-template-columns:1fr}
+/* U9 ThinQ 모의(S14), UI.html 장면 14 */
+#lg-mate-gyeongju .gm-thinq{padding:40px 44px}
+#lg-mate-gyeongju .gm-appliances{display:grid;grid-template-columns:repeat(2,300px);gap:16px;margin:26px 0}
+#lg-mate-gyeongju .gm-appliances li{display:grid;grid-template-columns:auto 1fr auto;gap:4px 14px;align-items:center;padding:22px;border-radius:var(--ltm-r-2xl);background:var(--ltm-surface-2);border:1px solid var(--ltm-line)}
+#lg-mate-gyeongju .gm-appliances svg{width:30px;height:30px;grid-row:span 2;color:var(--ltm-text-accent)}
+#lg-mate-gyeongju .gm-appliances b{font-size:19px}
+#lg-mate-gyeongju .gm-appliances small{grid-column:2/-1;font-size:14px;color:var(--ltm-muted)}
+#lg-mate-gyeongju .gm-appliances .ltm-badge{grid-row:1;grid-column:3}
+#lg-mate-gyeongju .dm-idea{display:flex;align-items:center;gap:20px;width:616px;margin-bottom:18px;padding:20px 24px;border-radius:var(--ltm-r-2xl);border:2px dashed var(--ltm-warn-line)}
+#lg-mate-gyeongju .dm-idea>svg{width:36px;height:36px;color:var(--ltm-warn-text)}
+#lg-mate-gyeongju .dm-idea b{display:block;margin:8px 0 3px;font-size:20px}
+#lg-mate-gyeongju .dm-idea .dm-row,#lg-mate-gyeongju .dm-idea>.ltm-btn{margin-left:auto}
+#lg-mate-gyeongju[data-view=thinq] .ltm-mate{right:120px;bottom:90px}
+#lg-mate-gyeongju[data-view=thinqOffer] .ltm-mate{display:none}
