@@ -552,7 +552,7 @@
 
   /**
    * U3 [여행 후보에 넣기]: 찜 호출 없이 다음 화면. 진행 중 여행의 지금 목록에 그 장소가 있으면 장소 화면(S4)의
-   * '영상 찜' 탭, 여행은 있지만 목록에 없으면 이어가기(resume), 여행이 없으면 기존 시작 경로(start = 여행 조건 고르기).
+   * '영상 힌트' 탭, 여행은 있지만 목록에 없으면 이어가기(resume), 여행이 없으면 기존 시작 경로(start = 여행 조건 고르기).
    */
   function tvAdd(tripActive, list, listCurrent) {
     if (!tripActive) return { go: "start" };
@@ -604,9 +604,9 @@
     close: "닫기",
   };
 
+  /** 회고 질문인가. 종류(kind)만 본다(question_id 모양은 서버 내부 약속이라 보지 않는다). */
   function isRating(question) {
-    return !!question && !!question.question_id &&
-      (question.kind === "rating" || String(question.question_id).indexOf("rating") === 0);
+    return !!question && !!question.question_id && question.kind === "rating";
   }
 
   /**
@@ -658,17 +658,38 @@
     idea: { tag: "귀가 연동 구성", ask: "거실 공기청정기를 켤까요?", done: "거실 공기청정기를 켰어요", confirm: "응, 부탁해" },
     note: "시연용 상태예요. 실제 가전과 연결되어 있지 않아요.",
     finish: "마치기",
+    // 서버 질문이 걸려 있을 때(예: 여행 모드를 나가며 건 mode_switch). 서버 문장이 없을 때만 아래 문장을 쓴다.
+    asked: { tag: "메이트 질문", text: { mode_switch: "진행 중인 여행은 그대로 둘까요?" }, other: "메이트가 물어본 게 있어요." },
   };
 
-  /** ThinQ 화면 모델. airOn이면 공기청정기를 '작동 중'으로(화면 표시만). */
-  function thinqView(airOn) {
+  /**
+   * ThinQ 화면 모델. airOn이면 공기청정기를 '작동 중'으로(화면 표시만).
+   * question(서버 질문)이 걸려 있으면 공기청정기 제안 대신 그 질문을 보인다: 이때 "응"·"아니"는 그 질문의 답이라
+   * (mode_switch면 "아니"가 여행을 끝낸다) 화면이 다른 물음을 보이면 안 된다. ask = 서버가 물은 문장(없으면 종류별 문장).
+   * 보기는 서버 choices의 값·라벨 그대로(asked.choices), 이때 idea.confirm은 null.
+   */
+  function thinqView(airOn, question, ask) {
+    var appliances = THINQ.appliances.map(function (a, i) {
+      return { glyph: a[0], name: a[1], detail: a[2], now: i === 3 && airOn ? "작동 중" : a[3] };
+    });
+    var asked = null;
+    if (question && question.question_id) {
+      asked = {
+        questionId: question.question_id, tag: THINQ.asked.tag,
+        text: String(ask || "").trim() || (THINQ.asked.text.hasOwnProperty(question.kind) ? THINQ.asked.text[question.kind] : THINQ.asked.other),
+        choices: (question.choices || []).filter(function (c) { return c && c.value !== undefined && c.label; })
+          .map(function (c) { return { value: c.value, label: c.label }; }),
+      };
+    }
     return {
-      title: THINQ.title, note: THINQ.note,
-      appliances: THINQ.appliances.map(function (a, i) {
-        return { glyph: a[0], name: a[1], detail: a[2], now: i === 3 && airOn ? "작동 중" : a[3] };
-      }),
-      idea: { tag: THINQ.idea.tag, text: airOn ? THINQ.idea.done : THINQ.idea.ask, confirm: airOn ? null : THINQ.idea.confirm },
+      title: THINQ.title, note: THINQ.note, appliances: appliances, asked: asked,
+      idea: asked ? null : { tag: THINQ.idea.tag, text: airOn ? THINQ.idea.done : THINQ.idea.ask, confirm: airOn ? null : THINQ.idea.confirm },
     };
+  }
+
+  /** ThinQ 화면에 새로 들어오는가(다른 화면 → thinq). 들어올 때마다 공기청정기 표시(airOn)를 처음으로 돌린다. */
+  function entersThinq(from, to) {
+    return to === "thinq" && from !== "thinq";
   }
 
   /**
@@ -702,12 +723,12 @@
   }
 
   // --- U4 장소 카드 거리·시간(결정 D9: 명세 프로필에서만) ----------------------------
-  /** 장소 카드의 "경주 · 46분" 줄. 서버 값(place.area·travel_min)만 쓰고, 둘 다 없으면 null. */
+  /**
+   * 장소 카드의 운전 분 줄("46분"). 서버 값(travel_min)만 쓰고, 없으면 null.
+   * Candidate.area는 on_route·near_destination 같은 영문 구분 값이라 지역 이름으로 보이지 않는다.
+   */
   function placeMeta(c) {
-    var area = c && c.place && c.place.area ? String(c.place.area) : (c && c.area ? String(c.area) : "");
-    var min = c && typeof c.travel_min === "number" && isFinite(c.travel_min) ? c.travel_min + "분" : "";
-    var parts = [area, min].filter(Boolean);
-    return parts.length ? parts.join(" · ") : null;
+    return c && typeof c.travel_min === "number" && isFinite(c.travel_min) ? c.travel_min + "분" : null;
   }
 
   /** U4 장소 화면 담기 줄(명세 S4): 아무것도 안 담았으면 "한 곳만 담아도 코스를 만들 수 있어요." 상한은 서버 값. */
@@ -717,7 +738,7 @@
 
   var api = {
     modalStep: modalStep, RATING: RATING, isRating: isRating, ratingView: ratingView, ratingOutcome: ratingOutcome,
-    THINQ: THINQ, thinqView: thinqView, viewForMode: viewForMode, endingKey: endingKey, clockShown: clockShown,
+    THINQ: THINQ, thinqView: thinqView, entersThinq: entersThinq, viewForMode: viewForMode, endingKey: endingKey, clockShown: clockShown,
     placeMeta: placeMeta, pickSummary: pickSummary, railChoice: railChoice, captionExpiresIn: captionExpiresIn,
     USER_NAME: USER_NAME, userName: userName, MATES: MATES, mateForMode: mateForMode, mateFace: mateFace,
     mateChoice: mateChoice, greeting: greeting, ENDING: ENDING, guardView: guardView, backTarget: backTarget,
