@@ -776,3 +776,80 @@ test("서버 소리: 기다리는 중 cancelSpeech(끼어들기)면 tts_stopped�
   await w.settle();
   assert.deepStrictEqual(w.events.slice(2), [["tts_done", "t3"]]);
 });
+
+// --- 주행·도착·마무리(대본 08) ----------------------------------------------
+
+const S = (id, name, arrive, depart) => ({ place_id: id, arrive, depart, dwell: { min: 30, max: 60, source: "estimate" }, place: { name } });
+const COURSE = {
+  id: "it1", version: 1, status: "confirmed", condition_version: 3, return_eta: "2026-12-18T14:45:00+09:00", checks: [],
+  stops: [
+    S("tour-wol", "월정교", "2026-12-18T11:16:00+09:00", "2026-12-18T12:16:00+09:00"),
+    S("tour-yeo", "여미온 황리단길점", "2026-12-18T12:25:00+09:00", "2026-12-18T13:10:00+09:00"),
+    S("tour-dae", "대왕암공원", "2026-12-18T13:50:00+09:00", "2026-12-18T14:20:00+09:00"),
+  ],
+};
+
+test("주행 구간: 출발 전(progress 없음)은 첫 정류지, stop_index로 다음 목적지, 끝은 귀가 구간(visited는 보지 않는다)", () => {
+  const first = F.driveLeg(COURSE, null, null);
+  assert.strictEqual(first.stop.place_id, "tour-wol");
+  assert.strictEqual(F.legLabel(first), "목적지 · 1/3 구간");
+  assert.strictEqual(first.arrived, false);
+  // visited 표시가 달라도 progress만 따른다
+  const marked = Object.assign({}, COURSE, { stops: COURSE.stops.map((s, i) => Object.assign({}, s, { visited: i === 0 })) });
+  assert.strictEqual(F.driveLeg(marked, null, null).stop.place_id, "tour-wol");
+  const second = F.driveLeg(COURSE, { stop_index: 1, at_stop: false }, null);
+  assert.strictEqual(second.stop.place_id, "tour-yeo");
+  assert.strictEqual(F.legLabel(second), "목적지 · 2/3 구간");
+  assert.strictEqual(second.last, false);
+  assert.strictEqual(F.driveLeg(COURSE, { stop_index: 2, at_stop: false }, null).last, true);
+  const home = F.driveLeg(COURSE, { stop_index: 3, at_stop: false }, null);
+  assert.deepStrictEqual([home.home, home.stop, F.legLabel(home)], [true, null, "귀가 구간"]);
+  // 범위 밖 값은 자른다
+  assert.strictEqual(F.driveLeg(COURSE, { stop_index: 9 }, null).home, true);
+  assert.strictEqual(F.driveLeg(COURSE, { stop_index: -1 }, null).index, 0);
+  assert.strictEqual(F.driveLeg(null, null, null).home, true);
+});
+
+test("도착 카드: 도착을 누른 구간에서만, 머묾 분과 [다음 장소로 출발], 마지막은 [울산으로 출발], 귀가는 [여행 마무리]", () => {
+  assert.strictEqual(F.arrivalCard(F.driveLeg(COURSE, null, null), "울산 태화강역"), null);
+  const at1 = F.arrivalCard(F.driveLeg(COURSE, null, 0), "울산 태화강역");
+  assert.deepStrictEqual(at1, { kind: "depart", label: "도착 · 1/3", placeId: "tour-wol", stay: 60, action: "다음 장소로 출발" });
+  const at3 = F.arrivalCard(F.driveLeg(COURSE, { stop_index: 2 }, 2), "울산 태화강역");
+  assert.strictEqual(at3.action, "울산으로 출발");
+  assert.strictEqual(at3.stay, 30);
+  const home = F.arrivalCard(F.driveLeg(COURSE, { stop_index: 3 }, 3), "울산 태화강역");
+  assert.deepStrictEqual([home.kind, home.action], ["end", "여행 마무리"]);
+  // 출발해 구간이 바뀌면 앞 구간의 도착 표시는 저절로 풀린다
+  assert.strictEqual(F.driveLeg(COURSE, { stop_index: 1 }, 0).arrived, false);
+});
+
+test("출발지 이름으로 '○○으로/로 출발': 받침·ㄹ받침·한글 아님", () => {
+  assert.strictEqual(F.homeTown("울산 태화강역"), "울산");
+  assert.strictEqual(F.toward("울산"), "울산으로");
+  assert.strictEqual(F.toward("서울"), "서울로");
+  assert.strictEqual(F.toward("대구"), "대구로");
+  assert.strictEqual(F.toward("부산"), "부산으로");
+  assert.strictEqual(F.toward("KTX"), "KTX로");
+  assert.strictEqual(F.homeTown(""), "집");
+});
+
+test("depart 응답: 늦게 온 앞선 진행 상태·다른 여행·progress 없는 응답은 버리고, 같은 응답 재전송은 그대로", () => {
+  const t = (stop_index, id) => ({ id: id || "t1", status: "active", progress: { stop_index, at_stop: false } });
+  let p = F.newerProgress(null, t(1), "t1");
+  assert.deepStrictEqual(p, { stop_index: 1, at_stop: false });
+  p = F.newerProgress(p, t(2), "t1");
+  assert.strictEqual(p.stop_index, 2);
+  // 순서가 뒤집혀 첫 출발의 응답이 늦게 오면 버린다
+  assert.strictEqual(F.newerProgress(p, t(1), "t1").stop_index, 2);
+  // 같은 request_id를 다시 보내 받은 같은 응답(멱등 재생)
+  assert.strictEqual(F.newerProgress(p, t(2), "t1").stop_index, 2);
+  // 다른 여행(처음부터 뒤 늦게 온 옛 여행의 응답)·progress 없는 응답
+  assert.strictEqual(F.newerProgress(p, t(3, "old"), "t1").stop_index, 2);
+  assert.strictEqual(F.newerProgress(p, { id: "t1", status: "active" }, "t1").stop_index, 2);
+  assert.strictEqual(F.newerProgress(undefined, null, "t1"), null);
+});
+
+test("마무리 방문 목록: 확정 코스의 방문지를 코스 순서대로(서버 요약은 쓰지 않는다)", () => {
+  assert.deepStrictEqual(F.courseVisits(COURSE).map((v) => v.place.name), ["월정교", "여미온 황리단길점", "대왕암공원"]);
+  assert.deepStrictEqual(F.courseVisits(null), []);
+});

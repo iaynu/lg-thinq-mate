@@ -739,3 +739,9 @@ body{margin:0;background:light-dark(#fff,#131213)}
 /* 하단 독: 정차 중에는 온도 조절·열선, 주행 중에는 온도만(시제품과 같다) */
 #lg-mate-gyeongju:not([data-moving=true]) .gm-climate__still{display:none}
 #lg-mate-gyeongju[data-moving=true] :is(.gm-temp,.gm-seat){display:none}
+/* 도착 카드(대본 08, 시연용): 주행 카드 자리에 장소 사진·이름·머묾 분과 출발·마무리 버튼 */
+#lg-mate-gyeongju .gm-arrive__row{display:grid;grid-template-columns:88px minmax(0,1fr);gap:14px;align-items:center;margin:6px 0 14px}
+#lg-mate-gyeongju .gm-arrive__row :is(img,.tm-ph){width:88px;height:88px;border-radius:var(--ltm-r-md);object-fit:cover}
+#lg-mate-gyeongju .gm-arrive__row h1{margin:0 0 4px}
+#lg-mate-gyeongju .gm-arrive__stay{margin:0;font-size:15px;color:var(--ltm-muted)}
+#lg-mate-gyeongju .gm-arrive .ltm-btn{width:100%}

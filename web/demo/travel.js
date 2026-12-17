@@ -90,6 +90,7 @@
     theme: saved.theme || "dark",
     photos: [],
     shownProposalId: null,
+    arrivedAt: typeof saved.arrivedAt === "number" ? saved.arrivedAt : null, // 대본 08: [도착]을 누른 구간(화면 상태만, 서버에 보내지 않는다)
   };
   var consent = null; // null | "agreed" | "declined" (저장하지 않는다: 새로 고치면 다시 묻는다)
   var talk;
@@ -103,6 +104,7 @@
       sessionStorage.setItem(STORE_KEY, JSON.stringify({
         sessionId: sessionId, state: state, log: log.slice(-30), requestIds: requestIds,
         view: ui.view, question: ui.question, questionAt: ui.questionAt, expired: ui.expired, tab: ui.tab, page: ui.page, sound: ui.sound, theme: ui.theme,
+        arrivedAt: ui.arrivedAt,
         pendingTurnId: talk && talk.state.pendingTurnId,
       }));
     } catch (error) { /* 저장 못 해도 화면은 계속 쓴다 */ }
@@ -205,6 +207,7 @@
     ui.suggestions = [];
     ui.tab = "pick";
     ui.page = 0;
+    ui.arrivedAt = null;
   }
 
   /** 여행을 열고(이미 있으면 그대로) 첫 준비 질문(동행)을 건다. 음성으로 시작하면 질문을 읽은 뒤 듣는다. */
@@ -310,6 +313,22 @@
         if (error.code === "PROPOSAL_NOT_OPEN") L.closeProposal(state, proposal.id);
         if (error.code === "STALE_VERSION") L.noteItineraryVersion(state, error.current_version);
         throw error;
+      });
+    });
+  }
+
+  /**
+   * 도착 카드의 [다음 장소로 출발]·[울산으로 출발]: POST /v1/trips/{id}/depart(request_id, base_version = 확정 일정 버전).
+   * 응답 Trip.progress로 다음 목적지를 바꾼다. 늦게 온 앞선 진행 상태와 다른 여행의 응답은 버린다(F.newerProgress).
+   * 응답이 없으면(시간 초과·연결) mutate가 같은 request_id를 남겨 다시 눌러도 한 번만 출발한다.
+   */
+  function depart() {
+    var tripId = state.trip.id;
+    act(function () {
+      return mutate("POST", tripPath("/depart"), { base_version: state.itineraryVersion || null }).then(function (trip) {
+        if (!state.trip || state.trip.id !== tripId) return;
+        state.trip.progress = F.newerProgress(state.trip.progress, trip, tripId);
+        ui.arrivedAt = null;
       });
     });
   }
@@ -879,36 +898,75 @@
   }
 
   // 확정 코스 = 주행 화면 ---------------------------------------------------------
+  /** 지금 구간(F.driveLeg): 다음 목적지는 첫 정류지와 서버 Trip.progress로, 도착은 화면 상태(ui.arrivedAt)로. */
+  function leg() {
+    return F.driveLeg(state.itinerary, state.trip && state.trip.progress, ui.arrivedAt);
+  }
+
+  /** 대본 08의 [도착] 버튼(시연용): 서버를 부르지 않고 이 구간을 '도착'으로 보인다. */
+  function arrive(l) {
+    ui.arrivedAt = l.index;
+    render();
+  }
+
+  /** 도착 카드: 장소·사진·머묾 분과 [다음 장소로 출발]([울산으로 출발]), 귀가 도착이면 [여행 마무리](endTrip). */
+  function arrivalCard(l, it) {
+    var card = F.arrivalCard(l, START_NAME);
+    var name = l.home ? START_NAME : stopName(l.stop);
+    return h("section", { class: "ltm-eta ltm-glass gm-nav-card gm-arrive", "aria-label": name + " 도착" },
+      h("span", { class: "ltm-eta__label" }, card.label),
+      h("div", { class: "gm-arrive__row" },
+        l.home ? h("span", { class: "tm-ph", "aria-hidden": "true" }, icon("house", 30)) : photo(l.stop.place_id, name),
+        h("div", {}, h("h1", {}, name + "에 도착했어요"),
+          h("p", { class: "gm-arrive__stay" }, l.home
+            ? "귀가 예정 " + L.clockText(it.return_eta) + " · 오늘 들른 곳을 정리할게요."
+            : card.stay !== null ? card.stay + "분 머물러요" : "잠시 머물러요"))),
+      card.kind === "end"
+        ? primary(card.action, endTrip, { glyph: "flag", disabled: !active() })
+        : primary(card.action, depart, { glyph: l.last ? "house" : "navigation", disabled: !active() }));
+  }
+
   function viewCourse() {
     var it = state.itinerary;
-    var next = it && it.stops[0];
-    var eta = it ? h("section", { class: "ltm-eta ltm-glass gm-nav-card", "aria-label": "다음 목적지" },
-      h("span", { class: "ltm-eta__label" }, "목적지 · 1/" + it.stops.length + " 구간"),
-      h("h1", {}, next ? stopName(next) : "집"),
-      h("div", { class: "ltm-eta__row" }, h("b", { class: "gm-eta-time" }, L.clockText(next ? next.arrive : it.return_eta) + " 도착"),
-        h("span", { class: "gm-driving-values" }, "귀가 예정 " + L.clockText(it.return_eta))),
-      h("div", { class: "ltm-progress gm-progress", role: "progressbar", "aria-label": "현재 구간 진행률", "aria-valuenow": "0" }, h("div", { style: "width:0%" })))
-      : h("section", { class: "ltm-eta ltm-glass gm-nav-card" }, h("span", { class: "ltm-eta__label" }, "확정 코스"),
-        h("h1", {}, state.itineraryVersion ? "확정 코스 v" + state.itineraryVersion : "확정한 코스가 없어요."));
+    var l = it ? leg() : null;
+    var next = l && l.stop;
+    var target = next ? stopName(next) : START_NAME;
+    var eta = !it
+      ? h("section", { class: "ltm-eta ltm-glass gm-nav-card" }, h("span", { class: "ltm-eta__label" }, "확정 코스"),
+        h("h1", {}, state.itineraryVersion ? "확정 코스 v" + state.itineraryVersion : "확정한 코스가 없어요."))
+      : l.arrived ? arrivalCard(l, it)
+        : h("section", { class: "ltm-eta ltm-glass gm-nav-card", "aria-label": "다음 목적지" },
+          h("span", { class: "ltm-eta__label" }, F.legLabel(l)),
+          h("h1", {}, target),
+          h("div", { class: "ltm-eta__row" }, h("b", { class: "gm-eta-time" }, L.clockText(next ? next.arrive : it.return_eta) + " 도착"),
+            h("span", { class: "gm-driving-values" }, "귀가 예정 " + L.clockText(it.return_eta))),
+          h("div", { class: "ltm-progress gm-progress", role: "progressbar", "aria-label": "현재 구간 진행률", "aria-valuenow": "0" }, h("div", { style: "width:0%" })));
     return h("section", { class: "ltm-main ltm-main--focus" },
       mapCard({ view: "course", stops: it ? it.stops : null, names: state.names, pad: [80, 140, 120, 220] }, [
         // 시제품의 회전 안내 칸 자리: 경로 안내 자료가 없어 다음 목적지를 보인다(거리·회전은 만들지 않는다).
-        next ? h("div", { class: "ltm-turn gm-turn" }, h("span", { class: "ltm-turn__arrow gm-turn-icon" }, icon("navigation")),
-          h("div", {}, h("strong", { class: "ltm-turn__dist gm-turn-metres" }, stopName(next)), h("small", { class: "gm-turn-road" }, "다음 목적지"))) : null,
+        it ? h("div", { class: "ltm-turn gm-turn" }, h("span", { class: "ltm-turn__arrow gm-turn-icon" }, icon(l.arrived ? "map-pin" : l.home ? "house" : "navigation")),
+          h("div", {}, h("strong", { class: "ltm-turn__dist gm-turn-metres" }, target),
+            h("small", { class: "gm-turn-road" }, l.arrived ? "도착" : l.home ? "귀가" : "다음 목적지"))) : null,
         h("div", { class: "gm-nav-status" },
           h("span", { class: "ltm-plan-keep ltm-glass" }, icon("circle-check"), "확정 경로 v" + (state.itineraryVersion || 1) + " 안내 중"),
+          // 시연용 [도착]: 서버는 도착을 판정하지 않는다. 화면만 도착 카드로 바꾼다(대본 08).
+          it && !l.arrived ? btn("도착", function () { arrive(l); }, { cls: "ltm-btn ltm-btn--sm ltm-glass", glyph: "map-pin", disabled: !active(), aria: target + " 도착(시연용)" }) : null,
           btn("장소 다시 보기", function () { go("places"); }, { cls: "ltm-btn ltm-btn--sm ltm-glass", disabled: !state.list }),
           btn("여행 끝내기", endTrip, { cls: "ltm-btn ltm-btn--sm ltm-glass", glyph: "flag", disabled: !active() })),
         h("div", { class: "gm-nav-bottom-row" }, eta)]));
   }
 
+  /**
+   * 마무리 화면. 방문 목록은 화면이 확정 코스의 방문지로 그린다(시연용 대체, F.courseVisits).
+   * 서버 요약(TripSummary.visits, 고정 요약)은 쓰지 않는다: 시연 주행은 실제 도착 시각을 기록하지 않는다.
+   */
   function viewFinish() {
-    var s = state.summary;
+    var visits = F.courseVisits(state.itinerary);
     return h("section", { class: "ltm-main ltm-main--focus" },
-      h("div", { class: "ltm-sheet gm-review" }, h("span", { class: "ltm-eyebrow" }, "여행 기록"), h("h1", { class: "ltm-sheet__title" }, "여행을 마쳤어요"),
-        h("div", { class: "ltm-sheet__body gm-scroll" }, s && s.visits.length ? h("ol", { class: "gm-stops" }, s.visits.map(function (v, i) {
-          var name = state.names[v.place_id] || L.UNKNOWN_NAME;
-          return h("li", { class: "gm-stop" }, h("span", { class: "ltm-timeline__node ltm-timeline__node--stop" }, i + 1), photo(v.place_id, name),
+      h("div", { class: "ltm-sheet gm-review" }, h("span", { class: "ltm-eyebrow" }, "여행 기록"), h("h1", { class: "ltm-sheet__title" }, "오늘의 여행을 마쳤어요."),
+        h("div", { class: "ltm-sheet__body gm-scroll" }, visits.length ? h("ol", { class: "gm-stops" }, visits.map(function (v, i) {
+          var name = stopName(v);
+          return h("li", { class: "gm-stop gm-stop--plain" }, h("span", { class: "ltm-timeline__node ltm-timeline__node--stop" }, i + 1), photo(v.place_id, name),
             h("div", { class: "gm-stop__text" }, h("b", {}, name), h("small", {}, L.clockText(v.arrive) + " 도착")));
         })) : h("p", { class: "gm-empty" }, "방문 기록이 없어요.")),
         h("div", { class: "ltm-sheet__foot" }, primary("처음으로", restart))));
@@ -963,8 +1021,9 @@
     $("back").hidden = ui.view === "home" || moving();
     $("brand").hidden = !$("back").hidden;
     $("modeFlag").hidden = !active();
-    $("gear").querySelectorAll("b").forEach(function (b) { b.setAttribute("aria-current", String(b.textContent === (moving() ? "D" : "P"))); });
-    $("gear").querySelector("span").textContent = moving() ? "주행" : "정차";
+    var driving = moving() && !leg().arrived; // 도착 카드가 떠 있으면 P 정차로 보인다(배치는 주행 화면 그대로)
+    $("gear").querySelectorAll("b").forEach(function (b) { b.setAttribute("aria-current", String(b.textContent === (driving ? "D" : "P"))); });
+    $("gear").querySelector("span").textContent = driving ? "주행" : "정차";
     root.querySelectorAll("[data-rail]").forEach(function (b) {
       if (b.dataset.rail === RAIL_FOR[ui.view]) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
     });
