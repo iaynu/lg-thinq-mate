@@ -348,6 +348,7 @@ body{margin:0;background:light-dark(#fff,#131213);color:light-dark(#242022,#f5ef
 #lg-mate-gyeongju .gm-endpoint span{margin-left:auto;font-variant-numeric:tabular-nums}
 #lg-mate-gyeongju .gm-stops{display:grid;gap:8px}
 #lg-mate-gyeongju .gm-stop{position:relative;display:grid;grid-template-columns:30px 60px minmax(0,1fr) 52px 52px;gap:0 12px;align-items:center;padding:8px 4px 8px 12px;border-radius:var(--ltm-r-lg);background:var(--ltm-surface-2);border:1px solid var(--ltm-line)}
+#lg-mate-gyeongju .gm-stop--plain{grid-template-columns:30px 60px minmax(0,1fr);padding-right:16px} /* 빼기·끌기 칸 없음(flow.js stopCells) */
 #lg-mate-gyeongju .gm-stop img{width:60px;height:60px;border-radius:var(--ltm-r-sm);object-fit:cover;pointer-events:none}
 #lg-mate-gyeongju .gm-stop__text b{display:block;font-size:17px;word-break:keep-all}
 #lg-mate-gyeongju .gm-stop__text small{display:block;margin-top:3px;font-size:13px;color:var(--ltm-muted);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

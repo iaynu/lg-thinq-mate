@@ -8,6 +8,11 @@
  *   깨운다(createWaker). 주소 ?bt=lead(기본): 장치가 쉬고 있으면 0.3초 무음(값 0)을 먼저 흘리고 읽는다.
  *   ?bt=keep: 화면을 처음 누른 뒤부터 들리지 않는 아주 작은 잡음(약 -64dBFS)을 계속 흘려 장치를 깨워 둔다(녹음에 잡음이
  *   섞일 수 있어 기본이 아니다). ?bt=off: 끈다. ?btlead=500처럼 무음 길이(ms)를 바꾼다.
+ * - 서버 소리 제한 시간: 재생이 멈추면 tts_done이 오지 않아 화면이 "말하는 중"에 머물고 자동 듣기가 켜지지 않는다.
+ *   그래서 ① 소리를 열고 SPEECH_START_MS(5초) 안에 재생이 시작되지 않으면 기기 음성으로 text를 읽는다
+ *   (서버는 GET /v1/speech에서 만들기를 3.5초까지 기다린다. 그보다 길게 잡는다). ② 시작한 뒤 SPEECH_STALL_MS(4초)
+ *   동안 재생 위치가 나아가지 않거나, 길이를 알면 길이의 1.5배 + 2초를 넘으면 멈추고 tts_done을 보낸다(앞부분은 이미
+ *   들렸으므로 기기 음성으로 처음부터 다시 읽지 않는다). 시작한 뒤의 미디어 오류도 tts_done이다.
  */
 (function (root) {
   "use strict";
@@ -21,6 +26,10 @@
   var LEAD_MS = 300;         // 블루투스 스피커가 깨어나는 동안 읽기 앞에 흘리는 무음
   var IDLE_SUSPEND_MS = 5000; // lead: 다 읽고 이만큼 조용하면 오디오를 쉬게 한다(장치를 계속 붙잡지 않는다)
   var KEEP_LEVEL = 0.0006;   // keep: 잡음 크기(약 -64dBFS, 보통 음량에서 들리지 않는다)
+  var SPEECH_START_MS = 5000; // 서버 소리: 이만큼 시작하지 않으면 기기 음성(서버 받기 대기 3.5초보다 길게)
+  var SPEECH_STALL_MS = 4000; // 서버 소리: 시작한 뒤 이만큼 위치가 그대로면 끝난 것으로(tts_done)
+  var SPEECH_OVERRUN = 1.5;   // 서버 소리: 길이 × 1.5 + SPEECH_OVERRUN_MS를 넘으면 끝난 것으로
+  var SPEECH_OVERRUN_MS = 2000;
 
   /**
    * 오디오 장치 깨우기. 브라우저의 소리 길(AudioContext)을 열어 두면 운영체제가 블루투스 연결로 소리를 흘리기 시작하고,
@@ -170,6 +179,8 @@
     var synth = env.speechSynthesis || root.speechSynthesis;
     var Utterance = env.SpeechSynthesisUtterance || root.SpeechSynthesisUtterance;
     var waker = env.waker || createWaker({ mode: "off" });
+    var setTimer = env.setTimer || function (fn, ms) { return setTimeout(fn, ms); };
+    var clearTimer = env.clearTimer || function (id) { clearTimeout(id); };
 
     function emit(detail) {
       detail.t_device = detail.t_device || now();
@@ -226,22 +237,55 @@
       if (!started) current.stop = cancelLead; // 깨우는 동안 멈추면 읽지 않는다
     }
 
+    /**
+     * 서버 소리 재생. 끝맺음은 한 번만: 끝까지 재생(onended) · 시작 전 실패(받지 못함·시작 제한 시간 → 기기 음성) ·
+     * 시작 뒤 멈춤(위치 그대로·길이 초과·미디어 오류 → tts_done) · cancelSpeech(tts_stopped) 중 먼저 온 것.
+     */
     function play(current, text, options) {
       var url = options && options.speech_url;
       if (!url || !AudioImpl) { deviceVoice(current, text); return; }
       var audio = new AudioImpl(url);
-      var fellBack = false;
-      function fallback() {
-        if (fellBack || speaking !== current) return;
-        fellBack = true;
-        audio.onended = audio.onerror = null;
-        deviceVoice(current, text); // 404·받지 못함 → 기기 음성으로 text를 읽는다(1.5.2)
+      var settled = false, startedAt = null, lastPos = -1, watch = null, cap = null;
+      function detach() {
+        audio.onended = audio.onerror = audio.onplaying = audio.ontimeupdate = null;
+        clearTimer(watch);
+        clearTimer(cap);
+        watch = cap = null;
       }
-      current.stop = function () { audio.onended = audio.onerror = null; audio.pause(); };
-      audio.onended = function () { done(current); };
-      audio.onerror = fallback;
+      function settle() {
+        if (settled) return false;
+        settled = true;
+        detach();
+        try { audio.pause(); } catch (error) { /* 이미 멈춤 */ }
+        return speaking === current;
+      }
+      function fallback() { // 404·받지 못함·시작하지 않음 → 기기 음성으로 text를 읽는다(1.5.2)
+        if (settle()) deviceVoice(current, text);
+      }
+      function finish() { // 끝까지 재생, 또는 시작한 뒤 멈춤 → tts_done
+        if (settle()) done(current);
+      }
+      function progress() {
+        if (settled) return;
+        if (startedAt === null) startedAt = now();
+        var pos = Number(audio.currentTime) || 0;
+        if (pos > lastPos) {
+          lastPos = pos;
+          clearTimer(watch);
+          watch = setTimer(finish, SPEECH_STALL_MS);
+        }
+        var length = Number(audio.duration);
+        if (cap === null && isFinite(length) && length > 0) {
+          cap = setTimer(finish, Math.max(0, length * 1000 * SPEECH_OVERRUN + SPEECH_OVERRUN_MS - (now() - startedAt)));
+        }
+      }
+      current.stop = function () { settled = true; detach(); audio.pause(); };
+      audio.onended = finish;
+      audio.onerror = function () { if (startedAt === null) fallback(); else finish(); };
+      audio.onplaying = audio.ontimeupdate = progress;
+      watch = setTimer(function () { if (startedAt === null) fallback(); }, SPEECH_START_MS);
       var played = audio.play();
-      if (played && played.catch) played.catch(fallback);
+      if (played && played.catch) played.catch(function () { if (startedAt === null) fallback(); });
     }
 
     // --- 듣기 -------------------------------------------------------------
@@ -390,6 +434,7 @@
 
   var api = {
     createLaptopBridge: createLaptopBridge, createWaker: createWaker,
+    SPEECH_START_MS: SPEECH_START_MS, SPEECH_STALL_MS: SPEECH_STALL_MS,
     downsample: downsample, encodeWav: encodeWav, endpointer: endpointer, rms: rms,
   };
   if (typeof module !== "undefined" && module.exports) {

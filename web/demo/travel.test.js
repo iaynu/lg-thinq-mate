@@ -141,8 +141,10 @@ test("시연 16곳 둘러보기(rain·rest·day·sea 4·4·4·3, 찜 2곳): 쪽�
   assert.strictEqual(pages.length, 4);
   assert.deepStrictEqual(pages.map((p) => p.candidates.map((c) => c.rank)),
     [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15]]);
-  assert.deepStrictEqual(F.tabCandidates(list, "pick", 3).map((c) => c.rank), [13, 14, 15]);
-  assert.deepStrictEqual(F.tabCandidates(list, "pick", 4).map((c) => c.rank), [1, 2, 3, 4]); // 넘기면 처음으로
+  // 주제 쪽에는 다른 주제의 찜(1·9)도 이 주제의 찜 다음, 나머지 앞에 보인다(번호는 서버 값)
+  assert.deepStrictEqual(F.tabCandidates(list, "pick", 3).map((c) => c.rank), [1, 9, 13, 14, 15]);
+  assert.deepStrictEqual(F.tabCandidates(list, "pick", 2).map((c) => c.rank), [9, 1, 10, 11, 12]);
+  assert.deepStrictEqual(F.tabCandidates(list, "pick", 4).map((c) => c.rank), [1, 9, 2, 3, 4]); // 넘기면 처음으로
   assert.deepStrictEqual(F.tabCandidates(list, "saved", 0).map((c) => c.rank), [1, 9]);
   assert.deepStrictEqual(F.tabCandidates(list, "all", 0).map((c) => c.rank), Array.from({ length: 15 }, (_, i) => i + 1));
   // 주제가 없거나 themes에 없는 주제의 후보: 전체 탭에만 나오고 주제 쪽은 그대로(쪽 수·번호 바뀌지 않음)
@@ -152,6 +154,54 @@ test("시연 16곳 둘러보기(rain·rest·day·sea 4·4·4·3, 찜 2곳): 쪽�
   // 후보가 하나도 없는 주제가 themes에 남아 있어도 빈 쪽으로 돌 뿐 깨지지 않는다
   const empty = { themes: [T.rain, T.sea], candidates: [cand("c1", 1, T.rain)] };
   assert.deepStrictEqual(F.tabCandidates(empty, "pick", 1), []);
+});
+
+test("대본 03·05: 문화와 산책은 culture 한 값, 경주 쪽(day)에 rain에 든 찜 여미온도 보인다", () => {
+  // 03: 보기 버튼과 조건 수정 모두 culture 한 값(목록이 아니다)
+  const mood = F.questionView(MOOD).options.filter((o) => o.label === "문화와 산책");
+  assert.deepStrictEqual(mood.map((o) => o.value), ["culture"]);
+  assert.deepStrictEqual(F.planPatch([], { moods: ["culture"] }).set, [{ key: "mood", value: "culture", scope: "trip", source: "touch" }]);
+  // 04 목록(culture, 찜 월정교·여미온·대왕암공원): day → rain → rest → sea, 찜은 서버가 묶음 맨 앞에 둔다
+  const T = { day: "당일치기 여행으로 경주는 어때요?", rain: "비가 오는 오늘, 실내 나들이는 어때요?",
+    rest: "쉼이 필요한 오늘, 대숲 산책은 어때요?", sea: "바다가 보고 싶은 오늘, 동해안은 어때요?" };
+  const rows = [["월정교", "day", true], ["불국사", "day"], ["동궁과 월지", "day"], ["첨성대", "day"],
+    ["여미온 황리단길점", "rain", true], ["국립경주박물관", "rain"], ["울산박물관", "rain"], ["울산시립미술관", "rain"],
+    ["통도사", "rest"], ["태화강 국가정원", "rest"], ["보문호", "rest"], ["양산 황산공원", "rest"],
+    ["대왕암공원", "sea", true], ["간절곶", "sea"], ["양남 주상절리", "sea"]];
+  const candidates = rows.map(([name, theme, saved], i) => cand("c" + (i + 1), i + 1, T[theme],
+    { place: { name }, origin: saved ? "saved_exact" : "rule" }));
+  const list = { themes: [T.day, T.rain, T.rest, T.sea], candidates };
+  const names = (page) => F.tabCandidates(list, "pick", page).map((c) => c.place.name);
+  assert.deepStrictEqual(names(0), ["월정교", "여미온 황리단길점", "대왕암공원", "불국사", "동궁과 월지", "첨성대"]);
+  assert.deepStrictEqual(F.tabCandidates(list, "pick", 0).map((c) => c.rank), [1, 5, 13, 2, 3, 4]);
+  assert.deepStrictEqual(names(1), ["여미온 황리단길점", "월정교", "대왕암공원", "국립경주박물관", "울산박물관", "울산시립미술관"]);
+  // 묶음(쪽 수·제목·서버 묶음)은 그대로, 전체·찜 탭도 그대로
+  assert.deepStrictEqual(F.themePages(list).map((p) => p.candidates.length), [4, 4, 4, 3]);
+  assert.strictEqual(F.tabCandidates(list, "all", 0).length, 15);
+  assert.deepStrictEqual(F.tabCandidates(list, "saved", 0).map((c) => c.rank), [1, 5, 13]);
+  // 주제가 없는 목록·찜이 없는 목록은 예전 그대로
+  const plain = { themes: [T.day], candidates: [cand("a", 1, T.day), cand("b", 2, T.day)] };
+  assert.deepStrictEqual(F.tabCandidates(plain, "pick", 0).map((c) => c.id), ["a", "b"]);
+});
+
+test("코스 초안 방문지 줄: 서버가 빼기를 받지 않아 [x 빼기]·끌기 칸 없이 번호·사진·글 세 칸", () => {
+  assert.strictEqual(F.CAN_REMOVE_STOP, false);
+  assert.deepStrictEqual(F.stopCells(F.CAN_REMOVE_STOP), ["node", "photo", "text"]);
+  assert.deepStrictEqual(F.stopCells(true), ["node", "photo", "text", "remove", "drag"]);
+  // 화면 칸 수와 CSS 열 수가 같아야 줄이 깨지지 않는다(.gm-stop 5열, .gm-stop--plain 3열)
+  const css = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.css"), "utf8");
+  const cols = (selector) => {
+    const m = css.match(new RegExp(selector.replace(/[.-]/g, "\\$&") + "\\{[^}]*grid-template-columns:([^;}]+)"));
+    assert.ok(m, selector);
+    return m[1].trim().split(/\s+(?![^(]*\))/).length;
+  };
+  assert.strictEqual(cols("#lg-mate-gyeongju .gm-stop"), F.stopCells(true).length);
+  assert.strictEqual(cols("#lg-mate-gyeongju .gm-stop--plain"), F.stopCells(false).length);
+  // 화면: 빼기를 못 하면 remove_stop을 보내는 함수를 넘기지 않고, 경유지 추가·승인·다시 고르기는 그대로 있다
+  const view = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  assert.match(view, /stopRows\(it, F\.CAN_REMOVE_STOP \? function/);
+  assert.match(view, /"gm-stop" \+ \(onRemove \? "" : " gm-stop--plain"\)/);
+  for (const kept of ["revise(p, \"add_stop\", null)", "decide(p, \"approve\")", "decide(p, \"reject\")"]) assert.ok(view.includes(kept), kept);
 });
 
 test("주제가 없으면(지금 서버의 5곳 목록) 한 쪽에 모두", () => {
@@ -565,4 +615,164 @@ test("읽기: 깨우는 동안 cancelSpeech면 서버 소리를 열지 않고 tt
   await tick();
   await tick();
   assert.deepStrictEqual(events.map((e) => [e.name, e.turn_id]), [["tts_stopped", "t1"], ["tts_done", "t2"]]);
+});
+
+// --- 서버 소리 제한 시간(laptop-bridge.js) ---------------------------------------
+// 소리가 시작하지 않거나 중간에 멈추면 tts_done이 오지 않아 화면이 "말하는 중"에 머물고 자동 듣기가 켜지지 않는다.
+
+function speechWorld() {
+  let clock = 0;
+  const timers = [];
+  const audios = [];
+  const said = [];
+  function FakeAudio(url) {
+    this.url = url;
+    this.currentTime = 0;
+    this.duration = NaN;
+    this.paused = true;
+    this.pause = () => { this.paused = true; };
+    this.play = () => { this.paused = false; return new Promise(() => {}); }; // 받는 중: 끝나지 않는다
+    audios.push(this);
+  }
+  function Utterance(text) { this.text = text; }
+  const synth = { cancel() {}, speak(line) { said.push(line.text); setImmediate(() => line.onend && line.onend()); } };
+  const target = new EventTarget();
+  const events = [];
+  target.addEventListener("mate:bridge", (e) => events.push([e.detail.name, e.detail.turn_id]));
+  const made = B.createLaptopBridge({
+    target, now: () => clock, Audio: FakeAudio, speechSynthesis: synth, SpeechSynthesisUtterance: Utterance,
+    setTimer: (fn, ms) => { timers.push({ fn, at: clock + ms, live: true }); return timers.length - 1; },
+    clearTimer: (id) => { if (timers[id]) timers[id].live = false; },
+  });
+  const advance = (ms) => {
+    const end = clock + ms;
+    for (;;) {
+      const next = timers.filter((t) => t.live && t.at <= end).sort((a, b) => a.at - b.at)[0];
+      if (!next) break;
+      clock = next.at;
+      next.live = false;
+      next.fn();
+    }
+    clock = end;
+  };
+  /** ms만큼 흘리며 0.25초마다 재생 위치를 0.25초 나아가게 한다(timeupdate). */
+  const playFor = (audio, ms) => {
+    for (let t = 0; t < ms; t += 250) { advance(250); audio.currentTime += 0.25; audio.ontimeupdate && audio.ontimeupdate(); }
+  };
+  const settle = async () => { for (let i = 0; i < 4; i += 1) await tick(); };
+  return { made, audios, said, events, advance, playFor, settle, live: () => timers.filter((t) => t.live).length };
+}
+
+test("서버 소리 제한 시간: 시작 제한은 서버 받기 대기(3.5초)보다 길고 4초 이상, 멈춤 제한도 있다", () => {
+  assert.ok(B.SPEECH_START_MS >= 4000, "서버는 GET /v1/speech에서 3.5초까지 기다린다");
+  assert.ok(B.SPEECH_STALL_MS > 0);
+});
+
+test("서버 소리: 재생이 시작되지 않으면 시작 제한 시간 뒤 기기 음성으로 읽고 tts_done(그 전에는 기다린다)", async () => {
+  const w = speechWorld();
+  w.made.bridge.speak("월정교부터 가요", "t1", { speech_url: "http://api/v1/speech/a" });
+  w.advance(3900); // 서버가 아직 만드는 중(3.5초 대기 + 전송)
+  await w.settle();
+  assert.deepStrictEqual(w.said, []);
+  assert.deepStrictEqual(w.events, []);
+  w.advance(B.SPEECH_START_MS - 3900);
+  await w.settle();
+  assert.strictEqual(w.audios[0].paused, true); // 늦게 온 소리가 기기 음성과 겹치지 않는다
+  assert.deepStrictEqual(w.said, ["월정교부터 가요"]);
+  assert.deepStrictEqual(w.events, [["tts_done", "t1"]]);
+  // 늦게 시작·끝 이벤트가 와도 다시 끝내지 않는다
+  w.audios[0].onplaying && w.audios[0].onplaying();
+  w.audios[0].onended && w.audios[0].onended();
+  w.advance(60000);
+  await w.settle();
+  assert.deepStrictEqual(w.events, [["tts_done", "t1"]]);
+});
+
+test("서버 소리: 시작한 뒤 중간에 멈추면 멈춤 제한 시간 뒤 tts_done(기기 음성으로 다시 읽지 않는다)", async () => {
+  const w = speechWorld();
+  w.made.bridge.speak("지금 코스로는 오후 3시에 돌아와요", "t1", { speech_url: "http://api/v1/speech/b" });
+  const a = w.audios[0];
+  a.duration = 4;
+  w.advance(2000);
+  a.onplaying();
+  w.playFor(a, 1500); // 1.5초 재생하고
+  await w.settle();
+  assert.deepStrictEqual(w.events, []);
+  w.advance(B.SPEECH_STALL_MS - 1); // 위치가 그대로(버퍼가 끊김)
+  await w.settle();
+  assert.deepStrictEqual(w.events, []);
+  w.advance(1);
+  await w.settle();
+  assert.strictEqual(a.paused, true);
+  assert.deepStrictEqual(w.said, []);
+  assert.deepStrictEqual(w.events, [["tts_done", "t1"]]);
+  assert.strictEqual(w.live(), 0); // 남은 타이머 없음
+});
+
+test("서버 소리: 위치가 계속 나아가도 길이의 1.5배 + 2초를 넘으면 tts_done", async () => {
+  const w = speechWorld();
+  w.made.bridge.speak("안녕", "t1", { speech_url: "http://api/v1/speech/c" });
+  const a = w.audios[0];
+  a.duration = 2; // 2초짜리 → 5초에서 끊는다
+  a.onplaying();
+  w.playFor(a, 4750);
+  await w.settle();
+  assert.deepStrictEqual(w.events, []);
+  w.playFor(a, 500);
+  await w.settle();
+  assert.deepStrictEqual(w.events, [["tts_done", "t1"]]);
+});
+
+test("서버 소리: 정상 재생은 onended에 tts_done 한 번, 시작 뒤 미디어 오류도 tts_done, 시작 전 오류는 기기 음성", async () => {
+  const w = speechWorld();
+  w.made.bridge.speak("하나", "t1", { speech_url: "http://api/v1/speech/1" });
+  const a = w.audios[0];
+  a.duration = 3;
+  a.onplaying();
+  w.playFor(a, 3000);
+  a.onended();
+  w.advance(60000);
+  await w.settle();
+  assert.deepStrictEqual(w.events, [["tts_done", "t1"]]);
+  assert.strictEqual(w.live(), 0);
+
+  w.made.bridge.speak("둘", "t2", { speech_url: "http://api/v1/speech/2" });
+  const b = w.audios[1];
+  b.onplaying();
+  w.playFor(b, 500);
+  b.onerror(); // 받던 중 끊김: 앞부분은 들렸다
+  await w.settle();
+  assert.deepStrictEqual(w.said, []);
+  assert.deepStrictEqual(w.events.slice(1), [["tts_done", "t2"]]);
+
+  w.made.bridge.speak("셋", "t3", { speech_url: "http://api/v1/speech/3" });
+  w.audios[2].onerror(); // 404
+  await w.settle();
+  assert.deepStrictEqual(w.said, ["셋"]);
+  assert.deepStrictEqual(w.events.slice(2), [["tts_done", "t3"]]);
+});
+
+test("서버 소리: 기다리는 중 cancelSpeech(끼어들기)면 tts_stopped만, 제한 시간이 지나도 기기 음성·tts_done 없음", async () => {
+  const w = speechWorld();
+  w.made.bridge.speak("길게 말해요", "t1", { speech_url: "http://api/v1/speech/d" });
+  w.advance(1000);
+  w.made.bridge.cancelSpeech();
+  w.advance(60000);
+  await w.settle();
+  assert.deepStrictEqual(w.said, []);
+  assert.deepStrictEqual(w.events, [["tts_stopped", "t1"]]);
+  // 재생 중 끊김 + 새 speak: 앞 소리의 멈춤 타이머가 새 소리를 끝내지 않는다
+  w.made.bridge.speak("첫째", "t2", { speech_url: "http://api/v1/speech/e" });
+  w.audios[1].onplaying();
+  w.playFor(w.audios[1], 500);
+  w.made.bridge.speak("둘째", "t3", { speech_url: "http://api/v1/speech/f" });
+  const c = w.audios[2];
+  c.duration = 10;
+  c.onplaying();
+  w.playFor(c, 6000);
+  await w.settle();
+  assert.deepStrictEqual(w.events, [["tts_stopped", "t1"], ["tts_stopped", "t2"]]);
+  c.onended();
+  await w.settle();
+  assert.deepStrictEqual(w.events.slice(2), [["tts_done", "t3"]]);
 });

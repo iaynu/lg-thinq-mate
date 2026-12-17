@@ -149,13 +149,23 @@
     return c.origin === "saved_exact" || !!(c.place && c.place.data_source === "video");
   }
 
-  /** 탭별 후보: all = 서버 목록 순서, saved = 찜·영상에서 온 곳, pick = 지금 주제. */
+  /**
+   * 탭별 후보: all = 서버 목록 순서, saved = 찜·영상에서 온 곳, pick = 지금 주제.
+   * 주제 쪽(themes가 있을 때)에는 다른 주제에 든 찜도 함께 보인다: 이 주제의 찜 → 다른 주제의 찜 → 이 주제의 나머지.
+   * 서버도 찜을 묶음 맨 앞에 두므로 찜끼리·나머지끼리는 서버 순서 그대로이고 번호(rank)도 서버 값이다.
+   * 예: 시연 대본 05에서 경주 쪽(day: 월정교·불국사·…)에 실내 식당이라 rain에 든 찜 여미온도 보인다.
+   * 묶음은 서버가 정한 그대로다(쪽 수·주제 제목은 바뀌지 않는다).
+   */
   function tabCandidates(list, tab, page) {
     if (!list) return [];
     if (tab === "all") return list.candidates || [];
     if (tab === "saved") return (list.candidates || []).filter(isSaved);
     var pages = themePages(list);
-    return pages.length ? pages[turnPage(page, pages.length, 0)].candidates : [];
+    if (!pages.length) return [];
+    var own = pages[turnPage(page, pages.length, 0)];
+    if (!own.title) return own.candidates;
+    var others = (list.candidates || []).filter(function (c) { return isSaved(c) && c.theme !== own.title; });
+    return own.candidates.filter(isSaved).concat(others, own.candidates.filter(function (c) { return !isSaved(c); }));
   }
 
   /** 서버가 골라 둔 코스 후보 중 지금 목록에 있는 것(순서 그대로). */
@@ -163,6 +173,17 @@
     if (!list || !list.course_pick) return [];
     var ids = (list.candidates || []).map(function (c) { return c.id; });
     return list.course_pick.filter(function (id) { return ids.indexOf(id) >= 0; });
+  }
+
+  // --- 코스 초안 방문지 줄 ------------------------------------------------------
+  // 방문지 빼기(POST /v1/proposals/{id}/revise op=remove_stop)는 서버가 아직 받지 않는다(app/core.py: 409 INVALID_STATE
+  // "방문지 빼기는 아직 할 수 없습니다", 음성도 "지금은 할 수 없어요"). 서버가 받기 전까지 [x 빼기] 버튼을 그리지 않는다.
+  var CAN_REMOVE_STOP = false;
+
+  /** 방문지 한 줄의 칸(travel.js stopRows, travel.css .gm-stop의 열과 같은 순서). 빼기를 못 하면 끌기 손잡이도 없다. */
+  function stopCells(canRemove) {
+    var cells = ["node", "photo", "text"];
+    return canRemove ? cells.concat("remove", "drag") : cells;
   }
 
   // --- 사진 ---------------------------------------------------------------
@@ -248,6 +269,7 @@
     questionView: questionView, conditionText: conditionText, planPatch: planPatch, planFromLedger: planFromLedger,
     pickLimit: pickLimit, togglePick: togglePick, themePages: themePages, turnPage: turnPage, isSaved: isSaved,
     tabCandidates: tabCandidates, coursePick: coursePick, photoFiles: photoFiles, photoFor: photoFor,
+    CAN_REMOVE_STOP: CAN_REMOVE_STOP, stopCells: stopCells,
     uiActions: uiActions, viewForReply: viewForReply,
     QUESTION_TTL_MS: QUESTION_TTL_MS, REPLY_GRACE_MS: REPLY_GRACE_MS, setupState: setupState,
   };

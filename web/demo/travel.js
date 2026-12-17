@@ -773,18 +773,26 @@
     return (stop.place && stop.place.name) || state.names[stop.place_id] || L.UNKNOWN_NAME;
   }
 
+  /** 방문지 줄. 칸은 F.stopCells(빼기를 못 하면 번호·사진·글 세 칸, .gm-stop--plain). onRemove가 없으면 빼기 칸이 없다. */
   function stopRows(itinerary, onRemove) {
+    var cells = F.stopCells(!!onRemove);
     return h("ol", { class: "gm-stops" }, itinerary.stops.map(function (stop, i) {
       var name = stopName(stop);
       var stay = minutesBetween(stop.arrive, stop.depart);
-      return h("li", { class: "gm-stop" },
-        h("span", { class: "ltm-timeline__node ltm-timeline__node--stop" }, i + 1),
-        photo(stop.place_id, name),
-        h("div", { class: "gm-stop__text" }, h("b", {}, name),
-          h("small", {}, h("time", {}, L.clockText(stop.arrive)), " 도착" + (stay !== null ? " · " + stay + "분 머물기" : ""))),
-        onRemove ? h("button", { type: "button", class: "gm-stop__btn cursor-interaction", "aria-label": name + " 빼기",
-          disabled: ui.busy || itinerary.stops.length < 2, onclick: function () { onRemove(stop); } }, icon("x")) : null,
-        onRemove ? h("span", { class: "gm-stop__btn gm-stop__drag", "aria-hidden": "true" }, icon("grip-vertical")) : null);
+      var parts = {
+        node: function () { return h("span", { class: "ltm-timeline__node ltm-timeline__node--stop" }, i + 1); },
+        photo: function () { return photo(stop.place_id, name); },
+        text: function () {
+          return h("div", { class: "gm-stop__text" }, h("b", {}, name),
+            h("small", {}, h("time", {}, L.clockText(stop.arrive)), " 도착" + (stay !== null ? " · " + stay + "분 머물기" : "")));
+        },
+        remove: function () {
+          return h("button", { type: "button", class: "gm-stop__btn cursor-interaction", "aria-label": name + " 빼기",
+            disabled: ui.busy || itinerary.stops.length < 2, onclick: function () { onRemove(stop); } }, icon("x"));
+        },
+        drag: function () { return h("span", { class: "gm-stop__btn gm-stop__drag", "aria-hidden": "true" }, icon("grip-vertical")); },
+      };
+      return h("li", { class: "gm-stop" + (onRemove ? "" : " gm-stop--plain") }, cells.map(function (cell) { return parts[cell](); }));
     }));
   }
 
@@ -857,7 +865,8 @@
         shell("gm-searchfield", [icon("search"), h("span", {}, "목적지나 경유지 검색")]),
         h("div", { class: "ltm-sheet__body gm-scroll" },
           h("p", { class: "gm-endpoint" }, icon("house"), h("b", {}, START_NAME), h("span", {}, "출발")),
-          stopRows(it, function (stop) { revise(p, "remove_stop", stop.place_id); }),
+          // [x 빼기]는 서버가 remove_stop을 받을 때까지 그리지 않는다(F.CAN_REMOVE_STOP, 409 INVALID_STATE).
+          stopRows(it, F.CAN_REMOVE_STOP ? function (stop) { revise(p, "remove_stop", stop.place_id); } : null),
           h("button", { type: "button", class: "gm-addstop cursor-interaction", disabled: ui.busy || !canAdd,
             onclick: function () { revise(p, "add_stop", null); } }, icon("plus"), "경유지 추가 (최대 " + F.MAX_STOPS + "곳)"),
           h("p", { class: "gm-endpoint" }, icon("house"), h("b", {}, START_NAME), h("span", {}, L.clockText(it.return_eta) + " 귀가")),
