@@ -18,7 +18,7 @@
    *   canSendWords()    쓰거나 말한 글을 서버로 보내도 되는가(동의). 보기 버튼(글 없음)은 묻지 않는다
    *   postTurn(body)    Promise. 실패하면 {code}로 reject
    *   postCancel(id, body) Promise
-   *   onSent(text), onReply(reply), onNotice(text), onChange()
+   *   onSent(text, inputMode), onReply(reply), onNotice(text), onChange()
    *   speechUrl(id)     (선택, 1.5.2) 서버 소리 주소. reply.speech_id가 있으면 speak의 options.speech_url로 넘긴다
    *   pendingTurnId     새로 고침 전에 남은 값
    */
@@ -92,7 +92,7 @@
       // 응답(WS)이 202보다 먼저 올 수 있어 보내기 전에 적는다.
       state.currentTurnId = state.pendingTurnId = turnId;
       state.bargeIn = false;
-      options.onSent(shown);
+      options.onSent(shown, fields.input_mode);
       clearTimer();
       timer = setTimeout(function () {
         if (state.currentTurnId !== turnId || state.pendingTurnId !== turnId) return;
