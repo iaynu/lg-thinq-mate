@@ -14,6 +14,8 @@ export interface Advisory {
   text: string;
   /** 시연용으로 넣은 자료로 만든 안내면 true. */
   simulated?: boolean;
+  /** (1.6) 함께 보여 줄 짧은 단서 문장(서버 값, 예: 시연 자료이고 실시간 교통은 반영하지 않았다는 안내). 화면은 그대로 보여 준다. 없으면 보여 주지 않는다. */
+  note?: string | null;
 }
 
 /** POST /v1/trips/{id}/ask 본문(1.5, 준비 질문 걸기). 응답은 AskResult.
@@ -293,12 +295,12 @@ export interface ItineraryApprove {
   input_mode: "voice" | "touch" | "text";
 }
 
-/** POST /v1/itineraries 본문(코스 초안 만들기). 고른 곳은 1곳 이상, 목적지와 합쳐 MAX_STOPS(4)곳 이하다(1.5.3).
- * 목적지가 정해져 있으면 목적지가 마지막 방문지로 붙으므로 고를 수 있는 곳은 3곳이다. 넘으면 VALIDATION_ERROR. */
+/** POST /v1/itineraries 본문(코스 초안 만들기). 고른 곳은 1곳 이상, MAX_STOPS(4)곳 이하다(1.5.3).
+ * 목적지가 있으면 한 자리를 비워 3곳까지 고른다. 서버가 목적지를 붙이지는 않는다. 넘으면 VALIDATION_ERROR. */
 export interface ItineraryCreate {
   request_id: string;
   trip_id: string;
-  /** 고른 후보 ID(고른 순서). 목적지와 합쳐 MAX_STOPS(4)곳 이하(1.5.3). */
+  /** 고른 후보 ID(고른 순서). MAX_STOPS(4)곳 이하, 목적지가 있으면 한 자리를 비워 3곳까지(1.5.3). 서버가 목적지를 붙이지는 않는다. */
   candidate_ids: string[];
   list_version: number;
 }
@@ -653,6 +655,8 @@ export interface TripSummary {
   visits: VisitSummary[];
   expired_condition_keys: string[];
   replayed?: boolean;
+  /** (1.6) 종료와 함께 서버가 건 질문과 그 문장(명세 회고: 버튼으로 끝내도 말로 끝낼 때와 같은 문장). text를 읽어 주고 pending_question의 보기를 그린다. 질문을 걸지 않았거나 다시 보낸 종료(replayed)면 null. */
+  reply?: TurnReply | null;
 }
 
 export interface TtsDoneEvent {

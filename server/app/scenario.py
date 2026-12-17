@@ -1,7 +1,7 @@
 """시연 시나리오 프로필(TRAVEL_DEMO_SCENARIO=script|spec). 개발 A, 명세 서버 1차.
 
 서버 시작 때 한 번, 기존 환경 변수(TRAVEL_FIXTURE, TRAVEL_SIM_START, TRAVEL_SIM_FREEZE, TRAVEL_DEMO_VIA)의 값을 채우는
-일만 한다. 값을 읽는 코드(fixture_name(), sim_from_env(), demo_via.enabled())는 그대로이고, 프로필을 모른다.
+일만 한다(2차부터 TRAVEL_DEMO_FLOW도). 값을 읽는 코드(fixture_name(), sim_from_env(), demo_via.enabled(), spec_flow())는 그대로이고, 프로필을 모른다.
 - 변수가 없거나 비어 있으면 아무것도 하지 않는다(코드에 기본 프로필이 없다: 지금과 같다).
 - 프로필과 다른 값이 이미 들어 있으면 시작에 실패한다(반쪽 조합을 막는다). 같은 값이면 그대로 둔다.
 - 프로필이 끄는 스위치(값 "")는 비어 있거나 없어야 한다.
@@ -19,6 +19,7 @@ SCRIPT = {
     "TRAVEL_SIM_START": "2026-12-19T10:30+09:00",
     "TRAVEL_SIM_FREEZE": "1",
     "TRAVEL_DEMO_VIA": "saved_end",
+    "TRAVEL_DEMO_FLOW": "",
 }
 # 명세(시연 영상 S1~S15, docs/iaynu/spec-align.md). 경유 시연 규칙은 쓰지 않는다(카페는 2차의 rest 변경안)
 SPEC = {
@@ -26,8 +27,19 @@ SPEC = {
     "TRAVEL_SIM_START": "2026-12-19T10:30+09:00",
     "TRAVEL_SIM_FREEZE": "1",
     "TRAVEL_DEMO_VIA": "",
+    "TRAVEL_DEMO_FLOW": "spec",
 }
 PROFILES: Dict[str, Dict[str, str]] = {"script": SCRIPT, "spec": SPEC}
+
+# 명세 시연 흐름 스위치(명세 서버 2차): 카페 쉬어 가기 변경안(planner/demo_rest.py)과 여행 종료 뒤 회고 질문(core.rating_question).
+# spec 프로필이 채운다. 비어 있거나 없으면 예전과 같다(확정 대본 흐름).
+FLOW_ENV = "TRAVEL_DEMO_FLOW"
+FLOW_SPEC = "spec"
+
+
+def spec_flow() -> bool:
+    """명세 시연 흐름 스위치가 켜져 있는가(부를 때마다 읽는다: 테스트가 바꿀 수 있게)."""
+    return os.environ.get(FLOW_ENV, "").strip().lower() == FLOW_SPEC
 
 
 class ScenarioError(RuntimeError):

@@ -57,7 +57,8 @@ def test_only_optional_fields_and_values_were_added():
         assert get_args(model.model_fields["kind"].annotation) == ("rain", "delay", "hours", "rest", "nearby", "clock")
     assert "clock" not in get_args(s.ProposalTrigger)  # 시계는 변경안을 만들지 않는다
     assert set(s.DemoClock.model_fields) == {"now", "basis_clock", "frozen"}
-    assert set(s.Advisory.model_fields) == {"kind", "place_ids", "until", "text", "simulated"}
+    assert set(s.Advisory.model_fields) == {"kind", "place_ids", "until", "text", "simulated", "note"}
+    assert not s.Advisory.model_fields["note"].is_required()  # 명세 서버 2차: 단서 문장(서버 값)
 
 
 def test_old_bodies_still_validate():

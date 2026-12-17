@@ -1,0 +1,126 @@
+"""명세 시연 사용자 발화(LG_AI_Mate_음성_스크립트.md 2장, 16문장)의 닫힌 규칙.
+
+문구 전체가 같을 때만 맞는다(정규화: 공백·문장부호 제거, 끝의 "요" 떼기). 남는 말이 있으면 규칙이 아니다.
+16문장 가운데 "저녁 여섯 시까지 돌아와야 해"(시각 규칙), "승인하고 출발을 눌러 볼게요"(nlu/rules.py APPROVE_COURSE),
+"응, 부탁해"(긍정 답)는 다른 규칙이 읽는다. 문맥이 맞지 않으면 None을 내고 다음 층으로 넘긴다(승인·거절·답은 그 질문·
+변경안이 있을 때만). 숫자는 만들지 않는다. LLM 모양·지시문은 바꾸지 않는다(규칙 전용 값만 쓴다).
+
+| 문장 | 의도 |
+|---|---|
+| 오늘은 둘이서 가볍게 다녀올까 | start_travel |
+| 아 저기 좋아 여행 후보에 넣어 줘 | start_travel(영상에서 후보 넣기는 화면 몫. 말은 여행 모드로) |
+| 둘이서 경주를 좀 걷고 싶어 | set_condition companions=friends(연인은 friends), mood=culture |
+| 월정교랑 대릉원에 가고 황리단길에서 밥도 먹자 | select_candidate names(목록이 없으면 되묻기) |
+| 밥 먹고 월정교부터 가면 어때 | edit_plan move 월정교 → 2번째 |
+| 우산 챙겼어 이대로 가자 | 날씨 재확인 질문(advisory:)의 승인. 그 밖에는 되묻기(clarify.decision) |
+| 커피 한 잔 하고 싶은데 여섯 시까지 갈 수 있을까 | request_rest place=카페 |
+| 들렀을 때랑 바로 갈 때 얼마나 차이 나 | more_details detail(열린 카페 변경안이 있을 때) |
+| 그럼 카페에 들르자 | 승인 재확인(clarify.visit_rest, 열린 카페 변경안이 있을 때) |
+| 호숫가는 다음에 가자 | 열린 카페 변경안 1개의 거절 |
+| 응 바로 돌아가자 | 직행 확인(direct:)의 답 direct |
+| <장소> 다음엔 저녁에 가 보고 싶어 | 회고 질문(rating:)의 답 again:<장소> |
+| 좋아 거실 공기청정기 좀 켜 줄래 | set_mode thinq(가전 제어는 시연 화면 몫) |
+"""
+
+from typing import Any, Dict, List, Optional
+
+from nlu.normalize import normalize, variants
+from schemas import Intent, IntentType, PendingQuestion, UnderstandContext
+
+ADVISORY_PREFIX, DIRECT_PREFIX, RATING_PREFIX = "advisory:", "direct:", "rating:"
+VISIT_REST = "clarify.visit_rest"
+REVISIT_TAILS = ("다음엔 저녁에 가 보고 싶어", "다음엔 저녁에 가보고 싶어", "또 가고 싶어", "다음에 또 가고 싶어")
+# "어디가 제일 좋았어요?"에 장소로 답한 말: 이름만, 또는 이름 + "(이/가) (제일) 좋았어" → good:<장소>
+GOOD_TAILS = ("", "좋았어", "이 좋았어", "가 좋았어", "제일 좋았어", "이 제일 좋았어", "가 제일 좋았어")
+
+
+def _set(*phrases: str) -> frozenset:
+    return frozenset(normalize(p) for p in phrases)
+
+
+START = _set("오늘은 둘이서 가볍게 다녀올까", "아 저기 좋아 여행 후보에 넣어 줘")
+WALK = _set("둘이서 경주를 좀 걷고 싶어")
+PICK = _set("월정교랑 대릉원에 가고 황리단길에서 밥도 먹자")
+MOVE = _set("밥 먹고 월정교부터 가면 어때")
+THIS_WAY = _set("우산 챙겼어 이대로 가자")
+REST = _set("커피 한 잔 하고 싶은데 여섯 시까지 갈 수 있을까")
+COMPARE = _set("들렀을 때랑 바로 갈 때 얼마나 차이 나")
+VISIT = _set("그럼 카페에 들르자")
+LATER = _set("호숫가는 다음에 가자")
+DIRECT = _set("응 바로 돌아가자", "바로 돌아가자")
+THINQ = _set("좋아 거실 공기청정기 좀 켜 줄래")
+_TAILS = {"again:": tuple(normalize(t) for t in REVISIT_TAILS), "good:": tuple(normalize(t) for t in GOOD_TAILS)}
+
+
+def _rule(type_: IntentType, slots: Optional[Dict[str, Any]] = None, **extra: Any) -> Intent:
+    return Intent(type=type_, slots=slots or {}, confidence=1.0, source="rule", **extra)
+
+
+def _clarify(question_id: str) -> Intent:
+    return _rule(IntentType.UNKNOWN, needs_clarification=True, clarify_question_id=question_id)
+
+
+def _asked(pending: Optional[PendingQuestion], prefix: str) -> bool:
+    return pending is not None and pending.question_id.startswith(prefix)
+
+
+def _rest_ids(ctx: UnderstandContext) -> List[str]:
+    return [p.id for p in ctx.open_proposals if p.trigger == "rest"]
+
+
+def says_this_way(text: str) -> bool:
+    """"우산 챙겼어. 이대로 가자." 모양인가(문맥은 보지 않는다). 파이프라인이 첫 초안의 날씨 재확인에만 승인으로 둔다.
+    규칙(match)과 같은 비교 형태(normalize.variants: 끝의 "요" 뗀 것 포함)로 본다."""
+    return any(n in THIS_WAY for n in variants(text))
+
+
+def _revisit(norms: List[str], pending: Optional[PendingQuestion]) -> Optional[Intent]:
+    """회고 질문의 보기 이름 + 말 → 그 보기. 다시 가고 싶다는 말은 again:<장소>, 이름만·"좋았어"는 good:<장소>.
+    이름은 보기 라벨("<이름> 또 가고 싶어요", "<이름> 좋았어요")에서 읽는다. 보기에 없는 이름·말은 None."""
+    if not _asked(pending, RATING_PREFIX) or pending.kind != "rating":
+        return None
+    for choice in pending.choices:
+        kind = next((k for k in _TAILS if choice.value.startswith(k)), None)
+        if kind is None:
+            continue
+        name = normalize(choice.label.rsplit(" 또 ", 1)[0] if kind == "again:" else choice.label.rsplit(" ", 1)[0])
+        if any(n == name + tail for n in norms for tail in _TAILS[kind]):
+            return _rule(IntentType.ANSWER, {"value": choice.value})
+    return None
+
+
+def match(norms: List[str], ctx: UnderstandContext) -> Optional[Intent]:
+    """정규화한 발화 형태들이 이 파일의 문장과 같고 문맥이 맞으면 Intent, 아니면 None."""
+    def said(phrases: frozenset) -> bool:
+        return any(n in phrases for n in norms)
+
+    pending = ctx.pending_question
+    if said(START):
+        return _rule(IntentType.START_TRAVEL)
+    if said(WALK):
+        return _rule(IntentType.SET_CONDITION, {"conditions": [{"key": "companions", "value": "friends"},
+                                                                {"key": "mood", "value": "culture"}]})
+    if said(PICK):
+        if not ctx.candidate_ids:
+            return _clarify("clarify.no_candidates")
+        return _rule(IntentType.SELECT_CANDIDATE, {"names": ["월정교", "대릉원", "황리단길"]})
+    if said(MOVE):
+        return _rule(IntentType.EDIT_PLAN, {"op": "move", "place": "월정교", "to_rank": 2})
+    if said(THIS_WAY):
+        if _asked(pending, ADVISORY_PREFIX) and pending.proposal_id:
+            return _rule(IntentType.APPROVE, {"proposal_id": pending.proposal_id})
+        return _clarify("clarify.decision")
+    if said(REST):
+        return _rule(IntentType.REQUEST_REST, {"place": "카페"})
+    if said(THINQ):
+        return _rule(IntentType.SET_MODE, {"mode": "thinq"})
+    rest = _rest_ids(ctx)
+    if said(COMPARE) and rest:
+        return _rule(IntentType.MORE_DETAILS, {"what": "detail"})
+    if said(VISIT) and rest:
+        return _clarify(VISIT_REST)
+    if said(LATER) and len(rest) == 1:
+        return _rule(IntentType.REJECT, {"proposal_id": rest[0]})
+    if said(DIRECT) and _asked(pending, DIRECT_PREFIX):
+        return _rule(IntentType.ANSWER, {"value": "direct"})
+    return _revisit(norms, pending)

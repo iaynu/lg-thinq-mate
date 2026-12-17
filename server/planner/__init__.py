@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, m
 
 from app.errors import ApiError
 from app.times import NIGHT_END_HOUR
-from planner import clock, region_extra
+from planner import clock, demo_rest, region_extra
 from schemas import ConditionLedger, Destination, ErrorCode, Itinerary, VehicleState
 from stubs.types import Geometry, ProposalDraft
 from travel.bridge import HHMM, Call, at_trip_day, to_engine_itinerary, to_itinerary
@@ -105,6 +105,8 @@ def replan(
     - 상황: {"kind": rain·delay·hours·rest, "params": {...}}. itinerary는 지금 일정이다. params를 검사해 여행
       문맥에 반영한 뒤 계산한다. 계산이 실패해도 반영한 상황은 남고, 같은 요청이 다시 와도 겹쳐 쌓이지 않는다.
     """
+    if demo_rest.handles(event):  # 명세 시연 카페(TRAVEL_DEMO_FLOW=spec, planner/demo_rest.py)
+        return demo_rest.replan(event, itinerary, snapshot)
     kind = event.get("kind")
     if kind in PARAMS:
         _inject(kind, event.get("params") or {}, itinerary, snapshot)
@@ -289,3 +291,4 @@ def discard_trip(trip_id: str) -> None:
 
 from planner.revise import revise_draft, via_options  # noqa: E402  코스 초안 고치기(서버 ⑦). 계산은 planner/revise.py
 from planner.demo_clock import move_clock  # noqa: E402  시연 시계 옮기기(계약 1.6 주입 kind=clock, 개발 A)
+from planner.demo_advice import advisories  # noqa: E402  승인 전 날씨 안내(core._open_proposal이 부른다)

@@ -128,6 +128,20 @@ for _key, _ask in _PREP_ASK:  # 보기 답 뒤에는 질문만(확정 시연 대
 TEMPLATES["rec.theme"] = "이런 여행은 어때요?"
 TEMPLATES["revise.added.first"] = "첫 번째 추천을 경유지로 추가했어요. 이 코스로 출발할까요?"
 TEMPLATES["ack.approved.course"] = "코스를 확정했어요."
+# 명세 시연 카페·직행·회고·날씨 재확인(nlu/templates.py). stub은 값을 끼우지 않는다.
+TEMPLATES["rest.offer"] = "돌아가는 길에 카페에 들러 볼까요?"
+TEMPLATES["rest.wait_changed"] = "카페 대기가 길어졌어요. 그래도 들를까요?"
+TEMPLATES["rest.compare"] = "바로 갈 때와 카페에 들를 때를 비교했어요. 들를까요?"
+TEMPLATES["clarify.visit_rest"] = "카페에 들를까요?"
+TEMPLATES["rest.none"] = "지금은 들를 만한 카페를 찾지 못했어요."
+TEMPLATES["rest.later"] = "다음에 갈 곳으로 남겨 둘게요. 바로 돌아갈까요?"
+TEMPLATES["rest.later.noq"] = "다음에 갈 곳으로 남겨 둘게요."
+TEMPLATES["answer.direct"] = "바로 돌아갈게요."
+TEMPLATES["answer.direct.cancel"] = "알겠어요."
+TEMPLATES["answer.rating"] = "기억해 둘게요."
+TEMPLATES["answer.rating.skip"] = "알겠어요. 다음에 들려주세요."
+TEMPLATES["ack.end_trip.rating"] = "여행을 마칠게요. 오늘 들른 곳 중에 어디가 제일 좋았어요?"
+TEMPLATES["ask.confirm_advisory"] = "야외에 도착할 때 비 예보가 있어요. 그대로 갈까요?"
 
 
 def understand(text: str, ctx: UnderstandContext) -> Intent:

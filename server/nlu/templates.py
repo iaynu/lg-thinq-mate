@@ -112,6 +112,22 @@ _TEMPLATES: Dict[str, str] = {
 # 조건 변경으로 열린 변경안을 닫았을 때(stale): 앞에 알림을 붙이고 질문은 하지 않는다.
 CLOSED_NOTICE = "조건이 바뀌어 그 안은 닫았어요. "
 _TEMPLATES["error.proposal_stale"] = "조건이 바뀌어 그 안은 닫았어요."
+
+# 명세 시연 카페·직행·회고·날씨 재확인(app/rest.py, TRAVEL_DEMO_FLOW=spec). 시각·분은 M5 값을 끼우기만 한다.
+_TEMPLATES["rest.offer"] = "돌아가는 길에 {place} 쪽은 어떠세요? 들르면 {eta}에 도착해요."
+_TEMPLATES["rest.wait_changed"] = "지금은 카페에서 {wait}분을 기다려야 해요. 그러면 {eta} 도착이에요. 그래도 들를까요?"
+_TEMPLATES["rest.compare"] = ("바로 가면 {direct}에 도착해요. 카페에 들르면 이동에 {drive}분, 머무는 데 {stay}분, "
+                             "대기 {wait}분이라 {eta} 도착이에요. 들를까요?")
+_TEMPLATES["clarify.visit_rest"] = "카페에 들를까요?"
+_TEMPLATES["rest.none"] = "지금은 들를 만한 카페를 찾지 못했어요."
+_TEMPLATES["rest.later"] = "{place:는} 다음에 갈 곳으로 남겨 둘게요. 바로 돌아갈까요?"
+_TEMPLATES["rest.later.noq"] = "{place:는} 다음에 갈 곳으로 남겨 둘게요."
+_TEMPLATES["answer.direct"] = "바로 돌아갈게요. {eta}에 도착해요."
+_TEMPLATES["answer.direct.cancel"] = "알겠어요."
+_TEMPLATES["answer.rating"] = "기억해 둘게요."
+_TEMPLATES["answer.rating.skip"] = "알겠어요. 다음에 들려주세요."
+_TEMPLATES["ack.end_trip.rating"] = "여행을 마칠게요. 오늘 들른 곳 중에 어디가 제일 좋았어요?"
+_TEMPLATES["ask.confirm_advisory"] = "야외에 도착할 때 비 예보가 있어요. 그대로 갈까요?"
 # 계산 실패 사유별 문장(app/pipeline.py ENGINE_FAILURE_REASONS). 숫자·시각은 넣지 않는다.
 _ENGINE_REASONS = {
     "provider_unavailable": "바깥 정보를 지금 가져올 수 없어요.",
@@ -189,7 +205,7 @@ TEMPLATE_IDS = tuple(_TEMPLATES)
 
 
 # 조사: 앞말의 받침에 맞춰 고른다. (받침 있음, 받침 없음). "으로"는 ㄹ 받침도 "로"다.
-_PARTICLES = {"이에요": ("이에요", "예요"), "을": ("을", "를"), "와": ("과", "와"), "으로": ("으로", "로")}
+_PARTICLES = {"이에요": ("이에요", "예요"), "을": ("을", "를"), "는": ("은", "는"), "와": ("과", "와"), "으로": ("으로", "로")}
 _RIEUL = 8  # 종성 ㄹ의 번호
 
 

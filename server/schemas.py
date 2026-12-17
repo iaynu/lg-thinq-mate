@@ -324,6 +324,9 @@ class Advisory(Contract):
     until: Optional[datetime] = Field(default=None, description="그 상황이 그치는 시각(예: 비가 그치는 시각). 모르면 비운다.")
     text: str = Field(description="서버가 만든 안내 문장(들리는 문장과 같다).")
     simulated: bool = Field(default=False, description="시연용으로 넣은 자료로 만든 안내면 true.")
+    note: Optional[str] = Field(default=None, description=(
+        "(1.6) 함께 보여 줄 짧은 단서 문장(서버 값, 예: 시연 자료이고 실시간 교통은 반영하지 않았다는 안내). "
+        "화면은 그대로 보여 준다. 없으면 보여 주지 않는다."))
 
 
 class ChangeProposal(Contract):
@@ -998,12 +1001,14 @@ class RecommendResponse(Contract):
 
 
 class ItineraryCreate(Contract):
-    """POST /v1/itineraries 본문(코스 초안 만들기). 고른 곳은 1곳 이상, 목적지와 합쳐 MAX_STOPS(4)곳 이하다(1.5.3).
-    목적지가 정해져 있으면 목적지가 마지막 방문지로 붙으므로 고를 수 있는 곳은 3곳이다. 넘으면 VALIDATION_ERROR."""
+    """POST /v1/itineraries 본문(코스 초안 만들기). 고른 곳은 1곳 이상, MAX_STOPS(4)곳 이하다(1.5.3).
+    목적지가 있으면 한 자리를 비워 3곳까지 고른다. 서버가 목적지를 붙이지는 않는다. 넘으면 VALIDATION_ERROR."""
 
     request_id: ID
     trip_id: ID
-    candidate_ids: List[ID] = Field(description="고른 후보 ID(고른 순서). 목적지와 합쳐 MAX_STOPS(4)곳 이하(1.5.3).")
+    candidate_ids: List[ID] = Field(description=(
+        "고른 후보 ID(고른 순서). MAX_STOPS(4)곳 이하, 목적지가 있으면 한 자리를 비워 3곳까지(1.5.3). "
+        "서버가 목적지를 붙이지는 않는다."))
     list_version: int
 
 
@@ -1296,6 +1301,9 @@ class TripSummary(Contract):
     visits: List[VisitSummary]
     expired_condition_keys: List[ConditionKey]  # scope == "trip"이라 사라진 조건
     replayed: bool = False
+    reply: Optional[TurnReply] = Field(default=None, description=(
+        "(1.6) 종료와 함께 서버가 건 질문과 그 문장(명세 회고: 버튼으로 끝내도 말로 끝낼 때와 같은 문장). "
+        "text를 읽어 주고 pending_question의 보기를 그린다. 질문을 걸지 않았거나 다시 보낸 종료(replayed)면 null."))
 
 
 class MemoryCreate(Contract):

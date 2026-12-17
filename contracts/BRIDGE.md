@@ -193,7 +193,7 @@ Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.
 - 처음부터 다시(`key` 없음)는 아는 답도 다시 묻는다. 이 흐름의 질문 ID는 끝에 `:again`이 붙는다(화면은 질문 ID를 해석하지 않고 `observed.question_id`에 그대로 넣는다). 귀가 시각 답이 애매해 오전·오후를 되물으면(`ask.time_choice`) 그 질문도 흐름을 이어, 답하면 바로 추천한다.
 - 목적지 우선 흐름은 그대로 남는다: 목적지 질문(`ask` `key=destination`)에 장소로 답하면 도착 시각을 묻고, 그 뒤 동행 → 분위기를 잇고 추천한다(귀가 시각은 묻지 않는다). [정해진 곳 없어요](`none`)는 3질문 흐름의 첫 질문으로 간다.
 - 추천 후보 개수: `themes`가 있으면 주제당 최대 `MAX_CANDIDATES_PER_THEME`(4)곳, 한 목록 최대 `MAX_THEMED_CANDIDATES`(16)곳을 한 번에 준다. "다음 추천"은 서버에 다시 묻지 않고 화면이 받은 목록 안에서 주제를 넘긴다(쪽 나누기 칸 없음). `themes`가 없으면(목적지 흐름) 한 목록 최대 `MAX_CANDIDATES`(5)곳이다. 후보 `rank`는 목록 전체에서 1부터 이어지는 번호이고, 카드 번호와 말로 고르는 번호("2번")가 이것이다.
-- 담기 상한: `POST /v1/itineraries`의 `candidate_ids`는 목적지와 합쳐 `MAX_STOPS`(4)곳 이하다. 목적지가 정해져 있으면 목적지가 마지막 방문지로 붙으므로 3곳까지다. 넘으면 422 `VALIDATION_ERROR`(`message`는 사람이 읽는 안내 문장)이고 아무것도 바뀌지 않는다. 화면도 담기 버튼을 그 수에서 막는다. 말로 여러 번호를 골라도 같은 규칙으로 거절한다.
+- 담기 상한: `POST /v1/itineraries`의 `candidate_ids`는 `MAX_STOPS`(4)곳 이하다. 목적지가 있으면 한 자리를 비워 3곳까지 고른다. 서버가 목적지를 붙이지는 않는다. 넘으면 422 `VALIDATION_ERROR`(`message`는 사람이 읽는 안내 문장)이고 아무것도 바뀌지 않는다. 화면도 담기 버튼을 그 수에서 막는다. 말로 여러 번호를 골라도 같은 규칙으로 거절한다.
 - 화면 동작 문구(UI 1216: [전체 / 영상 찜 / 맞춤 추천] 탭, 주제 화살표): "그 외 장소들로 가자"·"그 외 장소 보여줘"·"전체 장소 보여줘"는 `show_all_places`([전체] 탭), "다음 추천"·"다른 추천 보여줘"는 `next_recommendation`(다음 주제)이다.
 - 분위기(`mood`) 값: 새 값은 없다. 보기는 `relaxed`(휴식)·`food`(맛집)·`culture`(문화·전시)·`view`(경치) 4개와 `skip`이다(`view`도 이제 버튼이다). 화면의 "휴식"은 `relaxed`, "자연"은 `view`로 보내고, "즉흥"은 원장에 넣지 않는다(준비 질문 답이면 `skip`). 동행에 연인은 따로 없다: "연인과"는 `friends`로 보낸다. 동행(`companions`) 값은 서버가 검사하지 않는다(닫힌 목록 검사는 `mood`만 한다). 화면은 `solo`·`friends`·`family` 중 하나만 보낸다.
 - 분위기 여러 개: `PATCH .../conditions`의 `mood` 값은 문자열 하나 또는 목록(1개 이상)이다. 서버는 중복을 빼고 `MOOD_VALUES` 순서(`relaxed`·`food`·`view`·`culture`)로 정렬해 저장하고, 1개짜리 목록은 문자열로 저장한다. 그래서 버튼 1개 선택과 말로 한 답이 같은 원장이 되고, 순서만 다른 재전송은 버전을 올리지 않는다. 키 하나, 버전은 한 번 오른다. 말(음성·LLM)은 지금처럼 값 하나다.
@@ -206,9 +206,9 @@ Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.
 
 모두 선택 칸과 값 추가다. 옛 화면은 그대로 동작한다(모르는 값·칸은 무시).
 - **초안 고치기 `POST /v1/proposals/{id}/revise`의 `op`에 `move`·`fastest`가 늘었다.** `move`는 남은 방문지 하나를 `to_rank` 자리(남은 방문지 기준 1부터)로 옮기고 그 순서 그대로 다시 계산한다. 옮길 곳은 `place_id` 또는 `rank`(남은 방문지 순번, 1부터) 중 하나이고 `to_rank`와 함께 보내야 한다(없거나 `to_rank`를 다른 op에 넣으면 422). 남은 방문지에 없는 곳·범위 밖 자리는 422 `VALIDATION_ERROR`, 남은 방문지가 둘 미만이면 409 `INVALID_STATE`다. `fastest`는 인자 없이(넣으면 422) 남은 방문지를 엔진이 고른 순서(위반이 가장 적고 귀가가 가장 이른 순서)로 다시 짠다. 결과는 다른 op처럼 다시 승인이 필요한 새 초안이고(옛 초안은 stale, `replaced_by`), 비교는 새 칸 없이 새 초안의 `diff`(`return_eta_before`·`return_eta_after`·`return_delta_min`)로 보여 준다. 숫자는 서버(M5) 값 그대로다. `diff.order_changed`가 `false`면(주로 `fastest`) 남은 방문지 순서가 그대로라는 뜻이다: 화면은 "이미 그 순서예요"처럼 지금 순서가 이미 그 순서라고 보여 준다(새 초안은 그래도 열리고 승인 질문도 같다). 남은 방문지는 초안의 `visited` 기준이다: 초안을 연 뒤 출발해 그 초안의 방문지를 다녀왔으면 409 `INVALID_STATE`다(순번이 어긋난다. 초안을 다시 만든다).
-- 말로 하는 `edit_plan`에도 `move`·`fastest`·`to_rank`가 있지만 규칙 전용이다(LLM 모양에는 없다). LLM 출처의 의도가 이 값을 실으면 서버가 쓰지 않고 되묻는다(`llm_invalid_slots`). 1.6.0 서버에는 이 값을 내는 말 규칙이 없다(규칙은 다음 버전에서 더한다).
+- 말로 하는 `edit_plan`에도 `move`·`fastest`·`to_rank`가 있지만 규칙 전용이다(LLM 모양에는 없다). LLM 출처의 의도가 이 값을 실으면 서버가 쓰지 않고 되묻는다(`llm_invalid_slots`). 명세 서버 2차부터 "밥 먹고 월정교부터 가면 어때?"가 `move`(월정교 → 2번째)를 낸다(명세 문장 규칙, `nlu/spec_phrases.py`).
 - `ViaOption`에 `stay_min`(머무는 분)·`wait_min`(대기 분)이 늘었다(선택). `ChangeProposal.detour`(선택, `ViaOption` 모양)는 이 변경안이 더한 경유지의 시간 내역이다. 경유지를 더하지 않은 변경안이면 비어 있다.
-- `ChangeProposal.advisories`(선택): 승인 전에 알리는 안내 목록(`kind`·`place_ids`·`until`·`text`·`simulated`). 위반(`violations`)이 아니고 일정을 바꾸지 않는다. 화면은 `text`를 그대로 보여 주고 숫자를 더하거나 빼지 않는다. 지금 `kind`는 `rain` 하나다(모르는 값은 무시). 1.6.0 서버는 이 칸을 아직 채우지 않는다.
+- `ChangeProposal.advisories`(선택): 승인 전에 알리는 안내 목록(`kind`·`place_ids`·`until`·`text`·`simulated`). 위반(`violations`)이 아니고 일정을 바꾸지 않는다. 화면은 `text`를 그대로 보여 주고 숫자를 더하거나 빼지 않는다. 지금 `kind`는 `rain` 하나다(모르는 값은 무시). 명세 서버 2차부터 사용자 초안(코스 초안·고친 초안)에 서버가 채운다: 비 자료가 있는 지역 파일(`demo16-spec.json`)에서 비가 오는 동안 도착하는 야외 방문지가 있으면 `rain` 하나(`simulated=true`). 선택 칸 `note`(1.6, 서버 값)는 함께 보여 줄 짧은 단서 문장이다(지금: "날씨는 시연 예시이고, 실시간 교통은 반영하지 않았어요."). 화면은 이 문장을 코드에 두지 말고 `note`를 그대로 보여 준다(없으면 보이지 않는다). 안내는 승인 조건이 아니다: 버튼 확정(`[그래도 확정]`)은 보통 결정 그대로 지난다. 말 승인은 안내를 한 번 읽고 같은 변경안을 다시 묻는다(아래 "명세 서버 2차").
 - 시연 주입 `kind`에 `clock`이 늘었다(`params.at`="HH:MM"). `DemoInjectResult.kind`·`situation.detected`의 `kind`에도 같은 값이 늘었다. 1.6.0 서버는 프로필·시계 PR부터 이렇게 받는다(그 전 서버는 422 `VALIDATION_ERROR`):
   - 멈춘 시연 시계가 있는 여행만(`TRAVEL_SIM_START` + `TRAVEL_SIM_FREEZE=1`, 시나리오 프로필 `script`·`spec`은 둘 다 켠다). 없거나 흐르는 시계면 409 `INVALID_STATE`, `params`가 `at` 하나가 아니거나 "HH:MM"이 아니면 422 `VALIDATION_ERROR`.
   - 앞으로만 간다. 지금과 같거나 이른 시각은 422 `VALIDATION_ERROR`이고 아무것도 바꾸지 않는다. 시각은 여행 날짜에 붙는다(날짜를 넘길 수 없다).
@@ -217,6 +217,27 @@ Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.
   - 기록 시각(턴·지표·조건 `updated_at`)은 실제 시각 그대로이고 조건의 `due_at`도 바뀌지 않는다. 시계를 옮긴 뒤 `GET /v1/demo/clock`이 새 시각을 준다.
 - 새 읽기 `GET /v1/demo/clock?session_id=<세션 ID>` → `{now, basis_clock, frozen}`. 그 세션의 진행 중 여행이 판단에 쓰는 시각이다(`basis_clock`이 `sim`이면 시연 시계, `real`이면 서버 시각, `frozen`은 시연 시계가 멈춰 있는가). 읽기만 하고 세션·시계를 만들거나 흐르게 하지 않는다.
 - 회고 질문(`rating`)은 여행 종료 뒤에 묻는다: `target_id`는 끝난 여행 ID이고, 진행 중 여행이 없어도 모드가 그대로면 유효하다. 새 질문 종류·새 의도는 없다.
+
+### 명세 서버 2차(같은 계약 1.6, `TRAVEL_DEMO_SCENARIO=spec`)
+
+시나리오 프로필 `spec`이 `TRAVEL_DEMO_FLOW=spec`을 함께 채운다. 이 스위치가 꺼져 있으면(프로필 없음·`script`) 아래 카페·직행·회고 흐름은 없고 예전과 같다. 날씨 안내(`advisories`)는 지역 파일 자료로만 생긴다.
+- 질문은 모두 기존 종류다. 화면은 `question_id` 접두사로 보기 버튼을 고른다:
+
+  | `question_id` | 종류 | 언제 | 보기(`choices[].value`) | 답이 하는 일 |
+  |---|---|---|---|---|
+  | `ask.confirm_course` | `approve_proposal` | 카페 변경안(`trigger=rest`, `detour` 있음)을 열 때 | 없음(승인 버튼) | 승인 게이트 |
+  | `advisory:<변경안 ID>` | `approve_proposal` | 안내가 있는 첫 초안의 첫 말 승인 | 없음 | 승인 게이트(같은 변경안) |
+  | `direct:<여행 ID>` | `other` | 카페 안을 말로 거절한 뒤("바로 돌아갈까요?") | `direct`(직행 경로 확정)·`cancel`(취소) | 아무것도 바꾸지 않는다 |
+  | `rating:<여행 ID>` | `rating` | 여행 종료 뒤(말·버튼 모두, 들른 곳이 있을 때) | `again:<place_id>`(또 가고 싶어요)·`good:<place_id>`(좋았어요)·`skip`(나중에 할게요) | 끝난 여행에 저장만 한다 |
+
+- 카페: 말("커피 한 잔 하고 싶은데, 여섯 시까지 갈 수 있을까?")과 주입 `kind=rest`가 같은 M5 계산으로 `trigger=rest` 변경안을 연다. `detour`에 카페 이동 분(`extra_drive_min`)·머무는 분·대기 분과 들렀을 때 귀가 예정이 있고, `diff.return_eta_before`가 바로 갈 때 귀가 예정이다. 주입 `params.wait_min`(0~240)으로 대기 분을 바꾸면 앞 안은 stale이 되고 새 안이 열린다(`proposal.open`의 `announce`가 "…그래도 들를까요?"). 주입은 세션 질문을 걸지 않는다: 새 안을 보고 한 "응"은 확정이 아니라 한 번 더 확인("귀가 시각을 넘겨요. 그래도 이 코스로 확정할까요?")으로 가고, 그다음 "응"이 승인이다. 카페를 말로 거절하면 그 카페는 서버 안 "다음에 갈 곳"으로 남는다(화면 버튼 거절은 남기지 않는다).
+- 응답 문장의 시각·분은 모두 변경안의 서버 값이다. 화면도 더하거나 빼지 않는다.
+- 회고(여행 종료):
+  - `TripSummary.reply`(1.6, 선택 칸)는 종료와 함께 서버가 건 질문과 그 문장이다. 버튼 종료(`POST /v1/trips/{id}/end`)도 말 종료와 같은 문장(`ack.end_trip.rating`, "여행을 마칠게요. 오늘 들른 곳 중에 어디가 제일 좋았어요?")과 같은 `pending_question`을 받는다. 화면은 `reply.text`를 읽어 주고 `reply.pending_question.choices`로 보기를 그린다. 질문을 걸지 않은 종료(스위치 꺼짐·들른 곳 없음)와 같은 요청 재전송(`replayed=true`)이면 null이다.
+  - 보기는 늘 `skip`("나중에 할게요")으로 끝난다. 화면은 이 보기로 언제든 닫을 수 있다(질문 수명 60초를 기다리지 않는다).
+  - 질문 제목과 말 답 규칙이 같다. 장소 이름("월정교", "월정교 좋았어", "월정교가 제일 좋았어")은 `good`, "다음엔 … 가 보고 싶어"는 `again`, "나중에 할게요"는 `skip`이다. 점수("3점")는 보기가 아니라 저장하지 않는다.
+  - 저장했을 때만 "기억해 둘게요."(`answer.rating`)이다. `skip`은 "알겠어요. 다음에 들려주세요."(`answer.rating.skip`)이고 아무것도 저장하지 않는다. 질문이 지나간 뒤의 답, 다른 질문(`question_id`가 다른 보기)의 답, 보기에 없는 말은 저장하지 않고 "기억해 둘게요"를 말하지 않는다. 같은 답이 두 번 와도 한 번만 저장한다.
+  - 스위치가 켜져 있으면 `TripSummary.visits`는 확정 코스에서 실제로 들른 곳(코스 순서, 도착·출발은 확정 일정의 예정 시각)이다. 화면은 "오늘 들른 곳"을 이 목록으로 그린다. `memory_id`는 "visit-<여행 ID>-<순번>" 이름만 있고 기억 레코드는 아직 없다.
 
 ## 이벤트 순서도
 

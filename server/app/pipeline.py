@@ -35,7 +35,7 @@ from nlu import place_names
 from nlu.llm_schema import RULE_ONLY
 from nlu.llm_types import M2_LIMIT_S, LlmIntent, Understood, cap_llm_confidence, llm_metrics, to_intent
 from app import clock
-from app.approval import DECISION_INTENTS, resolve_decision_target, seen_situation_no
+from app.approval import SITUATION_TRIGGERS, DECISION_INTENTS, resolve_decision_target, seen_situation_no
 from app.core import (  # noqa: F401 (effective_change: 테스트가 여기서 가져온다)
     Core, Projection, TurnContext, TurnOps, _call, call_engine, call_llm, effective_change, env_seconds,
     new_proposal_id, new_trip_id, pick_destination, pick_limit, shape_candidates,
@@ -43,10 +43,14 @@ from app.core import (  # noqa: F401 (effective_change: 테스트가 여기서 �
 from app.core import (
     ACK_TRIP_KEPT, ASK_MODE_SWITCH, ASK_QUESTION, KEEP_QUESTION, NO_QUESTION, RESUME_TRAVEL, QuestionGone,
     END_CONFIRM_PREFIX, LEAVE_PREFIX, leave_travel_step, mode_switch_question, resume_template,
+    DIRECT_PREFIX, RATING_PREFIX,
 )
 from app.course_speech import spoken_place_name
 from nlu.understand import goes_with_this_course
 from app.drive import DRIVE_TEMPLATE_IDS, plan as drive_plan
+from app import rest
+from app.rest import REST_TEMPLATE_IDS
+from nlu.spec_phrases import says_this_way
 from app.screen import SCREEN_TEMPLATE_IDS, plan as screen_plan
 from app.errors import ApiError
 from app.times import (AFTER_ASKED, ORDER, TimeIssue, already_passed, ledger_order_violation, meridiem_of, readback,
@@ -182,7 +186,7 @@ TEMPLATE_IDS = (CLARIFY_UNKNOWN, NEED_TRIP, NOT_READY, SORRY_RETRY, CLARIFY_REPE
                 *DESTINATION_TEMPLATE_IDS, *ACK.values(), ACK_APPROVED_COURSE, REC_THEME, *CONDITION_TEMPLATE_IDS,
                 ASK_MODE_SWITCH, ACK_TRIP_KEPT,
                 *RESUME_IDS, *LEAVE_ASK.values(), *LEAVE_KEPT.values(), ASK_END_AGAIN, CLARIFY_UNSUPPORTED,
-                QUESTION_GONE, *TIME_TEMPLATE_IDS, *DRIVE_TEMPLATE_IDS, *SCREEN_TEMPLATE_IDS,
+                QUESTION_GONE, *TIME_TEMPLATE_IDS, *DRIVE_TEMPLATE_IDS, *SCREEN_TEMPLATE_IDS, *REST_TEMPLATE_IDS,
                 *importlib.import_module("app.prep").TEMPLATE_IDS)  # 파이프라인이 쓰는 모든 템플릿 ID
 
 # 규칙이 아닌 출처(LLM·폴백)의 의도가 고를 수 있는 되묻기 문장. 이 밖의 ID(ack.end_trip 등)는 clarify.unknown으로 바꾼다
@@ -248,6 +252,9 @@ class Plan:
     # ④ 뒤에 계산 결과로 최종 Plan(문장·질문·apply)을 정한다. 문장이 계산 결과에 달린 경로(추천)만 쓴다.
     respond: Optional[Callable[[Any], "Plan"]] = None
     ui_action: Optional[Any] = None  # ⑥ 화면이 실행할 화면 동작(UiActionSlots). 응답 TurnReply.ui_action으로 간다
+    # 이 턴의 반영이 닫는 변경안 ID(거절과 함께 새 질문을 묻는 경로: 명세 카페 거절 뒤 "바로 돌아갈까요?").
+    # question_blocked는 이 변경안을 열린 것으로 세지 않는다. 반영이 실패하면 응답 전체가 바뀌므로 어긋나지 않는다.
+    closes: Optional[str] = None
 
     def __post_init__(self) -> None:
         asks = self.pending_question
@@ -257,7 +264,7 @@ class Plan:
                              + self.template_id)
 
 
-def question_for(planned: Any, ctx: TurnContext) -> Optional[PendingQuestion]:
+def question_for(planned: Any, ctx: TurnContext, closes: Optional[str] = None) -> Optional[PendingQuestion]:
     """응답에 실을 직전 질문(Plan.pending_question 규칙). 들리는 문장과 실린 질문은 늘 같아야 한다.
 
     - KEEP: 지금 질문을 그대로 싣는다. 다만 끼어들기로 끊긴 질문은 다시 싣지 않는다(끊은 이 턴에게만
@@ -269,17 +276,18 @@ def question_for(planned: Any, ctx: TurnContext) -> Optional[PendingQuestion]:
     """
     if planned == KEEP:
         return None if ctx.question_interrupted else ctx.pending_question
-    if question_blocked(planned, ctx):
+    if question_blocked(planned, ctx, closes):
         return None
     return planned
 
 
-def question_blocked(planned: Any, ctx: TurnContext) -> bool:
+def question_blocked(planned: Any, ctx: TurnContext, closes: Optional[str] = None) -> bool:
     """새 질문을 실을 수 없는가(열린 변경안이 있는데 승인 질문이 아닌 질문).
     mode_switch는 예외다: "응"이 keep(아무것도 바꾸지 않음)이고, 여행 모드 밖에서는 승인이 막혀 있어(게이트)
-    변경안 승인과 엇갈릴 일이 없다. 여행 모드를 나갈 때 열린 변경안이 있어도 묻는다."""
+    변경안 승인과 엇갈릴 일이 없다. 여행 모드를 나갈 때 열린 변경안이 있어도 묻는다.
+    closes(Plan.closes)는 이 턴의 반영이 닫는 변경안이라 세지 않는다."""
     return (isinstance(planned, PendingQuestion) and planned.kind not in ("approve_proposal", "mode_switch")
-            and bool(ctx.open_proposals))
+            and any(p.id != closes for p in ctx.open_proposals))
 
 
 def route(intent: Intent, ctx: TurnContext) -> Plan:
@@ -287,7 +295,12 @@ def route(intent: Intent, ctx: TurnContext) -> Plan:
     # 다만 지금 열린 상황 변경안 1개를 보고 하는 규칙 "아니"는 닫힌 질문의 답이 아니라 그 안의 거절이다
     # (판정은 approval.seen_situation_no 한 곳)
     seen_no = seen_situation_no(intent, ctx.observed, ctx.open_proposals) is not None
-    if ctx.dropped_question == "proposal_closed" and _answers_question(intent) and not seen_no:
+    # "우산 챙겼어. 이대로 가자."(명세 S8)도 닫힌 날씨 재확인 질문의 답이다([그래도 확정]이 먼저 처리된 뒤)
+    answers = _answers_question(intent) or says_this_way(ctx.turn.text or "")
+    # 같은 까닭으로, 상황(대기 주입 등)이 질문의 변경안을 닫고 새 안을 질문 없이 연 뒤 그 새 안을 보고 하는 "응"도 닫힌
+    # 질문의 답이 아니다. 열린 안 1개의 재확인으로 간다(PR #116 검토 1번 주인 결정: 한 번 더 확인)
+    seen_yes = intent.type == IntentType.APPROVE and seen_situation(ctx.observed, ctx.open_proposals)
+    if ctx.dropped_question == "proposal_closed" and answers and not seen_no and not seen_yes:
         # 질문의 변경안이 그사이 닫혔다: "모르겠어요"가 아니라 닫힌 까닭에 맞게 말한다(질문은 지운다).
         # 조건 변경으로 닫혔으면(까닭은 turn_context가 버전으로 판정) "조건이 바뀌어 그 안은 닫았어요",
         # 그 밖(다른 변경안 승인으로 stale, 화면에서 결정 등)은 "이미 처리됐어요".
@@ -299,6 +312,12 @@ def route(intent: Intent, ctx: TurnContext) -> Plan:
         # 모드 변경으로 버려졌으면 쓰지 않는다(여행으로 돌아온 뒤 "변경안이 하나 있어요" 다음의 "응"은 승인 흐름).
         return Plan(_gone_template(True, ctx), pending_question=None, outcome="refused",
                     spoken_error=ErrorCode.INVALID_STATE.value)
+    if intent.clarify_question_id == rest.REST_VISIT:  # "그럼 카페에 들르자": 승인 재확인
+        # 말 규칙은 스위치와 상관없이 켜져 있다. 스위치가 꺼져 있으면 질문을 싣지 않는 되묻기로 보낸다
+        # ("카페에 들를까요?"만 말하고 질문이 없으면 들리는 문장과 실린 질문이 어긋난다).
+        if rest.on():
+            return rest.visit(ctx)
+        return Plan(CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
     if intent.type == IntentType.UNKNOWN or intent.needs_clarification:
         return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
     if intent.type == IntentType.ANSWER:
@@ -320,6 +339,10 @@ def route(intent: Intent, ctx: TurnContext) -> Plan:
         # 번호는 사용자가 본 목록에 묶는다. 본 목록 버전이 지금과 다르거나 비면 받지 않고 목록을 다시 보게 한다.
         # 목록이 지금 조건 원장으로 계산한 것이 아니어도(조건만 바뀐 뒤) 받지 않는다.
         return Plan(REREAD_LIST, pending_question=KEEP, outcome="clarified")
+    if intent.type == IntentType.REQUEST_REST and rest.on():  # 명세 카페(app/rest.py). 꺼져 있으면 예전처럼 NOT_READY
+        return rest.request_rest(intent, ctx)
+    if intent.type == IntentType.MORE_DETAILS and rest.on() and rest.detour_proposal(ctx) is not None:
+        return rest.compare(ctx)
     if intent.type in (IntentType.SET_CONDITION, IntentType.RECOMMEND):
         return _conditions(intent, ctx)
     if intent.type == IntentType.SELECT_CANDIDATE:
@@ -336,7 +359,8 @@ def route(intent: Intent, ctx: TurnContext) -> Plan:
         except ValueError:  # 모르는 모드 값
             return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
     if intent.type == IntentType.END_TRIP:
-        return _end(intent, ctx, lambda ops, _computed: ops.end_trip(summarize_trip))
+        ending = _end(intent, ctx, lambda ops, _computed: ops.end_trip(summarize_trip))
+        return rest.end_with_rating(ctx, ending) if rest.on() else ending
     if intent.type == IntentType.DEPART:
         return drive_plan(intent, ctx)  # ⑧ 주행
     return Plan(NOT_READY, pending_question=KEEP)  # 의도별 처리는 다음 단위에서 더한다
@@ -434,7 +458,9 @@ def _answer(intent: Intent, ctx: TurnContext) -> Plan:
         if value == "keep":
             return Plan(ACK_TRIP_KEPT, pending_question=None,
                         apply=lambda ops, _computed: ops.answer(seen, "keep"))
-        return _end(intent, ctx, lambda ops, _computed: ops.answer(seen, "end", summarize_trip))
+        # 종료 재확인(끼어들기·낮은 확신)과 모드 나가기 질문의 [종료]도 말 종료와 같이 회고 질문을 싣는다
+        ending = _end(intent, ctx, lambda ops, _computed: ops.answer(seen, "end", summarize_trip))
+        return rest.end_with_rating(ctx, ending) if rest.on() else ending
     if question.kind == "condition_value" and question.condition_key in TIME_CONDITION_KEYS:
         # 시각 보기(값은 이미 24시간 "HH:MM"): 말로 한 시각과 같은 조건 변경 길을 탄다(같은 변환·검사·되읽기).
         # 질문은 이 턴의 응답이 질문 없음으로 반영되며 지워진다.
@@ -444,6 +470,10 @@ def _answer(intent: Intent, ctx: TurnContext) -> Plan:
                                                      "slots": {"conditions": [item]}}), ctx)
     if question.kind == "destination":  # 준비 질문 "어디로 가세요?"의 "정해진 곳 없어요"(app/prep.py)
         return importlib.import_module("app.prep").no_destination(ctx)
+    if question.kind == "other" and question.question_id.startswith(DIRECT_PREFIX):  # 직행 확인(명세 S12)
+        return rest.answer_direct(ctx, seen, value)
+    if question.kind == "rating" and question.question_id.startswith(RATING_PREFIX):  # 회고(명세 S13)
+        return rest.answer_rating(seen, value)
     return Plan(NOT_READY, pending_question=KEEP)  # 다른 종류의 답은 서버 ③
 
 
@@ -468,6 +498,12 @@ def summarize_trip(trip: Trip) -> TripSummary:
     return load("trip_summary", TripSummary)
 
 
+def seen_situation(observed: Any, open_proposals: Sequence[ChangeProposal]) -> bool:
+    """열린 변경안이 정확히 1개이고, 상황으로 열린 안(질문 없이 열린다)이며, 사용자가 그것을 보고 있는가."""
+    return (len(open_proposals) == 1 and open_proposals[0].id == observed.proposal_id
+            and open_proposals[0].trigger in SITUATION_TRIGGERS)
+
+
 def _answers_question(intent: Intent) -> bool:
     """직전 질문에 대한 짧은 답(응·아니·보류)으로 보이는가. M2가 질문 없음으로 되물은 경우 포함."""
     return intent.type in DECISION_INTENTS or intent.clarify_question_id == CLARIFY_NO_QUESTION
@@ -488,13 +524,21 @@ def _decision(intent: Intent, ctx: TurnContext) -> Plan:
         template_id, values = ACK[decision], {}
         if decision == "approve":
             target = next((p for p in ctx.open_proposals if p.id == value), None)
-            if not first_draft(target) and goes_with_this_course(ctx.turn.text or ""):
+            if (not first_draft(target) and goes_with_this_course(ctx.turn.text or "")) or (  # "이대로 가자"(명세 S8)는
+                    says_this_way(ctx.turn.text or "")  # 첫 초안의 날씨 재확인 질문에만 승인이다
+                    and not (first_draft(target) and rest.asked_advisory(ctx.pending_question))):
                 # "이 코스로 출발해줘"(대본 07)는 확정본이 없는 첫 초안에만 승인이다. 확정본이 있으면(비 변경안, 확정 뒤
                 # 고친 안 등) "이 코스"가 지금 일정일 수 있어 되묻는다(질문은 그대로, 다음 "응"은 승인된다).
                 return Plan(CLARIFY_DECISION, pending_question=KEEP, outcome="clarified")
+            advisory = rest.advisory_question(target, ctx.pending_question)
+            if advisory is not None:  # 승인 전 안내가 있는 안의 말 승인: 안내를 읽고 같은 안을 다시 묻는다(명세 S8)
+                return Plan(rest.ADVISORY_CONFIRM, pending_question=advisory, outcome="clarified")
             first = first_stop_name(target)
             if first is not None:
                 template_id, values = ACK_APPROVED_COURSE, {"first": first}
+        later = rest.detour_proposal(ctx, value) if decision == "reject" and rest.on() else None
+        if later is not None:  # 카페 변경안 거절: 다음에 갈 곳으로 남기고 직행을 확인한다(명세 S12)
+            return rest.later(ctx, later)
         return Plan(template_id, values=values, pending_question=None,
                     apply=lambda ops, _computed: ops.decide(value, decision))
     if kind == "ignore":  # 직전 질문이 승인 요청이 아니다: "응"은 승인이 아니다
@@ -514,7 +558,12 @@ def _decision(intent: Intent, ctx: TurnContext) -> Plan:
         if question is None:  # 대상을 정할 수 없다: "이 코스로"라고 묻지 않는다
             return Plan(ASK_WHICH, pending_question=KEEP, outcome="clarified")
         current = ctx.pending_question
-        if (current is not None and current.question_id == CONFIRM_COURSE
+        # 같은 변경안의 날씨 재확인 질문(advisory:)이 걸려 있으면 재확인 때도 그 질문을 그대로 둔다. 확정 질문으로
+        # 바꾸면 다음 "우산 챙겼어. 이대로 가자."가 승인되지 않는다(명세 S8).
+        advisory = rest.asked_advisory(current) and current.proposal_id == question.proposal_id
+        if advisory and value not in ("barge_in", "observed_mismatch"):  # 확신도 낮음: 안내 질문을 다시 읽는다
+            return Plan(rest.ADVISORY_CONFIRM, pending_question=current, outcome="clarified")
+        if (current is not None and (current.question_id == CONFIRM_COURSE or advisory)
                 and current.proposal_id == question.proposal_id and value in ("barge_in", "observed_mismatch")):
             # 같은 대상을 또 재확인하게 됐다: 문장만 바꾸고 질문은 유지한다(그 뒤의 올바른 "응"은 승인된다).
             # 본 것이 대상과 다르거나 비면 기다려도 통과하지 않으므로 끼어들기여도 화면 확정을 안내한다.
@@ -1351,7 +1400,7 @@ class Pipeline:
         """문장은 M2가 만들고(문자열 또는 TurnReply), 직전 질문은 파이프라인이 정한다(Plan.pending_question)."""
         t = clock.monotonic()
         # 질문을 실을 수 없으면 질문 없는 문장을 쓴다(들리는 문장과 실린 질문을 맞춘다).
-        template_id = plan.template_without_question if question_blocked(plan.pending_question, ctx) \
+        template_id = plan.template_without_question if question_blocked(plan.pending_question, ctx, plan.closes) \
             else plan.template_id
         try:
             rendered = await self._m2_call("render", m2.render, template_id, plan.values)
@@ -1360,7 +1409,7 @@ class Pipeline:
                 raise _M2Failed("render_invalid")
         finally:
             run.add("render", t)
-        question = question_for(plan.pending_question, ctx)
+        question = question_for(plan.pending_question, ctx, plan.closes)
         run.question_action = (NO_QUESTION if question is None
                                else KEEP_QUESTION if plan.pending_question == KEEP else ASK_QUESTION)
         # 서버 TTS: 캐시에 없는 문장은 만들기를 시작만 하고 기다리지 않는다(소리는 GET이 기다린다). 소리는 상태가
