@@ -1,0 +1,87 @@
+"""시연 시계 옮기기(계약 1.6 주입 kind=clock, 명세 서버 1차). 개발 A가 더한 파일이다.
+
+core.inject_situation이 계산 단계(잠금 밖)에서 부른다. 함수 모양은 replan과 같다(event, 지금 확정본, 원장).
+- params {at: "HH:MM"}만 받는다(다른 칸은 VALIDATION_ERROR). 시각은 여행 날짜에 붙인다(여행 날짜 밖으로는 못 간다).
+- 멈춘 시연 시계가 있는 여행만 옮긴다(TRAVEL_SIM_START + TRAVEL_SIM_FREEZE=1). 없거나 흐르는 시계면 INVALID_STATE.
+- 앞으로만 간다. 지금과 같거나 이르면 VALIDATION_ERROR이고 아무것도 바꾸지 않는다.
+- 시계 객체를 제자리에서 고치지 않는다(SimClock.jump): 새 멈춘 시계를 만들어 여행 문맥에 바꿔 끼운다(contexts.edit).
+  엔진 스레드가 옛 시계를 읽는 중이어도 그 계산은 옛 시각으로 끝나고 situation_version으로 버려진다.
+- 옮긴 뒤 확정본의 시각만 다시 매긴다(엔진 retime: 방문 순서·장소·버전 그대로, 남은 방문이 없으면 지금 위치에서 바로
+  귀가). 이것은 계획 변경이 아니라 ETA 갱신이다. 구간을 모르면 itinerary는 None이다(시계는 옮겼다).
+기록 시각(턴·지표·updated_at)은 실제 시각(app.clock.now) 그대로다. 이 파일은 core를 부르지 않는다(규칙 13).
+"""
+
+import logging
+from datetime import datetime
+from typing import Any, Dict, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from app.errors import ApiError
+from schemas import ConditionLedger, ErrorCode, Itinerary
+from travel.bridge import HHMM, Call, at_trip_day, to_engine_itinerary, to_itinerary
+from travel.context import KST, contexts
+from travel.engine import SimClock
+
+log = logging.getLogger(__name__)
+
+
+class ClockParams(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    at: str = Field(pattern="^" + HHMM.pattern + "$")
+
+
+def _frozen_now(ctx: Any) -> datetime:
+    if ctx.sim is None or not ctx.sim.paused:
+        raise ApiError(ErrorCode.INVALID_STATE, "멈춘 시연 시계가 있을 때만 옮길 수 있습니다"
+                                                "(TRAVEL_SIM_START와 TRAVEL_SIM_FREEZE=1)")
+    return ctx.sim.now().sim.astimezone(KST)
+
+
+def frozen_clock(at: datetime) -> SimClock:
+    sim = SimClock(at, speed=1.0)
+    sim.pause()
+    sim.jump(at)  # pause는 만든 뒤 흐른 아주 짧은 시간을 담는다: 정확히 그 시각에 둔다(멈춘 채로)
+    return sim
+
+
+def move_clock(event: Dict[str, Any], itinerary: Itinerary, snapshot: ConditionLedger) -> Dict[str, Any]:
+    """{"now": 옮긴 시각, "itinerary": 시각만 다시 매긴 확정본(계약 Itinerary 모양) 또는 None}. 실패는 ApiError."""
+    try:
+        params = ClockParams.model_validate(event.get("params") or {})
+    except ValidationError as exc:
+        fields = ", ".join("{}: {}".format(".".join(map(str, x["loc"])) or "params", x["msg"]) for x in exc.errors())
+        raise ApiError(ErrorCode.VALIDATION_ERROR, "시계 주입 params가 올바르지 않습니다(clock): " + fields) from exc
+    trip_id = snapshot.trip_id
+    ctx = contexts.get(trip_id)
+    _frozen_now(ctx)
+    at = at_trip_day(params.at, ctx)
+
+    def change(current: Any) -> Dict[str, Any]:  # 잠금 안: 읽은 시각과 바꾸는 시각 사이에 다른 변경이 끼지 않는다
+        now = _frozen_now(current)
+        if at <= now:
+            raise ApiError(ErrorCode.VALIDATION_ERROR, "시연 시계는 앞으로만 옮길 수 있습니다(지금 {:%H:%M}, 요청 {})"
+                           .format(now, params.at))
+        return {"sim": frozen_clock(at)}
+
+    if contexts.edit(trip_id, change) is None:
+        raise ApiError(ErrorCode.INVALID_STATE, "여행 문맥이 없습니다")
+    return {"now": at, "itinerary": _retime(itinerary, snapshot)}
+
+
+def _retime(itinerary: Itinerary, snapshot: ConditionLedger) -> Optional[Dict[str, Any]]:
+    """옮긴 시계로 확정본의 시각만 다시 매긴 값. 시계는 이미 옮겼으므로 실패해도 오류를 내지 않고 None이다
+    (core는 확정본을 그대로 두고 상황만 반영한다)."""
+    try:
+        call = Call(snapshot)  # 옮긴 시계로 읽는다: snapshot.now = 옮긴 시각
+        course = to_engine_itinerary(itinerary, call.ctx.visited_ids)
+        call.find([x.place_id for x in course.stops])
+        with call.errors():
+            found = call.engine.retime(course, call.places, call.position, call.ctx.home, call.snapshot)
+    except ApiError as exc:
+        log.warning("시연 시계를 옮긴 뒤 확정본 시각을 다시 매기지 못했습니다: %s", exc.message)
+        return None
+    if found is None:
+        return None
+    return to_itinerary(found, snapshot, call.places).model_copy(
+        update={"status": itinerary.status}).model_dump(mode="json")

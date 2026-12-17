@@ -3,7 +3,7 @@
 작성: 개발 A(iaynu), 2026-12-17. 근거: 「LG Mate 시연 확정대본」(저장소 밖, 2026-12-17 받음), 주인 결정 2026-12-17(항목 144),
 `docs/iaynu/places-16.md`, PR #102(`tts/pregen_texts_script.txt`).
 
-설정: `TRAVEL_FIXTURE=demo16.json`, `TRAVEL_SIM_START=2026-12-19T10:30+09:00`, `TRAVEL_DEMO_VIA=saved_end`(시연 전용, 6절).
+설정: `TRAVEL_FIXTURE=demo16.json`, `TRAVEL_SIM_START=2026-12-19T10:30+09:00`, `TRAVEL_SIM_FREEZE=1`(3절), `TRAVEL_DEMO_VIA=saved_end`(시연 전용, 6절). `TRAVEL_DEMO_SCENARIO=script` 하나로 이 네 값을 한꺼번에 채울 수 있다(`app/scenario.py`, spec-align.md 4절).
 테스트: `server/tests/test_script_align.py`(대본 01~07을 서버에 흘린다. 시각은 숫자를 적지 않고 계산값을 말 모양으로 바꿔 비교한다).
 
 ## 1. 주인 결정 (2026-12-17)

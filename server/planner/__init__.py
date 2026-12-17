@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, m
 
 from app.errors import ApiError
 from app.times import NIGHT_END_HOUR
-from planner import clock
+from planner import clock, region_extra
 from schemas import ConditionLedger, Destination, ErrorCode, Itinerary, VehicleState
 from stubs.types import Geometry, ProposalDraft
 from travel.bridge import HHMM, Call, at_trip_day, to_engine_itinerary, to_itinerary
@@ -84,7 +84,7 @@ def plan(stops: List[str], snapshot: ConditionLedger) -> Itinerary:
     call = Call(snapshot)
     places = call.find(list(dict.fromkeys(stops)))
     with call.errors():
-        found = call.engine.plan_best([PlanStopInput(place=p) for p in places], call.position, call.ctx.home,
+        found = call.engine.plan_best([region_extra.stop_input(p) for p in places], call.position, call.ctx.home,
                                       call.snapshot, "itinerary-draft", 1)
     contexts.update(snapshot.trip_id, course_drafted=True)
     return to_itinerary(found.itinerary, snapshot, call.places)
@@ -288,3 +288,4 @@ def discard_trip(trip_id: str) -> None:
 
 
 from planner.revise import revise_draft, via_options  # noqa: E402  코스 초안 고치기(서버 ⑦). 계산은 planner/revise.py
+from planner.demo_clock import move_clock  # noqa: E402  시연 시계 옮기기(계약 1.6 주입 kind=clock, 개발 A)
