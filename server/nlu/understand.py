@@ -176,6 +176,11 @@ def _typed_answer(norms, text: str, pending: Optional[PendingQuestion]) -> Optio
     return None
 
 
+def goes_with_this_course(text: str) -> bool:
+    """"이 코스로 출발해줘"(nlu/rules.py APPROVE_COURSE) 모양의 말인가. 물음은 아니다. 문맥은 보지 않는다."""
+    return not is_question(text) and any(n in rules.APPROVE_COURSE for n in variants(text))
+
+
 def understand_rules(text: str, ctx: UnderstandContext) -> Optional[Intent]:
     """규칙으로 처리하면 Intent, 규칙이 아니면 None."""
     if len(text) > MAX_RULE_TEXT_LEN:  # 비정상적으로 긴 발화는 규칙 계층을 모두 건너뛴다
@@ -197,9 +202,10 @@ def understand_rules(text: str, ctx: UnderstandContext) -> Optional[Intent]:
     if driving is not None:
         return driving
     pending = ctx.pending_question
-    if (pending is not None and pending.kind == "approve_proposal" and not is_question(text)
-            and any(n in rules.APPROVE_COURSE for n in norms)):
-        return _answer("yes", pending)  # "이 코스로 출발해줘": 걸린 승인 질문의 승인(대본 07). "…출발할까?"는 아니다
+    if pending is not None and pending.kind == "approve_proposal" and goes_with_this_course(text):
+        # "이 코스로 출발해줘": 걸린 승인 질문의 승인(대본 07). "…출발할까?"는 아니다. 확정본이 있는 여행이면
+        # 파이프라인이 되묻는다(app/pipeline.py _decision).
+        return _answer("yes", pending)
     if pending is not None and pending.kind == "mode_switch":
         for n in norms:
             if n in rules.MODE_SWITCH_KEEP:

@@ -46,6 +46,8 @@ def started(http):
     reply = voice.say("여섯 시까지 돌아와야 해")  # 세 답이 모였다: 바로 추천, 맨 앞 주제 제목만 말한다(확정 시연 대본 04)
     assert (reply.template_id, reply.text) == ("rec.theme", "쉼이 필요한 오늘, 대숲 산책은 어때요?")
     assert reply.pending_question is None
+    # 말로는 되읽지 않지만(대본 04) 저장 값은 "오후 6시"다. 지난 시각이면 되읽는다(test_prep_voice의 past 테스트)
+    assert {c["key"]: c["value"] for c in voice.ledger()["conditions"]}["return_by"] == "18:00"
     assert voice.say("비 오면 실내로").template_id.startswith("rec.")  # 후보 목록이 있어 조건 변경은 다시 추천한다
     keys = {c["key"] for c in voice.ledger()["conditions"]}
     assert {"companions", "mood", "return_by"} <= keys and not {"destination", "arrive_by"} & keys

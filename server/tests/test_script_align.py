@@ -230,12 +230,83 @@ def context(pending=None):
     return s.UnderstandContext(session_id="s1", pending_question=pending)
 
 
-@pytest.mark.parametrize("text", ["이 코스로 출발해줘", "이 코스로 출발해 줘.", "이 코스로 출발하자", "이 코스로 가자",
-                                  "이대로 출발해줘", "이 코스로 안내해줘"])
+COURSE_GO = ["이 코스로 출발해줘", "이 코스로 출발해", "이 코스로 출발하자", "이 코스로 출발할게", "이 코스로 가줘",
+             "이 코스로 안내해줘", "이 코스로 안내해"]  # nlu/rules.py APPROVE_COURSE 전부
+AS_IS_GO = ["이대로 출발해줘", "이대로 출발하자"]  # "이대로"는 지금 일정일 수 있다: 승인이 아니라 되묻기
+
+
+@pytest.mark.parametrize("text", COURSE_GO + ["이 코스로 출발해 줘."])
 def test_go_with_this_course_approves_the_asked_draft(text):
     intent = understand_rules(text, context(APPROVE_Q))
     assert (intent.type, intent.slots, intent.confidence, intent.source) == (
         s.IntentType.APPROVE, {"proposal_id": "pr-1"}, 1.0, "rule")
+
+
+def test_this_course_lets_go_stays_an_approval_from_the_reply_pieces():
+    """"이 코스로 가자"는 APPROVE_COURSE가 아니라 replies.py의 긍정 조각이 승인으로 읽는다(main과 같다)."""
+    intent = asyncio.run(understand("이 코스로 가자", context(APPROVE_Q)))
+    assert (intent.type, intent.slots) == (s.IntentType.APPROVE, {"proposal_id": "pr-1"})
+
+
+@pytest.mark.parametrize("text", AS_IS_GO)
+def test_as_is_go_asks_again_instead_of_approving(text):
+    """"이대로 출발하자"는 새 안과 지금 일정 가운데 어느 쪽인지 갈린다(replies.py 머리말의 "이대로 가자"): 되묻는다."""
+    for intent in (understand_rules(text, context(APPROVE_Q)), asyncio.run(understand(text, context(APPROVE_Q)))):
+        assert (intent.type, intent.clarify_question_id) == (s.IntentType.UNKNOWN, "clarify.decision"), text
+
+
+@pytest.mark.pipeline
+@pytest.mark.parametrize("text", AS_IS_GO)
+def test_as_is_go_on_the_script_draft_asks_again(script_server, text):
+    """대본 06의 질문("이 코스로 출발할까요?")에 "이대로 출발하자"는 되묻고 질문은 남는다. 그 뒤 07 말은 확정한다."""
+    voice, draft = to_course_preview(script_server, "오후 6시까지 돌아올래")
+    voice.say("가는 길에 한 곳 들르자", proposal_id=draft["id"])
+    [new] = open_proposals(voice)
+    reply = voice.say(text, proposal_id=new.id)
+    assert (reply.template_id, reply.pending_question.proposal_id) == ("clarify.decision", new.id)
+    assert voice.proposal_status(new.id) == "open" and itinerary_version(voice) == 0
+    assert voice.say("이 코스로 출발해줘", proposal_id=new.id).template_id == "ack.approved.course"
+    assert itinerary_version(voice) == 1
+
+
+# --- 5. 확정본이 있는 여행의 비 변경안 승인 질문: 07 말은 승인이 아니다(확정본 v1이 그대로) -----------------------
+
+
+@pytest.fixture
+def demo_http(monkeypatch):
+    """test_demo_scenario의 시연 환경(확정 코스에 야외 장소가 있어 비 변경안이 생긴다)."""
+    from test_mvp_demo import MORNING
+    monkeypatch.setenv("STUB_MODE", "m3,m7")
+    monkeypatch.setenv("TRAVEL_SIM_START", MORNING.isoformat())
+    monkeypatch.delenv(demo_via.ENV, raising=False)
+    main.state.clear()
+    with TestClient(main.app) as http:
+        yield http
+
+
+def rain_asked(http):
+    """확정본 v1 → 출발 → 비 주입 → 비 변경안, "응"으로 그 승인 질문이 걸린 상태."""
+    from test_demo_scenario import confirmed
+    from test_mvp_flow import inject
+    voice, _ = confirmed(http)
+    voice.say("다음 목적지로 가자")
+    assert inject(voice).status_code == 200
+    [rain] = open_proposals(voice)
+    asked = voice.say("응", proposal_id=rain.id)
+    assert rain.trigger == "rain" and asked.pending_question.proposal_id == rain.id
+    assert itinerary_version(voice) == 1
+    return voice, rain
+
+
+@pytest.mark.pipeline
+@pytest.mark.parametrize("text", COURSE_GO + AS_IS_GO)
+def test_go_phrase_does_not_approve_the_rain_proposal_on_a_confirmed_trip(demo_http, text):
+    voice, rain = rain_asked(demo_http)
+    reply = voice.say(text, proposal_id=rain.id)
+    assert (reply.template_id, reply.pending_question.proposal_id) == ("clarify.decision", rain.id), text
+    assert voice.proposal_status(rain.id) == "open" and itinerary_version(voice) == 1
+    assert voice.say("응", proposal_id=rain.id).template_id == "ack.approved"  # 질문은 남아 있어 분명한 "응"은 승인된다
+    assert itinerary_version(voice) == 2
 
 
 @pytest.mark.parametrize("text", ["이 코스로 출발할까?", "이 코스로 출발해줘?", "출발하지 마", "이 코스로 출발하지 마",

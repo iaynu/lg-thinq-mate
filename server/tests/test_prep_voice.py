@@ -75,6 +75,16 @@ def test_three_answers_in_order_then_a_recommendation(http):
     assert "arrive_by" not in stored(voice)[1]  # 이 흐름은 도착 시각을 묻지 않는다
 
 
+def test_past_return_time_reads_back_instead_of_the_theme_title(http):
+    """오늘 이미 지난 귀가 시각(시연 시계 10:00에 오전 9시)이면 주제 제목(rec.theme) 대신 기존 되읽기 문장을 쓴다."""
+    voice = at_return(http)
+    reply = voice.say("오전 아홉 시까지 돌아와야 해")
+    assert reply.template_id.startswith("rec.") and reply.template_id.endswith(".time.past"), reply.template_id
+    assert "오전 9시" in reply.text and "이미 지난 시각이라 다음에 오는 그 시각으로 볼게요." in reply.text
+    assert reply.pending_question is None and waiting(voice) is None and listed(voice) is not None
+    assert kept(voice, "return_by") == ("09:00", "trip")
+
+
 def test_unlimited_return_answer_also_recommends(http):
     voice = at_return(http)
     reply = voice.say("상관없어")

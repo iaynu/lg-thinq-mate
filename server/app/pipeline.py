@@ -44,6 +44,7 @@ from app.core import (
     END_CONFIRM_PREFIX, LEAVE_PREFIX, leave_travel_step, mode_switch_question, resume_template,
 )
 from app.course_speech import spoken_place_name
+from nlu.understand import goes_with_this_course
 from app.drive import DRIVE_TEMPLATE_IDS, plan as drive_plan
 from app.screen import SCREEN_TEMPLATE_IDS, plan as screen_plan
 from app.errors import ApiError
@@ -445,10 +446,15 @@ def _answer(intent: Intent, ctx: TurnContext) -> Plan:
     return Plan(NOT_READY, pending_question=KEEP)  # 다른 종류의 답은 서버 ③
 
 
+def first_draft(proposal: Optional[ChangeProposal]) -> bool:
+    """확정본이 없는 첫 코스 초안(사용자 초안, base_version 0)인가."""
+    return proposal is not None and proposal.trigger == "user" and proposal.base_version == 0
+
+
 def first_stop_name(proposal: Optional[ChangeProposal]) -> Optional[str]:
     """첫 코스 초안(사용자 초안, 확정본 없음)이면 첫 방문지의 부르는 이름, 아니면 None(확정 시연 대본 07).
     확정한 뒤의 고친 안·되돌리기·상황 변경안은 "알겠어요, 그렇게 진행할게요."로 둔다."""
-    if proposal is None or proposal.trigger != "user" or proposal.base_version != 0:
+    if not first_draft(proposal):
         return None
     left = [x for x in proposal.proposed.stops if not x.visited]
     if not left or left[0].place is None or not left[0].place.name:
@@ -480,7 +486,12 @@ def _decision(intent: Intent, ctx: TurnContext) -> Plan:
     if kind == "approve":
         template_id, values = ACK[decision], {}
         if decision == "approve":
-            first = first_stop_name(next((p for p in ctx.open_proposals if p.id == value), None))
+            target = next((p for p in ctx.open_proposals if p.id == value), None)
+            if not first_draft(target) and goes_with_this_course(ctx.turn.text or ""):
+                # "이 코스로 출발해줘"(대본 07)는 확정본이 없는 첫 초안에만 승인이다. 확정본이 있으면(비 변경안, 확정 뒤
+                # 고친 안 등) "이 코스"가 지금 일정일 수 있어 되묻는다(질문은 그대로, 다음 "응"은 승인된다).
+                return Plan(CLARIFY_DECISION, pending_question=KEEP, outcome="clarified")
+            first = first_stop_name(target)
             if first is not None:
                 template_id, values = ACK_APPROVED_COURSE, {"first": first}
         return Plan(template_id, values=values, pending_question=None,
@@ -922,7 +933,9 @@ def _conditions(intent: Intent, ctx: TurnContext) -> Plan:
         if not choice_only:
             base = _read_back(base, told, others, past)
         return prep.chain(base, ctx.trip.id, following, prep.flow_of(question).again)
-    lead_theme = following == prep.END  # 준비 질문의 마지막 답: 둘러보기 추천이면 맨 앞 주제 제목만 말한다
+    # 준비 질문의 마지막 답: 둘러보기 추천이면 맨 앞 주제 제목만 말한다. 다만 오늘 이미 지난 시각을 저장했으면(past)
+    # 주제 제목 대신 기존 되읽기 문장("…로 할게요. 이미 지난 시각이라 다음에 오는 그 시각으로 볼게요. …")을 쓴다.
+    lead_theme = following == prep.END
     if lead_theme:
         answered = True  # 답한 준비 질문은 계산이 실패해도 다시 싣지 않는다
     recompute = (intent.type == IntentType.RECOMMEND or following == prep.END
@@ -940,7 +953,8 @@ def _conditions(intent: Intent, ctx: TurnContext) -> Plan:
         apply = candidates_apply(ctx.basis.condition_version)
     return Plan(NOT_READY, compute=compute, apply=apply,
                 respond=lambda chained: _read_back(
-                    _recommend_reply(chained, changed, closed, apply, answered, lead_theme), told, others, past))
+                    _recommend_reply(chained, changed, closed, apply, answered, lead_theme and not past),
+                    told, others, past))
 
 
 def _resume_prep(plan: Plan, ctx: TurnContext, following: Optional[str], plain: bool) -> Optional[Plan]:
