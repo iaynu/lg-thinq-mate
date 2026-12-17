@@ -23,19 +23,32 @@ KST = timezone(timedelta(hours=9))  # Asia/Seoul. 서머타임이 없어 고정 
 
 
 SIM_START_ENV = "TRAVEL_SIM_START"
+SIM_FREEZE_ENV = "TRAVEL_SIM_FREEZE"  # 시연 전용, 기본 꺼짐. "1"이면 시연 시계를 TRAVEL_SIM_START 시각에 멈춘다
+
+
+def sim_frozen() -> bool:
+    """TRAVEL_SIM_FREEZE가 "1"(앞뒤 공백 무시)인가. 그 밖의 값·비움은 꺼짐(시연 시계가 1배속으로 흐른다)."""
+    return os.environ.get(SIM_FREEZE_ENV, "").strip() == "1"
 
 
 def sim_from_env() -> Optional[SimClock]:
     """TRAVEL_SIM_START(예: 2026-12-19T10:00+09:00)가 있으면 그 시각에서 시작하는 시연 시계(1배속), 없으면 None.
-    값이 잘못되면 실제 시각으로 넘어가지 않고 오류를 낸다."""
+    값이 잘못되면 실제 시각으로 넘어가지 않고 오류를 낸다.
+    TRAVEL_SIM_FREEZE=1이면 만든 직후 멈춰(pause) 시연 시각이 TRAVEL_SIM_START 그대로다. 시연에서 코스를 만든 뒤 몇 초
+    만에 귀가 예정(분 단위)이 바뀌는 것을 막는다. 시작 시각을 따로 정하지 않으므로 TRAVEL_SIM_START가 없으면 효과가 없다."""
     value = os.environ.get(SIM_START_ENV, "").strip()
     if not value:
         return None
     try:
-        return SimClock(datetime.fromisoformat(value), speed=1.0)  # 시간대가 없으면 SimClock이 ValueError를 낸다
+        start = datetime.fromisoformat(value)
+        sim = SimClock(start, speed=1.0)  # 시간대가 없으면 SimClock이 ValueError를 낸다
     except ValueError as exc:
         raise ApiError(ErrorCode.INTERNAL, "환경변수 {}의 값이 잘못됐습니다(시간대가 있는 ISO 시각이어야 합니다. "
                                            "예: 2026-12-19T10:00+09:00): {}".format(SIM_START_ENV, value)) from exc
+    if sim_frozen():
+        sim.pause()
+        sim.jump(start)  # pause는 만든 뒤 흐른 아주 짧은 시간을 담는다: 정확히 시작 시각에 둔다(멈춘 채로)
+    return sim
 
 
 def make_providers(day: date) -> FixtureProviders:
