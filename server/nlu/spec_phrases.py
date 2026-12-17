@@ -29,7 +29,10 @@ from schemas import Intent, IntentType, PendingQuestion, UnderstandContext
 
 ADVISORY_PREFIX, DIRECT_PREFIX, RATING_PREFIX = "advisory:", "direct:", "rating:"
 VISIT_REST = "clarify.visit_rest"
-REVISIT_TAILS = ("다음엔 저녁에 가 보고 싶어", "다음엔 저녁에 가보고 싶어", "또 가고 싶어", "다음에 또 가고 싶어")
+REVISIT_TAILS = ("다음엔 저녁에 가 보고 싶어", "다음엔 저녁에 가보고 싶어", "또 가고 싶어", "다음에 또 가고 싶어",
+                 # 음성 인식 표기 변형(발표 전 안정화, docs/iaynu/spec-phrase-variants.md)
+                 "다음에 저녁에 가 보고 싶어", "다음에는 저녁에 가 보고 싶어", "다음엔 저녁에 가고 싶어",
+                 "다음에 저녁에 가고 싶어", "다음엔 저녁에 와 보고 싶어", "다음에 저녁에 와 보고 싶어")
 # "어디가 제일 좋았어요?"에 장소로 답한 말: 이름만, 또는 이름 + "(이/가) (제일) 좋았어" → good:<장소>
 GOOD_TAILS = ("", "좋았어", "이 좋았어", "가 좋았어", "제일 좋았어", "이 제일 좋았어", "가 제일 좋았어")
 
@@ -38,17 +41,33 @@ def _set(*phrases: str) -> frozenset:
     return frozenset(normalize(p) for p in phrases)
 
 
-START = _set("오늘은 둘이서 가볍게 다녀올까", "아 저기 좋아 여행 후보에 넣어 줘")
-WALK = _set("둘이서 경주를 좀 걷고 싶어")
-PICK = _set("월정교랑 대릉원에 가고 황리단길에서 밥도 먹자")
-MOVE = _set("밥 먹고 월정교부터 가면 어때")
-THIS_WAY = _set("우산 챙겼어 이대로 가자")
-REST = _set("커피 한 잔 하고 싶은데 여섯 시까지 갈 수 있을까")
-COMPARE = _set("들렀을 때랑 바로 갈 때 얼마나 차이 나")
-VISIT = _set("그럼 카페에 들르자")
-LATER = _set("호숫가는 다음에 가자")
-DIRECT = _set("응 바로 돌아가자", "바로 돌아가자")
-THINQ = _set("좋아 거실 공기청정기 좀 켜 줄래")
+def _each(*parts) -> frozenset:
+    """닫힌 조각들의 곱(모든 조합). 조각마다 정해진 말만 넣는다: 부분 일치·느슨한 규칙이 아니다."""
+    out = [""]
+    for choices in parts:
+        out = [head + choice for head in out for choice in choices]
+    return _set(*out)
+
+
+# 맨 앞 문장이 명세 문장이고, 나머지는 음성 인식이 흔히 내는 표기 변형이다(발표 전 안정화 2026-12-17,
+# 표: docs/iaynu/spec-phrase-variants.md). 띄어쓰기·문장부호·끝의 "요"는 normalize·variants가 이미 흡수한다.
+START = _set("오늘은 둘이서 가볍게 다녀올까", "오늘 둘이서 가볍게 다녀올까", "오늘은 둘이 가볍게 다녀올까",
+             "아 저기 좋아 여행 후보에 넣어 줘", "저기 좋아 여행 후보에 넣어 줘", "아 저기 좋다 여행 후보에 넣어 줘",
+             "아 저기 좋아 여행 후보로 넣어 줘", "여행 후보에 넣어 줘")
+WALK = _set("둘이서 경주를 좀 걷고 싶어", "둘이서 경주 좀 걷고 싶어", "둘이 경주를 좀 걷고 싶어", "둘이서 경주를 걷고 싶어",
+            "둘이서 경주 걷고 싶어")
+PICK = _each(("월정교랑 ", "월정교하고 "), ("대릉원", "대능원"), ("에 가고 ", " 가고 "),
+             ("황리단길에서 밥도 먹자", "황리단길에서 밥 먹자"))
+MOVE = _set("밥 먹고 월정교부터 가면 어때", "밥 먹고 월정교부터 가는 건 어때", "밥 먹고 나서 월정교부터 가면 어때",
+            "밥 먹고 월정교 먼저 가면 어때")
+THIS_WAY = _each(("우산 챙겼어 ", "우산 챙겼어요 "), ("이대로 가자", "이대로 가요"))  # 승인: 닫힌 4문구
+REST = _each(("커피 한 잔 ",), ("하고 싶은데 ", "마시고 싶은데 "),
+             ("여섯 시", "6시", "18시", "저녁 여섯 시", "저녁 6시"), ("까지 갈 수 있을까", "까지 도착할 수 있을까"))
+COMPARE = _each(("들렀을 때랑 ", "들렸을 때랑 "), ("바로 갈 때 ", "바로 갔을 때 "), ("얼마나 차이 나", "얼마나 차이가 나"))
+VISIT = _set("그럼 카페에 들르자", "그럼 카페에 들리자", "그럼 카페에 들러자", "그럼 카페 들르자", "그럼 카페 들리자")
+LATER = _each(("호숫가는 ", "호수가는 "), ("다음에 가자", "다음에 갈게"))  # 거절: 닫힌 4문구
+DIRECT = _each(("", "응 ", "어 ", "그래 "), ("바로 돌아가자", "바로 돌아가", "바로 돌아갈게"))
+THINQ = _each(("좋아 ", ""), ("거실 공기청정기 ",), ("좀 ", ""), ("켜 줄래", "켜 줘"))
 _TAILS = {"again:": tuple(normalize(t) for t in REVISIT_TAILS), "good:": tuple(normalize(t) for t in GOOD_TAILS)}
 
 

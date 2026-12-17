@@ -12,8 +12,14 @@ from schemas import IntentType
 _NAMES = {
     "care": ("케어", "돌봄"),
     "content": ("콘텐츠", "컨텐츠"),
-    "thinq": ("씽큐", "씽큐 메이트", "thinq", "thinq mate", "씽큐메이트"),
+    "thinq": ("씽큐", "씽큐 메이트", "thinq", "thinq mate", "씽큐메이트",
+              # 음성 인식 표기 변형(닫힌 이름, 발표 전 안정화 2026-12-17). "ThinQ"는 normalize가 소문자로 바꾼다
+              "띵큐", "띵큐 메이트", "싱큐", "싱큐 메이트", "thinq 메이트", "씽큐 mate"),
 }
+# 메이트를 부르는 말(명세 S14 "씽큐 메이트 불러줘", 화면 목록의 "… 불러줘"): 이름 × 부르는 끝말, 전체가 맞을 때만.
+# 규칙 전용이다(LLM 지시문은 그대로). 지금은 ThinQ만 둔다.
+_CALL_MODES = ("thinq",)
+_CALL_ENDINGS = (" 불러줘", " 불러", " 불러 줄래")
 _TRAVEL_NAMES = ("여행", "나들이")
 _ENDINGS = ("", "로", " 켜줘", " 해줘", " 시작해", " 전환해", "로 바꿔", "로 바꿔줘", "로 전환해", "로 가자", "로 가줘",
             "로 갈래", "로 갈게", "로 바꿀게", "로 넘어가자")
@@ -25,6 +31,10 @@ def _phrases() -> Dict[str, Tuple[IntentType, Dict[str, str]]]:
         for name in names:
             for ending in _ENDINGS:
                 out[normalize("%s 모드%s" % (name, ending))] = (IntentType.SET_MODE, {"mode": mode})
+    for mode in _CALL_MODES:
+        for name in _NAMES[mode]:
+            for ending in _CALL_ENDINGS:
+                out.setdefault(normalize(name + ending), (IntentType.SET_MODE, {"mode": mode}))
     for name in _TRAVEL_NAMES:
         for ending in _ENDINGS:
             out[normalize("%s 모드%s" % (name, ending))] = (IntentType.START_TRAVEL, {})
