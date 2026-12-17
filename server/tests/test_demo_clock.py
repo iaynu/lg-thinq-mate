@@ -7,6 +7,7 @@ STUB_MODE=m3,m7(실제 엔진, 양평 fixture), TRAVEL_SIM_START 10:00, TRAVEL_S
 
 import asyncio
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,6 +17,7 @@ from app import main
 from app.errors import ApiError
 from test_mvp_demo import MORNING, Demo, new_id
 from test_mvp_flow import confirmed_outdoor_course, events, inject, itinerary_version, open_proposals
+from travel import context
 from travel.context import KST, contexts
 
 
@@ -166,6 +168,9 @@ def test_twice_forward_then_back_is_refused(http):
 def test_without_a_frozen_demo_clock_it_is_refused(http, monkeypatch, env):
     for key, value in env.items():
         monkeypatch.delenv(key)
+    # 시연 시계가 없으면 여행은 실제 시각으로 판단한다. 그 시각을 아침으로 고정한다: 밤에 돌리면 영업이 끝난 장소뿐이라
+    # 코스를 만들지 못한다(22시 KeyError 'fx-riverwalk'). 기록 시각(app.clock)은 그대로 두고 여행 판단 쪽만 고정한다.
+    monkeypatch.setattr(context, "clock", SimpleNamespace(now=lambda: MORNING))
     demo, proposal = rain_open(http)
     response = move(demo, "12:00")
     assert (response.status_code, response.json()["code"]) == (409, "INVALID_STATE")

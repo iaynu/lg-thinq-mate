@@ -75,6 +75,13 @@ def seen_situation_no(intent: Intent, observed: Observed, open_proposals: Sequen
     return observed.proposal_id
 
 
+def seen_situation(observed: Observed, open_proposals: Sequence[ChangeProposal]) -> bool:
+    """열린 변경안이 정확히 1개이고, 상황으로 열린 안(질문 없이 열린다)이며, 사용자가 그것을 보고 있는가.
+    pipeline.route가 닫힌 질문 뒤의 "응"을 열린 안 1개의 재확인으로 보낼 때 쓴다(거절 쪽은 seen_situation_no)."""
+    return (len(open_proposals) == 1 and open_proposals[0].id == observed.proposal_id
+            and open_proposals[0].trigger in SITUATION_TRIGGERS)
+
+
 def resolve_decision_target(
     intent: Intent,
     observed: Observed,

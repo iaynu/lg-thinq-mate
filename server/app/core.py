@@ -1311,18 +1311,18 @@ def _op_open_situation(w: Work, trip_id: str, base_version: int, kind: str, draf
                           detour=draft.get("detour"))
 
 
-REST_OFFER = "rest.offer"            # 카페 변경안을 처음 연다(명세 S10): 들르면 귀가 예정을 말하고 묻는다
-REST_WAIT_CHANGED = "rest.wait_changed"  # 대기 분이 바뀐 새 안(명세 S11, 주입 rest wait_min): "그래도 들를까요?"
+# 주입으로 연 카페 안의 announce. 주입은 질문을 걸지 않으므로 두 문장 모두 묻지 않는다(PR #116 후속 A)
+REST_OFFER_ANNOUNCE = "rest.offer.announce"  # 대기 값 없는 주입(kind=rest): 들르면 귀가 예정만 말한다
+REST_WAIT_CHANGED = "rest.wait_changed"  # 대기 분이 바뀐 새 안(명세 S11, 주입 rest wait_min): 대기 분과 귀가 예정
 
 
 def rest_reply(proposal: ChangeProposal, wait_changed: bool) -> Optional[TurnReply]:
-    """카페 변경안(detour가 있는 rest)을 읽어 주는 한 줄. 값은 변경안의 M5 값(detour·귀가 예정)만 쓴다.
-    말로 연 안(턴 응답)은 승인 질문(approve_proposal, 이 변경안)과 함께 실리고, 주입으로 연 안(proposal.open의
-    announce)은 질문 없이 읽기만 한다. detour가 없으면 None."""
+    """주입으로 연 카페 변경안(detour가 있는 rest)의 announce 한 줄. 값은 변경안의 M5 값(detour·귀가 예정)만 쓴다.
+    주입은 세션 질문을 걸지 않으므로 문장도 묻지 않는다(말로 연 안의 질문 문장은 app/rest.py). detour가 없으면 None."""
     detour = proposal.detour
     if detour is None:
         return None
-    template_id = REST_WAIT_CHANGED if wait_changed else REST_OFFER
+    template_id = REST_WAIT_CHANGED if wait_changed else REST_OFFER_ANNOUNCE
     values = {"place": detour.name or "카페", "wait": str(detour.wait_min or 0),
               "eta": course_speech.clock_label(proposal.proposed.return_eta)}
     return TurnReply(template_id=template_id, values=values, text=templates.render(template_id, values))

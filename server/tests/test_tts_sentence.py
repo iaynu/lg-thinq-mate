@@ -124,7 +124,8 @@ def test_fixed_sentences_keep_placeholder_free_pieces_of_placeholder_templates()
     assert all("{" not in text and "}" not in text for text in texts)
     # 97 + 이름 선택 되묻기 2개(문장 4개) + 확정 시연 대본 06·07 조각 2개("이 코스로 출발할까요?", "코스를 확정했어요.")
     # + 명세 서버 2차 11개(카페·직행·회고·날씨 재확인 문장의 자리표시 없는 조각, app/rest.py)
-    assert len(texts) == len(set(texts)) == 114
+    # - 대기 주입 안내의 "그래도 들를까요?"(PR #116 후속 A: 주입은 질문을 걸지 않으므로 문장도 묻지 않는다)
+    assert len(texts) == len(set(texts)) == 113
 
 
 # --- 2. MP3 이어 붙이기 ---------------------------------------------------------------------------

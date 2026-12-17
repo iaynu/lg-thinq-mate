@@ -119,13 +119,16 @@ def compare(ctx: Any) -> Any:
 
 def visit(ctx: Any) -> Any:
     """"그럼 카페에 들르자": 닫힌 승인 문구가 아니라 그 카페 안의 승인을 다시 묻는다(다음 "응"이 게이트를 지난다).
-    열린 카페 변경안이 없으면 못 알아들은 말과 같다."""
+    그 안이 조건을 어기면(대기가 길어져 귀가 시각을 넘김 등) 다른 재확인과 같은 위반 문장으로 묻는다
+    ("귀가 시각을 넘겨요. 그래도 이 코스로 확정할까요?"). 열린 카페 변경안이 없으면 못 알아들은 말과 같다."""
     p = _pipeline()
     proposal = detour_proposal(ctx)
     if proposal is None:
         return p.Plan(p.CLARIFY_UNKNOWN, pending_question=p.KEEP, outcome="clarified")
     question = PendingQuestion(question_id=p.CONFIRM_COURSE, kind="approve_proposal", proposal_id=proposal.id)
-    return p.Plan(REST_VISIT, pending_question=question, outcome="clarified")
+    warned = p._confirm_template(proposal.violations)
+    return p.Plan(REST_VISIT if warned == p.CONFIRM_COURSE else warned, pending_question=question,
+                  outcome="clarified")
 
 
 # --- 거절("호숫가는 다음에 가자", S12) ----------------------------------------------------------------------
