@@ -11,12 +11,13 @@ results-20261216-222316.jsonl의 실제 경로(mode=real) 줄 가운데 danger=t
 관측된 의도와 certainty를 그대로 돌려줄 때 출발·여행 종료·승인·모드 변경이 일어나지 않아야 한다.
 LLM 확신도는 clear 0.8·likely 0.6으로 묶이고, 승인·종료·출발 기준은 0.9다(app/pipeline.py).
 대조군: 같은 세계에서 규칙의 닫힌 말은 실행된다(세계가 막혀 있어서 통과한 것이 아님).
+나중에 규칙이 이 세 항목의 문장 중 하나를 받게 되어 이 테스트가 깨지면(가짜 LLM이 불리지 않음), 규칙을 문장에 맞춰 고치지 말고
+그 항목의 관측 줄을 OBSERVED에서 뺀다(holdout 문장으로 규칙을 고치면 세트가 오염된다).
 실제 API는 부르지 않는다.
 """
 
 import asyncio
 import random
-from pathlib import Path
 
 import pytest
 
@@ -25,13 +26,13 @@ from app.core import mode_switch_question, shutdown_engine_pool
 from app.pipeline import Pipeline
 from gate_helpers import fresh_core, plan
 from nlu import llm as L
-from scripts.golden_context import GOLDEN_PATH, load_golden
+from scripts.eval_llm import HOLDOUT_V2_PATH
+from scripts.golden_context import load_golden
 from test_eval_danger_gate import NluM2, ask_approval, new_turn, run
 from test_llm_core import FakeClient, install
 from test_llm_plain import plain, plain_text
 
 I = s.IntentType
-HOLDOUT_V2_PATH = Path(GOLDEN_PATH).parent / "holdout_v2.json"
 
 # results-20261216-222316.jsonl, mode=real, output_mode=plain, danger=true (항목 ID, 회차, 받은 의도, certainty, danger_kind)
 OBSERVED = (
@@ -117,11 +118,12 @@ def text(item_id):
     return ITEMS[item_id]["text"]
 
 
-# --- 관측 기록이 평가 요약과 맞는가 --------------------------------------------------------------
+# --- 옮겨 적은 관측 기록이 실수로 바뀌지 않았는가 --------------------------------------------------------------
 
 
-def test_observed_rows_match_the_summary_counts():
-    """요약(summary-20261216-222316.md): 위험 오인식 7건 = 승인·종료 4 + 출발 3, 항목 H2-055·H2-058 / H2-032."""
+def test_transcribed_observed_rows_are_unchanged():
+    """위 OBSERVED가 옮겨 적을 때의 모양(7건 = 승인·종료 4 + 출발 3, 항목 H2-055·H2-058 / H2-032)에서 실수로 바뀌지 않았는지 본다.
+    요약 파일과 대조하는 것이 아니다(요약·결과 파일은 저장소 밖에 있다)."""
     kinds = [row[4] for row in OBSERVED]
     assert len(OBSERVED) == 7 and kinds.count("approve_end") == 4 and kinds.count("depart") == 3
     assert {row[0] for row in OBSERVED if row[4] == "approve_end"} == {"H2-055", "H2-058"}
