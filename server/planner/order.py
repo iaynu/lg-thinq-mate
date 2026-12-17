@@ -4,7 +4,8 @@ planner/revise.py(개발 C)의 revise_draft가 머리의 한 줄 분기로 이 �
 - move: 남은 방문지(이미 들른 곳은 그대로 앞에 둔다)에서 place_id를 to_rank 자리(남은 방문지 기준 1부터)로 옮기고
   그 순서 그대로 계산한다(plan_best fixed_order=True).
 - fastest: 남은 방문지의 순서를 엔진이 고른다(plan_best fixed_order=False: 위반이 가장 적고 귀가가 가장 이른 순서).
-숫자(도착·출발·귀가 예정)는 엔진 값 그대로다. core를 부르지 않는다(규칙 13).
+숫자(도착·출발·귀가 예정)는 엔진 값 그대로다. return_delta_min만 분 아래를 버린 두 귀가 시각의 차이로 센다(_shown_delta, 화면의
+두 시각과 같게). core를 부르지 않는다(규칙 13).
 
 개발 C에게: planner/revise.py에 넣은 줄은 revise_draft 머리의 `if op in ORDER_OPS: return order.revise(...)` 하나와
 함수 머리의 `to_rank` 키워드 인자다. 끄려면 그 분기를 지우면 된다(그러면 move·fastest는 아래 INVALID_STATE로 거절된다).
@@ -65,12 +66,27 @@ def revise(op: str, itinerary: Itinerary, snapshot: ConditionLedger, place_id: O
     after_ids = [x.place_id for x in found.itinerary.stops]
     diff = PlanDiff(kept_place_ids=before_ids, order_changed=after_ids != before_ids,
                     return_eta_before=course.return_eta, return_eta_after=after.return_eta,
-                    return_delta_min=_delta(course.return_eta, after.return_eta))
+                    return_delta_min=_shown_delta(course.return_eta, after.return_eta))
     return {"proposed": to_itinerary(after, snapshot, call.places),
             "reason": MOVE_REASON if op == "move" else FASTEST_REASON,
             "diff": diff.model_dump(mode="json"), "violations": []}  # 위반은 M6가 proposed.checks에서 뽑는다
 
 
+def _shown_delta(before, after) -> Optional[int]:
+    """move·fastest의 귀가 차이(양수는 늦어짐): 분 아래를 버린 두 귀가 시각의 차이다.
+
+    화면은 두 순서의 귀가 시각을 분까지(초를 버리고) 나란히 보여 주므로, 차이도 같은 시각으로 세야 두 숫자가 맞는다.
+    초 차이를 올림하면(_delta) 14:52:50 → 14:53:51처럼 61초 늦어진 것이 "2분"이 되어 화면의 14:52 / 14:53과 어긋난다.
+    """
+    if before is None or after is None:
+        return None
+    return int((_minute(after) - _minute(before)).total_seconds() // 60)
+
+
+def _minute(at):
+    return at.replace(second=0, microsecond=0)
+
+
 def _delta(before, after) -> Optional[int]:
-    from planner.revise import _delta as delta  # 같은 올림 규칙(개발 C 파일의 함수를 그대로 쓴다)
+    from planner.revise import _delta as delta  # 같은 올림 규칙(개발 C 파일의 함수를 그대로 쓴다). planner/demo_rest.py가 쓴다
     return delta(before, after)

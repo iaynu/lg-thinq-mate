@@ -4,6 +4,7 @@
 """
 
 import importlib.util
+import itertools
 import json
 import logging
 import os
@@ -213,6 +214,9 @@ def test_spec_fixture_is_the_generator_output_and_demo16_is_untouched():
         assert (made["legs"][x + ">home"]["s"], made["legs"][x + ">" + CAFE]["s"]) == (80 * 60, 10 * 60)
         assert made["legs"]["home>" + x] == base["legs"]["home>" + x]
     assert [made["legs"]["home>" + x]["s"] for x in (YEOMION, DAEREUNG, WOLJEONG)] == [46 * 60, 47 * 60, 47 * 60 + 30]
+    # 코스 세 곳 → 보문호반길은 모두 10분(추정식이면 여미온 12.4분·대릉원 11.8분). 어느 순서로 확정해도 카페 시각이 같다
+    assert [made["legs"][x + ">" + CAFE]["s"] for x in (YEOMION, DAEREUNG, WOLJEONG)] == [10 * 60] * 3
+    assert made["legs"][CAFE + ">home"]["s"] == 80 * 60
     assert made["saved"] == [WOLJEONG] and made["demo_themes"] == base["demo_themes"]
     assert "demo_dwell_min" not in base  # demo16.json에는 선택 칸이 없다(확정 대본 그대로)
 
@@ -233,14 +237,16 @@ def spec_plan(stops, at, position_id=None, trip_id="spec-numbers"):
         contexts.discard(trip_id)
 
 
-def test_spec_s10_s12_numbers_come_from_the_engine(monkeypatch):
-    """16:00 월정교에서 바로 귀가 17:20, 카페(이동 10, 체류 20 + 대기 5) 17:55, 대기 25분이면 18:15."""
+@pytest.mark.parametrize("last", [WOLJEONG, YEOMION, DAEREUNG])
+def test_spec_s10_s12_numbers_come_from_the_engine(monkeypatch, last):
+    """16:00 마지막 방문지(월정교, 또는 [빠른 순서 적용하기] 없이 승인했을 때의 여미온·대릉원)에서 바로 귀가 17:20,
+    카페(이동 10, 체류 20 + 대기 5) 17:55, 대기 25분이면 18:15."""
     monkeypatch.setenv("TRAVEL_FIXTURE", "demo16-spec.json")
     at = datetime(2026, 12, 19, 16, 0, tzinfo=KST)
-    assert hm(spec_plan([], at, WOLJEONG).return_eta) == "17:20"
-    cafe = spec_plan([CAFE], at, WOLJEONG)
+    assert hm(spec_plan([], at, last).return_eta) == "17:20"
+    cafe = spec_plan([CAFE], at, last)
     assert (hm(cafe.stops[0].arrive), hm(cafe.stops[0].depart), hm(cafe.return_eta)) == ("16:10", "16:35", "17:55")
-    longer = spec_plan([lambda places: PlanStopInput(place=places[CAFE], dwell=Dwell(min=45, max=45))], at, WOLJEONG)
+    longer = spec_plan([lambda places: PlanStopInput(place=places[CAFE], dwell=Dwell(min=45, max=45))], at, last)
     assert hm(longer.return_eta) == "18:15"
 
 
@@ -291,6 +297,50 @@ def test_three_places_and_a_fourth_give_17_20_17_55_18_15_through_the_api(monkey
         with main.core.store.transaction():
             trip = main.core.store.get_trip(demo.trip_id)
         assert hm(trip.itineraries[trip.trip.itinerary_version].return_eta) == "17:20"
+        offer = demo.say("커피 한 잔 하고 싶은데, 여섯 시까지 갈 수 있을까?")
+        assert offer.template_id == "rest.offer" and "오후 5시 55분" in offer.text
+        assert demo.say("그럼 카페에 들르자.", proposal_id=offer.pending_question.proposal_id).template_id ==             "clarify.visit_rest"
+        assert inject(demo, kind="rest", params={"wait_min": 25}).status_code == 200
+        [opened] = [e for e in events(demo, "proposal.open") if e.data.proposal.trigger == "rest"
+                    and e.data.proposal.id != offer.pending_question.proposal_id]
+        assert hm(opened.data.proposal.proposed.return_eta) == "18:15"
+
+
+@pytest.mark.pipeline
+@pytest.mark.parametrize("order", list(itertools.permutations((YEOMION, DAEREUNG, WOLJEONG))),
+                         ids=lambda o: "-".join({YEOMION: "yeomion", DAEREUNG: "daereung", WOLJEONG: "woljeong"}[x] for x in o))
+def test_three_places_in_any_confirmed_order_give_17_20_17_55_18_15_through_the_api(monkeypatch, order):
+    """S7에서 [빠른 순서 적용하기]를 누르지 않거나 순서를 바꿔 승인해도(마지막 방문지가 여미온·대릉원·월정교 어디든)
+    세 곳을 들른 뒤 시계 16:00: 바로 귀가 17:20, 카페 제안 "오후 5시 55분", 대기 25분 주입 뒤 새 안 18:15."""
+    from test_mvp_flow import events, inject
+
+    monkeypatch.setenv(scenario.ENV, "spec")
+    with TestClient(main.app) as http:
+        demo = Demo(http)
+        http.patch("/v1/trips/%s/conditions" % demo.trip_id, json={
+            "request_id": new_id("spec-cond"), "base_version": demo.ledger()["version"],
+            "set": [{"key": "return_by", "value": "18:00", "scope": "trip", "source": "touch"}]}).raise_for_status()
+        listed = demo.post("/v1/trips/%s/recommend" % demo.trip_id, base_version=demo.ledger()["version"])
+        ids = {c["place_id"]: c["id"] for c in listed["candidates"]}
+        proposal = demo.draft([ids[x] for x in (YEOMION, DAEREUNG, WOLJEONG)], listed["list_version"])
+        places = lambda p: [x["place_id"] for x in p["proposed"]["stops"]]
+        for rank, place_id in enumerate(order[:2], start=1):
+            if places(proposal)[rank - 1] != place_id:
+                response = http.post("/v1/proposals/%s/revise" % proposal["id"], json={
+                    "request_id": new_id("spec-rev"), "base_version": proposal["base_version"],
+                    "op": "move", "place_id": place_id, "to_rank": rank})
+                assert response.status_code == 200, response.text
+                proposal = response.json()["proposal"]
+        assert places(proposal) == list(order)
+        demo.approve(proposal)
+        for _ in range(3):
+            demo.post("/v1/trips/%s/depart" % demo.trip_id)
+        assert inject(demo, kind="clock", params={"at": "16:00"}).status_code == 200
+        with main.core.store.transaction():
+            trip = main.core.store.get_trip(demo.trip_id)
+        stored = trip.itineraries[trip.trip.itinerary_version]
+        assert [x.place_id for x in stored.stops] == list(order) and all(x.visited for x in stored.stops)
+        assert hm(stored.return_eta) == "17:20"
         offer = demo.say("커피 한 잔 하고 싶은데, 여섯 시까지 갈 수 있을까?")
         assert offer.template_id == "rest.offer" and "오후 5시 55분" in offer.text
         assert demo.say("그럼 카페에 들르자.", proposal_id=offer.pending_question.proposal_id).template_id ==             "clarify.visit_rest"
