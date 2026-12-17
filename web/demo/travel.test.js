@@ -1105,7 +1105,7 @@ test("U3: 장소 찾기 뒤 장면 칩과 월정교 카드. 이름은 서버 목
   assert.ok(!/\d+분|km/.test(JSON.stringify(F.tvView(1, list).offer)));
 });
 
-test("U3 [여행 후보에 넣기]: 찜 호출 없이, 여행 목록에 월정교가 있으면 장소 화면 영상 찜 탭, 여행만 있으면 이어가기, 없으면 기존 시작", () => {
+test("U3 [여행 후보에 넣기]: 찜 호출 없이, 여행 목록에 월정교가 있으면 장소 화면 영상 힌트 탭, 여행만 있으면 이어가기, 없으면 기존 시작", () => {
   const list = { candidates: [{ id: "c1", place_id: "tour-2603509", place: { name: "월정교" } }] };
   assert.deepStrictEqual(F.tvAdd(true, list, true), { go: "places", tab: "saved" });
   assert.deepStrictEqual(F.tvAdd(true, list, false), { go: "resume" }); // 조건이 바뀐 옛 목록
@@ -1228,9 +1228,10 @@ const RATING_Q = {
 };
 const VISITED = { stops: [{ place_id: "tour-a", place: { name: "여미온 황리단길점" } }, { place_id: "tour-b" }, { place_id: "tour-c", place: { name: "월정교" } }] };
 
-test("U8: rating 질문만 회고 모달. question_id가 rating으로 시작해도 rating이다", () => {
+test("U8: rating 질문만 회고 모달. kind만 보고 question_id 모양은 보지 않는다", () => {
   assert.strictEqual(F.isRating(RATING_Q), true);
-  assert.strictEqual(F.isRating({ question_id: "rating:t9", kind: "other" }), true);
+  assert.strictEqual(F.isRating({ question_id: "rating:t9", kind: "other" }), false);
+  assert.strictEqual(F.isRating({ question_id: "q-7", kind: "rating" }), true);
   assert.strictEqual(F.isRating(COMPANIONS), false);
   assert.strictEqual(F.isRating(null), false);
   assert.strictEqual(F.ratingView(COMPANIONS, "누구와 가세요?", VISITED), null);
@@ -1292,6 +1293,44 @@ test("U9: [응, 부탁해]는 화면 표시만 바꾼다(공기청정기 작동 
   assert.deepStrictEqual(m.idea, { tag: "귀가 연동 구성", text: "거실 공기청정기를 켰어요", confirm: null });
 });
 
+const LEAVE_Q = {
+  question_id: "mode_switch:t1", kind: "mode_switch", target_id: "t1",
+  choices: [{ value: "keep", label: "유지" }, { value: "end", label: "종료" }],
+};
+
+test("U9: 서버 질문이 걸려 있으면 공기청정기 제안 대신 그 질문(서버 문장·보기 그대로)", () => {
+  const m = F.thinqView(false, LEAVE_Q, "진행 중인 여행은 그대로 둘까요?");
+  assert.strictEqual(m.idea, null); // "응, 부탁해"·"거실 공기청정기를 켤까요?"를 보이지 않는다
+  assert.deepStrictEqual(m.asked, {
+    questionId: "mode_switch:t1", tag: "메이트 질문", text: "진행 중인 여행은 그대로 둘까요?",
+    choices: [{ value: "keep", label: "유지" }, { value: "end", label: "종료" }],
+  });
+  // 공기청정기를 켠 뒤에 질문이 걸려도 제안·마치기 대신 질문
+  assert.strictEqual(F.thinqView(true, LEAVE_Q, "").idea, null);
+  // 서버 문장이 없으면 종류별 문장, 모르는 종류는 일반 문장
+  assert.strictEqual(F.thinqView(false, LEAVE_Q).asked.text, "진행 중인 여행은 그대로 둘까요?");
+  assert.strictEqual(F.thinqView(false, { question_id: "q1", kind: "other", choices: [] }).asked.text, "메이트가 물어본 게 있어요.");
+  // 질문이 없으면 그대로 제안
+  assert.strictEqual(F.thinqView(false, null).asked, null);
+  assert.strictEqual(F.thinqView(false, null).idea.confirm, "응, 부탁해");
+});
+
+test("U9: ThinQ 화면 보기 버튼은 서버 값으로 보내고, PUT 응답의 질문도 받는다", () => {
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  assert.ok(src.includes("F.thinqView(ui.airOn, ui.question, ui.questionAsk)"));
+  assert.ok(src.includes("talk.sendChoice(c.value, c.label, m.asked.questionId)"));
+  assert.ok(/L\.knownQuestion\(result && result\.question\)/.test(src));
+});
+
+test("U9: ThinQ 화면에 새로 들어올 때마다 공기청정기 표시를 처음으로(머무는 동안은 그대로)", () => {
+  assert.strictEqual(F.entersThinq("mates", "thinq"), true);
+  assert.strictEqual(F.entersThinq("ending", "thinq"), true);
+  assert.strictEqual(F.entersThinq("thinq", "thinq"), false);
+  assert.strictEqual(F.entersThinq("thinq", "mates"), false);
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  assert.strictEqual((src.match(/F\.entersThinq\([^)]*\)\) ui\.airOn = false/g) || []).length, 2); // go()와 말로 바뀐 모드
+});
+
 test("U9: 말로 부른 ThinQ Mate(모드 thinq)도 버튼처럼 ThinQ 화면, 다른 모드가 되면 S1, 여행 화면은 그대로", () => {
   assert.strictEqual(F.viewForMode("finish", "thinq"), "thinq");
   assert.strictEqual(F.viewForMode("thinqOffer", "thinq"), "thinq");
@@ -1337,11 +1376,13 @@ test("시연 시계: itinerary.updated(같은 버전, 다시 매긴 시각)를 �
 
 // --- U4·U5 장소·조건 문구(S4·S6) ------------------------------------------------------
 
-test("U4: 장소 카드 지역·운전 분은 서버 값만(없으면 null), 담기 줄은 명세 문구와 서버 상한", () => {
-  assert.strictEqual(F.placeMeta({ place: { area: "경주" }, travel_min: 46 }), "경주 · 46분");
-  assert.strictEqual(F.placeMeta({ area: "경주", travel_min: null }), "경주");
+test("U4: 장소 카드 운전 분은 서버 travel_min만(area 영문 값은 안 보임, 없으면 null), 담기 줄은 명세 문구와 서버 상한", () => {
+  // Candidate.area는 on_route·near_destination 같은 영문 구분 값이라 보이지 않는다(운전 분만)
+  assert.strictEqual(F.placeMeta({ area: "on_route", place: { area: "경주" }, travel_min: 46 }), "46분");
+  assert.strictEqual(F.placeMeta({ area: "near_destination", travel_min: null }), null);
   assert.strictEqual(F.placeMeta({ place: {}, travel_min: 46 }), "46분");
   assert.strictEqual(F.placeMeta({ place: {} }), null);
+  assert.strictEqual(F.placeMeta(null), null);
   assert.deepStrictEqual(F.pickSummary(0, 4), { count: "0/4곳 담음", hint: "한 곳만 담아도 코스를 만들 수 있어요." });
   assert.strictEqual(F.pickSummary(2, 3).count, "2/3곳 담음");
 });

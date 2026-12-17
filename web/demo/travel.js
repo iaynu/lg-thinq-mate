@@ -62,7 +62,7 @@
   // 노트북 음성 인식: 기본은 브라우저 인식(Chrome), ?stt=server면 녹음을 서버 STT로 올린다(계약 1.5.2).
   var nativeBridge = !window.laptopBridge && !!window.mateBridge;
   var STT_SERVER = params.get("stt") === "server";
-  // 명세 시연(?scenario=spec, 서버 TRAVEL_DEMO_SCENARIO=spec과 같이 쓴다): 장소 카드에 서버의 지역·운전 분을 보인다(결정 D9).
+  // 명세 시연(?scenario=spec, 서버 TRAVEL_DEMO_SCENARIO=spec과 같이 쓴다): 장소 카드에 서버의 운전 분(travel_min)을 보인다(결정 D9, area는 영문 구분 값이라 안 보인다).
   // 확정 대본(기본)은 시연 지시대로 숨긴다.
   var SHOW_DRIVE = params.get("scenario") === "spec";
 
@@ -401,7 +401,9 @@
     return http("GET", "/v1/sessions/" + encodeURIComponent(sessionId)).then(function (session) {
       if (session && session.mode) {
         ui.mate = F.mateForMode(session.mode); // 메이트 표시는 서버 모드를 따른다
-        ui.view = F.viewForMode(ui.view, session.mode); // 말로 부른 ThinQ Mate도 버튼과 같이 ThinQ 화면으로
+        var next = F.viewForMode(ui.view, session.mode); // 말로 부른 ThinQ Mate도 버튼과 같이 ThinQ 화면으로
+        if (F.entersThinq(ui.view, next)) ui.airOn = false;
+        ui.view = next;
       }
       var waiting = session && L.knownQuestion(session.pending_question);
       if (F.isRating(waiting)) setQuestion(waiting); // 끝난 여행의 회고 질문(U8). 다른 질문은 아래 규칙 그대로
@@ -460,6 +462,7 @@
     if (view === "plan") ui.plan = F.planFromLedger(state.ledger ? state.ledger.conditions : []);
     // 직접 간 화면은 지금 열린 준비 질문 때문에 질문 화면으로 되돌리지 않는다(새 질문이 오면 다시 따라간다).
     ui.leftQuestionId = view !== "setup" && ui.question ? ui.question.question_id : null;
+    if (F.entersThinq(ui.view, view)) ui.airOn = false; // ThinQ 화면에 들어올 때마다 공기청정기 표시를 처음으로
     ui.view = view;
     render();
   }
@@ -633,6 +636,9 @@
       return mutate("PUT", "/v1/sessions/" + encodeURIComponent(sessionId) + "/mode", { mode: choice.mode }).then(function (result) {
         ui.mate = F.mateForMode(result && result.session ? result.session.mode : choice.mode);
         // 여행 모드에서 나가며 진행 중 여행을 물으면(mode_switch) 서버가 mode.changed의 announce로 읽어 준다.
+        // 읽어 주기 전에도 ThinQ 화면이 그 질문을 보이도록 PUT 응답의 질문을 먼저 받는다(같은 질문이면 그대로).
+        var asked = L.knownQuestion(result && result.question);
+        if (asked) setQuestion(asked);
         go(choice.view);
       });
     });
@@ -675,7 +681,7 @@
   }
 
   function viewThinq() {
-    var m = F.thinqView(ui.airOn);
+    var m = F.thinqView(ui.airOn, ui.question, ui.questionAsk);
     return h("section", { class: "ltm-main ltm-main--focus" },
       h("div", { class: "ltm-sheet gm-thinq" },
         h("span", { class: "ltm-eyebrow" }, icon("house-plug"), "ThinQ Mate"),
@@ -684,11 +690,18 @@
           return h("li", {}, icon(a.glyph), h("b", {}, a.name), h("small", {}, a.detail),
             h("span", { class: "ltm-badge" + (a.now === "작동 중" ? " ltm-badge--ok" : "") }, a.now));
         })),
-        h("div", { class: "dm-idea", role: "status" }, icon("fan"),
-          h("div", {}, h("span", { class: "dm-tag dm-tag--idea" }, m.idea.tag), h("b", {}, m.idea.text)),
-          m.idea.confirm
-            ? h("div", { class: "dm-row" }, primary(m.idea.confirm, function () { ui.airOn = true; render(); }))
-            : btn(F.THINQ.finish, showEnding, { cls: "ltm-btn ltm-btn--lg", glyph: "sparkles" })),
+        m.asked
+          // 서버 질문이 걸려 있으면 공기청정기 제안 대신 그 질문(보기는 서버 값 그대로 보낸다)
+          ? h("div", { class: "dm-idea", role: "status" }, icon("circle-help"),
+            h("div", {}, h("span", { class: "dm-tag dm-tag--idea" }, m.asked.tag), h("b", {}, m.asked.text)),
+            h("div", { class: "dm-row" }, m.asked.choices.map(function (c) {
+              return btn(c.label, function () { talk.sendChoice(c.value, c.label, m.asked.questionId); }, { cls: "ltm-btn ltm-btn--lg" });
+            })))
+          : h("div", { class: "dm-idea", role: "status" }, icon("fan"),
+            h("div", {}, h("span", { class: "dm-tag dm-tag--idea" }, m.idea.tag), h("b", {}, m.idea.text)),
+            m.idea.confirm
+              ? h("div", { class: "dm-row" }, primary(m.idea.confirm, function () { ui.airOn = true; render(); }))
+              : btn(F.THINQ.finish, showEnding, { cls: "ltm-btn ltm-btn--lg", glyph: "sparkles" })),
         h("p", { class: "gm-foot-note" }, m.note)));
   }
 
