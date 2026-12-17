@@ -9,7 +9,7 @@
 </head>
 <body>
 <div class="prototype-page">
-<div id="lg-mate-gyeongju" data-theme="dark" data-ltm-theme="dark" data-view="home" data-travel="false" data-moving="false" data-overlay="">
+<div id="lg-mate-gyeongju" data-theme="dark" data-ltm-theme="dark" data-view="mates" data-travel="false" data-moving="false" data-overlay="">
   <div class="gm-preview">
     <span class="gm-preview-text">차량용 디스플레이 1600×900 · 시연 화면(서버 연결)</span>
     <div class="gm-preview-tools">
@@ -40,7 +40,7 @@
         <span class="ltm-topbar__stat" data-icon="bluetooth" aria-label="블루투스 연결"></span>
         <span class="ltm-topbar__stat">5G</span>
         <span class="ltm-topbar__stat" data-icon="battery-medium">82%</span>
-        <span class="ltm-topbar__avatar" aria-label="운전자 프로필">나</span>
+        <span id="avatar" class="ltm-topbar__avatar" aria-label="운전자 프로필">나</span>
       </div>
     </header>
     <div class="gm-stage ltm-body">
@@ -77,6 +77,7 @@
         <span class="gm-climate__still"><small>운전석</small><b id="tempStill">22.0°</b></span>
       </div>
       <div class="gm-player" aria-label="미디어"><span class="gm-track__art gm-track__art--0" data-icon="music"></span><span class="gm-player__text"><b>파도를 따라</b><small id="trackState">드라이브 믹스 · 재생 대기</small></span><button type="button" class="gm-round cursor-interaction" aria-label="이전 곡" data-icon="skip-back"></button><button type="button" id="trackPlay" class="gm-round cursor-interaction" aria-label="음악 재생" data-icon="play"></button><button type="button" class="gm-round cursor-interaction" aria-label="다음 곡" data-icon="skip-forward"></button></div>
+      <div id="caption" class="gm-caption" role="status" aria-live="polite" hidden><b class="gm-caption__who"></b><p class="gm-caption__text"></p></div>
       <div class="gm-call"><button type="button" id="mic" class="gm-mic cursor-interaction" data-state="idle" aria-pressed="false"><canvas class="gm-strand" aria-hidden="true"></canvas><span>메이트 부르기</span></button></div>
       <div class="gm-drive" aria-label="주행 중 버튼"><button type="button" id="driveMic" class="gm-drive__btn gm-drive__btn--main cursor-interaction"><span data-icon="mic"></span><span>말로 요청하기</span></button><button type="button" id="drivePause" class="gm-drive__btn cursor-interaction"><span data-icon="pause"></span><span>안내 일시정지</span></button></div>
     </nav>
@@ -123,6 +124,7 @@
 <script src="talk.js"></script>
 <script src="flow.js"></script>
 <script src="icons.js"></script>
+<script src="mates.js"></script>
 <script src="map.js"></script>
 <script src="travel.js"></script>
 </body>

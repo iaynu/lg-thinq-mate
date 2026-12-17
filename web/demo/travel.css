@@ -745,3 +745,147 @@ body{margin:0;background:light-dark(#fff,#131213)}
 #lg-mate-gyeongju .gm-arrive__row h1{margin:0 0 4px}
 #lg-mate-gyeongju .gm-arrive__stay{margin:0;font-size:15px;color:var(--ltm-muted)}
 #lg-mate-gyeongju .gm-arrive .ltm-btn{width:100%}
+/* ===== 명세 앞·뒤 화면(S1 메이트 4종 홈·S2 Travel 인사·S15 엔딩)과 하단 자막 바 =====
+   캐릭터(.gm-mt, 그림은 mates.js)·S1·S2·S15 규칙은 디자인 기준 UI.html에서 그대로 옮겼다. */
+#lg-mate-gyeongju .gm-mt{position:absolute;inset:0;display:block;user-select:none;pointer-events:none}
+#lg-mate-gyeongju .gm-mt :is(img,i,span,b){position:absolute;display:block;max-width:none}
+#lg-mate-gyeongju .gm-mt :is(.gm-mt-walk,.gm-mt-front,.gm-mt-torso,.gm-mt-fx){inset:0}
+#lg-mate-gyeongju .gm-mt-torso{transform-origin:50% 88%}
+#lg-mate-gyeongju .gm-mt-front{transform-origin:50% 92%}
+#lg-mate-gyeongju .gm-mt :is(.gm-mt-side,.gm-mt-back){opacity:0}
+#lg-mate-gyeongju .gm-mt .gm-mt-arm{width:13.9%;left:14%;top:53%;transform-origin:50% 14%;opacity:0;transform:rotate(20deg)}
+#lg-mate-gyeongju .gm-mt .gm-mt-arm--r{left:71.5%;transform:rotate(-20deg)}
+#lg-mate-gyeongju .gm-mt-leg{transform-origin:50% 12%}
+#lg-mate-gyeongju .gm-mt-eye{border-radius:50%;overflow:hidden}
+#lg-mate-gyeongju .gm-mt-pupil{border-radius:50%;background:radial-gradient(circle at 38% 26%,#39408c 0 7%,#0d1050 22%,#03053a 70%);transition:transform .28s cubic-bezier(.3,1.5,.5,1)}
+#lg-mate-gyeongju .gm-mt-lid{left:-4%;top:-4%;width:108%;height:108%;background:var(--fur);transform:translateY(-104%);animation:gm-mt-blink 4.6s linear infinite}
+#lg-mate-gyeongju .gm-mt-lid::after{content:"";position:absolute;left:14%;width:72%;height:42%;opacity:0;border:solid #1a1040;border-width:0}
+#lg-mate-gyeongju .gm-mt-fx{font-style:normal;font-weight:800;line-height:1}
+/* M01 기본 둥실거림 */
+#lg-mate-gyeongju .gm-mt[data-move=M01] .gm-mt-walk{animation:gm-m01 3.6s ease-in-out infinite}
+#lg-mate-gyeongju .gm-mt[data-move=M01] .gm-mt-leg--l{animation:gm-leg 3.6s ease-in-out infinite}
+#lg-mate-gyeongju .gm-mt[data-move=M01] .gm-mt-leg--r{animation:gm-leg 3.6s -1.2s ease-in-out infinite}
+#lg-mate-gyeongju .gm-mt[data-listen=true] .gm-mt-torso{transform:rotate(-5deg)}
+#lg-mate-gyeongju .gm-mt[data-listen=true] .gm-mt-pupil{transform:scale(1.1)}
+#lg-mate-gyeongju .gm-mt[data-sleep=true] .gm-mt-lid{animation:none;transform:none}
+#lg-mate-gyeongju .gm-mt[data-sleep=true] .gm-mt-lid::after{top:40%;opacity:1;border-width:0 0 calc(var(--mate-w)*.017);border-radius:50%}
+/* M02 손 흔들기 */
+#lg-mate-gyeongju .gm-mt[data-move=M02] .gm-mt-torso{animation:gm-m02 1.3s ease-in-out infinite}
+#lg-mate-gyeongju .gm-mt[data-move=M02] .gm-mt-arm--r{opacity:1;animation:gm-wave-hand .65s ease-in-out infinite alternate}
+/* M03 말하기 */
+#lg-mate-gyeongju .gm-mt[data-move=M03] .gm-mt-torso{animation:gm-m03 .46s ease-in-out infinite}
+#lg-mate-gyeongju .gm-mt[data-move=M03] .gm-mt-front{animation:gm-m03-sway 1.9s ease-in-out infinite}
+#lg-mate-gyeongju .gm-mt[data-move=M03] .gm-mt-fx i{left:84%;top:38%;width:9%;height:17%;border:solid var(--ltm-mate-tint);border-width:0 .2em 0 0;border-radius:50%;opacity:0;animation:gm-say 1s ease-out infinite}
+#lg-mate-gyeongju .gm-mt[data-move=M03] .gm-mt-fx i:nth-child(2){animation-delay:.2s;width:13%;height:25%;top:34%}
+#lg-mate-gyeongju .gm-mt[data-move=M03] .gm-mt-fx i:nth-child(3){animation-delay:.4s;width:17%;height:33%;top:30%}
+/* M04 생각하기 */
+#lg-mate-gyeongju .gm-mt[data-move=M04] .gm-mt-torso{animation:gm-m04 2.6s ease-in-out infinite}
+#lg-mate-gyeongju .gm-mt[data-move=M04] .gm-mt-pupil{transform:translate(34%,-44%)}
+#lg-mate-gyeongju .gm-mt[data-move=M04] .gm-mt-fx i{border-radius:50%;background:var(--ltm-mate-tint);left:80%;top:14%;width:5%;height:4.6%;animation:gm-dots 1.2s ease-in-out infinite}
+#lg-mate-gyeongju .gm-mt[data-move=M04] .gm-mt-fx i:nth-child(2){left:88%;top:6%;width:7%;height:6.4%;animation-delay:.2s}
+#lg-mate-gyeongju .gm-mt[data-move=M04] .gm-mt-fx i:nth-child(3){left:97%;top:-4%;width:9%;height:8.3%;animation-delay:.4s}
+/* M05 발견하기 */
+#lg-mate-gyeongju .gm-mt[data-move=M05] .gm-mt-walk{animation:gm-m05 .75s cubic-bezier(.3,1.4,.5,1) 2}
+#lg-mate-gyeongju .gm-mt[data-move=M05] .gm-mt-pupil{transform:scale(1.28)}
+#lg-mate-gyeongju .gm-mt[data-move=M05] .gm-mt-lid{animation:none}
+#lg-mate-gyeongju .gm-mt[data-move=M05] .gm-mt-arm--r{opacity:1;transform:rotate(-128deg)}
+#lg-mate-gyeongju .gm-mt[data-move=M05] .gm-mt-fx b{left:88%;top:-4%;font-size:calc(var(--mate-w)*.2);color:var(--ltm-mate-tint);-webkit-text-stroke:.04em #fff;animation:gm-pop .5s cubic-bezier(.3,1.9,.5,1) both}
+/* M06 걱정하기 */
+#lg-mate-gyeongju .gm-mt[data-move=M06] .gm-mt-torso{animation:gm-m06 1.5s ease-in-out infinite}
+#lg-mate-gyeongju .gm-mt[data-move=M06] .gm-mt-pupil{transform:translate(0,30%) scale(.86)}
+#lg-mate-gyeongju .gm-mt[data-move=M06] .gm-mt-lid{animation:none;transform:translateY(-66%) rotate(-14deg)}
+#lg-mate-gyeongju .gm-mt[data-move=M06] .gm-mt-eye:last-child .gm-mt-lid{transform:translateY(-66%) rotate(14deg)}
+#lg-mate-gyeongju .gm-mt[data-move=M06] .gm-mt-fx i{left:76%;top:20%;width:7%;height:9%;border-radius:60% 60% 60% 60%/80% 80% 45% 45%;background:linear-gradient(#e9f7ff,#6cc7ff);animation:gm-sweat 1.5s ease-in infinite}
+/* M07 고개 끄덕이기 */
+#lg-mate-gyeongju .gm-mt[data-move=M07] .gm-mt-torso{animation:gm-m07 .6s ease-in-out 2}
+#lg-mate-gyeongju .gm-mt[data-move=M07] .gm-mt-pupil{animation:gm-m07-eye .6s ease-in-out 2}
+/* M08 기뻐하기 */
+#lg-mate-gyeongju .gm-mt[data-move=M08] .gm-mt-walk{animation:gm-m08 .62s cubic-bezier(.4,0,.5,1) 3}
+#lg-mate-gyeongju .gm-mt[data-move=M08] .gm-mt-arm{opacity:1;animation:gm-cheer .31s ease-in-out infinite alternate}
+#lg-mate-gyeongju .gm-mt[data-move=M08] .gm-mt-arm--r{animation-name:gm-cheer-r}
+#lg-mate-gyeongju .gm-mt[data-move=M08] .gm-mt-lid{animation:none;transform:none}
+#lg-mate-gyeongju .gm-mt[data-move=M08] .gm-mt-lid::after{top:34%;opacity:1;border-width:calc(var(--mate-w)*.017) 0 0;border-radius:50%}
+#lg-mate-gyeongju .gm-mt[data-move=M08] .gm-mt-fx i{font-style:normal;font-size:calc(var(--mate-w)*.1);color:var(--ltm-mate-tint);animation:gm-confetti 1.1s ease-out infinite}
+#lg-mate-gyeongju .gm-mt[data-move=M08] .gm-mt-fx i:nth-child(1){left:4%;top:24%}
+#lg-mate-gyeongju .gm-mt[data-move=M08] .gm-mt-fx i:nth-child(2){left:20%;top:2%;animation-delay:.25s;color:#ffd75e}
+#lg-mate-gyeongju .gm-mt[data-move=M08] .gm-mt-fx i:nth-child(3){left:80%;top:4%;animation-delay:.12s}
+#lg-mate-gyeongju .gm-mt[data-move=M08] .gm-mt-fx i:nth-child(4){left:94%;top:28%;animation-delay:.4s;color:#ffd75e}
+#lg-mate-gyeongju .gm-mt[data-move=M08] .gm-mt-fx i:nth-child(5){left:50%;top:-8%;animation-delay:.55s;color:#8f7bff}
+/* M09 옆으로 이동하기 */
+#lg-mate-gyeongju .gm-mt[data-move=M09] .gm-mt-front{opacity:0;animation:gm-face .01s 1s both}
+#lg-mate-gyeongju .gm-mt[data-move=M09] .gm-mt-side{opacity:1;transform-origin:50% 96%;animation:gm-hop .26s ease-in-out 4,gm-unface .01s 1s both}
+#lg-mate-gyeongju .gm-mt[data-move=M09] .gm-mt-walk{animation:gm-walk-in 1.02s cubic-bezier(.3,.5,.4,1) both}
+#lg-mate-gyeongju .gm-mt[data-out=true] .gm-mt-walk{animation:gm-walk-out .48s ease-in both}
+/* M10 작별 인사 */
+#lg-mate-gyeongju .gm-mt[data-move=M10] .gm-mt-arm--r{opacity:1;animation:gm-wave-hand .5s ease-in-out infinite alternate}
+#lg-mate-gyeongju .gm-mt[data-move=M10] .gm-mt-front{animation:gm-bye-front 4.6s linear both}
+#lg-mate-gyeongju .gm-mt[data-move=M10] .gm-mt-back{transform-origin:50% 96%;animation:gm-bye-back 4.6s linear both}
+#lg-mate-gyeongju .dm-row{display:flex;gap:12px}
+#lg-mate-gyeongju .dm-modes{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:34px}
+#lg-mate-gyeongju .dm-modes .gm-slogan{position:absolute;left:36px;top:34px}
+#lg-mate-gyeongju .dm-product{font:700 21px var(--ltm-font-head);letter-spacing:-.02em;color:var(--ltm-text-accent)}
+#lg-mate-gyeongju .dm-modes h1{margin:10px 0 34px;font:700 50px/1.2 var(--ltm-font-head);letter-spacing:-.04em}
+#lg-mate-gyeongju .dm-modes__row{display:grid;grid-template-columns:repeat(4,290px);gap:20px}
+#lg-mate-gyeongju .dm-mode{position:relative;display:grid;justify-items:center;padding:22px 16px 28px;border-radius:32px;background:var(--gm-solid-glass);border:2px solid color-mix(in srgb,var(--tint) 45%,transparent);transition:transform .25s,border-color .25s;animation:ltm-rise .5s var(--d) both}
+#lg-mate-gyeongju .dm-mode:is(:hover,:focus-visible){transform:translateY(-8px);border-color:var(--tint)}
+#lg-mate-gyeongju .dm-mode__art{position:relative;width:210px;height:229px;--mate-w:210px;--ltm-mate-tint:var(--tint)}
+#lg-mate-gyeongju .dm-mode b{margin-top:14px;font:700 28px var(--ltm-font-head);letter-spacing:-.03em}
+#lg-mate-gyeongju .dm-mode small{margin-top:5px;font-size:17px;color:var(--ltm-muted)}
+#lg-mate-gyeongju .dm-hello{height:100%;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding:0 64px}
+#lg-mate-gyeongju .dm-hello h1{margin:18px 0 40px;font:700 62px/1.24 var(--ltm-font-head);letter-spacing:-.04em}
+#lg-mate-gyeongju .dm-ending{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--ltm-hero-bg)}
+#lg-mate-gyeongju .dm-ending__cast{display:flex;gap:26px}
+#lg-mate-gyeongju .dm-ending__cast>span{position:relative;width:260px;height:283px;--mate-w:260px;animation:ltm-rise .6s var(--d) both}
+#lg-mate-gyeongju .dm-ending h1{margin-top:38px;font:700 76px/1.1 var(--ltm-font-head);letter-spacing:-.04em}
+#lg-mate-gyeongju .dm-ending p{margin-top:16px;font-size:32px;font-weight:600;letter-spacing:-.02em}
+@keyframes gm-mt-blink{0%,95.4%,100%{transform:translateY(-104%)}97%,98%{transform:translateY(0)}}
+@keyframes gm-m01{0%,100%{transform:translateY(1.5%) rotate(-1.6deg)}50%{transform:translateY(-5%) rotate(1.6deg)}}
+@keyframes gm-leg{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(6deg)}}
+@keyframes gm-m02{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(3deg) translateY(-1.5%)}}
+@keyframes gm-wave-hand{from{transform:rotate(-100deg)}to{transform:rotate(-144deg)}}
+@keyframes gm-m03{0%,100%{transform:scale(1,1)}50%{transform:scale(1.035,.95)}}
+@keyframes gm-m03-sway{0%,100%{transform:rotate(-2.4deg)}50%{transform:rotate(2.4deg)}}
+@keyframes gm-say{0%{opacity:0;transform:translateX(-30%) scale(.7)}35%{opacity:1}100%{opacity:0;transform:translateX(30%) scale(1.1)}}
+@keyframes gm-m04{0%,100%{transform:rotate(4deg)}50%{transform:rotate(8deg) translateY(-1%)}}
+@keyframes gm-dots{0%,100%{opacity:.25;transform:scale(.8)}45%{opacity:1;transform:scale(1.1)}}
+@keyframes gm-m05{0%{transform:scale(1.07,.9) translateY(4%)}45%{transform:scale(.95,1.07) translateY(-11%)}100%{transform:none}}
+@keyframes gm-pop{from{opacity:0;transform:scale(.2) rotate(-20deg)}to{opacity:1;transform:rotate(10deg)}}
+@keyframes gm-m06{0%,100%{transform:rotate(-3deg) scale(1.01,.98)}50%{transform:rotate(3deg) scale(1.01,.98)}}
+@keyframes gm-sweat{0%{opacity:0;transform:translateY(-40%) scale(.6)}30%{opacity:1;transform:none}100%{opacity:0;transform:translateY(150%)}}
+@keyframes gm-m07{0%,100%{transform:none}45%{transform:perspective(600px) translateY(4%) rotateX(-20deg) scale(1.02,.93)}}
+@keyframes gm-m07-eye{0%,100%{transform:none}45%{transform:translateY(34%)}}
+@keyframes gm-m08{0%,100%{transform:scale(1.07,.91) translateY(4.5%)}45%{transform:scale(.95,1.06) translateY(-13%)}}
+@keyframes gm-cheer{from{transform:rotate(118deg)}to{transform:rotate(152deg)}}
+@keyframes gm-cheer-r{from{transform:rotate(-118deg)}to{transform:rotate(-152deg)}}
+@keyframes gm-confetti{0%{opacity:0;transform:translateY(60%) scale(.3)}30%{opacity:1;transform:scale(1.2)}100%{opacity:0;transform:translateY(-120%) rotate(26deg)}}
+@keyframes gm-face{from{opacity:0}to{opacity:1}}
+@keyframes gm-unface{from{opacity:1}to{opacity:0}}
+@keyframes gm-hop{0%,100%{transform:rotate(-4deg)}50%{transform:translateY(-6%) rotate(4deg)}}
+@keyframes gm-walk-in{from{opacity:0;transform:translateX(78%)}25%{opacity:1}to{opacity:1;transform:none}}
+@keyframes gm-walk-out{to{opacity:0;transform:translateX(-78%)}}
+@keyframes gm-bye-front{0%,47%{opacity:1;transform:none}53%,100%{opacity:0;transform:scaleX(.2)}}
+@keyframes gm-bye-back{0%,47%{opacity:0;transform:scaleX(.2)}53%{opacity:1;transform:none}62%{transform:translate(0,-2%) scale(.94) rotate(-4deg)}71%{transform:translate(2%,-3%) scale(.86) rotate(4deg)}80%{transform:translate(3%,-5%) scale(.77) rotate(-4deg)}89%{opacity:1;transform:translate(4%,-7%) scale(.68) rotate(4deg)}97%,100%{opacity:0;transform:translate(5%,-9%) scale(.6)}}
+/* travel.html 연결: S1·S2·S15에서는 떠 있는 메이트(그림 버튼)를 숨긴다(카드와 인사 화면이 캐릭터를 그린다) */
+#lg-mate-gyeongju:is([data-view=mates],[data-view=hello],[data-view=ending]) .ltm-mate{display:none}
+#lg-mate-gyeongju .dm-mode{cursor:pointer;font:inherit;color:inherit}
+#lg-mate-gyeongju .dm-mode[aria-current=true]{border-color:var(--tint);box-shadow:0 0 0 4px color-mix(in srgb,var(--tint) 35%,transparent)}
+#lg-mate-gyeongju .dm-modes__now{min-height:24px;margin-top:22px;font-size:17px;color:var(--ltm-muted)}
+#lg-mate-gyeongju .dm-hello{position:relative}
+#lg-mate-gyeongju .dm-hello__art{position:absolute;right:120px;bottom:60px;width:430px;height:468px;--mate-w:430px;--ltm-mate-tint:#ff6fb5}
+#lg-mate-gyeongju .dm-hello .dm-row .ltm-btn{min-width:250px}
+#lg-mate-gyeongju .dm-hello__more{margin-top:22px}
+#lg-mate-gyeongju .dm-hello__more .gm-quick{min-height:52px}
+/* S15 엔딩: 화면 전체(위 바·왼쪽 메뉴·하단 독을 가린다) */
+#lg-mate-gyeongju[data-view=ending] :is(.ltm-topbar,.gm-rail,.ltm-dock){visibility:hidden}
+#lg-mate-gyeongju[data-view=ending] .gm-stage{grid-area:1/1/-1/-1;z-index:2}
+#lg-mate-gyeongju .dm-ending{position:fixed;inset:0;z-index:9} /* 화면(.ltm-screen)은 transform이 있어 fixed가 화면 안을 채운다(UI.html과 같다) */
+#lg-mate-gyeongju .dm-ending .ltm-btn{margin-top:30px}
+#lg-mate-gyeongju .dm-ending__cast>span{--ltm-mate-tint:var(--tint)}
+/* 하단 중앙 자막 바(명세 0절): 말이 있으면 플레이어 자리에 "성민 …"/"Travel Mate …", 없으면 플레이어 */
+#lg-mate-gyeongju .gm-caption{position:absolute;z-index:3;left:50%;top:44px;transform:translate(-50%,-50%);display:flex;align-items:center;gap:14px;width:640px;min-height:62px;padding:10px 24px;border-radius:var(--ltm-r-pill);background:var(--gm-solid-glass);border:1px solid var(--ltm-line-strong);box-shadow:0 10px 30px rgba(8,2,24,.28)}
+#lg-mate-gyeongju .gm-caption[hidden]{display:none}
+#lg-mate-gyeongju .gm-caption__who{flex:none;font-size:16px;font-weight:800;color:var(--ltm-text-accent);white-space:nowrap}
+#lg-mate-gyeongju .gm-caption[data-who=user] .gm-caption__who{color:var(--ltm-text)}
+#lg-mate-gyeongju .gm-caption__text{flex:1;min-width:0;margin:0;font-size:18px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#lg-mate-gyeongju[data-caption=true]:not([data-moving=true]) .gm-player{visibility:hidden}
+#lg-mate-gyeongju[data-moving=true] .gm-caption{top:auto;bottom:calc(100% + 10px);transform:translateX(-50%)}

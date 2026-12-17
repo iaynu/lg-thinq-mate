@@ -57,6 +57,7 @@
     return fallback;
   }
   var API = apiBase();
+  var USER = F.userName(params.get("user")); // 사용자 이름 설정값(기본 "성민", 명세 0절)
   var STORE_KEY = "mate-travel:" + API;
   // 노트북 음성 인식: 기본은 브라우저 인식(Chrome), ?stt=server면 녹음을 서버 STT로 올린다(계약 1.5.2).
   var nativeBridge = !window.laptopBridge && !!window.mateBridge;
@@ -71,7 +72,9 @@
   var log = saved.log || [];
   var requestIds = saved.requestIds || {};
   var ui = {
-    view: saved.view || "home",
+    view: saved.view || "mates",           // 처음 화면은 S1 메이트 4종 홈
+    mate: saved.mate || "Travel",          // 지금 메이트(S1 카드 표시·자막 이름)
+    userAt: 0,                             // 사용자가 마지막으로 말을 마친 때(하단 자막에 잠깐 남긴다)
     question: saved.question || null,   // 서버가 기다리는 질문(PendingQuestion)
     questionAt: saved.questionAt || Date.now(), // 화면이 그 질문을 처음 받은 때
     expired: !!saved.expired,            // 질문이 60초를 넘겨 사라졌다(준비 화면에 다시 받기)
@@ -105,7 +108,7 @@
     try {
       sessionStorage.setItem(STORE_KEY, JSON.stringify({
         sessionId: sessionId, state: state, log: log.slice(-30), requestIds: requestIds,
-        view: ui.view, question: ui.question, questionAt: ui.questionAt, expired: ui.expired, leftQuestionId: ui.leftQuestionId, tab: ui.tab, page: ui.page, sound: ui.sound, theme: ui.theme,
+        view: ui.view, mate: ui.mate, question: ui.question, questionAt: ui.questionAt, expired: ui.expired, leftQuestionId: ui.leftQuestionId, tab: ui.tab, page: ui.page, sound: ui.sound, theme: ui.theme,
         arrivedAt: ui.arrivedAt, departTurns: ui.departTurns,
         pendingTurnId: talk && talk.state.pendingTurnId,
       }));
@@ -545,6 +548,133 @@
         mapCard({ view: "places", candidates: [], all: [], picked: [] }, [
           h("div", { class: "gm-place-now ltm-glass" }, icon("locate"), "현재 위치 ", h("b", {}, START_NAME)), drive, mapControls()]),
         minis));
+  }
+
+  // S1 메이트 4종 홈·S2 Travel 인사·S15 엔딩 -------------------------------------
+  // 마크업·클래스는 디자인 기준 UI.html(장면 1·2·15) 그대로. 캐릭터 그림은 mates.js(window.LG_MATES).
+
+  var MATE_FX = { M03: ["i", "", 3], M04: ["i", "", 3], M05: ["b", "!", 1], M06: ["i", "", 1] };
+  var MATE_FX_JOY = ["♥", "✦", "♥", "✦", "✦"]; // M08 기뻐하기
+
+  function mateFx(move) {
+    if (move === "M08") return MATE_FX_JOY.map(function (c) { return h("i", {}, c); });
+    var fx = MATE_FX[move];
+    if (!fx) return [];
+    var out = [];
+    for (var i = 0; i < fx[2]; i++) out.push(h(fx[0], {}, fx[1] || null));
+    return out;
+  }
+
+  /** 표정 바꾸기(F.mateFace): 동작 번호와 눈 감기만 바꾼다(그림은 그대로). */
+  function setFace(figure, face) {
+    if (!figure) return;
+    if (figure.dataset.move !== face.move) {
+      figure.dataset.move = face.move;
+      var fx = figure.querySelector(".gm-mt-fx");
+      fx.replaceChildren.apply(fx, mateFx(face.move));
+    }
+    figure.dataset.sleep = String(!!face.sleep);
+  }
+
+  /** 메이트 캐릭터 한 명(UI.html mateArt와 같은 구조). 그림이 없으면 빈 자리. */
+  function mateFigure(key, face) {
+    var m = window.LG_MATES && window.LG_MATES[key];
+    if (!m) return h("span", { class: "gm-mt", "data-mate": key });
+    function at(b) { return "left:" + b[0] + "%;top:" + b[1] + "%;width:" + b[2] + "%;height:" + b[3] + "%"; }
+    function pic(part, cls) { return h("img", { class: cls, src: part.src, alt: "", draggable: "false", style: at(part.box) }); }
+    function arm(side) { return h("img", { class: "gm-mt-arm gm-mt-arm--" + side, src: m.arm, alt: "", draggable: "false" }); }
+    var legs = [pic(m.legs[0], "gm-mt-leg gm-mt-leg--l"), pic(m.legs[1], "gm-mt-leg gm-mt-leg--r")];
+    var eyes = m.eyes.map(function (eye) {
+      return h("i", { class: "gm-mt-eye", style: at(eye.box) }, h("i", { class: "gm-mt-pupil", style: at(eye.pupil) }), h("i", { class: "gm-mt-lid" }));
+    });
+    var torso = h("span", { class: "gm-mt-torso" }, arm("l"), arm("r"), pic(m.body, "gm-mt-body"), eyes);
+    var front = h("span", { class: "gm-mt-front" }, m.sit ? null : legs, torso, m.sit ? legs : null);
+    var figure = h("span", { class: "gm-mt", "data-mate": key, style: "--fur:" + m.fur },
+      h("span", { class: "gm-mt-walk" }, front, pic(m.side, "gm-mt-side"), pic(m.back, "gm-mt-back")),
+      h("span", { class: "gm-mt-fx" }));
+    setFace(figure, face || { move: "M01", sleep: false });
+    return figure;
+  }
+
+  function tint(key) { return (window.LG_MATES && window.LG_MATES[key] && window.LG_MATES[key].tint) || "#a56bff"; }
+
+  /** S1 카드 고르기(F.mateChoice): Content·Care·ThinQ는 서버 모드만 바꾸고, Travel은 S2 인사(진행 중 여행이면 이어가기 홈). */
+  function chooseMate(key) {
+    var choice = F.mateChoice(key, active());
+    if (!choice.mode) {
+      ui.mate = key;
+      go(choice.view);
+      return;
+    }
+    act(function () {
+      return mutate("PUT", "/v1/sessions/" + encodeURIComponent(sessionId) + "/mode", { mode: choice.mode }).then(function (result) {
+        ui.mate = F.mateForMode(result && result.session ? result.session.mode : choice.mode);
+        // 여행 모드에서 나가며 진행 중 여행을 물으면(mode_switch) 서버가 mode.changed의 announce로 읽어 준다.
+        go(choice.view);
+      });
+    });
+  }
+
+  function viewMates() {
+    var cards = F.MATES.map(function (row, i) {
+      var key = row[0];
+      var figure = mateFigure(key, F.mateFace(key, false));
+      function face(hovered) { return function () { setFace(figure, F.mateFace(key, hovered)); }; }
+      return h("button", {
+        type: "button", class: "dm-mode cursor-interaction", "data-mode": key, disabled: ui.busy,
+        "aria-current": ui.mate === key && key !== "Travel" ? "true" : null,
+        style: "--tint:" + tint(key) + ";--d:" + (i * 0.35) + "s",
+        onclick: function () { chooseMate(key); },
+        onmouseenter: face(true), onmouseleave: face(false), onfocus: face(true), onblur: face(false),
+      }, h("span", { class: "dm-mode__art" }, figure), h("b", {}, row[1]), h("small", {}, row[2]));
+    });
+    var now = F.MATES.filter(function (row) { return row[0] === ui.mate; })[0];
+    return h("section", { class: "ltm-main ltm-main--focus" },
+      h("div", { class: "ltm-card ltm-card--hero dm-modes" },
+        h("span", { class: "gm-slogan", role: "img", "aria-label": "Life’s Good." }),
+        h("span", { class: "dm-product" }, "LG AI Mate"),
+        h("h1", {}, "오늘 차 안에서 뭘 하고 싶으세요?"),
+        h("div", { class: "dm-modes__row" }, cards),
+        h("p", { class: "dm-modes__now", role: "status" }, now && ui.mate !== "Travel" ? "지금 메이트 · " + now[1] : "")));
+  }
+
+  /** S2의 [TV에서 본 곳 보기]: 시청 목록 화면(S3)은 다음 작업. 지금은 기존 흐름(여행 조건 고르기)으로 안내한다. */
+  function showTvSoon() {
+    banner("TV에서 본 곳은 준비 중이에요. [여행 조건 고르기]로 시작해 주세요.");
+  }
+
+  function viewHello() {
+    var lines = F.greeting(USER).replace(" 오늘 여행은 ", "|오늘 여행은|").split("|"); // UI.html처럼 세 줄로
+    var title = [];
+    lines.forEach(function (line, i) { if (i) title.push(h("br")); title.push(line); });
+    return h("section", { class: "ltm-main ltm-main--focus" },
+      h("div", { class: "ltm-card ltm-card--hero dm-hello" },
+        h("span", { class: "ltm-eyebrow" }, icon("compass"), "Travel Mate"),
+        h("h1", { "aria-label": F.greeting(USER) }, title),
+        h("div", { class: "dm-row" },
+          primary("TV에서 본 곳 보기", showTvSoon, { glyph: "circle-play" }),
+          btn("여행 조건 고르기", function () { startTravel(false); }, { cls: "ltm-btn ltm-btn--lg", glyph: "sliders-horizontal" })),
+        // 기존 홈의 시작 버튼(음성으로 시작하기 = 3질문을 읽고 듣기, 한 화면에서 조건 고르기)도 여기서 그대로 쓴다.
+        h("div", { class: "gm-quicks dm-hello__more" },
+          h("button", { type: "button", class: "gm-quick cursor-interaction", disabled: ui.busy, onclick: function () { startTravel(true); } }, icon("mic"), "음성으로 시작하기"),
+          h("button", { type: "button", class: "gm-quick cursor-interaction", disabled: ui.busy, onclick: openPlan }, icon("sliders-horizontal"), "한 화면에서 조건 고르기")),
+        h("span", { class: "dm-hello__art", "aria-hidden": "true" }, mateFigure("Travel", { move: "M02", sleep: false }))));
+  }
+
+  /** S15 엔딩 화면에 들어가기(시연 마지막 장면). 읽던 소리는 멈춘다. */
+  function showEnding() {
+    if (talk) talk.stopSpeech();
+    go("ending");
+  }
+
+  function viewEnding() {
+    var cast = F.MATES.map(function (row, i) {
+      return h("span", { style: "--d:" + (i * 0.14) + "s;--tint:" + tint(row[0]) }, mateFigure(row[0], { move: row[0] === "Travel" ? "M08" : "M02", sleep: false }));
+    });
+    return h("section", { class: "dm-ending", "aria-label": F.ENDING.title + " · " + F.ENDING.line },
+      h("div", { class: "dm-ending__cast", "aria-hidden": "true" }, cast),
+      h("h1", {}, F.ENDING.title), h("p", {}, F.ENDING.line),
+      btn("홈으로", function () { go("mates"); }, { cls: "ltm-btn ltm-btn--lg", glyph: "house" }));
   }
 
   function resume() {
@@ -1007,13 +1137,30 @@
     bubble.querySelector("p").textContent = last;
   }
 
+  /** 하단 중앙 자막 바(F.caption): 말이 있으면 플레이어 자리에 "성민 …"/"Travel Mate …", 없으면 플레이어. */
+  function paintCaption(now) {
+    var row = F.MATES.filter(function (m) { return m[0] === ui.mate; })[0];
+    var line = F.caption({
+      listening: ui.listening, partial: ui.partial, speaking: now === "speaking", mateText: lastMateText(),
+      userText: (log.filter(function (m) { return m.who === "me"; }).slice(-1)[0] || {}).text, userAt: ui.userAt, now: Date.now(),
+      userName: USER, mateName: row ? row[1] : "Travel Mate",
+    });
+    var node = $("caption");
+    node.hidden = !line;
+    root.dataset.caption = String(!!line);
+    if (!line) return;
+    node.dataset.who = line.who;
+    node.querySelector(".gm-caption__who").textContent = line.name;
+    node.querySelector(".gm-caption__text").textContent = line.text;
+  }
+
   function renderLog() {
     var lines = log.slice(-12).map(function (m) { return h("li", { "data-who": m.who }, m.text); });
     if (ui.partial) lines.push(h("li", { "data-who": "me" }, ui.partial + " …"));
     $("log").replaceChildren.apply($("log"), lines);
   }
 
-  var RAIL_FOR = { home: "home", setup: "plan", plan: "plan", places: "plan", review: "plan", course: "map", finish: "plan" };
+  var RAIL_FOR = { mates: "home", hello: "plan", home: "home", setup: "plan", plan: "plan", places: "plan", review: "plan", course: "map", finish: "plan" };
 
   function renderChrome() {
     root.dataset.view = ui.view;
@@ -1024,7 +1171,7 @@
     root.querySelectorAll(".gm-themes [data-theme]").forEach(function (b) {
       b.setAttribute("aria-pressed", String(b.dataset.theme === ui.theme));
     });
-    $("back").hidden = ui.view === "home" || moving();
+    $("back").hidden = !F.backTarget(ui.view) || moving();
     $("brand").hidden = !$("back").hidden;
     $("modeFlag").hidden = !active();
     var driving = moving() && !leg().arrived; // 도착 카드가 떠 있으면 P 정차로 보인다(배치는 주행 화면 그대로)
@@ -1038,6 +1185,7 @@
     $("convo").querySelector(".ltm-convo__text").textContent = CONVO_TEXT[now];
     setStrand(now);
     paintMate(now);
+    paintCaption(now);
     $("mic").dataset.state = ui.listening ? "listening" : "idle";
     $("mic").setAttribute("aria-pressed", String(ui.listening));
     $("mic").querySelector("span").textContent = ui.listening ? "듣고 있어요" : "메이트 부르기";
@@ -1056,13 +1204,13 @@
     $("consent").hidden = consent !== null;
   }
 
-  var VIEWS = { home: viewHome, setup: viewSetup, plan: viewPlan, places: viewPlaces, review: viewReview, course: viewCourse, finish: viewFinish };
+  var VIEWS = { mates: viewMates, hello: viewHello, ending: viewEnding, home: viewHome, setup: viewSetup, plan: viewPlan, places: viewPlaces, review: viewReview, course: viewCourse, finish: viewFinish };
 
   function render() {
     if (!talk) return;
     expireQuestion();
     followQuestion();
-    if (ui.view !== "home" && ui.view !== "finish" && !active()) ui.view = "home";
+    ui.view = F.guardView(ui.view, active());
     ui.shownProposalId = null;
     var scroll = document.querySelector(".gm-scroll");
     var top = scroll ? scroll.scrollTop : 0;
@@ -1207,6 +1355,8 @@
       },
       onSent: function (text) {
         ui.partial = "";
+        ui.userAt = Date.now();
+        setTimeout(renderChrome, F.CAPTION_USER_MS + 50); // 자막을 플레이어로 되돌린다
         say("me", text);
       },
       onReply: function (reply) {
@@ -1279,6 +1429,7 @@
       if (L.needsSessionSync(event)) syncSession();
       followVoiceDepart(event);
       if (event.type === "turn.state") { talk.turnState(event.data); return; }
+      if (event.type === "mode.changed" && event.data.session) ui.mate = F.mateForMode(event.data.session.mode);
       if (!L.applyEvent(state, event)) {
         if (event.type === "mode.changed" && event.data.announce) {
           talk.announce(event.data.announce, "announce-mode-" + event.data.session.mode_version);
@@ -1337,6 +1488,8 @@
     // 시제품 틀의 아이콘(data-icon)과 차량 조작(온도·열선·음악은 화면 안에서만 바뀐다)
     root.querySelectorAll("[data-icon]").forEach(function (node) { node.prepend(icon(node.dataset.icon)); });
     $("restart").prepend(icon("rotate-ccw"));
+    $("avatar").textContent = USER.slice(0, 2);
+    $("avatar").setAttribute("aria-label", "운전자 프로필 " + USER);
     $("voiceStop").replaceChildren(icon("x"));
     $("mic").onclick = $("bot").onclick = $("driveMic").onclick = toggleMic;
     $("drivePause").onclick = function () { $("sound").onclick(); };
@@ -1357,7 +1510,7 @@
     paintCar();
     root.querySelectorAll("[data-rail]").forEach(function (b) {
       b.onclick = function () {
-        if (b.dataset.rail === "home") go("home");
+        if (b.dataset.rail === "home") go("mates");
         else if (b.dataset.rail === "plan") { if (active()) resume(); else openPlan(); }
         else if (b.dataset.rail === "map" && state.itineraryVersion) go("course");
       };
@@ -1365,8 +1518,7 @@
     $("voiceStop").onclick = function () { bridge.stopListening(); };
     $("back").replaceChildren(icon("arrow-left"), h("span", {}, "되돌아가기"));
     $("back").onclick = function () {
-      var back = { setup: "home", plan: "home", places: "plan", review: "places", course: "places", finish: "home" }[ui.view] || "home";
-      go(back);
+      go(F.backTarget(ui.view) || "mates");
     };
     $("restart").onclick = restart;
     $("sound").onclick = function () {
@@ -1414,6 +1566,9 @@
     loadPhotos();
     loadMap();
   }
+
+  // 시연 조작용 진입 함수(화면 밖 콘솔·다음 작업의 장면 연결에서 부른다).
+  window.MateTravel = { showEnding: function () { if (talk) showEnding(); } };
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();
