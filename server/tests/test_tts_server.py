@@ -288,17 +288,26 @@ def test_engine_slower_than_the_get_wait_is_404(fake, http, monkeypatch):
     assert http.get("/v1/speech/" + reply.speech_id).status_code == 404
 
 
-def test_mode_announce_uses_the_fixed_sentence_sound(fake, http):
-    import time
+def wait_until_cached(texts, limit_s=30.0):
+    """데우기가 texts를 다 캐시에 넣을 때까지 기다린다. 진행 중 호출 수(inflight)로 기다리면 안 된다: 데우기 줄은
+    한 문장씩 만들어 문장 사이와 줄이 처음 돌기 전에는 inflight가 0이라, 부하가 있으면 다 만들기 전에 기다림이 끝난다.
+    limit_s는 멈췄을 때 끝내기 위한 상한일 뿐이고(fake 엔진은 지연 없음), 통과 여부는 시간에 기대지 않는다."""
+    until = time.monotonic() + limit_s
+    missing = list(texts)
+    while missing and time.monotonic() < until:
+        missing = [text for text in missing if not main.tts_service.cached(text)]
+        if missing:
+            time.sleep(0.01)
+    return missing
 
+
+def test_mode_announce_uses_the_fixed_sentence_sound(fake, http):
     demo = Demo(http)
     response = http.put("/v1/sessions/%s/mode" % demo.session, json={"request_id": "m-tts-1", "mode": "daily"})
     assert response.status_code == 200, response.text
     # 안내 소리는 뒤에서 만든다(PUT은 기다리지 않는다). 다 만든 뒤의 안내에는 speech_id가 붙는다.
-    until = time.monotonic() + 3
-    while main.tts_service.summary()["inflight"] and time.monotonic() < until:
-        time.sleep(0.01)
-    assert all(main.tts_service.cached(text) for text in main.core_module.ANNOUNCE_TEXT.values())
+    missing = wait_until_cached(main.core_module.ANNOUNCE_TEXT.values())
+    assert not missing, (missing, main.tts_service.summary())
     response = http.put("/v1/sessions/%s/mode" % demo.session, json={"request_id": "m-tts-1b", "mode": "travel"})
     assert response.status_code == 200, response.text
     [event] = [e for e in main.core.bus.history(demo.session) if e.type == "mode.changed"][-1:]
