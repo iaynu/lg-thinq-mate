@@ -91,6 +91,51 @@ def test_after_the_last_stop_the_course_is_retimed_to_go_home_from_there(http):
     assert after.return_eta > datetime(2026, 12, 19, 16, tzinfo=KST) and leg.position == leg.places[stops[-1].place_id].location
 
 
+def test_only_the_time_fields_of_the_engine_result_are_taken(http, monkeypatch):
+    """M5 결과는 통째로 받지 않는다: 도착·출발·귀가 예정·checks·condition_version만 옮겨 담고, 장소·머무름·버전·상태·
+    방문 표시·route_ref는 저장된 값 그대로다."""
+    from planner import demo_clock
+    original = demo_clock._retime
+
+    def odd(itinerary, snapshot):
+        found = original(itinerary, snapshot)
+        found.update(version=99, status="draft", route_ref="engine-route", condition_version=7, checks=[])
+        for stop in found["stops"]:
+            stop.update(visited=True, dwell={"min": 1, "max": 1, "source": "user"}, place=None)
+        return found
+
+    monkeypatch.setattr(demo_clock, "_retime", odd)
+    demo = confirmed_outdoor_course(http)
+    before = stored(demo)
+    assert move(demo, "12:00").status_code == 200
+    after = stored(demo)
+    assert (after.version, after.status, after.route_ref, after.condition_version, after.checks) == (
+        before.version, before.status, before.route_ref, 7, [])
+    assert [(x.place_id, x.visited, x.dwell, x.place) for x in after.stops] == [
+        (x.place_id, x.visited, x.dwell, x.place) for x in before.stops]
+    assert after.stops[0].arrive - before.stops[0].arrive == timedelta(hours=2)
+    assert after.return_eta - before.return_eta == timedelta(hours=2)
+
+
+@pytest.mark.parametrize("error", [RuntimeError("엔진 밖 오류"), KeyError("tour-x"), ApiError(s.ErrorCode.NOT_FOUND, "구간 없음")])
+def test_any_retime_failure_moves_the_clock_keeps_the_course_and_closes_open_proposals(http, monkeypatch, error):
+    """시계를 옮긴 뒤 다시 매기기가 어떤 예외로 실패해도 500이 아니다: 200, 시계는 옮겼고 확정본은 그대로,
+    열린 변경안은 stale로 닫힌다."""
+    from planner import demo_clock
+
+    def broken(*_args, **_kwargs):
+        raise error
+
+    monkeypatch.setattr(demo_clock, "to_engine_itinerary", broken)
+    demo, proposal = rain_open(http)
+    before = stored(demo)
+    response = move(demo, "12:00")
+    assert response.status_code == 200, response.text
+    assert sim_now(demo)["now"] == "2026-12-19T12:00:00+09:00"
+    assert stored(demo) == before and itinerary_version(demo) == 1
+    assert demo.proposal_status(proposal.id) == "stale" and open_proposals(demo) == []
+
+
 @pytest.mark.parametrize("at", ["10:00", "09:59"])
 def test_same_or_earlier_time_is_refused_and_changes_nothing(http, at):
     demo, proposal = rain_open(http)

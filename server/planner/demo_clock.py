@@ -7,7 +7,8 @@ core.inject_situation이 계산 단계(잠금 밖)에서 부른다. 함수 모�
 - 시계 객체를 제자리에서 고치지 않는다(SimClock.jump): 새 멈춘 시계를 만들어 여행 문맥에 바꿔 끼운다(contexts.edit).
   엔진 스레드가 옛 시계를 읽는 중이어도 그 계산은 옛 시각으로 끝나고 situation_version으로 버려진다.
 - 옮긴 뒤 확정본의 시각만 다시 매긴다(엔진 retime: 방문 순서·장소·버전 그대로, 남은 방문이 없으면 지금 위치에서 바로
-  귀가). 이것은 계획 변경이 아니라 ETA 갱신이다. 구간을 모르면 itinerary는 None이다(시계는 옮겼다).
+  귀가). 이것은 계획 변경이 아니라 ETA 갱신이다. 구간을 모르거나 다시 매기기가 어떤 예외로든 실패하면
+  itinerary는 None이다(시계는 옮겼다. 500으로 올리지 않는다).
 기록 시각(턴·지표·updated_at)은 실제 시각(app.clock.now) 그대로다. 이 파일은 core를 부르지 않는다(규칙 13).
 """
 
@@ -78,10 +79,13 @@ def _retime(itinerary: Itinerary, snapshot: ConditionLedger) -> Optional[Dict[st
         call.find([x.place_id for x in course.stops])
         with call.errors():
             found = call.engine.retime(course, call.places, call.position, call.ctx.home, call.snapshot)
+        if found is None:
+            return None
+        return to_itinerary(found, snapshot, call.places).model_copy(
+            update={"status": itinerary.status}).model_dump(mode="json")
     except ApiError as exc:
         log.warning("시연 시계를 옮긴 뒤 확정본 시각을 다시 매기지 못했습니다: %s", exc.message)
         return None
-    if found is None:
+    except Exception:  # 시계는 이미 옮겼다: 어떤 실패도 500으로 올리지 않는다(core가 열린 변경안을 stale로 닫고 끝낸다)
+        log.exception("시연 시계를 옮긴 뒤 확정본 시각을 다시 매기다 예상 밖 오류가 났습니다")
         return None
-    return to_itinerary(found, snapshot, call.places).model_copy(
-        update={"status": itinerary.status}).model_dump(mode="json")

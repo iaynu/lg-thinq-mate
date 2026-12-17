@@ -105,6 +105,10 @@ async def lifespan(_app: FastAPI):
     line = scenario.apply()
     if line:
         logging.getLogger("app.scenario").warning(line)
+        if "m5" in stubs.stubbed():  # 프로필의 지역 파일·시연 시계는 실제 M5만 읽는다(stub이면 고정 응답, 시계 주입 409)
+            logging.getLogger("app.scenario").warning(
+                "시연 시나리오(%s)가 켜졌지만 M5가 stub입니다(STUB_MODE): 프로필의 지역 파일·시연 시계를 쓰지 않습니다",
+                scenario.name())
     if {"m4", "m5", "m7"} - stubs.stubbed():  # 실제 엔진을 쓸 때만. 지역 파일(TRAVEL_FIXTURE)이 잘못됐으면 시작에 실패한다
         from travel.providers import check_fixture
 

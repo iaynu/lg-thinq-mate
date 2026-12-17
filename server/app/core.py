@@ -1215,15 +1215,20 @@ def _op_apply_situation(w: Work, record: TripRecord, origin: str) -> None:
 def _op_retime(w: Work, record: TripRecord, version: int, retimed: Optional[Dict[str, Any]], origin: str) -> None:
     """시연 시계를 옮긴 뒤(1.6 kind=clock) 확정본의 시각만 바꾼다: 같은 버전, 같은 방문지·순서, 방문 표시는 저장된 값
     그대로. 계획 변경이 아니라 ETA 갱신이라 승인 게이트를 거치지 않는다(버전을 올리지 않는다). 계산이 읽은 확정 버전이
-    지금과 다르거나 방문지가 다르면 아무것도 하지 않는다."""
+    지금과 다르거나 방문지가 다르면 아무것도 하지 않는다.
+
+    M5 결과는 통째로 받지 않는다: 저장된 확정본에 시각 칸(방문지별 arrive·depart, return_eta)과 checks,
+    condition_version만 옮겨 담는다. 장소·순서·머무름·버전·상태·방문 표시·route_ref는 저장된 값 그대로다."""
     if retimed is None or record.trip.status != "active" or record.trip.itinerary_version != version:
         return
     stored = record.itineraries.get(version)
     new = Itinerary.model_validate(retimed)
     if stored is None or [s.place_id for s in new.stops] != [s.place_id for s in stored.stops]:
         return
-    new = new.model_copy(update={"version": version, "status": stored.status, "stops": [
-        stop.model_copy(update={"visited": old.visited}) for stop, old in zip(new.stops, stored.stops)]})
+    new = stored.model_copy(update={
+        "stops": [old.model_copy(update={"arrive": stop.arrive, "depart": stop.depart})
+                  for stop, old in zip(new.stops, stored.stops)],
+        "return_eta": new.return_eta, "checks": new.checks, "condition_version": new.condition_version})
     record.itineraries[version] = new
     w.put_trip(record)
     w.publish(record.trip.session_id, "itinerary.updated", {"trip_id": record.trip.id, "itinerary": new}, origin)

@@ -6,6 +6,7 @@
 import importlib.util
 import json
 import logging
+import os
 import re
 from datetime import datetime
 from pathlib import Path
@@ -36,10 +37,20 @@ def hm(value) -> str:
 
 @pytest.fixture(autouse=True)
 def clean(monkeypatch):
-    for key in (scenario.ENV, *PROFILE_KEYS):
+    """프로필 변수의 처음 값을 저장했다가 끝날 때 되돌린다. lifespan(scenario.apply)은 monkeypatch를 거치지 않고
+    os.environ에 직접 채우므로, 처음에 없던 변수는 monkeypatch.delenv만으로는 지워지지 않고 다음 테스트에 남는다."""
+    keys = (scenario.ENV, *PROFILE_KEYS)
+    saved = {key: os.environ.get(key) for key in keys}
+    for key in keys:
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("STUB_MODE", "m3,m7")
     main.state.clear()
+    yield
+    for key, value in saved.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
 
 
 # --- 프로필: 값 채우기만 ---------------------------------------------------------------------------------
@@ -106,6 +117,17 @@ def test_server_start_fills_the_profile_and_logs_one_line(monkeypatch, caplog):
     assert [r.getMessage() for r in caplog.records if r.name == "app.scenario"] == [
         "시연 시나리오 spec: TRAVEL_FIXTURE=demo16-spec.json, TRAVEL_SIM_START=2026-12-19T10:30+09:00, "
         "TRAVEL_SIM_FREEZE=1, TRAVEL_DEMO_VIA=(끔)"]
+
+
+def test_server_start_warns_when_the_profile_is_on_but_m5_is_a_stub(monkeypatch, caplog):
+    monkeypatch.setenv(scenario.ENV, "spec")
+    monkeypatch.setenv("STUB_MODE", "1")
+    with caplog.at_level(logging.WARNING, logger="app.scenario"):
+        with TestClient(main.app):
+            pass
+    lines = [r.getMessage() for r in caplog.records if r.name == "app.scenario"]
+    assert len(lines) == 2 and lines[0].startswith("시연 시나리오 spec: ")
+    assert lines[1] == "시연 시나리오(spec)가 켜졌지만 M5가 stub입니다(STUB_MODE): 프로필의 지역 파일·시연 시계를 쓰지 않습니다"
 
 
 def test_server_start_fails_on_a_clash(monkeypatch):
@@ -184,7 +206,9 @@ def test_spec_fixture_is_the_generator_output_and_demo16_is_untouched():
     base, made = load_fixture("demo16.json"), load_fixture("demo16-spec.json")
     assert [p["place_id"] for p in made["places"]] == [p["place_id"] for p in base["places"]] + [CAFE]
     changed = {k for k in base["legs"] if base["legs"][k] != made["legs"][k]}
-    assert changed == {"home>" + YEOMION, YEOMION + ">home", DAEREUNG + ">home", WOLJEONG + ">home"}
+    assert changed == {"home>" + YEOMION, "home>" + DAEREUNG, "home>" + WOLJEONG,
+                       YEOMION + ">home", DAEREUNG + ">home", WOLJEONG + ">home"}
+    assert [made["legs"]["home>" + x]["s"] for x in (YEOMION, DAEREUNG, WOLJEONG)] == [46 * 60, 47 * 60, 47 * 60 + 30]
     assert made["saved"] == [WOLJEONG] and made["demo_themes"] == base["demo_themes"]
     assert "demo_dwell_min" not in base  # demo16.json에는 선택 칸이 없다(확정 대본 그대로)
 
@@ -218,13 +242,13 @@ def test_spec_s10_s12_numbers_come_from_the_engine(monkeypatch):
 
 def test_spec_s7_order_and_numbers(monkeypatch):
     """S7: 여미온 → 대릉원 → 월정교가 가장 빠른 순서이고(마지막 방문지 월정교 = 16:00 정차 장면) 여미온 도착 11:16.
-    귀가 예정은 서버 계산값이다(명세 14:20 → 14:52, 바꾸기 전 14:22 → 15:14). 대사는 spec-align.md 5절."""
+    귀가 예정은 서버 계산값이다(명세 14:20 → 14:52, 월정교부터 14:22 → 14:54, +2분). 대사는 spec-align.md 5절."""
     monkeypatch.setenv("TRAVEL_FIXTURE", "demo16-spec.json")
     course = spec_plan([YEOMION, DAEREUNG, WOLJEONG], SPEC_START)
     assert [hm(x.arrive) for x in course.stops] == ["11:16", "12:11", "12:57"]
     assert hm(course.return_eta) == "14:52"
     moved = spec_plan([WOLJEONG, YEOMION, DAEREUNG], SPEC_START)
-    assert hm(moved.return_eta) == "15:14"
+    assert hm(moved.return_eta) == "14:54"
 
 
 @pytest.mark.pipeline
@@ -250,9 +274,9 @@ def test_spec_course_flow_through_the_api(monkeypatch):
             return response.json()["proposal"]
 
         moved = revise(draft, op="move", place_id=WOLJEONG, to_rank=1)
-        assert order(moved) == [WOLJEONG, YEOMION, DAEREUNG] and moved["diff"]["return_delta_min"] == 22
+        assert order(moved) == [WOLJEONG, YEOMION, DAEREUNG] and moved["diff"]["return_delta_min"] == 2
         fast = revise(moved, op="fastest")
-        assert order(fast) == order(draft) and fast["diff"]["return_delta_min"] == -22
+        assert order(fast) == order(draft) and fast["diff"]["return_delta_min"] == -2
         confirmed = demo.approve(fast)
         assert confirmed["version"] == 1
         for _ in range(3):
