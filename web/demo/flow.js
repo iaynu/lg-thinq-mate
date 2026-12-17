@@ -334,6 +334,23 @@
   }
 
   /**
+   * 말로 한 출발: 서버가 depart를 반영한 턴(turn.state speaking, reply.template_id "ack.depart")이면 다음 진행 상태
+   * (stop_index + 1, 출발 전이면 1, 방문지 수를 넘지 않는다)를 돌려주고, 아니면 null.
+   * 서버 core._op_depart가 버튼과 같이 한 칸 올리므로 화면도 한 칸 올린다(응답 Trip이 WS에 오지 않는다).
+   * seen = 이미 센 turn_id 목록: 같은 턴은 한 번만 센다. speaking만 보므로 processing·cancelled·failed는 세지 않는다.
+   * 끼어들기로 talk가 버린 턴도 서버에는 반영돼 있으니 talk.turnState 앞에서 부른다(onReply에서 부르지 않는다).
+   */
+  function voiceDepart(progress, event, seen, stopCount) {
+    var data = event && event.type === "turn.state" ? event.data : null;
+    if (!data || data.state !== "speaking" || !data.reply || data.reply.template_id !== "ack.depart") return null;
+    if (!data.turn_id || (seen || []).indexOf(data.turn_id) >= 0) return null;
+    var raw = progress && typeof progress.stop_index === "number" ? progress.stop_index : 0;
+    var next = raw + 1;
+    if (typeof stopCount === "number") next = Math.min(stopCount, next);
+    return { stop_index: next, at_stop: false };
+  }
+
+  /**
    * 마무리 화면의 방문 목록: 확정 코스의 방문지를 코스 순서대로(시연용 대체).
    * 서버 요약(TripSummary.visits, 고정 요약)은 쓰지 않는다: 시연 주행은 실제 도착을 기록하지 않는다.
    */
@@ -346,7 +363,7 @@
   var api = {
     MAX_STOPS: MAX_STOPS, PARTY: PARTY, MOODS: MOODS, RETURNS: RETURNS,
     toward: toward, homeTown: homeTown, driveLeg: driveLeg, legLabel: legLabel, stayMinutes: stayMinutes,
-    arrivalCard: arrivalCard, newerProgress: newerProgress, courseVisits: courseVisits,
+    arrivalCard: arrivalCard, newerProgress: newerProgress, voiceDepart: voiceDepart, courseVisits: courseVisits,
     questionView: questionView, conditionText: conditionText, planPatch: planPatch, planFromLedger: planFromLedger,
     pickLimit: pickLimit, togglePick: togglePick, themePages: themePages, turnPage: turnPage, isSaved: isSaved,
     tabCandidates: tabCandidates, coursePick: coursePick, photoFiles: photoFiles, photoFor: photoFor,

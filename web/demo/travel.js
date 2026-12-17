@@ -91,6 +91,7 @@
     photos: [],
     shownProposalId: null,
     arrivedAt: typeof saved.arrivedAt === "number" ? saved.arrivedAt : null, // 대본 08: [도착]을 누른 구간(화면 상태만, 서버에 보내지 않는다)
+    departTurns: Array.isArray(saved.departTurns) ? saved.departTurns : [], // 말로 한 출발(ack.depart)로 이미 센 turn_id
   };
   var consent = null; // null | "agreed" | "declined" (저장하지 않는다: 새로 고치면 다시 묻는다)
   var talk;
@@ -104,7 +105,7 @@
       sessionStorage.setItem(STORE_KEY, JSON.stringify({
         sessionId: sessionId, state: state, log: log.slice(-30), requestIds: requestIds,
         view: ui.view, question: ui.question, questionAt: ui.questionAt, expired: ui.expired, tab: ui.tab, page: ui.page, sound: ui.sound, theme: ui.theme,
-        arrivedAt: ui.arrivedAt,
+        arrivedAt: ui.arrivedAt, departTurns: ui.departTurns,
         pendingTurnId: talk && talk.state.pendingTurnId,
       }));
     } catch (error) { /* 저장 못 해도 화면은 계속 쓴다 */ }
@@ -329,6 +330,9 @@
         if (!state.trip || state.trip.id !== tripId) return;
         state.trip.progress = F.newerProgress(state.trip.progress, trip, tripId);
         ui.arrivedAt = null;
+      }, function (error) {
+        if (error.code === "STALE_VERSION") L.noteItineraryVersion(state, error.current_version);
+        throw error;
       });
     });
   }
@@ -919,7 +923,7 @@
         l.home ? h("span", { class: "tm-ph", "aria-hidden": "true" }, icon("house", 30)) : photo(l.stop.place_id, name),
         h("div", {}, h("h1", {}, name + "에 도착했어요"),
           h("p", { class: "gm-arrive__stay" }, l.home
-            ? "귀가 예정 " + L.clockText(it.return_eta) + " · 오늘 들른 곳을 정리할게요."
+            ? "오늘 들른 곳을 정리할게요."
             : card.stay !== null ? card.stay + "분 머물러요" : "잠시 머물러요"))),
       card.kind === "end"
         ? primary(card.action, endTrip, { glyph: "flag", disabled: !active() })
@@ -938,8 +942,9 @@
         : h("section", { class: "ltm-eta ltm-glass gm-nav-card", "aria-label": "다음 목적지" },
           h("span", { class: "ltm-eta__label" }, F.legLabel(l)),
           h("h1", {}, target),
+          // 귀가 구간은 왼쪽 도착 시각이 곧 귀가 예정이라 오른쪽 "귀가 예정"을 두지 않는다.
           h("div", { class: "ltm-eta__row" }, h("b", { class: "gm-eta-time" }, L.clockText(next ? next.arrive : it.return_eta) + " 도착"),
-            h("span", { class: "gm-driving-values" }, "귀가 예정 " + L.clockText(it.return_eta))),
+            l.home ? null : h("span", { class: "gm-driving-values" }, "귀가 예정 " + L.clockText(it.return_eta))),
           h("div", { class: "ltm-progress gm-progress", role: "progressbar", "aria-label": "현재 구간 진행률", "aria-valuenow": "0" }, h("div", { style: "width:0%" })));
     return h("section", { class: "ltm-main ltm-main--focus" },
       mapCard({ view: "course", stops: it ? it.stops : null, names: state.names, pad: [80, 140, 120, 220] }, [
@@ -1234,6 +1239,20 @@
     renderChrome();
   }
 
+  /**
+   * 말로 한 출발(ack.depart)을 화면 진행 상태에 반영한다(F.voiceDepart, 같은 turn_id는 한 번만).
+   * talk.turnState보다 먼저 본다: 끼어들기로 talk가 버린 턴도 서버에는 출발이 반영돼 있다.
+   */
+  function followVoiceDepart(event) {
+    if (!active() || !state.itinerary) return;
+    var next = F.voiceDepart(state.trip.progress, event, ui.departTurns, state.itinerary.stops.length);
+    if (!next) return;
+    state.trip.progress = next;
+    ui.arrivedAt = null;
+    ui.departTurns = ui.departTurns.concat(event.data.turn_id).slice(-20);
+    render();
+  }
+
   function connect() {
     clearTimeout(retryTimer);
     if (socket) { socket.onopen = socket.onclose = socket.onmessage = null; socket.close(); }
@@ -1256,6 +1275,7 @@
       try { event = JSON.parse(message.data); } catch (error) { return; }
       if (!event || !event.data) return;
       if (L.needsSessionSync(event)) syncSession();
+      followVoiceDepart(event);
       if (event.type === "turn.state") { talk.turnState(event.data); return; }
       if (!L.applyEvent(state, event)) {
         if (event.type === "mode.changed" && event.data.announce) {
