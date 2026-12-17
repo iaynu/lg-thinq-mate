@@ -32,6 +32,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import stubs
 from nlu import place_names
+from nlu.llm_schema import RULE_ONLY
 from nlu.llm_types import M2_LIMIT_S, LlmIntent, Understood, cap_llm_confidence, llm_metrics, to_intent
 from app import clock
 from app.approval import DECISION_INTENTS, resolve_decision_target, seen_situation_no
@@ -1115,6 +1116,16 @@ class _Run:
         self.stage_ms[stage] = (self.stage_ms[stage] or 0) + clock.elapsed_ms(start)
 
 
+def _rule_only_slots(intent: Intent) -> List[str]:
+    """의도에 실린 규칙 전용 슬롯 이름(계약 1.6): RULE_ONLY의 값(edit_plan op move·fastest)과 to_rank."""
+    model = SLOT_MODELS[intent.type].__name__
+    slots = intent.slots or {}
+    names = {name for (owner, name), values in RULE_ONLY.items() if owner == model and slots.get(name) in values}
+    if model == "EditPlanSlots" and slots.get("to_rank") is not None:
+        names.add("to_rank")
+    return sorted(names)
+
+
 class Pipeline:
     def __init__(self, core: Core, m2: Callable[[], Any] = lambda: stubs.load("m2"),
                  route: Callable[[Intent, TurnContext], Plan] = route,
@@ -1297,7 +1308,8 @@ class Pipeline:
         1) Understood면 LLM 사용량을 지표로 떼어 둔다(실패 이유가 있으면 fallback_reason으로 되묻는다. 꺼짐은 제외).
         LlmIntent(certainty 3단계)면 서버 표로 확신도를 매긴다.
         2) source="llm"이면 확신도를 0.8 이하로 묶는다(승인·종료 0.9가 LLM 경로에서 바로 실행되지 않게).
-        3) 모든 의도를 validate_slots로 검사한다. 실패하면 의도를 쓰지 않고 되묻는다(<source>_invalid_slots)."""
+        3) 모든 의도를 validate_slots로 검사한다. 실패하면 의도를 쓰지 않고 되묻는다(<source>_invalid_slots).
+        규칙이 아닌 출처(llm 등)가 규칙 전용 값(llm_schema.RULE_ONLY: move·fastest)이나 to_rank를 실어도 같다(계약 1.6)."""
         raw = await self._m2_call("understand", m2.understand, ctx.turn.text or "", ctx.understand_context())
         if isinstance(raw, Understood):
             run.llm = llm_metrics(raw.llm)
@@ -1328,6 +1340,10 @@ class Pipeline:
             # 슬롯 모델에 있는 칸 이름만 싣는다. 모르는 이름(발화 글자일 수 있다)은 "extra" 한 단어로.
             run.invalid_slots = {"intent": intent.type.value,
                                  "fields": sorted({n if n in known else "extra" for n in names})}
+            raise _M2Failed(intent.source + "_invalid_slots")
+        rule_only = _rule_only_slots(intent)
+        if intent.source != "rule" and rule_only:  # LLM 모양에서 막히지만, 다른 길로 와도 여기서 한 번 더 막는다
+            run.invalid_slots = {"intent": intent.type.value, "fields": rule_only}
             raise _M2Failed(intent.source + "_invalid_slots")
         return intent
 

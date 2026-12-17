@@ -13,10 +13,6 @@ from nlu.understand import understand_rules
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_version():
-    assert s.CONTRACT_VERSION >= "1.5.3-draft"  # 1.6부터는 test_contract_16
-
-
 def test_candidate_count_constants():
     assert (s.MAX_CANDIDATES, s.MAX_CANDIDATES_PER_THEME, s.MAX_THEMED_CANDIDATES) == (5, 4, 16)
     assert s.MAX_THEMED_CANDIDATES == 4 * s.MAX_CANDIDATES_PER_THEME and s.MAX_STOPS == 4
@@ -50,7 +46,7 @@ def test_next_key_rules():
 
 def test_generated_contracts_carry_the_new_descriptions():
     types = (ROOT / "contracts" / "types.ts").read_text(encoding="utf-8")
-    assert s.CONTRACT_VERSION in types  # 1.6부터 1.6.0-draft
+    assert s.CONTRACT_VERSION in types  # 정확한 값은 test_schemas 한 곳에서만 본다
     assert "MAX_CANDIDATES_PER_THEME(4)" in types and "MAX_THEMED_CANDIDATES(16)" in types and "MAX_CANDIDATES(5)" in types
     assert "목록 전체에서 1부터 이어지는 번호" in types  # Candidate.rank
     assert "목적지와 합쳐 MAX_STOPS(4)곳 이하" in types  # ItineraryCreate
