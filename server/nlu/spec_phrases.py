@@ -30,6 +30,8 @@ from schemas import Intent, IntentType, PendingQuestion, UnderstandContext
 ADVISORY_PREFIX, DIRECT_PREFIX, RATING_PREFIX = "advisory:", "direct:", "rating:"
 VISIT_REST = "clarify.visit_rest"
 REVISIT_TAILS = ("다음엔 저녁에 가 보고 싶어", "다음엔 저녁에 가보고 싶어", "또 가고 싶어", "다음에 또 가고 싶어")
+# "어디가 제일 좋았어요?"에 장소로 답한 말: 이름만, 또는 이름 + "(이/가) (제일) 좋았어" → good:<장소>
+GOOD_TAILS = ("", "좋았어", "이 좋았어", "가 좋았어", "제일 좋았어", "이 제일 좋았어", "가 제일 좋았어")
 
 
 def _set(*phrases: str) -> frozenset:
@@ -47,7 +49,7 @@ VISIT = _set("그럼 카페에 들르자")
 LATER = _set("호숫가는 다음에 가자")
 DIRECT = _set("응 바로 돌아가자", "바로 돌아가자")
 THINQ = _set("좋아 거실 공기청정기 좀 켜 줄래")
-_TAILS = tuple(normalize(t) for t in REVISIT_TAILS)
+_TAILS = {"again:": tuple(normalize(t) for t in REVISIT_TAILS), "good:": tuple(normalize(t) for t in GOOD_TAILS)}
 
 
 def _rule(type_: IntentType, slots: Optional[Dict[str, Any]] = None, **extra: Any) -> Intent:
@@ -72,14 +74,16 @@ def says_this_way(text: str) -> bool:
 
 
 def _revisit(norms: List[str], pending: Optional[PendingQuestion]) -> Optional[Intent]:
-    """회고 질문의 보기 이름 + 다시 가고 싶다는 말 → again:<장소>. 보기 라벨 "<이름> 또 가고 싶어요"에서 이름을 읽는다."""
+    """회고 질문의 보기 이름 + 말 → 그 보기. 다시 가고 싶다는 말은 again:<장소>, 이름만·"좋았어"는 good:<장소>.
+    이름은 보기 라벨("<이름> 또 가고 싶어요", "<이름> 좋았어요")에서 읽는다. 보기에 없는 이름·말은 None."""
     if not _asked(pending, RATING_PREFIX) or pending.kind != "rating":
         return None
     for choice in pending.choices:
-        if not choice.value.startswith("again:"):
+        kind = next((k for k in _TAILS if choice.value.startswith(k)), None)
+        if kind is None:
             continue
-        name = normalize(choice.label.rsplit(" 또 ", 1)[0])
-        if any(n == name + tail for n in norms for tail in _TAILS):
+        name = normalize(choice.label.rsplit(" 또 ", 1)[0] if kind == "again:" else choice.label.rsplit(" ", 1)[0])
+        if any(n == name + tail for n in norms for tail in _TAILS[kind]):
             return _rule(IntentType.ANSWER, {"value": choice.value})
     return None
 

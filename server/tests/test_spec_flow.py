@@ -464,3 +464,124 @@ def test_the_same_wait_injection_twice_opens_one_new_proposal(http):
               and e.data.proposal.detour.wait_min == 25]
     assert len(longer) == 1 and proposal(longer[0].data.proposal.id).status == "open"
     watch.same()
+
+
+# --- 회고(S13) 서버 쪽: 문장·ID·방문 기록·늦은 답 ---------------------------------------------------------
+
+
+END_TEXT = "여행을 마칠게요. 오늘 들른 곳 중에 어디가 제일 좋았어요?"
+
+
+def visited_trip(http):
+    demo, watch = confirmed_with_rain_reconfirm(http)
+    at_four(demo, watch)
+    return demo
+
+
+def end_by_button(demo, request_id=None):
+    response = demo.http.post("/v1/trips/%s/end" % demo.trip_id, json={"request_id": request_id or new_id("end")})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_button_end_carries_the_same_sentence_the_question_and_the_real_visits(http):
+    demo = visited_trip(http)
+    request_id = new_id("end")
+    summary = end_by_button(demo, request_id)
+    reply = summary["reply"]
+    assert (reply["template_id"], reply["text"]) == ("ack.end_trip.rating", END_TEXT)
+    question = reply["pending_question"]
+    assert (question["kind"], question["question_id"]) == ("rating", "rating:" + demo.trip_id)
+    assert [c["value"] for c in question["choices"]][-1] == "skip"
+    assert [c["label"] for c in question["choices"]][:2] == ["여미온 또 가고 싶어요", "여미온 좋았어요"]
+    assert [v["place_id"] for v in summary["visits"]] == [YEOMION, DAEREUNG, WOLJEONG]
+    assert all(v["memory_id"].startswith("visit-" + demo.trip_id) for v in summary["visits"])
+    assert session_question(demo).question_id == "rating:" + demo.trip_id
+    replay = end_by_button(demo, request_id)  # 같은 요청 다시: 같은 응답(replayed만 다르다, 질문을 또 걸지 않는다)
+    assert {**replay, "replayed": False} == summary and replay["replayed"] is True
+    again = end_by_button(demo)  # 다른 요청의 두 번째 종료: replayed, 문장·질문 없음
+    assert again["replayed"] is True and again["reply"] is None
+    assert [v["place_id"] for v in again["visits"]] == [YEOMION, DAEREUNG, WOLJEONG]
+
+
+def test_every_rating_question_ends_with_skip_and_no_visits_means_no_question(http):
+    from app.core import rating_question
+
+    demo = visited_trip(http)
+    question = rating_question(demo.trip_id, record(demo).itineraries[record(demo).trip.itinerary_version])
+    assert question.choices[-1].value == "skip" and question.options[-1] == "skip"
+    unvisited = record(demo).itineraries[1].model_copy(update={"stops": [
+        x.model_copy(update={"visited": False}) for x in record(demo).itineraries[1].stops]})
+    assert rating_question(demo.trip_id, unvisited) is None
+
+
+@pytest.mark.parametrize("text, value", [
+    ("월정교! 다음엔 저녁에 가 보고 싶어.", "again"), ("월정교", "good"), ("월정교가 제일 좋았어", "good"),
+    ("여미온 좋았어요", "good")])
+def test_saved_answer_says_remember_and_stores_once(http, text, value):
+    demo = visited_trip(http)
+    end_by_button(demo)
+    heard = say(demo, text)
+    assert (heard.template_id, heard.text) == ("answer.rating", "기억해 둘게요.")
+    place = YEOMION if text.startswith("여미온") else WOLJEONG
+    assert record(demo).ratings == {place: value}
+    twice = say(demo, text)  # 같은 답이 또 오면 질문은 이미 지나갔다: 저장했다고 말하지 않는다
+    assert twice.template_id != "answer.rating" and "기억" not in twice.text
+    assert record(demo).ratings == {place: value}
+
+
+def test_skip_has_its_own_sentence_and_saves_nothing(http):
+    demo = visited_trip(http)
+    end_by_button(demo)
+    heard = say(demo, "건너뛰어")
+    assert (heard.template_id, heard.text) == ("answer.rating.skip", "알겠어요. 다음에 들려주세요.")
+    assert record(demo).ratings == {}
+
+
+def test_late_answer_after_the_question_expired_is_not_saved(http, monkeypatch):
+    from app import clock
+    from app.core import PENDING_QUESTION_TTL_S
+
+    demo = visited_trip(http)
+    end_by_button(demo)
+    real = clock.monotonic
+    monkeypatch.setattr(clock, "monotonic", lambda: real() + PENDING_QUESTION_TTL_S + 1)
+    heard = say(demo, "월정교")
+    assert heard.template_id != "answer.rating" and "기억" not in heard.text
+    assert record(demo).ratings == {}
+
+
+@pytest.mark.parametrize("text", ["응", "아니", "3점", "불국사", "대왕암공원 좋았어"])
+def test_an_answer_to_something_else_is_not_saved(http, text):
+    demo = visited_trip(http)
+    end_by_button(demo)
+    heard = say(demo, text)
+    assert heard.template_id != "answer.rating" and "기억" not in heard.text
+    assert record(demo).ratings == {}
+
+
+def test_a_stale_touch_from_another_question_is_not_saved(http):
+    demo = visited_trip(http)
+    end_by_button(demo)
+    turn = {"request_id": new_id("r"), "id": new_id("t"), "session_id": demo.session, "input_mode": "touch",
+            "choice": "again:" + WOLJEONG, "barge_in": False, "observed": {"question_id": "rating:other-trip"}}
+    assert http.post("/v1/turns", json=turn).status_code in (200, 202)
+    say(demo, "들렀을 때랑 바로 갈 때, 얼마나 차이 나?")  # 앞 턴이 끝난 뒤
+    assert record(demo).ratings == {}
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_button_end_and_spoken_end_in_any_order_end_once_and_ask_once(http, seed):
+    demo = visited_trip(http)
+    steps = [lambda: end_by_button(demo), lambda: say(demo, "여행 끝내줘")]
+    random.Random(seed).shuffle(steps)
+    for step in steps:
+        step()
+    assert record(demo).trip.status == "ended"
+    asked = [e for e in main.core.bus.history(demo.session) if e.type == "turn.state"
+             and getattr(e.data, "reply", None) is not None and e.data.reply.pending_question is not None
+             and e.data.reply.pending_question.kind == "rating"]
+    assert len(asked) <= 1
+    question = session_question(demo)
+    assert question is not None and question.question_id == "rating:" + demo.trip_id
+    assert say(demo, "월정교").template_id == "answer.rating" and record(demo).ratings == {WOLJEONG: "good"}

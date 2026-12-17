@@ -91,6 +91,7 @@ from schemas import (
     Advisory,
     UnderstandContext,
     ViaOption,
+    VisitSummary,
 )
 
 log = logging.getLogger(__name__)
@@ -690,6 +691,7 @@ def _answer_rating(w: Work, question: PendingQuestion, value: str, origin: str, 
 
 AnswerHandler = Callable[[Work, PendingQuestion, str, str, bool, Optional[SummaryFn]], Optional[TripSummary]]
 DIRECT_PREFIX, RATING_PREFIX = "direct:", "rating:"
+END_RATING = "ack.end_trip.rating"  # "여행을 마칠게요. 오늘 들른 곳 중에 어디가 제일 좋았어요?"(app/rest.py와 같은 ID)
 RATING_SKIP = "skip"
 # 답 처리기 표(question_id 접두사, 질문 종류, 처리기). 닫힌 목록이다: 표에 없는 질문의 답은 INVALID_STATE.
 # 처리기는 _op_decide·확정 일정을 부르지 않는다(확정 일정을 바꾸는 길은 승인 게이트 하나).
@@ -724,7 +726,8 @@ def rating_question(trip_id: str, itinerary: Optional[Itinerary]) -> Optional[Pe
         return None
     choices = []
     for stop in seen:
-        name = stop.place.name if stop.place is not None and stop.place.name else stop.place_id
+        name = (course_speech.spoken_place_name(stop.place.name) if stop.place is not None and stop.place.name
+                else stop.place_id)  # 부르는 이름("여미온 황리단길점" → "여미온"): 말 답 규칙이 이 이름을 읽는다
         choices += [QuestionChoice(value="again:" + stop.place_id, label=name + " 또 가고 싶어요"),
                     QuestionChoice(value="good:" + stop.place_id, label=name + " 좋았어요")]
     choices.append(QuestionChoice(value=RATING_SKIP, label="나중에 할게요"))
@@ -1459,8 +1462,22 @@ def _op_end_trip(w: Work, trip_id: str, origin: str, summarize: SummaryFn) -> Tr
         if turn.turn.state == "processing" and turn.turn.request_id != origin:
             _cancel(w, turn.turn.id, "new_request", origin)
     summary = summarize(record.trip).model_copy(update={"trip": record.trip, "replayed": False})
+    visits = _visits(record) if scenario.spec_flow() else None
+    if visits is not None:  # 명세 시연: 고정 요약 대신 확정 코스에서 실제로 들른 곳(화면 "오늘 들른 곳")
+        summary = summary.model_copy(update={"visits": visits})
     w.put_idempotent("end:" + trip_id, Idempotent(origin, summary))
     return summary
+
+
+def _visits(record: TripRecord) -> List[VisitSummary]:
+    """확정 코스에서 들른 곳(visited)을 코스 순서로. 시각은 확정 일정의 도착·출발 예정(실제 도착 기록은 없다).
+    memory_id는 visit_record 기억이 아직 없어 이 방문을 가리키는 이름만 둔다("visit-<여행ID>-<순번>")."""
+    itinerary = record.itineraries.get(record.trip.itinerary_version)
+    if itinerary is None:
+        return []
+    return [VisitSummary(place_id=s.place_id, arrive=s.arrive, depart=s.depart,
+                         memory_id="visit-%s-%d" % (record.trip.id, i))
+            for i, s in enumerate(itinerary.stops, 1) if s.visited and s.arrive and s.depart]
 
 
 def _op_depart(w: Work, trip_id: str, base_version: Optional[int], origin: str) -> Trip:
@@ -2232,6 +2249,9 @@ class Core:
                 if ending else None
             if question is not None:  # 회고 질문(명세 S13): 종료가 모드를 바꾼 뒤의 모드 버전으로 건다
                 _ask_question(w, record.trip.session_id, question, asked_by=body.request_id, spoken_by=None)
+                text = templates.render(END_RATING, {})  # 말로 끝낼 때와 같은 문장(app/rest.py END_RATING)
+                summary = summary.model_copy(update={"reply": TurnReply(
+                    template_id=END_RATING, values={}, text=text, pending_question=question)})
             return summary
 
         return self._run(body.request_id, fingerprint("trip.end", body, trip_id=trip_id), op)

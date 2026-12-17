@@ -1301,6 +1301,9 @@ class TripSummary(Contract):
     visits: List[VisitSummary]
     expired_condition_keys: List[ConditionKey]  # scope == "trip"이라 사라진 조건
     replayed: bool = False
+    reply: Optional[TurnReply] = Field(default=None, description=(
+        "(1.6) 종료와 함께 서버가 건 질문과 그 문장(명세 회고: 버튼으로 끝내도 말로 끝낼 때와 같은 문장). "
+        "text를 읽어 주고 pending_question의 보기를 그린다. 질문을 걸지 않았거나 다시 보낸 종료(replayed)면 null."))
 
 
 class MemoryCreate(Contract):
