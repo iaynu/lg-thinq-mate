@@ -934,3 +934,108 @@ test("마무리 방문 목록: 확정 코스의 방문지를 코스 순서대로
   assert.deepStrictEqual(F.courseVisits(COURSE).map((v) => v.place.name), ["월정교", "여미온 황리단길점", "대왕암공원"]);
   assert.deepStrictEqual(F.courseVisits(null), []);
 });
+
+// --- 명세 앞·뒤 화면: S1 메이트 4종 홈, S2 Travel 인사, S15 엔딩, 하단 자막 바 ---------------------------
+
+test("S1 카드: 명세 순서(Content·Care·ThinQ·Travel)와 이름·설명, 서버 모드 값", () => {
+  assert.deepStrictEqual(F.MATES.map((m) => [m[0], m[1], m[2], m[3]]), [
+    ["Content", "Content Mate", "음악을 듣고 싶을 때", "content"],
+    ["Care", "Care Mate", "잠깐 쉬고 싶을 때", "care"],
+    ["ThinQ", "ThinQ Mate", "집 안 가전이 궁금할 때", "thinq"],
+    ["Travel", "Travel Mate", "가볍게 떠나고 싶을 때", "travel"],
+  ]);
+});
+
+test("S1 카드 고르기: Travel은 모드를 바꾸지 않고 S2로(대본 01 보호), 진행 중 여행이면 이어가기 홈", () => {
+  assert.deepStrictEqual(F.mateChoice("Travel", false), { mode: null, view: "hello" });
+  assert.deepStrictEqual(F.mateChoice("Travel", true), { mode: null, view: "home" });
+});
+
+test("S1 카드 고르기: Content·Care·ThinQ는 서버 모드만 바꾸고 S1에 머문다, 모르는 키는 아무것도 안 한다", () => {
+  assert.deepStrictEqual(F.mateChoice("Care", false), { mode: "care", view: "mates" });
+  assert.deepStrictEqual(F.mateChoice("ThinQ", true), { mode: "thinq", view: "mates" });
+  assert.deepStrictEqual(F.mateChoice("Content", false), { mode: "content", view: "mates" });
+  assert.deepStrictEqual(F.mateChoice("Daily", false), { mode: null, view: "mates" });
+});
+
+test("S1 표정: 평소 동작은 UI.html 장면 1, hover·포커스면 Care는 눈 감고 Travel은 기뻐한다", () => {
+  assert.deepStrictEqual(F.mateFace("Care", false), { move: "M01", sleep: false });
+  assert.deepStrictEqual(F.mateFace("Care", true), { move: "M01", sleep: true });
+  assert.deepStrictEqual(F.mateFace("Travel", false), { move: "M02", sleep: false });
+  assert.deepStrictEqual(F.mateFace("Travel", true), { move: "M08", sleep: false });
+  assert.notDeepStrictEqual(F.mateFace("ThinQ", true), F.mateFace("ThinQ", false));
+  assert.notDeepStrictEqual(F.mateFace("Content", true), F.mateFace("Content", false));
+  assert.deepStrictEqual(F.mateFace("없음", true), { move: "M01", sleep: false });
+});
+
+test("서버 모드 → 메이트: daily(홈)와 모르는 값은 Travel", () => {
+  assert.strictEqual(F.mateForMode("care"), "Care");
+  assert.strictEqual(F.mateForMode("thinq"), "ThinQ");
+  assert.strictEqual(F.mateForMode("content"), "Content");
+  assert.strictEqual(F.mateForMode("travel"), "Travel");
+  assert.strictEqual(F.mateForMode("daily"), "Travel");
+  assert.strictEqual(F.mateForMode(undefined), "Travel");
+});
+
+test("사용자 이름: 기본 성민, 설정값은 공백·태그 문자를 지우고 10자까지", () => {
+  assert.strictEqual(F.USER_NAME, "성민");
+  assert.strictEqual(F.userName(null), "성민");
+  assert.strictEqual(F.userName("   "), "성민");
+  assert.strictEqual(F.userName(" 지수 "), "지수");
+  assert.strictEqual(F.userName("<b>민지</b>"), "b민지/b");
+  assert.strictEqual(F.userName("가나다라마바사아자차카"), "가나다라마바사아자차");
+});
+
+test("S2 인사: 명세 문장 그대로, 이름은 설정값", () => {
+  assert.strictEqual(F.greeting(), "성민 님, 반가워요. 오늘 여행은 제가 도울게요!");
+  assert.strictEqual(F.greeting("지수"), "지수 님, 반가워요. 오늘 여행은 제가 도울게요!");
+});
+
+test("S15 엔딩 문구는 명세 그대로", () => {
+  assert.deepStrictEqual(F.ENDING, { title: "LG AI Mate", line: "내 상황에 맞춰 켜는 친구" });
+});
+
+test("화면 지키기: S1·S2·엔딩·홈·마무리는 여행 없이 보이고, 나머지는 여행이 없으면 여행 홈으로", () => {
+  ["mates", "hello", "ending", "home", "finish"].forEach((v) => assert.strictEqual(F.guardView(v, false), v));
+  ["setup", "plan", "places", "review", "course"].forEach((v) => {
+    assert.strictEqual(F.guardView(v, false), "home");
+    assert.strictEqual(F.guardView(v, true), v);
+  });
+});
+
+test("되돌아가기: S2·여행 홈은 S1로, S1과 엔딩에는 없다, 기존 화면은 그대로", () => {
+  assert.strictEqual(F.backTarget("mates"), null);
+  assert.strictEqual(F.backTarget("ending"), null);
+  assert.strictEqual(F.backTarget("hello"), "mates");
+  assert.strictEqual(F.backTarget("home"), "mates");
+  assert.deepStrictEqual(["setup", "plan", "places", "review", "course", "finish"].map(F.backTarget),
+    ["home", "home", "plan", "places", "places", "home"]);
+});
+
+test("S2에서도 서버 준비 질문이 오면 질문 화면으로 간다(대본 01을 S2에서 말해도 이어진다), S1·엔딩은 그대로", () => {
+  assert.strictEqual(F.viewForQuestion("hello", COMPANIONS, null), "setup");
+  assert.strictEqual(F.viewForQuestion("mates", COMPANIONS, null), "mates");
+  assert.strictEqual(F.viewForQuestion("ending", COMPANIONS, null), "ending");
+});
+
+test("하단 자막: 듣는 중 부분 인식은 '성민', 말하는 중은 메이트 이름, 아무 말도 없으면 null(플레이어)", () => {
+  assert.strictEqual(F.caption({}), null);
+  assert.deepStrictEqual(F.caption({ listening: true, partial: "여행 모드", speaking: true, mateText: "이전 말" }),
+    { who: "user", name: "성민", text: "여행 모드" });
+  assert.deepStrictEqual(F.caption({ speaking: true, mateText: "누구와 함께 가세요?" }),
+    { who: "mate", name: "Travel Mate", text: "누구와 함께 가세요?" });
+  assert.deepStrictEqual(F.caption({ speaking: true, mateText: "네", mateName: "Care Mate", userName: "지수" }),
+    { who: "mate", name: "Care Mate", text: "네" });
+  assert.strictEqual(F.caption({ listening: true, partial: "" }), null);
+  assert.strictEqual(F.caption({ speaking: false, mateText: "다 읽은 말" }), null);
+});
+
+test("하단 자막: 사용자가 말을 마친 뒤 잠깐(CAPTION_USER_MS) 남기고 그 뒤에는 플레이어", () => {
+  const said = { userText: "여행 모드 시작해", userAt: 1000, userName: "성민" };
+  assert.deepStrictEqual(F.caption(Object.assign({ now: 1000 + F.CAPTION_USER_MS - 1 }, said)),
+    { who: "user", name: "성민", text: "여행 모드 시작해" });
+  assert.strictEqual(F.caption(Object.assign({ now: 1000 + F.CAPTION_USER_MS }, said)), null);
+  assert.strictEqual(F.caption(Object.assign({ now: 999 }, said)), null);
+  assert.strictEqual(F.caption({ userText: "말", userAt: 0, now: 10 }).who, "user");
+  assert.strictEqual(F.caption({ userText: "말", now: 10 }), null);
+});

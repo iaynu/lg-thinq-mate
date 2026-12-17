@@ -266,7 +266,7 @@
   function viewForQuestion(view, question, leftId) {
     var q = question;
     var prep = !!q && q.kind === "condition_value" && ["companions", "mood", "return_by"].indexOf(q.condition_key) >= 0;
-    if (!prep || ["home", "plan", "setup"].indexOf(view) < 0) return view;
+    if (!prep || ["home", "hello", "plan", "setup"].indexOf(view) < 0) return view;
     if (leftId && q.question_id === leftId) return view;
     return "setup";
   }
@@ -373,7 +373,101 @@
     });
   }
 
+  // --- 명세 앞·뒤 화면: S1 메이트 4종 홈, S2 Travel 인사, S15 엔딩, 하단 자막 바 ----------------------
+  // 이름·문구는 서비스 흐름 명세와 디자인 기준(UI.html)을 따른다. 카드 순서·설명·기본 동작(M01~M10)은 UI.html 장면 1.
+
+  /** 사용자 이름 기본값(명세: 시연 사용자 "성민"). 설정값(?user=)이 있으면 그것을 쓴다. */
+  var USER_NAME = "성민";
+  var USER_NAME_MAX = 10;
+
+  /** 설정값을 화면 이름으로: 앞뒤 공백·제어 문자를 지우고 10자까지. 비면 기본값. */
+  function userName(raw) {
+    var name = String(raw == null ? "" : raw).replace(/[\u0000-\u001f\u007f<>]/g, "").trim().slice(0, USER_NAME_MAX).trim();
+    return name || USER_NAME;
+  }
+
+  // [메이트 키, 이름, 카드 설명, 서버 모드, 기본 동작, 고르기 직전(hover·포커스) 동작, 눈 감기]
+  var MATES = [
+    ["Content", "Content Mate", "음악을 듣고 싶을 때", "content", "M01", "M03", false],
+    ["Care", "Care Mate", "잠깐 쉬고 싶을 때", "care", "M01", "M01", true],
+    ["ThinQ", "ThinQ Mate", "집 안 가전이 궁금할 때", "thinq", "M07", "M05", false],
+    ["Travel", "Travel Mate", "가볍게 떠나고 싶을 때", "travel", "M02", "M08", false],
+  ];
+
+  function mateRow(key) {
+    return MATES.filter(function (m) { return m[0] === key; })[0] || null;
+  }
+
+  /** 서버 모드(daily·travel·care·content·thinq) → 메이트 키. daily(홈)와 모르는 값은 Travel(이 화면의 주인공). */
+  function mateForMode(mode) {
+    var row = MATES.filter(function (m) { return m[3] === mode; })[0];
+    return row ? row[0] : "Travel";
+  }
+
+  /** 카드 그림의 표정: 평소 동작, hover·포커스면 명세의 표정 변화(Care는 눈 감음, Travel은 기뻐하기). */
+  function mateFace(key, hovered) {
+    var row = mateRow(key);
+    if (!row) return { move: "M01", sleep: false };
+    return hovered ? { move: row[5], sleep: row[6] } : { move: row[4], sleep: false };
+  }
+
+  /**
+   * S1 카드를 골랐을 때 할 일. mode = PUT /v1/sessions/{id}/mode로 보낼 값(null이면 부르지 않는다), view = 갈 화면.
+   * Travel은 모드를 여기서 바꾸지 않는다: 서버는 travel로 바꿀 때 여행이 없으면 새로 만들므로, 여기서 바꾸면
+   * 확정 대본 01("여행 모드 시작해")이 "이미 여행 모드"로 끝나고 첫 질문이 나오지 않는다. Travel 모드와 여행은
+   * 지금처럼 S2 뒤의 시작(말 01 또는 POST /v1/trips)이 연다. 진행 중 여행이 있으면 S2 대신 이어가기 홈으로 간다.
+   * Content·Care·ThinQ는 서버 모드만 바꾸고 이 화면에 머문다(모드 화면은 다음 작업).
+   */
+  function mateChoice(key, tripActive) {
+    var row = mateRow(key);
+    if (!row) return { mode: null, view: "mates" };
+    if (row[3] === "travel") return { mode: null, view: tripActive ? "home" : "hello" };
+    return { mode: row[3], view: "mates" };
+  }
+
+  /** S2 인사 문장(명세 그대로). 화면 제목은 이 문장을 줄 나눔만 해서 쓴다. */
+  function greeting(name) {
+    return userName(name) + " 님, 반가워요. 오늘 여행은 제가 도울게요!";
+  }
+
+  var ENDING = { title: "LG AI Mate", line: "내 상황에 맞춰 켜는 친구" };
+
+  /** 여행 없이 볼 수 있는 화면. 나머지는 진행 중 여행이 없으면 여행 홈으로 돌린다. */
+  var TRIPLESS_VIEWS = ["mates", "hello", "home", "finish", "ending"];
+  function guardView(view, tripActive) {
+    if (tripActive || TRIPLESS_VIEWS.indexOf(view) >= 0) return view;
+    return "home";
+  }
+
+  /** 되돌아가기의 목적지. 맨 앞 화면(S1)과 엔딩에는 되돌아가기가 없다(null). */
+  var BACK = { hello: "mates", home: "mates", setup: "home", plan: "home", places: "plan", review: "places", course: "places", finish: "home" };
+  function backTarget(view) {
+    if (view === "mates" || view === "ending") return null;
+    return BACK[view] || "mates";
+  }
+
+  var CAPTION_USER_MS = 4000; // 사용자가 말을 마친 뒤 메이트가 답하기 전까지 자막에 남기는 시간
+
+  /**
+   * 하단 중앙 자막 바(명세 0절): 사용자 발화는 "성민 …", 메이트 발화는 "Travel Mate …", 발화가 없으면 null(미디어 플레이어).
+   * s = { listening, partial, speaking, mateText, userText, userAt, now, userName, mateName }.
+   * 듣는 중의 부분 인식 > 메이트가 말하는 중 > 방금 끝난 사용자 말(CAPTION_USER_MS 안) 순서로 고른다.
+   */
+  function caption(s) {
+    var o = s || {};
+    var user = userName(o.userName);
+    if (o.listening && o.partial) return { who: "user", name: user, text: String(o.partial) };
+    if (o.speaking && o.mateText) return { who: "mate", name: o.mateName || "Travel Mate", text: String(o.mateText) };
+    if (o.userText && typeof o.userAt === "number" && typeof o.now === "number" && o.now - o.userAt >= 0 && o.now - o.userAt < CAPTION_USER_MS) {
+      return { who: "user", name: user, text: String(o.userText) };
+    }
+    return null;
+  }
+
   var api = {
+    USER_NAME: USER_NAME, userName: userName, MATES: MATES, mateForMode: mateForMode, mateFace: mateFace,
+    mateChoice: mateChoice, greeting: greeting, ENDING: ENDING, guardView: guardView, backTarget: backTarget,
+    CAPTION_USER_MS: CAPTION_USER_MS, caption: caption,
     MAX_STOPS: MAX_STOPS, PARTY: PARTY, MOODS: MOODS, RETURNS: RETURNS,
     toward: toward, homeTown: homeTown, driveLeg: driveLeg, legLabel: legLabel, stayMinutes: stayMinutes,
     arrivalCard: arrivalCard, newerProgress: newerProgress, voiceDepart: voiceDepart, courseVisits: courseVisits,
