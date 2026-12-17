@@ -188,7 +188,7 @@
 
   /**
    * 화면별로 지도에 그릴 것.
-   * - places: 출발지 + 지금 보이는 후보(번호 = rank). 담은 곳은 picked로 강조하고 이름을 붙인다. 담았지만 지금 탭에 안
+   * - places: 출발지 + 지금 보이는 후보(번호 = rank, 영상 힌트는 hint). 담은 곳은 picked로 강조하고 이름을 붙인다. 담았지만 지금 탭에 안
    *   보이는 곳도 찍는다.
    * - review(승인 대기 초안)·course(확정 코스): 출발지 → 정류지 순서 → 출발지(귀가)로 선을 잇는다. 초안은 점선.
    * opts: {view, candidates, all, picked, stops, names}. 돌려줌: {region, route, draft, pins, missing}.
@@ -206,7 +206,9 @@
         var xy = placeXY(c.place_id, c.place);
         if (!xy) { missing++; return; }
         var on = picked.indexOf(c.id) >= 0;
-        pins.push({ key: c.id, kind: on ? "picked" : "cand", xy: xy, number: c.rank,
+        // 영상 힌트(찜·영상에서 온 곳, flow.isSaved와 같은 기준)는 범례 "영상 힌트" 색으로(명세 S4).
+        var hint = c.origin === "saved_exact" || !!(c.place && c.place.data_source === "video");
+        pins.push({ key: c.id, kind: on ? "picked" : hint ? "hint" : "cand", xy: xy, number: c.rank,
           name: on ? (c.place && c.place.name) || "" : "" });
       });
     } else if ((o.view === "review" || o.view === "course") && o.stops) {
@@ -372,8 +374,8 @@
         label(pin.name, x, y + 27, true, true);
         return;
       }
-      if (pin.kind === "cand") {
-        dot(x, y, 12, c.pin, c.label);
+      if (pin.kind === "cand" || pin.kind === "hint") {
+        dot(x, y, 12, c.pin, pin.kind === "hint" ? c.proposed : c.label);
         number(pin.number, x, y, c.ink);
         return;
       }
