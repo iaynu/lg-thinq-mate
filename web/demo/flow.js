@@ -644,6 +644,9 @@
     return { question: null, ask: "", reply: null };
   }
 
+  /** 회고 모달은 S15 엔딩 화면 위에는 그리지 않는다. */
+  function ratingAllowed(view) { return view !== "ending"; }
+
   /** 세션에서 질문만 받았을 때 제목: 종료 응답(TripSummary.reply)이 같은 질문을 물은 문장이면 그 문장, 아니면 "". */
   function ratingAsk(question, summary) {
     var reply = summary && summary.reply;
@@ -769,7 +772,7 @@
 
   var api = {
     modalStep: modalStep, RATING: RATING, isRating: isRating, ratingView: ratingView, ratingOutcome: ratingOutcome,
-    afterEnd: afterEnd, ratingAsk: ratingAsk,
+    afterEnd: afterEnd, ratingAllowed: ratingAllowed, ratingAsk: ratingAsk,
     THINQ: THINQ, thinqView: thinqView, entersThinq: entersThinq, viewForMode: viewForMode, endingKey: endingKey, clockShown: clockShown,
     placeMeta: placeMeta, pickSummary: pickSummary, railChoice: railChoice, captionExpiresIn: captionExpiresIn,
     USER_NAME: USER_NAME, userName: userName, MATES: MATES, mateForMode: mateForMode, mateFace: mateFace,

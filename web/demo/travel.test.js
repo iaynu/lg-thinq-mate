@@ -1327,6 +1327,22 @@ test("U8: 버튼 종료 reply는 talk.announce로 셸 TTS가 text를 직접 읽�
   talk.dispose();
 });
 
+test("U8: 말 종료 뒤 회고 질문 소리는 끊기지 않는다(speak 다음 cancelSpeech 없음, 정지는 버튼 종료 경로에서만)", () => {
+  const calls = [];
+  const bridge = { speak: () => calls.push("speak"), cancelSpeech: () => calls.push("cancelSpeech") };
+  const talk = createTalk({ bridge, uuid: () => "u", sessionId: "s", observed: () => ({}), canSend: () => true,
+    canSendWords: () => true, postTurn: () => Promise.resolve(), postCancel: () => Promise.resolve(),
+    onSent() {}, onReply() {}, onNotice() {}, onChange() {}, speechUrl: (id) => "/v1/speech/" + id });
+  talk.announce({ text: RATING_ASK, speech_id: null }, "end-t1"); // 세션 따라가기(showSummary)는 stopSpeech를 부르지 않는다
+  assert.deepStrictEqual(calls, ["speak"]);
+  talk.dispose();
+});
+
+test("U8: 엔딩(S15) 화면에서는 회고 모달을 그리지 않는다", () => {
+  assert.strictEqual(F.ratingAllowed("ending"), false);
+  assert.strictEqual(F.ratingAllowed("finish"), true);
+});
+
 test("U8: 보기 버튼은 터치 턴(choice + observed.question_id)으로 서버 값을 그대로 보낸다(말과 같은 질문)", () => {
   const { talk, turns } = talkSetup({ observed: () => ({ question_id: "rating:t1" }) });
   const m = F.ratingView(RATING_Q, "", VISITS);

@@ -355,13 +355,13 @@
   }
 
   function endTrip() {
+    talk.stopSpeech(); // 버튼으로 끝낼 때만 읽던 소리를 멈춘다. 말 종료·세션 따라가기는 서버 회고 질문 소리를 끊지 않는다
     act(function () {
       return mutate("POST", tripPath("/end"), {}).then(showSummary);
     });
   }
 
   function showSummary(summary) {
-    talk.stopSpeech();
     state.summary = summary;
     state.trip.status = summary.trip.status;
     state.proposals = [];
@@ -795,6 +795,7 @@
   /** S15 엔딩 화면에 들어가기(시연 마지막 장면). 읽던 소리는 멈춘다. */
   function showEnding() {
     if (talk) talk.stopSpeech();
+    ui.rating = null; // 엔딩 위에 회고 모달이 남지 않게(서버 호출 없음)
     go("ending");
   }
 
@@ -1446,7 +1447,7 @@
     root.dataset.theme = root.dataset.ltmTheme = ui.theme; // 지도 색(CSS 변수)을 그리기 전에 테마부터
     root.dataset.view = ui.view;
     $("content").replaceChildren((VIEWS[ui.view] || viewHome)());
-    placeModal(departModal() || ratingModal());
+    placeModal(departModal() || (F.ratingAllowed(ui.view) ? ratingModal() : null));
     drawMap();
     var next = document.querySelector(".gm-scroll");
     if (next && page === render.page) next.scrollTop = top;
