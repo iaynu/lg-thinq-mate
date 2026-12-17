@@ -35,7 +35,7 @@ from nlu import place_names
 from nlu.llm_schema import RULE_ONLY
 from nlu.llm_types import M2_LIMIT_S, LlmIntent, Understood, cap_llm_confidence, llm_metrics, to_intent
 from app import clock
-from app.approval import DECISION_INTENTS, resolve_decision_target, seen_situation_no
+from app.approval import SITUATION_TRIGGERS, DECISION_INTENTS, resolve_decision_target, seen_situation_no
 from app.core import (  # noqa: F401 (effective_change: 테스트가 여기서 가져온다)
     Core, Projection, TurnContext, TurnOps, _call, call_engine, call_llm, effective_change, env_seconds,
     new_proposal_id, new_trip_id, pick_destination, pick_limit, shape_candidates,
@@ -295,7 +295,12 @@ def route(intent: Intent, ctx: TurnContext) -> Plan:
     # 다만 지금 열린 상황 변경안 1개를 보고 하는 규칙 "아니"는 닫힌 질문의 답이 아니라 그 안의 거절이다
     # (판정은 approval.seen_situation_no 한 곳)
     seen_no = seen_situation_no(intent, ctx.observed, ctx.open_proposals) is not None
-    if ctx.dropped_question == "proposal_closed" and _answers_question(intent) and not seen_no:
+    # "우산 챙겼어. 이대로 가자."(명세 S8)도 닫힌 날씨 재확인 질문의 답이다([그래도 확정]이 먼저 처리된 뒤)
+    answers = _answers_question(intent) or says_this_way(ctx.turn.text or "")
+    # 같은 까닭으로, 상황(대기 주입 등)이 질문의 변경안을 닫고 새 안을 질문 없이 연 뒤 그 새 안을 보고 하는 "응"도 닫힌
+    # 질문의 답이 아니다. 열린 안 1개의 재확인으로 간다(PR #116 검토 1번 주인 결정: 한 번 더 확인)
+    seen_yes = intent.type == IntentType.APPROVE and seen_situation(ctx.observed, ctx.open_proposals)
+    if ctx.dropped_question == "proposal_closed" and answers and not seen_no and not seen_yes:
         # 질문의 변경안이 그사이 닫혔다: "모르겠어요"가 아니라 닫힌 까닭에 맞게 말한다(질문은 지운다).
         # 조건 변경으로 닫혔으면(까닭은 turn_context가 버전으로 판정) "조건이 바뀌어 그 안은 닫았어요",
         # 그 밖(다른 변경안 승인으로 stale, 화면에서 결정 등)은 "이미 처리됐어요".
@@ -307,8 +312,12 @@ def route(intent: Intent, ctx: TurnContext) -> Plan:
         # 모드 변경으로 버려졌으면 쓰지 않는다(여행으로 돌아온 뒤 "변경안이 하나 있어요" 다음의 "응"은 승인 흐름).
         return Plan(_gone_template(True, ctx), pending_question=None, outcome="refused",
                     spoken_error=ErrorCode.INVALID_STATE.value)
-    if intent.clarify_question_id == rest.REST_VISIT and rest.on():  # "그럼 카페에 들르자": 승인 재확인
-        return rest.visit(ctx)
+    if intent.clarify_question_id == rest.REST_VISIT:  # "그럼 카페에 들르자": 승인 재확인
+        # 말 규칙은 스위치와 상관없이 켜져 있다. 스위치가 꺼져 있으면 질문을 싣지 않는 되묻기로 보낸다
+        # ("카페에 들를까요?"만 말하고 질문이 없으면 들리는 문장과 실린 질문이 어긋난다).
+        if rest.on():
+            return rest.visit(ctx)
+        return Plan(CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
     if intent.type == IntentType.UNKNOWN or intent.needs_clarification:
         return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
     if intent.type == IntentType.ANSWER:
@@ -449,7 +458,9 @@ def _answer(intent: Intent, ctx: TurnContext) -> Plan:
         if value == "keep":
             return Plan(ACK_TRIP_KEPT, pending_question=None,
                         apply=lambda ops, _computed: ops.answer(seen, "keep"))
-        return _end(intent, ctx, lambda ops, _computed: ops.answer(seen, "end", summarize_trip))
+        # 종료 재확인(끼어들기·낮은 확신)과 모드 나가기 질문의 [종료]도 말 종료와 같이 회고 질문을 싣는다
+        ending = _end(intent, ctx, lambda ops, _computed: ops.answer(seen, "end", summarize_trip))
+        return rest.end_with_rating(ctx, ending) if rest.on() else ending
     if question.kind == "condition_value" and question.condition_key in TIME_CONDITION_KEYS:
         # 시각 보기(값은 이미 24시간 "HH:MM"): 말로 한 시각과 같은 조건 변경 길을 탄다(같은 변환·검사·되읽기).
         # 질문은 이 턴의 응답이 질문 없음으로 반영되며 지워진다.
@@ -485,6 +496,12 @@ def first_stop_name(proposal: Optional[ChangeProposal]) -> Optional[str]:
 def summarize_trip(trip: Trip) -> TripSummary:
     """여행 종료 요약. 버튼(main.fixed_summary)과 같은 고정 데이터다(3주차 기억·종료 작업 전까지)."""
     return load("trip_summary", TripSummary)
+
+
+def seen_situation(observed: Any, open_proposals: Sequence[ChangeProposal]) -> bool:
+    """열린 변경안이 정확히 1개이고, 상황으로 열린 안(질문 없이 열린다)이며, 사용자가 그것을 보고 있는가."""
+    return (len(open_proposals) == 1 and open_proposals[0].id == observed.proposal_id
+            and open_proposals[0].trigger in SITUATION_TRIGGERS)
 
 
 def _answers_question(intent: Intent) -> bool:
@@ -541,7 +558,12 @@ def _decision(intent: Intent, ctx: TurnContext) -> Plan:
         if question is None:  # 대상을 정할 수 없다: "이 코스로"라고 묻지 않는다
             return Plan(ASK_WHICH, pending_question=KEEP, outcome="clarified")
         current = ctx.pending_question
-        if (current is not None and current.question_id == CONFIRM_COURSE
+        # 같은 변경안의 날씨 재확인 질문(advisory:)이 걸려 있으면 재확인 때도 그 질문을 그대로 둔다. 확정 질문으로
+        # 바꾸면 다음 "우산 챙겼어. 이대로 가자."가 승인되지 않는다(명세 S8).
+        advisory = rest.asked_advisory(current) and current.proposal_id == question.proposal_id
+        if advisory and value not in ("barge_in", "observed_mismatch"):  # 확신도 낮음: 안내 질문을 다시 읽는다
+            return Plan(rest.ADVISORY_CONFIRM, pending_question=current, outcome="clarified")
+        if (current is not None and (current.question_id == CONFIRM_COURSE or advisory)
                 and current.proposal_id == question.proposal_id and value in ("barge_in", "observed_mismatch")):
             # 같은 대상을 또 재확인하게 됐다: 문장만 바꾸고 질문은 유지한다(그 뒤의 올바른 "응"은 승인된다).
             # 본 것이 대상과 다르거나 비면 기다려도 통과하지 않으므로 끼어들기여도 화면 확정을 안내한다.

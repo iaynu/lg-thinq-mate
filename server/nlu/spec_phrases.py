@@ -24,7 +24,7 @@
 
 from typing import Any, Dict, List, Optional
 
-from nlu.normalize import normalize
+from nlu.normalize import normalize, variants
 from schemas import Intent, IntentType, PendingQuestion, UnderstandContext
 
 ADVISORY_PREFIX, DIRECT_PREFIX, RATING_PREFIX = "advisory:", "direct:", "rating:"
@@ -69,8 +69,9 @@ def _rest_ids(ctx: UnderstandContext) -> List[str]:
 
 
 def says_this_way(text: str) -> bool:
-    """"우산 챙겼어. 이대로 가자." 모양인가(문맥은 보지 않는다). 파이프라인이 첫 초안의 날씨 재확인에만 승인으로 둔다."""
-    return normalize(text) in THIS_WAY
+    """"우산 챙겼어. 이대로 가자." 모양인가(문맥은 보지 않는다). 파이프라인이 첫 초안의 날씨 재확인에만 승인으로 둔다.
+    규칙(match)과 같은 비교 형태(normalize.variants: 끝의 "요" 뗀 것 포함)로 본다."""
+    return any(n in THIS_WAY for n in variants(text))
 
 
 def _revisit(norms: List[str], pending: Optional[PendingQuestion]) -> Optional[Intent]:

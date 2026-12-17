@@ -75,7 +75,8 @@ def request_rest(intent: Intent, ctx: Any) -> Any:
     if intent.confidence < p.MIN_CONFIDENCE_CHANGE:
         return p.Plan(p.CLARIFY_REPEAT, pending_question=p.KEEP, outcome="clarified")
     if ctx.itinerary is None or ctx.open_proposals:
-        return p.Plan(p.CANNOT_NOW, pending_question=None, outcome="refused",
+        # 아무것도 열지 않는다. 걸려 있던 질문(열린 카페 안의 승인 질문 등)은 그대로 둔다(다시 말해도 지우지 않는다)
+        return p.Plan(p.CANNOT_NOW, pending_question=p.KEEP, outcome="refused",
                       spoken_error=ErrorCode.INVALID_STATE.value)
     compute = p._engine_compute(m5_rest, (ctx.itinerary, ctx.basis.ledger), lambda draft: draft, None)
     return p.Plan(p.NOT_READY, compute=compute, respond=_rest_reply)

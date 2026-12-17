@@ -16,7 +16,8 @@ from travel.bridge import Call, at_trip_day
 from travel.context import KST
 
 NOTE = "날씨는 시연 예시이고, 실시간 교통은 반영하지 않았어요."
-LEAD = "비가 올 때 도착하는 야외 장소가 있어요."
+PLACES = "{} 비가 올 때 도착하는 야외 장소예요."
+UNTIL = "비는 {}쯤 그쳐요."  # 장소가 그치는 것처럼 읽히지 않게 주어를 비로 둔다
 
 
 def _names(names: List[str]) -> str:
@@ -44,6 +45,6 @@ def advisories(itinerary: Itinerary, snapshot: ConditionLedger) -> List[Dict[str
         names = [call.places[x.place_id].name or x.place_id for x in hit]
         until = label(end.astimezone(KST).strftime("%H:%M"))
         out.append({"kind": "rain", "place_ids": [x.place_id for x in hit], "until": end.isoformat(),
-                    "text": "{} {} {}쯤 그쳐요.".format(LEAD, _names(names), until), "simulated": True,
+                    "text": PLACES.format(_names(names)) + " " + UNTIL.format(until), "simulated": True,
                     "note": NOTE})
     return out

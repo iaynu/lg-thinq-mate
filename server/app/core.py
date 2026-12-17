@@ -1317,7 +1317,8 @@ REST_WAIT_CHANGED = "rest.wait_changed"  # 대기 분이 바뀐 새 안(명세 S
 
 def rest_reply(proposal: ChangeProposal, wait_changed: bool) -> Optional[TurnReply]:
     """카페 변경안(detour가 있는 rest)을 읽어 주는 한 줄. 값은 변경안의 M5 값(detour·귀가 예정)만 쓴다.
-    승인 질문(approve_proposal, 이 변경안)과 함께 실린다. detour가 없으면 None."""
+    말로 연 안(턴 응답)은 승인 질문(approve_proposal, 이 변경안)과 함께 실리고, 주입으로 연 안(proposal.open의
+    announce)은 질문 없이 읽기만 한다. detour가 없으면 None."""
     detour = proposal.detour
     if detour is None:
         return None
@@ -1325,10 +1326,6 @@ def rest_reply(proposal: ChangeProposal, wait_changed: bool) -> Optional[TurnRep
     values = {"place": detour.name or "카페", "wait": str(detour.wait_min or 0),
               "eta": course_speech.clock_label(proposal.proposed.return_eta)}
     return TurnReply(template_id=template_id, values=values, text=templates.render(template_id, values))
-
-
-def rest_question(proposal_id: str) -> PendingQuestion:
-    return PendingQuestion(question_id=CONFIRM_COURSE_QUESTION, kind="approve_proposal", proposal_id=proposal_id)
 
 
 def _op_apply_situation(w: Work, record: TripRecord, origin: str) -> None:
@@ -2215,11 +2212,9 @@ class Core:
             elif draft is not None and _takes_situation(w, record):
                 waited = body.kind == "rest" and "wait_min" in (body.params or {})
                 announce = (lambda p, _r: rest_reply(p, waited)) if draft.get("detour") is not None else None
-                opened = _op_open_situation(w, trip_id, current.version, body.kind, draft, body.request_id,
-                                            announce=announce)
-                if opened.detour is not None:  # 명세 카페 안은 승인 질문을 건다(읽어 준 문장이 그 질문이다)
-                    _ask_question(w, record.trip.session_id, rest_question(opened.id), asked_by=body.request_id,
-                                  spoken_by=None)
+                # 주입으로 연 카페 안은 세션 질문을 걸지 않는다(주인 결정, PR #116 검토 1번). 화면이 새 안을 보여 준 뒤의
+                # "응"은 승인이 아니라 열린 안 1개의 재확인("…그래도 이 코스로 확정할까요?")으로 가고, 그다음 "응"이 승인이다.
+                _op_open_situation(w, trip_id, current.version, body.kind, draft, body.request_id, announce=announce)
             return result
 
         return self._run(body.request_id, fp, op)

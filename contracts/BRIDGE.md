@@ -230,7 +230,7 @@ Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.
   | `direct:<여행 ID>` | `other` | 카페 안을 말로 거절한 뒤("바로 돌아갈까요?") | `direct`(직행 경로 확정)·`cancel`(취소) | 아무것도 바꾸지 않는다 |
   | `rating:<여행 ID>` | `rating` | 여행 종료 뒤(말·버튼 모두, 들른 곳이 있을 때) | `again:<place_id>`(또 가고 싶어요)·`good:<place_id>`(좋았어요)·`skip`(나중에 할게요) | 끝난 여행에 저장만 한다 |
 
-- 카페: 말("커피 한 잔 하고 싶은데, 여섯 시까지 갈 수 있을까?")과 주입 `kind=rest`가 같은 M5 계산으로 `trigger=rest` 변경안을 연다. `detour`에 카페 이동 분(`extra_drive_min`)·머무는 분·대기 분과 들렀을 때 귀가 예정이 있고, `diff.return_eta_before`가 바로 갈 때 귀가 예정이다. 주입 `params.wait_min`(0~240)으로 대기 분을 바꾸면 앞 안은 stale이 되고 새 안이 열린다(`proposal.open`의 `announce`가 "…그래도 들를까요?", 세션 질문은 새 안의 승인 질문). 카페를 말로 거절하면 그 카페는 서버 안 "다음에 갈 곳"으로 남는다(화면 버튼 거절은 남기지 않는다).
+- 카페: 말("커피 한 잔 하고 싶은데, 여섯 시까지 갈 수 있을까?")과 주입 `kind=rest`가 같은 M5 계산으로 `trigger=rest` 변경안을 연다. `detour`에 카페 이동 분(`extra_drive_min`)·머무는 분·대기 분과 들렀을 때 귀가 예정이 있고, `diff.return_eta_before`가 바로 갈 때 귀가 예정이다. 주입 `params.wait_min`(0~240)으로 대기 분을 바꾸면 앞 안은 stale이 되고 새 안이 열린다(`proposal.open`의 `announce`가 "…그래도 들를까요?"). 주입은 세션 질문을 걸지 않는다: 새 안을 보고 한 "응"은 확정이 아니라 한 번 더 확인("귀가 시각을 넘겨요. 그래도 이 코스로 확정할까요?")으로 가고, 그다음 "응"이 승인이다. 카페를 말로 거절하면 그 카페는 서버 안 "다음에 갈 곳"으로 남는다(화면 버튼 거절은 남기지 않는다).
 - 응답 문장의 시각·분은 모두 변경안의 서버 값이다. 화면도 더하거나 빼지 않는다.
 - 회고(여행 종료):
   - `TripSummary.reply`(1.6, 선택 칸)는 종료와 함께 서버가 건 질문과 그 문장이다. 버튼 종료(`POST /v1/trips/{id}/end`)도 말 종료와 같은 문장(`ack.end_trip.rating`, "여행을 마칠게요. 오늘 들른 곳 중에 어디가 제일 좋았어요?")과 같은 `pending_question`을 받는다. 화면은 `reply.text`를 읽어 주고 `reply.pending_question.choices`로 보기를 그린다. 질문을 걸지 않은 종료(스위치 꺼짐·들른 곳 없음)와 같은 요청 재전송(`replayed=true`)이면 null이다.

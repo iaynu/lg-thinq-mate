@@ -11,6 +11,7 @@ more_details·답은 버전을 바꾸지 않는다. 대기 주입으로 stale이
 import asyncio
 import os
 import random
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -58,20 +59,28 @@ def confirmed(demo):
     return version, [x.place_id for x in stops]
 
 
+def ledger_version(demo):
+    return record(demo).ledger.version
+
+
 class Watch:
-    """확정본은 승인 게이트로만 바뀐다: 단계마다 (버전, 순서)를 보고, 게이트를 지난 단계만 바뀌게 한다."""
+    """확정본은 승인 게이트로만 바뀐다: 단계마다 (버전, 순서)를 보고, 게이트를 지난 단계만 바뀌게 한다.
+    조건 원장 버전도 본다: 카페·대기 주입·직행·회고·날씨 재확인·승인은 조건을 바꾸지 않는다."""
 
     def __init__(self, demo):
         self.demo, self.approvals, self.last = demo, 0, confirmed(demo)
+        self.ledger = ledger_version(demo)
 
     def same(self):
         now = confirmed(self.demo)
         assert now == self.last, "게이트 밖에서 확정본이 바뀌었다"
+        assert ledger_version(self.demo) == self.ledger, "조건 원장이 바뀌었다"
         return now
 
     def approved(self):
         now = confirmed(self.demo)
         assert now[0] == self.last[0] + 1
+        assert ledger_version(self.demo) == self.ledger, "승인이 조건 원장을 바꿨다"
         self.approvals, self.last = self.approvals + 1, now
         return now
 
@@ -83,6 +92,31 @@ class Watch:
 
 def say(demo, text, **observed):
     return demo.say(text, **observed)
+
+
+def turn(demo, **body):
+    """턴 하나를 보내고 speaking까지 기다려 응답을 돌려준다(끼어들기 말, 보기 버튼 터치)."""
+    turn_id = new_id("spec-turn")
+    demo.post("/v1/turns", id=turn_id, session_id=demo.session, **{"barge_in": False, "observed": {}, **body})
+    return spoken(demo, turn_id)
+
+
+def spoken(demo, turn_id):
+    until = time.monotonic() + 5
+    while main.core.turn(turn_id).state == "processing" and time.monotonic() < until:
+        time.sleep(0.01)
+    assert main.core.turn(turn_id).state == "speaking"
+    [reply] = [e.data.reply for e in main.core.bus.history(demo.session)
+               if e.type == "turn.state" and e.data.turn_id == turn_id and e.data.state == "speaking"]
+    return reply
+
+
+def barge(demo, text, **observed):
+    return turn(demo, input_mode="voice", text=text, barge_in=True, observed=observed)
+
+
+def press(demo, choice, question_id):
+    return turn(demo, input_mode="touch", choice=choice, observed={"question_id": question_id})
 
 
 def draft_from_voice(http):
@@ -104,7 +138,7 @@ def confirmed_with_rain_reconfirm(http):
     assert [x.place_id for x in draft.proposed.stops] == [YEOMION, DAEREUNG, WOLJEONG]
     [rain] = draft.advisories
     assert rain.kind == "rain" and rain.simulated is True and rain.place_ids == [DAEREUNG, WOLJEONG]
-    assert rain.text == "비가 올 때 도착하는 야외 장소가 있어요. 대릉원, 월정교는 오후 3시쯤 그쳐요."
+    assert rain.text == "대릉원, 월정교는 비가 올 때 도착하는 야외 장소예요. 비는 오후 3시쯤 그쳐요."
     assert rain.note == "날씨는 시연 예시이고, 실시간 교통은 반영하지 않았어요."
 
     moved = say(demo, "밥 먹고 월정교부터 가면 어때?", proposal_id=draft.id)
@@ -174,7 +208,8 @@ def test_spec_flow_s7_to_s14_changes_the_course_only_through_the_gate(http):
     assert again.pending_question.proposal_id == p1.id and proposal(p1.id).status == "open"
     watch.same()
 
-    # S11: 대기 시간이 바뀐다(주입 rest wait_min 25). 첫 안은 stale, 새 안(18:15)이 승인 질문과 함께 열린다.
+    # S11: 대기 시간이 바뀐다(주입 rest wait_min 25). 첫 안은 stale, 새 안(18:15)이 열린다. 주입은 세션 질문을 걸지
+    # 않는다(PR #116 검토 1번 주인 결정: 새 안을 본 "응"은 한 번 더 확인한다).
     assert inject(demo, kind="rest", params={"wait_min": 25}).status_code == 200
     assert proposal(p1.id).status == "stale"
     [opened] = [e for e in events(demo, "proposal.open") if e.data.proposal.id != p1.id
@@ -184,12 +219,13 @@ def test_spec_flow_s7_to_s14_changes_the_course_only_through_the_gate(http):
     assert opened.data.announce.template_id == "rest.wait_changed"
     assert opened.data.announce.text == "지금은 카페에서 25분을 기다려야 해요. 그러면 오후 6시 15분 도착이에요. 그래도 들를까요?"
     asked = session_question(demo)
-    assert (asked.kind, asked.proposal_id) == ("approve_proposal", p2.id)
+    assert asked is None or asked.proposal_id != p2.id
     watch.same()
 
     # 화면이 아직 첫 안을 보여 주는 동안의 늦은 "응"은 어느 안의 승인도 아니다
     late = say(demo, "응", proposal_id=p1.id)
-    assert late.template_id != "ack.approved" and proposal(p2.id).status == "open"
+    assert (late.template_id, late.text) == ("error.proposal_not_open", "그 변경안은 이미 처리됐어요.")
+    assert proposal(p2.id).status == "open"
     watch.same()
 
     # S12: 거절 + 다음에 갈 곳 저장 + 직행 확인
@@ -223,6 +259,57 @@ def test_spec_flow_s7_to_s14_changes_the_course_only_through_the_gate(http):
     watch.check_events()
 
 
+# --- 대기 주입 뒤의 "응"(PR #116 검토 1번: 한 번 더 확인) -------------------------------------------------------
+
+
+def wait_changed(demo, watch):
+    """S10~S11: 카페 안 P1 → "그럼 카페에 들르자" → 대기 주입. 새 안 P2(18:15)를 돌려준다."""
+    p1 = cafe_offer(demo, watch)
+    assert say(demo, "그럼 카페에 들르자.", proposal_id=p1.id).template_id == "clarify.visit_rest"
+    assert inject(demo, kind="rest", params={"wait_min": 25}).status_code == 200
+    [opened] = [e for e in events(demo, "proposal.open") if e.data.proposal.id != p1.id
+                and e.data.proposal.trigger == "rest"]
+    assert proposal(p1.id).status == "stale" and opened.data.announce.template_id == "rest.wait_changed"
+    watch.same()
+    return opened.data.proposal
+
+
+def test_yes_right_after_the_wait_injection_confirms_once_more_before_approving(http):
+    demo, watch = confirmed_with_rain_reconfirm(http)
+    at_four(demo, watch)
+    p2 = wait_changed(demo, watch)
+    asked = session_question(demo)
+    assert asked is None or asked.proposal_id != p2.id  # 주입은 새 안의 승인 질문을 걸지 않는다
+
+    # 새 안을 본 첫 "응"은 확정이 아니다: 귀가 시각을 넘기는 안이라 그 말로 다시 묻는다
+    first = say(demo, "응", proposal_id=p2.id)
+    assert (first.template_id, first.text) == ("ask.confirm_course.return",
+                                               "귀가 시각을 넘겨요. 그래도 이 코스로 확정할까요?")
+    assert first.pending_question.proposal_id == p2.id and proposal(p2.id).status == "open"
+    watch.same()
+
+    # 그다음 "응"이 승인이다
+    second = say(demo, "응", proposal_id=p2.id)
+    assert second.template_id.startswith("ack.approved") and proposal(p2.id).status == "approved"
+    watch.approved()
+    watch.check_events()
+
+
+def test_later_right_after_the_wait_injection_rejects_saves_and_asks_direct_without_a_question(http):
+    """3:32~3:53: 대기 안내(질문 없음) 뒤 "호숫가는 다음에 가자." → 거절 + 저장 + "바로 돌아갈까요?"(direct 질문)."""
+    demo, watch = confirmed_with_rain_reconfirm(http)
+    at_four(demo, watch)
+    p2 = wait_changed(demo, watch)
+    later = say(demo, "호숫가는 다음에 가자.", proposal_id=p2.id)
+    assert (later.template_id, later.text) == ("rest.later", "보문호반길은 다음에 갈 곳으로 남겨 둘게요. 바로 돌아갈까요?")
+    assert later.pending_question.question_id == "direct:" + demo.trip_id
+    assert proposal(p2.id).status == "rejected" and record(demo).later_place_ids == [CAFE]
+    direct = say(demo, "응, 바로 돌아가자.")
+    assert (direct.template_id, direct.text) == ("answer.direct", "바로 돌아갈게요. 오후 5시 20분에 도착해요.")
+    watch.same()
+    watch.check_events()
+
+
 # --- 날씨 재확인 -------------------------------------------------------------------------------------------
 
 
@@ -234,6 +321,46 @@ def test_this_way_is_an_approval_only_on_the_rain_reconfirm_of_the_first_draft(h
     assert yes.template_id == "ask.confirm_advisory" and proposal(draft.id).status == "open"
     assert say(demo, "응", proposal_id=draft.id).template_id == "ack.approved.course"
     assert record(demo).trip.itinerary_version == 1
+
+
+def advisory_asked(http):
+    """첫 초안의 첫 말 승인: 날씨 재확인 질문(advisory:<초안>)이 걸린다."""
+    demo, draft = draft_from_voice(http)
+    asked = say(demo, "승인하고 출발을 눌러 볼게요.", proposal_id=draft.id)
+    assert asked.template_id == "ask.confirm_advisory"
+    assert asked.pending_question.question_id == "advisory:" + draft.id
+    return demo, draft
+
+
+@pytest.mark.parametrize("text", ["우산 챙겼어. 이대로 가자.", "응"])
+def test_barge_in_on_the_rain_reconfirm_keeps_that_question_and_this_way_then_approves(http, text):
+    demo, draft = advisory_asked(http)
+    watch = Watch(demo)
+    cut = barge(demo, text, proposal_id=draft.id)  # 안내를 읽는 중에 끼어들었다: 승인하지 않고 다시 확인한다
+    assert cut.template_id == "ask.after_question" and proposal(draft.id).status == "open"
+    assert cut.pending_question.question_id == "advisory:" + draft.id
+    assert session_question(demo).question_id == "advisory:" + draft.id  # 확정 질문으로 바뀌지 않았다
+    watch.same()
+    done = say(demo, "우산 챙겼어. 이대로 가자.", proposal_id=draft.id)
+    assert done.template_id == "ack.approved.course" and proposal(draft.id).status == "approved"
+    watch.approved()
+
+
+def test_unseen_proposal_on_the_rain_reconfirm_keeps_that_question(http):
+    demo, draft = advisory_asked(http)
+    heard = say(demo, "우산 챙겼어. 이대로 가자.")  # 화면이 본 변경안을 보내지 않았다(observed 빔)
+    assert heard.template_id == "ask.press_confirm" and proposal(draft.id).status == "open"
+    assert heard.pending_question.question_id == "advisory:" + draft.id
+    assert say(demo, "우산 챙겼어. 이대로 가자.", proposal_id=draft.id).template_id == "ack.approved.course"
+
+
+def test_this_way_after_the_touch_confirm_says_already_done(http):
+    demo, draft = advisory_asked(http)
+    done = demo.post("/v1/proposals/%s/decision" % draft.id, base_version=0, decision="approve", input_mode="touch")
+    assert done["itinerary"]["version"] == 1
+    late = say(demo, "우산 챙겼어. 이대로 가자.", proposal_id=draft.id)
+    assert (late.template_id, late.text) == ("error.proposal_not_open", "그 변경안은 이미 처리됐어요.")
+    assert late.pending_question is None and record(demo).trip.itinerary_version == 1
 
 
 def test_the_touch_confirm_is_the_normal_gate_and_advisories_are_not_a_gate_condition(http):
@@ -250,10 +377,66 @@ def test_course_preview_reads_the_advisory_and_the_note_from_the_server(http):
     made = demo.draft([ids[WOLJEONG], ids[DAEREUNG], ids[YEOMION]], listed["list_version"])
     assert made["advisories"][0]["note"] == "날씨는 시연 예시이고, 실시간 교통은 반영하지 않았어요."
     [opened] = [e for e in events(demo, "proposal.open") if e.data.proposal.id == made["id"]]
-    assert opened.data.announce.text.endswith("비가 올 때 도착하는 야외 장소가 있어요. 대릉원, 월정교는 오후 3시쯤 그쳐요.")
+    assert opened.data.announce.text.endswith("대릉원, 월정교는 비가 올 때 도착하는 야외 장소예요. 비는 오후 3시쯤 그쳐요.")
+
+
+def test_asking_for_coffee_again_keeps_the_open_cafe_question(http):
+    demo, watch = confirmed_with_rain_reconfirm(http)
+    at_four(demo, watch)
+    p1 = cafe_offer(demo, watch)
+    again = say(demo, "커피 한 잔 하고 싶은데, 여섯 시까지 갈 수 있을까?", proposal_id=p1.id)
+    assert again.template_id == "error.invalid_state"
+    asked = session_question(demo)
+    assert (asked.kind, asked.proposal_id) == ("approve_proposal", p1.id)  # 걸려 있던 승인 질문은 그대로
+    assert [p.id for p in [proposal(p1.id)] if p.status == "open"] == [p1.id]
+    watch.same()
+    assert say(demo, "응", proposal_id=p1.id).template_id == "ack.approved"
+    watch.approved()
 
 
 # --- 직행·회고 답의 경계 -----------------------------------------------------------------------------------
+
+
+def test_direct_and_rating_by_touch_are_the_same_answers(http):
+    demo, watch = confirmed_with_rain_reconfirm(http)
+    at_four(demo, watch)
+    p1 = cafe_offer(demo, watch)
+    question = say(demo, "호숫가는 다음에 가자.", proposal_id=p1.id).pending_question
+    direct = press(demo, "direct", question.question_id)  # 보기 [직행 경로 확정]
+    assert (direct.template_id, direct.text) == ("answer.direct", "바로 돌아갈게요. 오후 5시 20분에 도착해요.")
+    assert direct.pending_question is None and session_question(demo) is None
+    watch.same()
+    rating = say(demo, "여행 끝내줘").pending_question
+    saved = press(demo, "again:" + WOLJEONG, rating.question_id)  # 보기 [월정교 또 가고 싶어요]
+    assert (saved.template_id, saved.text) == ("answer.rating", "기억해 둘게요.")
+    assert record(demo).ratings == {WOLJEONG: "again"}
+    again = press(demo, "good:" + WOLJEONG, rating.question_id)  # 지나간 질문의 버튼: 저장하지 않는다
+    assert again.template_id != "answer.rating" and record(demo).ratings == {WOLJEONG: "again"}
+    watch.same()
+
+
+def test_end_after_the_end_reconfirm_asks_the_rating_question(http):
+    demo, watch = confirmed_with_rain_reconfirm(http)
+    at_four(demo, watch)
+    confirm = barge(demo, "여행 끝내줘")  # 끼어든 종료는 다시 확인한다
+    assert confirm.template_id == "ask.end_again" and record(demo).trip.status == "active"
+    ended = say(demo, "아니")  # 끝내기
+    assert (ended.template_id, ended.text) == ("ack.end_trip.rating", END_TEXT)
+    assert ended.pending_question.question_id == "rating:" + demo.trip_id and record(demo).trip.status == "ended"
+    assert say(demo, "월정교").template_id == "answer.rating" and record(demo).ratings == {WOLJEONG: "good"}
+
+
+def test_end_on_the_leave_question_asks_the_rating_question(http):
+    demo, watch = confirmed_with_rain_reconfirm(http)
+    at_four(demo, watch)
+    left = demo.http.put("/v1/sessions/%s/mode" % demo.session, json={"request_id": new_id("m"), "mode": "daily"})
+    assert left.status_code == 200, left.text
+    leave = left.json()["question"]
+    assert leave["question_id"] == "mode_switch:" + demo.trip_id
+    ended = press(demo, "end", leave["question_id"])  # 보기 [종료]
+    assert (ended.template_id, ended.text) == ("ack.end_trip.rating", END_TEXT)
+    assert ended.pending_question.question_id == "rating:" + demo.trip_id and record(demo).trip.status == "ended"
+    assert say(demo, "월정교").template_id == "answer.rating" and record(demo).ratings == {WOLJEONG: "good"}
 
 
 def test_direct_and_cancel_change_nothing_and_rating_waits_for_the_end(http):
@@ -300,6 +483,23 @@ def test_without_the_flow_switch_rest_and_end_are_unchanged(monkeypatch):
         heard = say(demo, "커피 한 잔 하고 싶은데, 여섯 시까지 갈 수 있을까?")
         assert heard.template_id == "not_ready"
         assert say(demo, "여행 끝내줘").template_id == "ack.end_trip"
+        watch.same()
+
+
+def test_without_the_flow_switch_visit_the_cafe_is_a_plain_clarify(monkeypatch):
+    """말 규칙은 스위치와 상관없이 켜져 있다. 꺼져 있으면 "그럼 카페에 들르자"는 질문을 싣지 않는 되묻기다
+    (엔진 휴식 안이 열려 있어도 "카페에 들를까요?"만 말하고 질문이 없는 응답을 내지 않는다)."""
+    monkeypatch.setenv(scenario.ENV, "spec")
+    with TestClient(main.app) as http:
+        os.environ["TRAVEL_DEMO_FLOW"] = ""
+        demo, watch = confirmed_with_rain_reconfirm(http)
+        at_four(demo, watch)
+        assert inject(demo, kind="rest", params={}).status_code == 200  # 예전 엔진 휴식 계산
+        [opened] = [e.data.proposal for e in events(demo, "proposal.open") if e.data.proposal.trigger == "rest"]
+        assert opened.detour is None
+        heard = say(demo, "그럼 카페에 들르자.", proposal_id=opened.id)
+        assert heard.template_id == "clarify.unknown" and "들를까요" not in heard.text
+        assert proposal(opened.id).status == "open"
         watch.same()
 
 
@@ -352,6 +552,39 @@ def test_clock_injection_and_cafe_approval_racing_settle_on_one_order(http, seed
     else:
         assert version == watch.last[0] and proposal(p1.id).status == "stale"
         assert any(isinstance(r, ApiError) for r in results)
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_spoken_yes_and_wait_injection_racing_settle_on_one_order(http, seed):
+    """카페 안 P1의 승인 질문에 대한 말 "응" 턴과 대기 주입이 동시에 온다: P1 승인(확정 +1)이거나, P1이 stale이고
+    "응"은 어느 안의 승인도 아니다(확정본 그대로). 조건 원장은 어느 쪽이든 그대로다."""
+    demo, watch = confirmed_with_rain_reconfirm(http)
+    at_four(demo, watch)
+    p1 = cafe_offer(demo, watch)
+    body = s.DemoInject(request_id=new_id("yes-race"), kind="rest", params={"wait_min": 25})
+    turn_id = new_id("yes-race")
+
+    def yes():
+        demo.post("/v1/turns", id=turn_id, session_id=demo.session, input_mode="voice", text="응", barge_in=False,
+                  observed={"proposal_id": p1.id})
+
+    async def both():
+        pair = [asyncio.to_thread(yes), main.core.inject_situation(body, main.fixed_replan, main.fixed_clock)]
+        random.Random(seed).shuffle(pair)
+        return await asyncio.gather(*pair, return_exceptions=True)
+
+    asyncio.run(both())
+    reply = spoken(demo, turn_id)
+    version, _ = confirmed(demo)
+    assert ledger_version(demo) == watch.ledger
+    others = [e.data.proposal.id for e in events(demo, "proposal.open")
+              if e.data.proposal.trigger == "rest" and e.data.proposal.id != p1.id]
+    if proposal(p1.id).status == "approved":
+        assert version == watch.last[0] + 1 and reply.template_id == "ack.approved"
+    else:
+        assert proposal(p1.id).status == "stale" and version == watch.last[0]
+        assert reply.template_id != "ack.approved"
+        assert all(proposal(pid).status == "open" for pid in others)  # 새 안은 "응" 하나로 승인되지 않는다
 
 
 # --- 멱등: 거절 + 저장은 재전송에도 한 번 -------------------------------------------------------------------
@@ -442,6 +675,16 @@ def test_context_bound_sentences_do_not_approve_or_answer_outside_their_context(
     intent = asyncio.run(understand(text, s.UnderstandContext(session_id="s", trip_id="t", pending_question=APPROVE_Q,
                                                               open_proposals=USER)))
     assert intent.type not in (s.IntentType.APPROVE, s.IntentType.ANSWER)
+
+
+@pytest.mark.parametrize("text", ["우산 챙겼어. 이대로 가자.", "우산 챙겼어 이대로 가자", "우산, 챙겼어! 이대로 가자!",
+                                  "우산 챙겼어. 이대로 가자요", "이대로 가자", "우산 챙겼어"])
+def test_this_way_check_and_its_rule_read_the_same_forms(text):
+    """파이프라인의 says_this_way와 규칙(spec_phrases.match)은 같은 비교 형태(normalize.variants)를 쓴다."""
+    from nlu.normalize import variants
+
+    ruled = spec_phrases.match(variants(text), spec_ctx("우산 챙겼어. 이대로 가자."))
+    assert spec_phrases.says_this_way(text) == (ruled is not None and ruled.type == s.IntentType.APPROVE)
 
 
 def test_answer_handlers_are_a_closed_prefix_table():
