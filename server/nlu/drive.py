@@ -1,7 +1,8 @@
 """⑧ 주행의 말 규칙(닫힌 목록, 문구 전체가 같을 때만 맞는다).
 
 - depart: "다음 목적지로 가자"(문맥 없이 늘 맞는다).
-- approve: "들렀다 가자". 지금 열린 변경안이 정확히 1개이고 그것이 근처 제안(nearby)일 때만 승인을 낸다.
+- approve: "들렀다 가자". 지금 열린 변경안이 정확히 1개이고 그것이 근처 제안(nearby)이나 들렀다 가는 안(rest,
+  명세 시연 카페)일 때만 승인을 낸다.
   아니면(사용자 초안 화면, 변경안 없음·여럿) 규칙을 내지 않고 다음 단계(LLM)로 넘긴다. 승인은 지금 게이트를 그대로 지난다
   (질문이 없으면 확인 질문 한 번).
 - reject: "다음에 갈게". 같은 조건에서만 거절을 낸다.
@@ -32,8 +33,8 @@ LATER = {normalize(p) for p in ("다음에 갈게", "다음에 갈게요", "다�
 
 
 def _nearby_id(ctx: UnderstandContext) -> Optional[str]:
-    """열린 변경안이 정확히 1개이고 근처 제안(nearby)이면 그 ID."""
-    if len(ctx.open_proposals) == 1 and ctx.open_proposals[0].trigger == "nearby":
+    """열린 변경안이 정확히 1개이고 근처 제안(nearby)이나 들렀다 가는 안(rest)이면 그 ID."""
+    if len(ctx.open_proposals) == 1 and ctx.open_proposals[0].trigger in ("nearby", "rest"):
         return ctx.open_proposals[0].id
     return None
 

@@ -49,7 +49,7 @@ def test_generated_contracts_carry_the_new_descriptions():
     assert s.CONTRACT_VERSION in types  # 정확한 값은 test_schemas 한 곳에서만 본다
     assert "MAX_CANDIDATES_PER_THEME(4)" in types and "MAX_THEMED_CANDIDATES(16)" in types and "MAX_CANDIDATES(5)" in types
     assert "목록 전체에서 1부터 이어지는 번호" in types  # Candidate.rank
-    assert "목적지와 합쳐 MAX_STOPS(4)곳 이하" in types  # ItineraryCreate
+    assert "목적지가 있으면 한 자리를 비워 3곳까지" in types and "서버가 목적지를 붙이지는 않는다" in types  # ItineraryCreate
     assert "첫 질문(companions)부터" in types  # AskRequest
     openapi = json.loads((ROOT / "contracts" / "openapi.json").read_text(encoding="utf-8"))
     assert openapi["info"]["version"] == s.CONTRACT_VERSION

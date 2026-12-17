@@ -25,7 +25,7 @@ from travel.providers.fixture import FixtureError, load_fixture
 
 ROOT = Path(__file__).resolve().parents[2]
 SERVER = ROOT / "server"
-PROFILE_KEYS = ("TRAVEL_FIXTURE", "TRAVEL_SIM_START", "TRAVEL_SIM_FREEZE", "TRAVEL_DEMO_VIA")
+PROFILE_KEYS = ("TRAVEL_FIXTURE", "TRAVEL_SIM_START", "TRAVEL_SIM_FREEZE", "TRAVEL_DEMO_VIA", "TRAVEL_DEMO_FLOW")
 YEOMION, DAEREUNG, WOLJEONG, CAFE = "tour-2904241", "tour-1492402", "tour-2603509", "spec-bomun-lakeside"
 SPEC_START = datetime(2026, 12, 19, 10, 30, tzinfo=KST)
 
@@ -82,7 +82,8 @@ def test_spec_profile_fills_the_spec_fixture_and_keeps_the_via_rule_off():
     env = {scenario.ENV: "SPEC", "TRAVEL_DEMO_VIA": ""}
     scenario.apply(env)
     assert env == {scenario.ENV: "SPEC", "TRAVEL_FIXTURE": "demo16-spec.json",
-                   "TRAVEL_SIM_START": "2026-12-19T10:30+09:00", "TRAVEL_SIM_FREEZE": "1"}
+                   "TRAVEL_SIM_START": "2026-12-19T10:30+09:00", "TRAVEL_SIM_FREEZE": "1",
+                   "TRAVEL_DEMO_FLOW": "spec"}
 
 
 @pytest.mark.parametrize("profile, key, value", [
@@ -113,10 +114,10 @@ def test_server_start_fills_the_profile_and_logs_one_line(monkeypatch, caplog):
             import os
             assert {k: os.environ.get(k) for k in PROFILE_KEYS} == {
                 "TRAVEL_FIXTURE": "demo16-spec.json", "TRAVEL_SIM_START": "2026-12-19T10:30+09:00",
-                "TRAVEL_SIM_FREEZE": "1", "TRAVEL_DEMO_VIA": None}
+                "TRAVEL_SIM_FREEZE": "1", "TRAVEL_DEMO_VIA": None, "TRAVEL_DEMO_FLOW": "spec"}
     assert [r.getMessage() for r in caplog.records if r.name == "app.scenario"] == [
         "시연 시나리오 spec: TRAVEL_FIXTURE=demo16-spec.json, TRAVEL_SIM_START=2026-12-19T10:30+09:00, "
-        "TRAVEL_SIM_FREEZE=1, TRAVEL_DEMO_VIA=(끔)"]
+        "TRAVEL_SIM_FREEZE=1, TRAVEL_DEMO_VIA=(끔), TRAVEL_DEMO_FLOW=spec"]
 
 
 def test_server_start_warns_when_the_profile_is_on_but_m5_is_a_stub(monkeypatch, caplog):

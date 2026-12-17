@@ -8,9 +8,8 @@
 | PR | 내용 | 상태 |
 |---|---|---|
 | 계약 1.6 | revise `move`·`fastest`(+`to_rank`), `ViaOption.stay_min`·`wait_min`, `ChangeProposal.detour`·`advisories`, 주입 `kind=clock` 값과 `GET /v1/demo/clock`, 회고 질문(`rating`) 규칙 | 병합(#110, 검토 반영 #112) |
-| 프로필·지역 파일·시계 | `TRAVEL_DEMO_SCENARIO=script|spec`, 지역 파일 시연 선택 칸, `demo16-spec.json`, 시계 주입, #110 검토 6~8번 | 이 PR |
-
-2차(카페 경유 변경안·대기 변동·직행 확인·날씨 안내 질문·음성 규칙·`test_spec_flow`)는 1차가 병합된 뒤 따로 한다.
+| 프로필·지역 파일·시계 | `TRAVEL_DEMO_SCENARIO=script|spec`, 지역 파일 시연 선택 칸, `demo16-spec.json`, 시계 주입, #110 검토 6~8번 | 병합(#114) |
+| 2차 | 카페 변경안·대기 변동·직행 확인·날씨 안내 재확인·회고 저장·명세 16문장 규칙·`test_spec_flow`·목적지 문장 정정(8절) | 이 PR |
 
 ## 2. 계약 1.6에서 바뀐 서버 동작
 
@@ -31,10 +30,11 @@
 | `TRAVEL_SIM_START` | `2026-12-19T10:30+09:00` | `2026-12-19T10:30+09:00` |
 | `TRAVEL_SIM_FREEZE` | `1` | `1` |
 | `TRAVEL_DEMO_VIA` | `saved_end` | (끔: 비어 있거나 없어야 한다) |
+| `TRAVEL_DEMO_FLOW` | (끔) | `spec`(2차: 카페·직행·회고 흐름, 8절) |
 
 - 변수가 없거나 비어 있으면 아무것도 하지 않는다(코드에 기본 프로필이 없다).
 - 프로필과 다른 값이 이미 있으면 서버 시작이 실패한다(`ScenarioError`, 반쪽 조합 방지). 같은 값이면 그대로 둔다.
-- 시작 로그 한 줄: `시연 시나리오 spec: TRAVEL_FIXTURE=demo16-spec.json, TRAVEL_SIM_START=…, TRAVEL_SIM_FREEZE=1, TRAVEL_DEMO_VIA=(끔)`.
+- 시작 로그 한 줄: `시연 시나리오 spec: TRAVEL_FIXTURE=demo16-spec.json, TRAVEL_SIM_START=…, TRAVEL_SIM_FREEZE=1, TRAVEL_DEMO_VIA=(끔), TRAVEL_DEMO_FLOW=spec`.
 - `script`가 채우는 값은 `script-align.md`의 "설정" 줄과 글자 그대로 같다(`tests/test_spec_profile.py`가 그 줄을 읽어 비교한다). 그 줄에 `TRAVEL_SIM_FREEZE=1`을 더했다(3절에서 이미 권하던 값, 05·06 고정 문장이 이 값에서 맞는다).
 - 프로필끼리의 차이(머무는 분·대기 분·비 시간대·구간표)는 코드가 아니라 지역 파일 데이터다(4절). LLM 지시문·모양은 프로필과 상관없이 그대로다.
 
@@ -120,6 +120,20 @@
 - 개발 C에게: `planner/demo_clock.py`(개발 A 파일)는 C 쪽 이름 `contexts.edit`, `TripContext.sim`, `SimClock.pause`·`jump`·`paused`, 엔진 `retime`에 기댄다. 이 이름이나 모양을 바꾸면 시계 주입이 깨지니 `tests/test_demo_clock.py`를 같이 돌리고 알려 주세요.
 - 개발 B에게: 지역 파일 최상위 `demo_*` 칸(`demo_themes`, 이 PR의 `demo_dwell_min`·`demo_wait_min`·`demo_rain`)을 `load_fixture`가 모르는 칸으로 거절하지 않게 해 주세요. 지금은 거절하지 않아 이 파일이 `load_fixture` 결과에서 따로 읽는다(공급자는 고치지 않았다).
 
+### 6-4. `planner/__init__.py`(2차)
+
+넣은 줄(`planner/__init__.py`, M5, 개발 C 담당):
+1. import에 `demo_rest` 하나: `from planner import clock, demo_rest, region_extra`.
+2. `replan()` 맨 앞 두 줄: `if demo_rest.handles(event): return demo_rest.replan(event, itinerary, snapshot)`. `handles`는 `kind == "rest"`이고 `TRAVEL_DEMO_FLOW=spec`일 때만 참이다. 꺼져 있으면 예전 `propose_insert` 휴식 그대로다.
+3. 파일 끝 한 줄: `from planner.demo_advice import advisories`(승인 전 날씨 안내, `core._open_proposal`이 `stubs.load("m5").advisories`로 부른다. 없으면 안내 없음).
+
+`planner/demo_rest.py`(개발 A 파일): 카페 하나를 남은 방문지 끝(귀가 직전)에 넣고 `plan_best(fixed_order=True)`로 바로 갈 때와 들를 때를 둘 다 계산한다. 카페는 지역 파일 `demo_dwell_min`이 있는 곳 가운데 엔진 정책 `rest_categories` 업종이고 코스·방문 기록에 없는 첫 곳이다(`params.place_id`로 고를 수 있다). 머무는 분 + 대기 분(`params.wait_min`이 있으면 그 값)을 그곳의 머무는 시간으로 넣는다.
+`planner/demo_advice.py`(개발 A 파일): 지역 파일 `demo_rain`의 시간대에 도착해 머무는 야외 방문지(`indoor` false)를 모아 안내 하나를 만든다. 비 자료가 없는 지역 파일에서는 빈 목록이다.
+
+끄는 법: `TRAVEL_DEMO_FLOW`를 비운다(카페는 예전 휴식 계산, 회고 질문 없음). 날씨 안내는 3번 줄을 지우면 없다.
+지우는 법: 1~3을 되돌리고 두 파일을 지운다. `tests/test_spec_flow.py`도 같이 고친다.
+- 개발 C에게: `replan()`을 고칠 때 2번 두 줄을 맨 앞에 남겨 주세요. `demo_rest.py`는 C 쪽 이름 `to_engine_itinerary`·`to_itinerary`·`Call`·`plan_best(fixed_order=)`·`policy.rest_categories`·`planner.order._delta`·`NoProposal`에 기댄다. 바꾸면 `tests/test_spec_flow.py`를 같이 돌리고 알려 주세요.
+
 ## 7. 대사: 서버 값과 다른 곳, 2차에서 바꿀 곳
 
 이 PR에서 정해진 서버 값과 명세 대사가 다른 곳(대사를 서버 값으로 고친다, 주인 결정 1):
@@ -133,7 +147,74 @@
 | S7 총 거리·운전 | 88.9km · 1시간 35분 | 92.2km · 2시간 8분 |
 | S10~S12 | 17:20 · 17:55 · 18:15, 카페 이동 10·체류 20·대기 5→25, 16:00 월정교 | 그대로(지역 파일로 맞췄다) |
 
-주인 결정 2·3의 대사 변경은 그 흐름을 만드는 2차에서 반영한다(이 PR에서는 서버 문장을 바꾸지 않았다):
+주인 결정 2·3의 대사 변경은 그 흐름을 만드는 2차에서 반영한다(8절에 반영했다):
 - "그럼 카페에 들르자" → 바로 승인하지 않고 같은 변경안의 승인 재확인 한 줄이 들어간다.
 - 3:53 "오늘은 바로 돌아갈까요?" → "그래도 들를까요?"(P2 승인 질문이 걸린 동안 "응"은 카페 승인).
 - 회고 "다음 여행에서 먼저 추천합니다" → "기억해 둘게요" 수준(평가 저장까지만).
+
+## 8. 서버 2차: 카페·직행·날씨·회고(명세 S7~S14)
+
+스위치: 시나리오 프로필 `spec`이 채우는 `TRAVEL_DEMO_FLOW=spec`(3절 표). 꺼져 있으면 카페(`request_rest`)는 예전처럼 "아직 그 요청은 처리할 수 없어요", 주입 `kind=rest`는 엔진 휴식 계산, 종료는 "여행을 마칠게요."이고 회고 질문이 없다. 날씨 안내(`advisories`)는 스위치가 아니라 지역 파일 비 자료(`demo_rain`)로만 생긴다. 계약은 `Advisory.note`(선택 칸) 하나만 늘었다(BRIDGE.md 1.6 "명세 서버 2차").
+
+### 8-1. 흐름과 질문
+
+| 장면 | 말·조작 | 서버 | 걸리는 질문 |
+|---|---|---|---|
+| S7 | "밥 먹고 월정교부터 가면 어때?" | `edit_plan move`(월정교 → 2번째), 새 초안. 귀가 오후 2시 53분(1분 늦어요) | 승인(새 초안) |
+| S7→S8 | "승인하고 출발을 눌러 볼게요." | 안내가 있는 첫 초안의 첫 말 승인은 실행하지 않고 안내를 읽는다 | `advisory:<초안>`(같은 초안 승인) |
+| S8 | "우산 챙겼어. 이대로 가자." | 그 질문이 걸린 첫 초안(확정본 없음)에만 승인. 그 밖에는 되묻는다 | 없음 |
+| S8 | [그래도 확정] 버튼 | 보통 결정(안내는 승인 조건이 아니다) | 없음 |
+| S10 | "커피 한 잔 하고 싶은데, 여섯 시까지 갈 수 있을까?" | 확정 코스가 있고 열린 변경안이 없을 때 카페 안 P1(`trigger=rest`, `detour`) | 승인(P1) |
+| S11 | "들렀을 때랑 바로 갈 때, 얼마나 차이 나?" | 읽기(P1 내역) | 승인(P1) 그대로 |
+| S11 | "그럼 카페에 들르자." | 승인 재확인(닫힌 승인 문구가 아니다) | 승인(P1) |
+| S11 | 주입 `rest` `{"wait_min": 25}` | P1 stale, P2(18:15) 열림, `announce` "…그래도 들를까요?" | 승인(P2), 턴 없이 건다 |
+| S12 | "호숫가는 다음에 가자." | P2 거절 + 보문호반길을 "다음에 갈 곳"으로 저장(한 반영, 재전송 멱등) | `direct:<여행>`(`other`: direct·cancel) |
+| S12 | "응, 바로 돌아가자." | 답 direct: 아무것도 바꾸지 않는다(확정 코스가 이미 바로 귀가) | 없음 |
+| S13 | 여행 종료(말·버튼) | 종료 + 회고 질문(들른 곳마다 again·good, skip) | `rating:<여행>` |
+| S13 | "월정교! 다음엔 저녁에 가 보고 싶어." | 끝난 여행에 `again`을 저장만 한다(추천 가중 없음) | 없음 |
+| S14 | "좋아. 거실 공기청정기 좀 켜 줄래?" | ThinQ Mate 모드로(가전 제어는 시연 화면 몫, 서버 없음) | 없음 |
+
+- 답 처리는 `core._op_answer`의 닫힌 표(`ANSWER_HANDLERS`: `question_id` 접두사, 질문 종류, 처리기)다. 표에 없는 질문의 답은 409 `INVALID_STATE`. 처리기는 `_op_decide`·확정 일정·조건을 부르지 않는다. 회고 답은 진행 중 여행이면 받지 않는다(질문이 지나간 것으로 본다).
+- 확정본(버전·순서)은 승인 게이트로만 바뀐다. 주입·`request_rest`·`more_details`·답은 버전을 바꾸지 않는다(`tests/test_spec_flow.py` 감시). 대기 주입과 P1 승인, 시계 주입과 P1 승인이 동시에 오면 둘 중 하나만 성립한다(순서 섞어 4번씩).
+- 말로 연 카페 안은 주입 `kind=rest`와 같은 M5 계산(`planner/demo_rest.py`, 6-4)이고 같은 core 연산(`_op_open_situation`)이다. 계산은 잠금 밖, 반영 때 읽은 확정·상황 버전이 다르면 열지 않는다.
+
+### 8-2. 명세 음성 16문장
+
+`nlu/spec_phrases.py`(닫힌 문장, 문맥이 맞을 때만)와 기존 규칙으로 16문장 모두 규칙(`source=rule`)으로 읽는다(`tests/test_spec_flow.py::test_each_spec_sentence_is_read_by_a_rule`). LLM 지시문·모양은 그대로다(`RULE_ONLY`는 바꾸지 않았다, `test_contract_16` 스냅샷 통과).
+
+| 문장 | 의도 |
+|---|---|
+| 오늘은 둘이서 가볍게 다녀올까? | 여행 시작 |
+| 아, 저기! 좋아. 여행 후보에 넣어 줘. | 여행 시작(영상의 후보 넣기는 화면 버튼 몫) |
+| 둘이서 경주를 좀 걷고 싶어. | 조건: 동행 friends(연인), 분위기 culture |
+| 저녁 여섯 시까지 돌아와야 해. | 조건: 귀가 18:00(기존 시각 규칙) |
+| 월정교랑 대릉원에 가고, 황리단길에서 밥도 먹자. | 이름으로 세 곳 고르기(황리단길 = 여미온 황리단길점 별칭) |
+| 밥 먹고 월정교부터 가면 어때? | 초안 고치기 move(월정교 → 2번째) |
+| 승인하고 출발을 눌러 볼게요. | 첫 초안 승인 말(`rules.APPROVE_COURSE`) |
+| 우산 챙겼어. 이대로 가자. | 날씨 재확인 질문의 승인(그 밖에는 되묻기) |
+| 커피 한 잔 하고 싶은데, 여섯 시까지 갈 수 있을까? | 쉬어 가기(카페) |
+| 들렀을 때랑 바로 갈 때, 얼마나 차이 나? | 자세히(열린 카페 안) |
+| 그럼 카페에 들르자. | 승인 재확인(열린 카페 안) |
+| 호숫가는 다음에 가자. | 열린 카페 안 1개의 거절 |
+| 응, 바로 돌아가자. | 직행 확인의 답 direct |
+| 월정교! 다음엔 저녁에 가 보고 싶어. | 회고 답 again:월정교 |
+| 좋아. 거실 공기청정기 좀 켜 줄래? | ThinQ Mate 모드로 |
+| 응, 부탁해. | 긍정 답(기존) |
+
+### 8-3. 바뀐 대사(서버 값)
+
+| 시각 | 명세 대사 | 서버 문장(template_id) |
+|---|---|---|
+| 1:54 | 월정교를 두 번째로 옮기면 오후 두 시 이십이 분 | 방문 순서를 바꿨어요. 이 코스로 확정할까요?(revise.reordered, 귀가 오후 2시 53분) |
+| 2:11~2:14 | 야외에 도착할 때 비 예보가 있어요. 그대로 갈까요? | 같은 문장(ask.confirm_advisory) |
+| 초안 읽기 | (화면 모달) | 코스 읽기 뒤에 "비가 올 때 도착하는 야외 장소가 있어요. 대릉원, 월정교는 오후 3시쯤 그쳐요."(advisories[].text), 단서 "날씨는 시연 예시이고, 실시간 교통은 반영하지 않았어요."(advisories[].note) |
+| 2:41 | 성민 님, 돌아가는 길에 보문호반길 쪽은 어떠세요? | 돌아가는 길에 보문호반길 쪽은 어떠세요? 들르면 오후 5시 55분에 도착해요.(rest.offer) |
+| 3:03~3:19 | 바로 가면 다섯 시 이십 분 … 다섯 시 오십오 분 도착이에요. 여유는 오 분이에요. | 바로 가면 오후 5시 20분에 도착해요. 카페에 들르면 이동에 10분, 머무는 데 20분, 대기 5분이라 오후 5시 55분 도착이에요. 들를까요?(rest.compare, "여유"는 서버가 빼지 않는다) |
+| 3:25 뒤 | (바로 대기 변동) | 카페에 들를까요?(clarify.visit_rest) |
+| 3:32~3:53 | 지금은 카페에서 이십오 분을 기다려야 해요. 그러면 여섯 시 십오 분 도착이에요. … 오늘은 바로 돌아갈까요? | 지금은 카페에서 25분을 기다려야 해요. 그러면 오후 6시 15분 도착이에요. 그래도 들를까요?(rest.wait_changed) |
+| 4:02~4:06 | 보문호반길은 다음에 갈 곳으로 남겨 둘게요. 바로 돌아갈까요? | 같은 문장(rest.later). 질문을 실을 수 없으면 앞 문장만(rest.later.noq) |
+| 4:11 | 바로 돌아갈게요. 다섯 시 이십 분에 도착해요. | 바로 돌아갈게요. 오후 5시 20분에 도착해요.(answer.direct) |
+| 4:17 | 오늘 들른 곳 중에 어디가 제일 좋았어요? | 여행을 마칠게요. 오늘 들른 곳 중에 어디가 제일 좋았어요?(ack.end_trip.rating, 말 종료. 버튼 종료는 질문만 건다) |
+| 4:27 | 또 가고 싶어요를 누른 장소는 다음 여행에서 먼저 추천합니다. | 기억해 둘게요.(answer.rating) |
+
+새 문장은 `nlu/templates.py`와 `stubs/m2.py`에 같은 ID로 있다. 시각·분은 모두 M5 값을 끼운 것이다.

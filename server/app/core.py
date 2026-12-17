@@ -35,7 +35,7 @@ from datetime import datetime
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 import stubs
-from app import clock, course_speech, drive
+from app import clock, course_speech, drive, scenario
 from app.errors import ApiError
 from app.events import EventBus, ws_event
 from app.metrics import MetricStore
@@ -88,6 +88,7 @@ from schemas import (
     TurnCreate,
     TurnReply,
     AskResult,
+    Advisory,
     UnderstandContext,
     ViaOption,
 )
@@ -641,23 +642,102 @@ def _op_answer(w: Work, session_id: str, seen: Optional["SeenQuestion"], value: 
             or value not in [c.value for c in asked.question.choices]):
         raise QuestionGone(kind, origin)
     question = asked.question
-    result = None
-    if question.kind == "mode_switch":
-        record = _require_trip(w, question.target_id, origin)
-        if value == MODE_SWITCH_KEEP:
-            if is_leave_question(question):  # 종료 재확인(end_confirm)의 유지는 유지 표시를 켜지 않는다
-                record.kept_on_leave = True
-                w.put_trip(record)
-        else:
-            if barge_in and not touch:  # route가 말 턴의 끼어들기 종료를 재확인으로 바꾼다. 여기는 마지막 방어선
-                raise QuestionGone(kind, origin)
-            result = _op_end_trip(w, record.trip.id, origin, summarize)
-    else:  # 다른 종류의 답(목적지 보기 등)은 서버 ③에서 더한다
+    handler = _answer_handler(question)
+    if handler is None:  # 표에 없는 질문(목적지 보기 등)의 답은 받지 않는다
         raise ApiError(ErrorCode.INVALID_STATE, "이 질문 종류의 답은 아직 처리하지 않습니다", origin)
+    result = handler(w, question, value, origin, barge_in and not touch, summarize)
     session = w.session(session_id)  # 종료가 모드를 바꿨을 수 있다
     session.question = None
     w.put_session(session)
     return result
+
+
+def _answer_mode_switch(w: Work, question: PendingQuestion, value: str, origin: str, spoken_barge_in: bool,
+                        summarize: Optional[SummaryFn]) -> Optional[TripSummary]:
+    """모드를 나갈 때의 질문(mode_switch:)과 종료 재확인(end_confirm:). keep은 여행을 그대로, end는 종료."""
+    record = _require_trip(w, question.target_id, origin)
+    if value == MODE_SWITCH_KEEP:
+        if is_leave_question(question):  # 종료 재확인(end_confirm)의 유지는 유지 표시를 켜지 않는다
+            record.kept_on_leave = True
+            w.put_trip(record)
+        return None
+    if spoken_barge_in:  # route가 말 턴의 끼어들기 종료를 재확인으로 바꾼다. 여기는 마지막 방어선
+        raise QuestionGone(question.kind, origin)
+    return _op_end_trip(w, record.trip.id, origin, summarize)
+
+
+def _answer_direct(w: Work, question: PendingQuestion, value: str, origin: str, spoken_barge_in: bool,
+                   summarize: Optional[SummaryFn]) -> None:
+    """직행 확인(direct:, 명세 S12 "바로 돌아갈까요?"). direct·cancel 모두 아무것도 바꾸지 않는다: 확정 코스가 이미
+    바로 귀가다(카페 변경안은 거절됐다). 일정·조건·승인 게이트를 부르지 않는다."""
+    _require_trip(w, question.target_id, origin)
+    return None
+
+
+def _answer_rating(w: Work, question: PendingQuestion, value: str, origin: str, spoken_barge_in: bool,
+                   summarize: Optional[SummaryFn]) -> None:
+    """회고(rating:, 명세 S13). 끝난 여행에만 받고 답을 그 여행 기록에 저장만 한다(추천 가중은 하지 않는다).
+    보기 값: again:<place_id>(또 가고 싶어요), good:<place_id>(좋았어요), skip(나중에 할게요)."""
+    record = w.trip(question.target_id) if question.target_id else None
+    if record is None or record.trip.status != "ended":
+        raise QuestionGone(question.kind, origin)
+    if value != RATING_SKIP:
+        mark, _, place_id = value.partition(":")
+        record.ratings[place_id] = mark
+        w.put_trip(record)
+    return None
+
+
+AnswerHandler = Callable[[Work, PendingQuestion, str, str, bool, Optional[SummaryFn]], Optional[TripSummary]]
+DIRECT_PREFIX, RATING_PREFIX = "direct:", "rating:"
+RATING_SKIP = "skip"
+# 답 처리기 표(question_id 접두사, 질문 종류, 처리기). 닫힌 목록이다: 표에 없는 질문의 답은 INVALID_STATE.
+# 처리기는 _op_decide·확정 일정을 부르지 않는다(확정 일정을 바꾸는 길은 승인 게이트 하나).
+ANSWER_HANDLERS: Tuple[Tuple[str, str, AnswerHandler], ...] = (
+    (LEAVE_PREFIX, "mode_switch", _answer_mode_switch),
+    (END_CONFIRM_PREFIX, "mode_switch", _answer_mode_switch),
+    (DIRECT_PREFIX, "other", _answer_direct),
+    (RATING_PREFIX, "rating", _answer_rating),
+)
+
+
+def _answer_handler(question: PendingQuestion) -> Optional[AnswerHandler]:
+    return next((h for prefix, kind, h in ANSWER_HANDLERS
+                 if question.kind == kind and question.question_id.startswith(prefix)), None)
+
+
+def direct_question(trip_id: str) -> PendingQuestion:
+    """"바로 돌아갈까요?"(명세 S12). "응"은 direct(아무것도 바꾸지 않음)."""
+    return PendingQuestion(question_id=DIRECT_PREFIX + trip_id, kind="other", target_id=trip_id,
+                           options=["direct", "cancel"],
+                           choices=[QuestionChoice(value="direct", label="직행 경로 확정"),
+                                    QuestionChoice(value="cancel", label="취소")])
+
+
+def rating_question(trip_id: str, itinerary: Optional[Itinerary]) -> Optional[PendingQuestion]:
+    """여행 종료 뒤 회고 질문(명세 S13, TRAVEL_DEMO_FLOW=spec일 때만). 확정 코스에서 들른 곳마다 again·good 보기와
+    skip. 들른 곳이 없거나 스위치가 꺼져 있으면 None(묻지 않는다: 확정 대본 흐름은 예전 그대로)."""
+    if not scenario.spec_flow() or itinerary is None:
+        return None
+    seen = [s for s in itinerary.stops if s.visited]
+    if not seen:
+        return None
+    choices = []
+    for stop in seen:
+        name = stop.place.name if stop.place is not None and stop.place.name else stop.place_id
+        choices += [QuestionChoice(value="again:" + stop.place_id, label=name + " 또 가고 싶어요"),
+                    QuestionChoice(value="good:" + stop.place_id, label=name + " 좋았어요")]
+    choices.append(QuestionChoice(value=RATING_SKIP, label="나중에 할게요"))
+    return PendingQuestion(question_id=RATING_PREFIX + trip_id, kind="rating", target_id=trip_id,
+                           options=[c.value for c in choices], choices=choices)
+
+
+def _op_save_later(w: Work, trip_id: str, place_id: str, origin: str) -> None:
+    """"다음에 갈 곳"으로 남긴다(명세 S12). 같은 곳은 한 번만(재전송 멱등). 일정·조건은 바꾸지 않는다."""
+    record = _require_trip(w, trip_id, origin)
+    if place_id not in record.later_place_ids:
+        record.later_place_ids.append(place_id)
+        w.put_trip(record)
 
 
 def _set_trip(w: Work, record: TripRecord, **update: Any) -> None:
@@ -940,11 +1020,13 @@ def _open_proposal(w: Work, record: TripRecord, origin: str, trigger: str, reaso
                    proposed: Itinerary, diff: Any = None, violations: Sequence[ConditionCheck] = (),
                    proposal_id: Optional[str] = None, situation_version: Optional[int] = None,
                    via_options: Optional[Sequence[Any]] = None,
-                   announce: Optional[Callable[[ChangeProposal, TripRecord], Optional[TurnReply]]] = None
-                   ) -> ChangeProposal:
+                   announce: Optional[Callable[[ChangeProposal, TripRecord], Optional[TurnReply]]] = None,
+                   detour: Optional[Any] = None) -> ChangeProposal:
     """situation_version은 계산을 시작할 때 읽은 값. 그 뒤에 상황이 들어왔으면 낡은 판정이라 열지 않는다.
     announce가 있으면 연 변경안을 읽어 주는 한 줄을 proposal.open의 announce로 싣는다(턴 없는 경로만).
-    via_options는 사용자 초안의 경유 후보(서버 ⑦). None이면 계산하지 않은 것이다."""
+    via_options는 사용자 초안의 경유 후보(서버 ⑦). None이면 계산하지 않은 것이다.
+    detour는 이 변경안이 더한 경유지의 시간 내역(1.6, M5 값). 사용자 초안(trigger user)에는 승인 전 안내
+    (advisories, 1.6)를 M5로 만들어 싣는다(_advise. 안내는 게이트 조건이 아니다)."""
     trip = record.trip
     if record.situation_pending or (situation_version is not None and situation_version != record.situation_version):
         raise ApiError(ErrorCode.STALE_VERSION, "상황이 바뀌었습니다. 다시 만들어 주세요", origin,
@@ -969,6 +1051,8 @@ def _open_proposal(w: Work, record: TripRecord, origin: str, trigger: str, reaso
         proposed=proposed,
         status="open",
         via_options=None if via_options is None else list(via_options),
+        detour=None if detour is None else ViaOption.model_validate(detour),
+        advisories=_advise(proposed, record.ledger) if trigger == "user" else None,
     )
     w.put_proposal(proposal)
     said = announce(proposal, record) if announce is not None else None
@@ -976,6 +1060,20 @@ def _open_proposal(w: Work, record: TripRecord, origin: str, trigger: str, reaso
         said.speech_id = speech_cached(said.text)
     w.publish(trip.session_id, "proposal.open", {"trip_id": trip.id, "proposal": proposal, "announce": said}, origin)
     return proposal
+
+
+def _advise(proposed: Itinerary, ledger: ConditionLedger) -> Optional[List[Advisory]]:
+    """승인 전 안내(계약 1.6 advisories). M5에 안내 함수가 있으면(진짜 M5: planner/demo_advice.py) 부르고, 없거나
+    실패하면 안내 없음이다(변경안은 그대로 연다). 비 자료가 없는 지역 파일이면 빈 목록 → None."""
+    advise = getattr(stubs.load("m5"), "advisories", None)
+    if advise is None:
+        return None
+    try:
+        found = [Advisory.model_validate(a) for a in advise(proposed, ledger)]
+    except Exception:  # 안내는 덧붙이는 값이다: 실패해도 변경안을 막지 않는다
+        log.warning("승인 전 안내를 만들지 못했습니다", exc_info=True)
+        return None
+    return found or None
 
 
 def _op_open_itinerary(w: Work, trip_id: str, list_version: Optional[int], candidate_ids: Sequence[str],
@@ -1001,12 +1099,13 @@ def course_preview_announce(proposal: ChangeProposal, record: TripRecord) -> Opt
     if found is None:
         return None
     template_id, values = found
-    return TurnReply(template_id=template_id, values=values, text=templates.render(template_id, values))
+    text = " ".join([templates.render(template_id, values)] + [a.text for a in proposal.advisories or ()])
+    return TurnReply(template_id=template_id, values=values, text=text)
 
 
 def pick_limit(ledger: ConditionLedger) -> int:
-    """코스 초안에 고를 수 있는 곳 수(1.5.3). 방문지는 목적지와 합쳐 MAX_STOPS곳 이하이고(출발지·귀가는 세지 않는다),
-    목적지가 정해져 있으면 M5가 마지막 방문지로 붙이므로 하나 적다."""
+    """코스 초안에 고를 수 있는 곳 수(1.5.3). 방문지는 MAX_STOPS곳 이하이다(출발지·귀가는 세지 않는다).
+    목적지가 있으면 한 자리를 비워 3곳까지 고른다. 서버가 목적지를 붙이지는 않는다."""
     has_destination = any(c.key == "destination" for c in ledger.conditions)
     return MAX_STOPS - (1 if has_destination else 0)
 
@@ -1193,15 +1292,40 @@ async def compute_revision(revise: ReviseFn, via: Optional[ViaFn], op: str, old:
 
 
 def _op_open_situation(w: Work, trip_id: str, base_version: int, kind: str, draft: Dict[str, Any],
-                       origin: str) -> ChangeProposal:
+                       origin: str, proposal_id: Optional[str] = None, situation_version: Optional[int] = None,
+                       announce: Optional[Callable[[ChangeProposal, TripRecord], Optional[TurnReply]]] = None
+                       ) -> ChangeProposal:
     """상황(비·지연·영업시간·휴식) 변경안. draft는 M5 replan의 ProposalDraft이고, base_version은 계산이 읽은
-    확정 버전이다."""
+    확정 버전이다. draft의 detour(명세 카페, planner/demo_rest.py)는 그대로 싣는다. 말로 연 휴식 변경안(명세 S10)은
+    proposal_id(응답 질문이 가리킬 ID)와 읽은 situation_version을 넘긴다."""
     record = _require_trip(w, trip_id, origin)
     if base_version != record.trip.itinerary_version:
         raise _stale(origin, record.trip.itinerary_version, "일정")
     return _open_proposal(w, record, origin, kind, draft.get("reason") or "상황 변경",
                           Itinerary.model_validate(draft["proposed"]), draft.get("diff"),
-                          [ConditionCheck.model_validate(v) for v in draft.get("violations", [])])
+                          [ConditionCheck.model_validate(v) for v in draft.get("violations", [])],
+                          proposal_id=proposal_id, situation_version=situation_version, announce=announce,
+                          detour=draft.get("detour"))
+
+
+REST_OFFER = "rest.offer"            # 카페 변경안을 처음 연다(명세 S10): 들르면 귀가 예정을 말하고 묻는다
+REST_WAIT_CHANGED = "rest.wait_changed"  # 대기 분이 바뀐 새 안(명세 S11, 주입 rest wait_min): "그래도 들를까요?"
+
+
+def rest_reply(proposal: ChangeProposal, wait_changed: bool) -> Optional[TurnReply]:
+    """카페 변경안(detour가 있는 rest)을 읽어 주는 한 줄. 값은 변경안의 M5 값(detour·귀가 예정)만 쓴다.
+    승인 질문(approve_proposal, 이 변경안)과 함께 실린다. detour가 없으면 None."""
+    detour = proposal.detour
+    if detour is None:
+        return None
+    template_id = REST_WAIT_CHANGED if wait_changed else REST_OFFER
+    values = {"place": detour.name or "카페", "wait": str(detour.wait_min or 0),
+              "eta": course_speech.clock_label(proposal.proposed.return_eta)}
+    return TurnReply(template_id=template_id, values=values, text=templates.render(template_id, values))
+
+
+def rest_question(proposal_id: str) -> PendingQuestion:
+    return PendingQuestion(question_id=CONFIRM_COURSE_QUESTION, kind="approve_proposal", proposal_id=proposal_id)
 
 
 def _op_apply_situation(w: Work, record: TripRecord, origin: str) -> None:
@@ -1626,6 +1750,7 @@ class TurnContext:
     choice: Optional[str] = None            # 보기 버튼으로 고른 값(TurnCreate.choice). 있으면 M2 없이 answer로 처리
     trip_kept: bool = False                 # 진행 중 여행에 모드를 나갈 때의 질문을 이미 했는가(무응답·유지 포함)
     dropped_kind: Optional[str] = None      # 직전 질문을 버렸으면 그 질문의 종류(버린 질문에 답한 말의 문장 고르기)
+    itinerary: Optional[Itinerary] = None   # 지금 확정 일정(없으면 None). 명세 카페 계산·직행 확인·회고 질문이 읽는다
 
     def understand_context(self) -> UnderstandContext:
         """M2 understand()에 넘기는 읽기 전용 스냅샷."""
@@ -1740,6 +1865,17 @@ class TurnOps:
 
     def end_trip(self, summarize: SummaryFn) -> TripSummary:
         return _op_end_trip(self.w, self.basis.trip_id, self.origin, summarize)
+
+    def open_rest(self, draft: Dict[str, Any], proposal_id: str) -> ChangeProposal:
+        """말로 연 휴식 변경안(명세 S10 "커피 한 잔…"). 주입(kind=rest)과 같은 M5 계산·같은 연산이고, 승인 질문은
+        응답(Plan)이 건다. 읽은 확정 버전·상황 버전이 지금과 다르면 열지 않는다."""
+        _require_travel(self.w, self.turn.session_id, self.origin)
+        return _op_open_situation(self.w, self.basis.trip_id, self.versions["itinerary"], "rest", draft, self.origin,
+                                  proposal_id=proposal_id, situation_version=self.basis.situation_version)
+
+    def save_later(self, place_id: str) -> None:
+        """"다음에 갈 곳"으로 남긴다(명세 S12). 카페 변경안 거절과 같은 반영 안에서 부른다."""
+        _op_save_later(self.w, self.basis.trip_id, place_id, self.origin)
 
     def depart(self) -> Trip:
         """다음 목적지로 출발(음성). 버튼 POST /v1/trips/{id}/depart와 같은 연산."""
@@ -2060,7 +2196,13 @@ class Core:
             if body.kind == "clock":
                 _op_retime(w, record, current.version, (draft or {}).get("itinerary"), body.request_id)
             elif draft is not None and _takes_situation(w, record):
-                _op_open_situation(w, trip_id, current.version, body.kind, draft, body.request_id)
+                waited = body.kind == "rest" and "wait_min" in (body.params or {})
+                announce = (lambda p, _r: rest_reply(p, waited)) if draft.get("detour") is not None else None
+                opened = _op_open_situation(w, trip_id, current.version, body.kind, draft, body.request_id,
+                                            announce=announce)
+                if opened.detour is not None:  # 명세 카페 안은 승인 질문을 건다(읽어 준 문장이 그 질문이다)
+                    _ask_question(w, record.trip.session_id, rest_question(opened.id), asked_by=body.request_id,
+                                  spoken_by=None)
             return result
 
         return self._run(body.request_id, fp, op)
@@ -2082,8 +2224,17 @@ class Core:
             w, proposal_id, request_id, base_version, decision, input_mode, itinerary_id))
 
     def end_trip(self, trip_id: str, body: TripEnd, summarize: SummaryFn) -> TripSummary:
-        return self._run(body.request_id, fingerprint("trip.end", body, trip_id=trip_id),
-                         lambda w: _op_end_trip(w, trip_id, body.request_id, summarize))
+        def op(w: Work) -> TripSummary:
+            record = w.trip(trip_id)
+            ending = record is not None and record.trip.status == "active"
+            summary = _op_end_trip(w, trip_id, body.request_id, summarize)
+            question = rating_question(trip_id, record.itineraries.get(record.trip.itinerary_version)) \
+                if ending else None
+            if question is not None:  # 회고 질문(명세 S13): 종료가 모드를 바꾼 뒤의 모드 버전으로 건다
+                _ask_question(w, record.trip.session_id, question, asked_by=body.request_id, spoken_by=None)
+            return summary
+
+        return self._run(body.request_id, fingerprint("trip.end", body, trip_id=trip_id), op)
 
     def depart(self, trip_id: str, body: DepartRequest) -> Trip:
         return self._run(body.request_id, fingerprint("trip.depart", body, trip_id=trip_id),
@@ -2241,6 +2392,7 @@ class Core:
                 trip_kept=_asked_once(trip),
                 dropped_kind=session.question.question.kind if dropped else None,
                 ui_actions_dropped=ui_actions_dropped,
+                itinerary=trip.itineraries.get(trip.trip.itinerary_version) if trip else None,
             )
 
     def snapshot(self, trip_id: str) -> Basis:

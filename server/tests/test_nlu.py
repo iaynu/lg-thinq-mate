@@ -519,7 +519,9 @@ def test_render_returns_nonempty_str_for_all_templates():
     for template_id in TEMPLATE_IDS:
         text = render(template_id, {"rank": 2, "first": "A", "second": "B", "name": "C",
                                     "readback": "도착은 오후 3시까지", "theme": "D", "home": "오후 3시",
-                                    "saved": "E", "via": "F", "home_via": "오후 4시"})
+                                    "saved": "E", "via": "F", "home_via": "오후 4시",
+                                    "place": "G", "eta": "오후 5시", "direct": "오후 5시", "drive": "10", "stay": "20",
+                                    "wait": "5"})
         assert isinstance(text, str) and text and "{" not in text
 
 

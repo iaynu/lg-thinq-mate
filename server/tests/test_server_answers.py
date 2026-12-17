@@ -373,7 +373,9 @@ def test_no_spoken_end_phrase_in_system_sentences():
     """안내 문장에 종료 문구를 소리 내어 말하지 않는다("끝내려면 '여행 끝내줘'라고 말해 주세요" 금지)."""
     for template_id in TEMPLATE_IDS:
         text = nlu.render(template_id, {"first": "A", "second": "B", "rank": 1, "name": "C",
-                                          "readback": "도착은 오후 3시까지", "theme": "D", "home": "오후 3시"})
+                                          "readback": "도착은 오후 3시까지", "theme": "D", "home": "오후 3시",
+                                          "place": "G", "eta": "오후 5시", "direct": "오후 5시", "drive": "10",
+                                          "stay": "20", "wait": "5"})
         assert "끝내줘" not in text and "끝내려면" not in text, template_id
     assert all("끝내줘" not in text for text in ANNOUNCE_TEXT.values())
 

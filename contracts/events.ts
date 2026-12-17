@@ -14,6 +14,8 @@ export interface Advisory {
   text: string;
   /** 시연용으로 넣은 자료로 만든 안내면 true. */
   simulated?: boolean;
+  /** (1.6) 함께 보여 줄 짧은 단서 문장(서버 값, 예: 시연 자료이고 실시간 교통은 반영하지 않았다는 안내). 화면은 그대로 보여 준다. 없으면 보여 주지 않는다. */
+  note?: string | null;
 }
 
 /** origin은 왜 추천했나, area는 어디에 있나, place.data_source는 정보가 어디서 왔나.

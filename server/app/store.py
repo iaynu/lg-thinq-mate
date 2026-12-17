@@ -36,9 +36,14 @@ class TripRecord:
     # 모드를 나갈 때 mode_switch 질문을 건 적이 있으면 True(무응답 포함, 여행당 한 번). 이후 여행 모드를 나가면
     # 묻지 않고 "여행은 그대로 둘게요" 한 줄만 말한다. 새 여행은 False로 시작해 새로 한 번 묻는다.
     asked_on_leave: bool = False
+    # 명세 서버 2차: "다음에 갈 곳"으로 남긴 장소(카페 변경안을 거절하며 저장, 순서대로·중복 없이)와
+    # 여행 종료 뒤 회고 답(place_id → "again"·"good"). 서버 안 기록이고 계약 모양이 아니다(추천 가중은 P2).
+    later_place_ids: List[str] = field(default_factory=list)
+    ratings: Dict[str, str] = field(default_factory=dict)
 
     def copy(self) -> "TripRecord":
-        return replace(self, candidates=list(self.candidates), itineraries=dict(self.itineraries))
+        return replace(self, candidates=list(self.candidates), itineraries=dict(self.itineraries),
+                       later_place_ids=list(self.later_place_ids), ratings=dict(self.ratings))
 
 
 @dataclass
