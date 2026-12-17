@@ -258,6 +258,19 @@
     return "preparing";
   }
 
+  /**
+   * 준비 질문(동행·분위기·귀가)이 열려 있으면 홈·조건·질문 화면에서 질문 화면으로 따라간다.
+   * 다만 사용자가 그 질문을 두고 직접 다른 화면으로 간 경우(leftId = 그때 열려 있던 question_id)에는
+   * 같은 질문으로 되돌리지 않는다(홈 버튼·되돌아가기가 질문 화면으로 튕기던 문제). 새 질문이 오면 다시 따라간다.
+   */
+  function viewForQuestion(view, question, leftId) {
+    var q = question;
+    var prep = !!q && q.kind === "condition_value" && ["companions", "mood", "return_by"].indexOf(q.condition_key) >= 0;
+    if (!prep || ["home", "plan", "setup"].indexOf(view) < 0) return view;
+    if (leftId && q.question_id === leftId) return view;
+    return "setup";
+  }
+
   /** 응답의 질문이 변경안을 가리키면(pending_question.proposal_id) 코스 화면으로, 아니면 지금 화면 그대로. */
   function viewForReply(view, question) {
     if (question && question.proposal_id && view !== "finish") return "review";
@@ -368,7 +381,7 @@
     pickLimit: pickLimit, togglePick: togglePick, themePages: themePages, turnPage: turnPage, isSaved: isSaved,
     tabCandidates: tabCandidates, coursePick: coursePick, photoFiles: photoFiles, photoFor: photoFor,
     CAN_REMOVE_STOP: CAN_REMOVE_STOP, stopCells: stopCells,
-    uiActions: uiActions, viewForReply: viewForReply,
+    uiActions: uiActions, viewForReply: viewForReply, viewForQuestion: viewForQuestion,
     QUESTION_TTL_MS: QUESTION_TTL_MS, REPLY_GRACE_MS: REPLY_GRACE_MS, setupState: setupState,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
