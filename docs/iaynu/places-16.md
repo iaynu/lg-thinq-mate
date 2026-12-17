@@ -2,7 +2,7 @@
 
 작성: 개발 A(iaynu), 2026-12-17. 근거: 시연 장소 표 `place_locations_16_1.xlsx`(시트1 16곳, 시트2 출발·귀가, 2026-12-16 받음, 저장소 밖), `docs/iaynu/region-fixture.md`(#89 방식), `docs/iaynu/themes.md`(주제 4개, #93으로 main에 들어옴), 전국 자료 `national_places.json`(TourAPI, contentid 찾기에만 씀).
 
-결과물: `server/travel/fixtures/demo16.json`, 테스트 `server/tests/test_demo16_fixture.py`(13개), 사진 안내 `web/demo/assets/places/README.md`와 출처 표 `credits.json`. **사진 파일은 저장소에 올리지 않는다**(6장). 엔진·로더·`schemas.py`·`place_aliases.json`은 고치지 않았다.
+결과물: `server/travel/fixtures/demo16.json`, 테스트 `server/tests/test_demo16_fixture.py`(14개), 사진 안내 `web/demo/assets/places/README.md`와 출처 표 `credits.json`. **사진은 출처 확인 전, 시연용으로 화면용 줄인 판 16장만 올린다**(6장, 2026-12-17 주인 결정). 엔진·로더·`schemas.py`·`place_aliases.json`은 고치지 않았다.
 
 **주인 결정(2026-12-17):** 지역 파일은 그대로 둔다(보문호를 다른 곳으로 바꾸지 않는다). 바다(sea) 주제는 대왕암공원·간절곶·양남 주상절리 3곳이다. 보문호는 호수라 주제 엔진 규칙상 바다에 들어가지 못하고, 둘러보기 목록에서 빠진다. 그래서 주제 엔진 결과는 rain 4 · rest 4 · day 4 · sea 3, 모두 15곳이다(3장).
 
@@ -117,7 +117,7 @@
 
 **사진 출처: 출처 확인 전.** 아래 표에서 "확인 필요"인 사진은 작가·라이선스가 정리되기 전이다. 화면에 쓰기 전에 출처를 확인해야 한다.
 
-**사진 파일은 저장소에 올리지 않는다.** 출처를 모르는 사진이 많고 일부 사진에 사람 얼굴·전화번호가 보이며, 원본에는 GPS 등 EXIF가 남아 있다. `web/demo/assets/places/`는 `.gitignore`로 제외하고, 저장소에는 `README.md`(받는 방법, 파일 이름 규칙)와 `credits.json`(`place_id` → 파일·작가·라이선스·원본 URL, 모르는 값은 "확인 전")만 둔다. 사진은 개발 A에게 받아 로컬 폴더에 넣는다. 사진이 없으면 화면은 기본 그림을 쓴다.
+**주인 결정(2026-12-17): 화면용으로 줄인 16장을 출처 확인 전, 시연용으로 저장소에 올린다.** 출처를 모르는 사진이 많다는 위험을 알린 뒤의 결정이다. 원본(EXIF·GPS 있음)은 올리지 않는다. 사람 얼굴·간판 전화번호가 보이는 3번(여미온 황리단길점, DB 238, 황리단길 거리)은 그 부분을 흐리게 처리한 판을 올렸다(왼쪽 행인 2명, 표지석 앞 무리, 먼 행인, 가게 유리 안 사람, 간판 `070-...` 번호). `.gitignore`는 `web/demo/assets/places/`에서 `README.md`·`credits.json`·`tour-*.jpg`만 올리고 하위 폴더와 다른 이름의 파일은 제외한다. `credits.json`에 `"status": "출처 확인 전, 시연용"`을 적었다. 사진이 없어도 화면은 기본 그림을 쓴다.
 
 - 위치·이름: `web/demo/assets/places/tour-<contentid>.jpg`(`place_id`와 같은 이름, 장소마다 `provenance.photo_file`과 같다). 16장, 합계 약 4.8MB(장당 140~400KB). 표의 처음 파일명(`<DB 번호>_<이름>.jpg`)은 쓰지 않는다.
 - 꺼낸 방법: xlsx 안의 `xl/media/image1~16.jpeg` 바이트를 그대로 옮겼다. 그림 위치 행(`xl/drawings/drawing1.xml`의 `from/row`)으로 시트1 6~21행(사진 순서 1~16)에 짝지었고, 1~12번은 그림 이름(장소 이름)과도 맞는지 확인했다. 16장 모두 JPEG다. 13·15번(울산시립미술관·첨성대)은 눈으로도 봤다. 처음 작성 때 2·14·16번도 눈으로 봤다(고래박물관 입구, 간절곶 소망우체통, 숲길).
@@ -159,7 +159,7 @@
 
 ## 8. 테스트
 
-`server/tests/test_demo16_fixture.py`(13개):
+`server/tests/test_demo16_fixture.py`(14개):
 - `TRAVEL_FIXTURE=demo16.json`으로 로더 통과, 16곳.
 - 표의 16곳만(DB 번호·contentid 일치, 석굴암 없음).
 - 주제 엔진 결과: rain 4 · rest 4 · day 4 · sea 3(대왕암공원·간절곶·양남 주상절리), 번호 1~15, 보문호 없음. 찜 2곳이 있어도 주제는 같고 찜이 묶음 맨 앞.
@@ -171,21 +171,21 @@
 - 구간 306개 모두 추정식과 같은 값.
 - 서버 코어: 추천 1회 + 코스 초안 1회(`TRAVEL_FIXTURE=demo16.json`).
 - 서버 코어 둘러보기 추천(목적지 없음, 시연 시계 2026-12-19 10:00): 주제 4개, 15곳, `shortage` 참, sea 3곳, 보문호 없음.
-- 사진 이름 = `place_id`.jpg, `credits.json`에 16곳 모두(작가·라이선스·원본 URL 칸, 모르면 "확인 전"), 사진 폴더는 `.gitignore`로 제외.
+- 사진 이름 = `place_id`.jpg(2개 테스트), `credits.json`에 16곳 모두(작가·라이선스·원본 URL 칸, 모르면 "확인 전", `status`는 "출처 확인 전, 시연용"), 사진 16장이 저장소에 있고 다른 파일 없음, EXIF 없음, 장당 450KB·합계 5.5MB 이하, `.gitignore`는 `tour-*.jpg`만 풀어 줌.
 
 ## 9. 바뀐 파일
 
 - 새로 만듦: `server/travel/fixtures/demo16.json`, `server/tests/test_demo16_fixture.py`, `docs/iaynu/places-16.md`, `web/demo/assets/places/README.md`, `web/demo/assets/places/credits.json`.
-- 고침: `.gitignore`(`web/demo/assets/places/`의 사진 제외, README·credits.json만 올림).
-- 사진 16장(`tour-<contentid>.jpg`, 화면용으로 줄임)은 저장소에 올리지 않았다.
+- 고침: `.gitignore`(`web/demo/assets/places/`에서 README·credits.json·`tour-*.jpg`만 올림).
+- 사진 16장(`tour-<contentid>.jpg`, 화면용으로 줄임, 3번은 얼굴·전화번호 흐림)은 2026-12-17 주인 결정으로 별도 PR에서 올렸다. 원본은 올리지 않았다.
 - 건드리지 않음: 엔진·로더·`schemas.py`·`place_aliases.json`·`gyeongju.json`·다른 사람 폴더·`docs/00_source/`. 파일을 만든 스크립트는 저장소 밖에 두었다(값은 이 문서와 파일 `provenance`로 다시 확인할 수 있다).
 
 ## 10. 사람이 결정해야 할 것 (중요한 순서)
 
-1. **[먼저 결정] 사진 출처:** 사진은 저장소에 올리지 않았고 출처 확인 전이다. 1~12번은 작가·라이선스·원본 URL이 없고 16번은 라이선스 유형이 확인되지 않았다. 출처가 정리될 때까지 화면에 쓸지, 쓴다면 어떤 표기를 할지.
+1. **[먼저 결정] 사진 출처:** 사진은 2026-12-17 주인 결정으로 시연용으로 올렸지만 출처 확인 전이다. 1~12번은 작가·라이선스·원본 URL이 없고 16번은 라이선스 유형이 확인되지 않았다. 출처가 정리될 때까지 화면에 쓸지, 쓴다면 어떤 표기를 할지.
 2. ~~sea 넷째 장소~~ **결정됨(2026-12-17):** 지역 파일 그대로, sea 3곳, 보문호는 목록에서 빠짐.
 3. **[먼저 결정] 시연 날짜 `day`:** 2026-12-19(토, 동절기)로 영업 구간을 골랐다. 날짜가 바뀌면 월요일 휴관·하절기 시간 등 구간을 다시 봐야 한다.
-4. ~~사진 크기~~ **처리됨(2026-12-17):** 화면용으로 줄였다(합계 약 4.8MB, 6절). 저장소에는 올리지 않는다.
+4. ~~사진 크기~~ **처리됨(2026-12-17):** 화면용으로 줄였다(합계 약 4.8MB, 6절). 2026-12-17 주인 결정으로 줄인 판을 저장소에 올렸다.
 5. 찜 2곳(첨성대, 여미온 황리단길점)이 맞는지.
 6. 붙인 태그와 rest 배정(통도사·월정교)이 맞는지.
 7. 영업시간 닫는 시각을 운영 종료로 둘지 입장 마감으로 둘지.
