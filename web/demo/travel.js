@@ -75,6 +75,7 @@
     question: saved.question || null,   // 서버가 기다리는 질문(PendingQuestion)
     questionAt: saved.questionAt || Date.now(), // 화면이 그 질문을 처음 받은 때
     expired: !!saved.expired,            // 질문이 60초를 넘겨 사라졌다(준비 화면에 다시 받기)
+    leftQuestionId: saved.leftQuestionId || null, // 사용자가 직접 다른 화면으로 가며 두고 온 준비 질문(그 질문으로는 되돌리지 않는다)
     replyAt: 0,
     tab: saved.tab || "pick",
     page: saved.page || 0,
@@ -104,7 +105,7 @@
     try {
       sessionStorage.setItem(STORE_KEY, JSON.stringify({
         sessionId: sessionId, state: state, log: log.slice(-30), requestIds: requestIds,
-        view: ui.view, question: ui.question, questionAt: ui.questionAt, expired: ui.expired, tab: ui.tab, page: ui.page, sound: ui.sound, theme: ui.theme,
+        view: ui.view, question: ui.question, questionAt: ui.questionAt, expired: ui.expired, leftQuestionId: ui.leftQuestionId, tab: ui.tab, page: ui.page, sound: ui.sound, theme: ui.theme,
         arrivedAt: ui.arrivedAt, departTurns: ui.departTurns,
         pendingTurnId: talk && talk.state.pendingTurnId,
       }));
@@ -431,15 +432,15 @@
 
   function go(view) {
     if (view === "plan") ui.plan = F.planFromLedger(state.ledger ? state.ledger.conditions : []);
+    // 직접 간 화면은 지금 열린 준비 질문 때문에 질문 화면으로 되돌리지 않는다(새 질문이 오면 다시 따라간다).
+    ui.leftQuestionId = view !== "setup" && ui.question ? ui.question.question_id : null;
     ui.view = view;
     render();
   }
 
-  /** 서버 질문이 준비 질문이면 질문 화면으로 간다. */
+  /** 서버 질문이 준비 질문이면 질문 화면으로 간다(사용자가 두고 온 같은 질문이면 그대로). */
   function followQuestion() {
-    var q = ui.question;
-    if (q && q.kind === "condition_value" && ["companions", "mood", "return_by"].indexOf(q.condition_key) >= 0 &&
-        ["home", "plan", "setup"].indexOf(ui.view) >= 0) ui.view = "setup";
+    ui.view = F.viewForQuestion(ui.view, ui.question, ui.leftQuestionId);
   }
 
   // --- 그리기 ---------------------------------------------------------------
@@ -1211,6 +1212,7 @@
       onReply: function (reply) {
         var q = reply.pending_question;
         setQuestion(L.knownQuestion(q));
+        if (q) ui.leftQuestionId = null; // 메이트가 방금 말로 물은 질문이면 다시 질문 화면으로 따라간다
         ui.replyAt = Date.now();
         setTimeout(render, F.REPLY_GRACE_MS + 100); // 추천이 안 오면 '질문이 지나갔어요'로
         // 승인을 묻는 응답이면 그 변경안을 앞에 띄운다(BRIDGE.md "본 것 보내기"): 코스 화면으로 가고

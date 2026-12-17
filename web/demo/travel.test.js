@@ -30,6 +30,28 @@ test("준비 질문: 연인과는 friends, 휴식은 relaxed, 자연은 view, �
   assert.deepStrictEqual(F.questionView(RETURN).options.map((o) => o.value), ["18:00", "21:00", "00:00", "unlimited"]);
 });
 
+test("준비 질문이 열려 있어도 직접 누른 홈·조건 화면은 그 질문 때문에 질문 화면으로 되돌리지 않는다", () => {
+  // 버그: 질문이 열린 동안 [홈]·[되돌아가기]가 go("home") 직후 render의 질문 따라가기로 질문 화면으로 튕겼다.
+  const left = COMPANIONS.question_id;
+  assert.strictEqual(F.viewForQuestion("home", COMPANIONS, left), "home");
+  assert.strictEqual(F.viewForQuestion("plan", COMPANIONS, left), "plan");
+  // 두고 온 질문이 없으면(말로 시작해 첫 질문이 왔을 때 등) 지금처럼 질문 화면으로 따라간다(대본 01).
+  assert.strictEqual(F.viewForQuestion("home", COMPANIONS, null), "setup");
+  assert.strictEqual(F.viewForQuestion("plan", MOOD, null), "setup");
+  // 홈에 있는 동안 다른 새 질문이 오면 다시 따라간다.
+  assert.strictEqual(F.viewForQuestion("home", MOOD, left), "setup");
+  assert.strictEqual(F.viewForQuestion("setup", COMPANIONS, left), "setup");
+});
+
+test("질문 따라가기: 준비 질문이 아니거나 홈·조건·질문 화면이 아니면 화면을 바꾸지 않는다", () => {
+  assert.strictEqual(F.viewForQuestion("home", null, null), "home");
+  const approve = { question_id: "q-approve", kind: "approve_proposal", proposal_id: "p1" };
+  assert.strictEqual(F.viewForQuestion("home", approve, null), "home");
+  const other = { question_id: "q-x", kind: "condition_value", condition_key: "budget" };
+  assert.strictEqual(F.viewForQuestion("plan", other, null), "plan");
+  for (const view of ["places", "review", "course", "finish"]) assert.strictEqual(F.viewForQuestion(view, COMPANIONS, null), view);
+});
+
 test("준비 질문: 서버 보기에 없는 값의 버튼은 그리지 않는다(서버가 받지 않는 choice를 보내지 않는다)", () => {
   const narrow = prep("mood", [["relaxed", "휴식"], ["food", "맛집"]]);
   assert.deepStrictEqual(F.questionView(narrow).options.map((o) => o.value), ["relaxed", "food"]);
