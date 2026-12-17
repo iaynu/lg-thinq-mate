@@ -18,6 +18,7 @@
 
 import asyncio
 import contextvars
+import functools
 import math
 import os
 import copy
@@ -51,6 +52,7 @@ from schemas import (
     ConditionLedger,
     ConditionPatch,
     DecisionResult,
+    DemoClock,
     DemoInject,
     DemoInjectResult,
     DepartRequest,
@@ -103,7 +105,7 @@ PlanFn = Callable[[List[str], ConditionLedger], Maybe]     # m5.plan(stops, snap
 ReplanFn = Callable[[Dict[str, Any], Itinerary, ConditionLedger], Maybe]  # m5.replan(...) -> ProposalDraft
 ResolveFn = Callable[[str, Optional[str], Optional[str]], List[dict]]  # m5.resolve_destination(trip_id, query, place_id)
 SummaryFn = Callable[[Trip], TripSummary]
-ReviseFn = Callable[[str, Itinerary, ConditionLedger, Optional[str]], Maybe]  # m5.revise_draft(op, 초안, snapshot, place_id)
+ReviseFn = Callable[..., Maybe]  # m5.revise_draft(op, 초안, snapshot, place_id, *, to_rank=None). to_rank(1.6)는 move에만 넘긴다
 ViaFn = Callable[[Itinerary, ConditionLedger], Maybe]  # m5.via_options(초안, snapshot) -> [ViaOption 모양]
 
 
@@ -1115,6 +1117,33 @@ async def _via_options(via: Optional[ViaFn], proposed: Itinerary, snapshot: Cond
     return []
 
 
+def _order_target(proposed: Itinerary, op: str, place_id: Optional[str], rank: Optional[int], name: Optional[str],
+                  to_rank: Optional[int], origin: Optional[str]) -> Optional[str]:
+    """move·fastest(1.6) 계산 전 검사. move면 옮길 곳의 place_id(place_id, rank = 남은 방문지 순번, 말한 이름 중 하나),
+    fastest면 None. 남은 방문지가 둘 미만이면 INVALID_STATE, 곳·자리가 남은 방문지에 없으면 VALIDATION_ERROR."""
+    left = [s for s in proposed.stops if not s.visited]
+    if len(left) < 2:
+        raise ApiError(ErrorCode.INVALID_STATE, "순서를 바꿀 방문지가 둘 이상 있어야 합니다", origin)
+    if op != "move":
+        return None
+    if to_rank is None or not 1 <= to_rank <= len(left):
+        raise ApiError(ErrorCode.VALIDATION_ERROR, "옮길 자리가 남은 방문지 범위 밖입니다", origin)
+    if place_id is not None:
+        if place_id not in [s.place_id for s in left]:
+            raise ApiError(ErrorCode.VALIDATION_ERROR, "남은 방문지에 없는 곳입니다", origin)
+        return place_id
+    if rank is not None:
+        if rank > len(left):
+            raise ApiError(ErrorCode.VALIDATION_ERROR, "그 번호의 방문지는 없습니다", origin)
+        return left[rank - 1].place_id
+    said = "".join((name or "").split())
+    found = [s for s in left if said and s.place is not None and s.place.name
+             and (said in "".join(s.place.name.split()) or "".join(s.place.name.split()) in said)]
+    if len(found) != 1:
+        raise ApiError(ErrorCode.VALIDATION_ERROR, "옮길 곳을 정할 수 없습니다", origin)
+    return found[0].place_id
+
+
 def _pick_via(options: Sequence[ViaOption], place_id: Optional[str], rank: Optional[int], name: Optional[str],
               origin: Optional[str]) -> ViaOption:
     """더할 곳. place_id 또는 rank(경유 후보 순번, 1부터), 말한 이름. 없으면 첫 후보."""
@@ -1140,17 +1169,24 @@ def _pick_via(options: Sequence[ViaOption], place_id: Optional[str], rank: Optio
 
 async def compute_revision(revise: ReviseFn, via: Optional[ViaFn], op: str, old: ChangeProposal,
                            snapshot: ConditionLedger, timeout_s: float, origin: str, place_id: Optional[str] = None,
-                           rank: Optional[int] = None, name: Optional[str] = None
+                           rank: Optional[int] = None, name: Optional[str] = None, to_rank: Optional[int] = None
                            ) -> Tuple[Dict[str, Any], List[ViaOption], Optional[ViaOption]]:
     """(m5.revise_draft 결과, 새 초안의 경유 후보, 더한 곳). 잠금 밖 계산(버튼·음성 공통). 한 제한 시간 안에서 경유 후보
     (add_stop인데 초안에 없거나 비었으면 다시 찾는다) → 고치기 → 새 초안의 경유 후보 순서로 부른다.
-    고치기가 실패하면 ApiError(시간 초과는 INTERNAL)이고 아무것도 쓰지 않았다."""
+    고치기가 실패하면 ApiError(시간 초과는 INTERNAL)이고 아무것도 쓰지 않았다.
+    1.6 move·fastest는 남은 방문지가 둘 이상이어야 하고(INVALID_STATE), move는 옮길 곳(place_id·rank·이름)과 to_rank를
+    남은 방문지에서 찾는다(없으면 VALIDATION_ERROR). to_rank는 move일 때만 M5에 키워드로 넘긴다(기존 호출 모양 그대로)."""
     deadline = time.monotonic() + timeout_s
     chosen = None
+    target: Optional[str] = None
     if op == "add_stop":
         options = old.via_options or await _via_options(via, old.proposed, snapshot, deadline)
         chosen = _pick_via(options, place_id, rank, name, origin)
-    draft = await _rest_engine(revise, op, old.proposed, snapshot, chosen.place_id if chosen else None,
+        target = chosen.place_id
+    elif op in ("move", "fastest"):
+        target = _order_target(old.proposed, op, place_id, rank, name, to_rank, origin)
+    fn = functools.partial(revise, to_rank=to_rank) if op == "move" else revise
+    draft = await _rest_engine(fn, op, old.proposed, snapshot, target,
                                timeout_s=max(0.0, deadline - time.monotonic()), request_id=origin)
     proposed = Itinerary.model_validate(draft["proposed"])
     return draft, await _via_options(via, proposed, snapshot, deadline), chosen
@@ -1394,7 +1430,7 @@ QUESTION_RULES: Dict[str, Tuple[str, ...]] = {
     "other": ("trip", "mode"),
     "mode_switch": ("trip", "mode"),   # target_id = 여행 ID. 그 여행이 끝났거나 모드가 바뀌면(돌아와도) 버린다
     "place_confirm": ("trip", "mode"),
-    "rating": ("trip", "mode"),
+    "rating": ("mode",),  # 1.6: 회고는 여행 종료 뒤에 묻는다. target_id = 끝난 여행 ID(진행 중 여행과 비교하지 않는다)
 }
 
 
@@ -1775,6 +1811,13 @@ class Core:
         return self._run(body.request_id, fingerprint("session.mode", body, session_id=session_id),
                          lambda w: _op_set_mode(w, session_id, body.mode, body.request_id, turnless=True))
 
+    def demo_clock(self, session_id: str) -> DemoClock:
+        """GET /v1/demo/clock(1.6). 세션의 진행 중 여행이 판단에 쓰는 시각. 읽기만 한다(세션·문맥을 만들지 않는다)."""
+        with self.store.transaction():
+            trip = _active_trip(self._work(), session_id)
+        now, basis, frozen = clock.trip_clock(trip.trip.id if trip else None)
+        return DemoClock(now=now, basis_clock=basis, frozen=frozen)
+
     def get_ledger(self, trip_id: str) -> ConditionLedger:
         with self.store.transaction():
             return _require_trip(self._work(), trip_id, None, active=False).ledger
@@ -1901,7 +1944,7 @@ class Core:
             return replayed
         old, snapshot, seen = value
         draft, options, _ = await compute_revision(revise, via, body.op, old, snapshot, self.engine_timeout_s,
-                                                   body.request_id, body.place_id, body.rank)
+                                                   body.request_id, body.place_id, body.rank, to_rank=body.to_rank)
         return self._run(body.request_id, fp, lambda w: ProposalResult(proposal=_op_open_revise(
             w, proposal_id, body.base_version, body.op, draft, options, body.request_id, True,
             situation_version=seen)))
@@ -1915,6 +1958,8 @@ class Core:
         상황이 들어오면 그 전에 계산한 열린 변경안은 stale로 닫고(버전은 올리지 않는다), 확정 코스를 기준으로
         새 변경안을 연다. 낼 변경안이 없어도(NoProposal, 오류가 아니다) 닫는다. params가 틀리면 그대로 둔다.
         계산하는 동안은 승인과 다른 주입을 받지 않는다."""
+        if body.kind == "clock":  # 계약 1.6에 값만 더했다. 시계 옮기기는 다음 PR(프로필·시계)에서 받는다
+            raise ApiError(ErrorCode.VALIDATION_ERROR, "시계 옮기기는 아직 받지 않습니다", body.request_id)
         fp = fingerprint("demo.inject", body)
         result = DemoInjectResult(request_id=body.request_id, kind=body.kind)
 

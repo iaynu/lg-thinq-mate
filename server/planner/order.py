@@ -1,0 +1,71 @@
+"""코스 초안 순서 고치기(계약 1.6): move(한 곳을 정한 자리로 옮기기)·fastest(빠른 순서). 개발 A가 더한 파일이다.
+
+planner/revise.py(개발 C)의 revise_draft가 머리의 한 줄 분기로 이 파일을 부른다. 계산은 travel/engine의 plan_best다.
+- move: 남은 방문지(이미 들른 곳은 그대로 앞에 둔다)에서 place_id를 to_rank 자리(남은 방문지 기준 1부터)로 옮기고
+  그 순서 그대로 계산한다(plan_best fixed_order=True).
+- fastest: 남은 방문지의 순서를 엔진이 고른다(plan_best fixed_order=False: 위반이 가장 적고 귀가가 가장 이른 순서).
+숫자(도착·출발·귀가 예정)는 엔진 값 그대로다. core를 부르지 않는다(규칙 13).
+
+개발 C에게: planner/revise.py에 넣은 줄은 revise_draft 머리의 `if op in ORDER_OPS: return order.revise(...)` 하나와
+함수 머리의 `to_rank` 키워드 인자다. 끄려면 그 분기를 지우면 된다(그러면 move·fastest는 아래 INVALID_STATE로 거절된다).
+지우려면 이 파일과 그 분기·import 한 줄을 지운다.
+"""
+
+from typing import List, Optional
+
+from app.errors import ApiError
+from schemas import ConditionLedger, ErrorCode, Itinerary
+from stubs.types import ProposalDraft
+from travel.bridge import Call, to_engine_itinerary, to_itinerary
+from travel.engine.schemas import PlanDiff, PlanStopInput
+
+ORDER_OPS = ("move", "fastest")
+MOVE_REASON = "방문 순서 옮기기"
+FASTEST_REASON = "빠른 순서로 바꾸기"
+
+
+def moved(ids: List[str], place_id: Optional[str], to_rank: Optional[int]) -> List[str]:
+    """ids(남은 방문지 순서)에서 place_id를 to_rank 자리(1부터)로 옮긴 순서. 없는 곳·범위 밖이면 ValueError."""
+    if place_id not in ids or to_rank is None or not 1 <= to_rank <= len(ids):
+        raise ValueError("옮길 곳이나 자리가 남은 방문지에 없다")
+    rest = [i for i in ids if i != place_id]
+    return rest[:to_rank - 1] + [place_id] + rest[to_rank - 1:]
+
+
+def revise(op: str, itinerary: Itinerary, snapshot: ConditionLedger, place_id: Optional[str] = None,
+           to_rank: Optional[int] = None) -> ProposalDraft:
+    """itinerary는 고칠 초안(ChangeProposal.proposed). 만들 수 없으면 ApiError다."""
+    if op not in ORDER_OPS:
+        raise ApiError(ErrorCode.INVALID_STATE, "순서 고치기가 아닙니다")
+    call = Call(snapshot)
+    course = to_engine_itinerary(itinerary, call.ctx.visited_ids)
+    visited = [x for x in course.stops if x.visited]
+    left = [x for x in course.stops if not x.visited]
+    if len(left) < 2:
+        raise ApiError(ErrorCode.INVALID_STATE, "순서를 바꿀 방문지가 둘 이상 있어야 합니다")
+    if op == "move":
+        try:
+            order = moved([x.place_id for x in left], place_id, to_rank)
+        except ValueError as exc:
+            raise ApiError(ErrorCode.VALIDATION_ERROR, "옮길 곳이나 자리가 남은 방문지에 없습니다") from exc
+        by_id = {x.place_id: x for x in left}
+        left = [by_id[i] for i in order]
+    places = call.find([x.place_id for x in left])
+    stops = [PlanStopInput(place=p, dwell=x.dwell, required=x.required) for p, x in zip(places, left)]
+    with call.errors():
+        found = call.engine.plan_best(stops, call.position, call.ctx.home, call.snapshot, course.id,
+                                      course.version + 1, fixed_order=(op == "move"))
+    after = found.itinerary.model_copy(update={"stops": visited + found.itinerary.stops})
+    before_ids = [x.place_id for x in course.stops if not x.visited]
+    after_ids = [x.place_id for x in found.itinerary.stops]
+    diff = PlanDiff(kept_place_ids=before_ids, order_changed=after_ids != before_ids,
+                    return_eta_before=course.return_eta, return_eta_after=after.return_eta,
+                    return_delta_min=_delta(course.return_eta, after.return_eta))
+    return {"proposed": to_itinerary(after, snapshot, call.places),
+            "reason": MOVE_REASON if op == "move" else FASTEST_REASON,
+            "diff": diff.model_dump(mode="json"), "violations": []}  # 위반은 M6가 proposed.checks에서 뽑는다
+
+
+def _delta(before, after) -> Optional[int]:
+    from planner.revise import _delta as delta  # 같은 올림 규칙(개발 C 파일의 함수를 그대로 쓴다)
+    return delta(before, after)

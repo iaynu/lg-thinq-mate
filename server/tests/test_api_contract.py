@@ -61,6 +61,7 @@ CASES = [
     ("POST", "/v1/eval/text-turn",
      {"json": {**REQ, "session_id": "s1", "text": "추천해 줘"}}, 200, s.TurnResult),
     ("POST", "/v1/demo/inject", {"json": {**REQ, "kind": "rain"}}, 200, s.DemoInjectResult),
+    ("GET", "/v1/demo/clock", {"params": {"session_id": "s-1"}}, 200, s.DemoClock),
     ("POST", "/v1/memory", {"json": {**REQ, "kind": "explicit", "content": "조용한 곳"}}, 200, s.MemoryItem),
     ("GET", "/v1/memory", {}, 200, s.MemoryList),
     ("PATCH", "/v1/memory/{memory_id}", {"json": {**REQ, "content": "수정"}}, 200, s.MemoryItem),

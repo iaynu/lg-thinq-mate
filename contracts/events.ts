@@ -1,5 +1,20 @@
 // 자동 생성: server/ 에서 `python -m scripts.export_contracts`. 손으로 고치지 않는다.
-// contract_version: 1.5.3-draft
+// contract_version: 1.6.0-draft
+
+/** 변경안에 덧붙이는 안내(1.6). 위반(violations)이 아니고, 일정을 바꾸지 않는다. 문장은 서버가 만든다
+ * (화면은 text를 그대로 보여 주고 숫자를 더하거나 빼지 않는다). 화면 규칙: 모르는 kind는 무시한다. */
+export interface Advisory {
+  /** rain: 승인 전 날씨 검사에서 초안 방문지에 비가 겹친다. */
+  kind: "rain";
+  /** 안내가 걸리는 방문지(초안 stops의 place_id). */
+  place_ids?: string[];
+  /** 그 상황이 그치는 시각(예: 비가 그치는 시각). 모르면 비운다. */
+  until?: string | null;
+  /** 서버가 만든 안내 문장(들리는 문장과 같다). */
+  text: string;
+  /** 시연용으로 넣은 자료로 만든 안내면 true. */
+  simulated?: boolean;
+}
 
 /** origin은 왜 추천했나, area는 어디에 있나, place.data_source는 정보가 어디서 왔나.
  * 1.4의 새 칸(place, travel_min, detour_min, area)은 모두 선택 칸이다. 숫자는 M4만 채운다(통합 규칙 4).
@@ -66,6 +81,10 @@ export interface ChangeProposal {
   status: "open" | "approved" | "rejected" | "stale" | "cancelled";
   /** 이 초안에 더할 수 있는 경유 후보(1.5, 최대 3곳, 귀가·도착 시각 안에 드는 곳만). M5가 계산한다. 경유를 더하거나 빼는 것은 POST /v1/proposals/{id}/revise로 새 초안을 연다. */
   via_options?: ViaOption[] | null;
+  /** (1.6) 이 변경안이 더한 경유지의 시간 내역(늘어나는 운전 분·머무는 분·대기 분·귀가 예정). 경유지를 더하지 않은 변경안이면 비운다. 비교(전후 귀가 예정)는 diff에 있다. */
+  detour?: ViaOption | null;
+  /** (1.6) 승인 전에 알리는 안내(예: 방문지에 비가 겹침). violations에 넣지 않고 일정도 바꾸지 않는다. 없으면 비운다. */
+  advisories?: Advisory[] | null;
 }
 
 /** [주인: C / M4] 판정 결과. 상태는 4개뿐이다. */
@@ -201,7 +220,7 @@ export interface PendingQuestion {
   proposal_id?: string | null;
   /** 보기. 보기 버튼은 TurnCreate.choice에 value를 넣어 터치 턴으로 보낸다. 약속한 보기 값(1.5): unlimited = 상관없어요·제한 없음, skip = 건너뛰기(선택 질문), none = 정해진 곳 없어요(목적지 질문). 그 밖의 value는 질문마다 다르다. */
   choices?: QuestionChoice[];
-  /** 질문 대상 ID(mode_switch면 여행 ID, place_confirm이면 장소 ID 등). */
+  /** 질문 대상 ID(mode_switch면 여행 ID, place_confirm이면 장소 ID, rating이면 끝난 여행 ID(1.6) 등). */
   target_id?: string | null;
   /** kind가 condition_value일 때 묻는 조건 키(예: arrive_by, return_by). */
   condition_key?: string | null;
@@ -284,7 +303,7 @@ export interface SessionState {
 
 export interface SituationDetectedData {
   trip_id: string;
-  kind: "rain" | "delay" | "hours" | "rest" | "nearby";
+  kind: "rain" | "delay" | "hours" | "rest" | "nearby" | "clock";
   simulated: boolean;
   itinerary_version: number;
   basis_time: string;
@@ -406,6 +425,10 @@ export interface ViaOption {
   extra_drive_min: number;
   /** 이곳을 들렀을 때의 귀가 예정 시각. 귀가 시각 조건이 없으면 비울 수 있다. */
   return_eta?: string | null;
+  /** (1.6) 이곳에서 머무는 분(대기 분은 빼고). M5 계산에 쓴 값이다. */
+  stay_min?: number | null;
+  /** (1.6) 이곳에서 기다리는 분(줄·주문 대기). 머무는 분과 따로 보여 준다. 없으면 대기 없음. */
+  wait_min?: number | null;
 }
 
 /** /v1/ws가 보내는 이벤트. type으로 구분한다. */

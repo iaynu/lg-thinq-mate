@@ -28,9 +28,9 @@ REVISE_FAILED = "revise.failed"
 TEMPLATE_IDS = (REORDERED, ADDED, ADDED_FIRST, NO_DRAFT, ONE_STOP, NO_VIA, REVISE_FAILED)
 
 
-def m5_revise(op: str, itinerary: Itinerary, snapshot: ConditionLedger, place_id: Optional[str]) -> Any:
-    """M5 revise_draft 호출 자리(STUB_MODE를 그때 읽는다)."""
-    return stubs.load("m5").revise_draft(op, itinerary, snapshot, place_id)
+def m5_revise(op: str, itinerary: Itinerary, snapshot: ConditionLedger, place_id: Optional[str], **more: Any) -> Any:
+    """M5 revise_draft 호출 자리(STUB_MODE를 그때 읽는다). more는 1.6 move의 to_rank(키워드)."""
+    return stubs.load("m5").revise_draft(op, itinerary, snapshot, place_id, **more)
 
 
 def m5_via(itinerary: Itinerary, snapshot: ConditionLedger) -> Any:
@@ -71,7 +71,7 @@ def edit_plan(intent: Intent, ctx: TurnContext) -> Plan:
         return Plan(NO_DRAFT, pending_question=KEEP, outcome="refused", spoken_error=ErrorCode.INVALID_STATE.value)
     if slots.op == "remove_stop" or (slots.op == "add_stop" and len(target.proposed.stops) >= MAX_STOPS):
         return Plan(CANNOT_NOW, pending_question=None, outcome="refused", spoken_error=ErrorCode.INVALID_STATE.value)
-    if slots.op == "reorder" and sum(not s.visited for s in target.proposed.stops) < 2:
+    if slots.op in ("reorder", "move", "fastest") and sum(not s.visited for s in target.proposed.stops) < 2:
         return Plan(ONE_STOP, pending_question=KEEP, outcome="refused", spoken_error=ErrorCode.INVALID_STATE.value)
 
     async def compute(_ctx: TurnContext) -> Revised:
@@ -81,7 +81,7 @@ def edit_plan(intent: Intent, ctx: TurnContext) -> Plan:
         try:
             draft, via, added = await compute_revision(
                 m5_revise, m5_via, slots.op, target, ctx.basis.ledger, limit, ctx.turn.request_id,
-                rank=slots.rank, name=slots.place)
+                rank=slots.rank, name=slots.place, to_rank=slots.to_rank)
         except ApiError as error:
             return Revised(error=error.code.value)
         return Revised(draft=draft, via=via, added=added)
@@ -101,7 +101,7 @@ def _reply(revised: Revised, target: ChangeProposal, op: str) -> Plan:
     template = _confirm_template(proposed.checks)
     values: Dict[str, Any] = {}
     if template == CONFIRM_COURSE:  # 위반이 없으면 무엇을 바꿨는지 말한다
-        if op == "reorder":
+        if op in ("reorder", "move", "fastest"):  # 1.6 move·fastest(규칙 전용)도 순서를 바꾼 것이다
             template = REORDERED
         elif revised.added is not None:
             first = course_speech.added_first(target, revised.added, proposed)

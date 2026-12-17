@@ -48,6 +48,7 @@ from schemas import (
     ConditionPatch,
     ContentCreate,
     DecisionResult,
+    DemoClock,
     DemoInject,
     DemoInjectResult,
     DestinationResult,
@@ -401,8 +402,9 @@ def fixed_replan(event: Dict[str, Any], itinerary: Itinerary, snapshot: Conditio
     return stubs.load("m5").replan(event, itinerary, snapshot)
 
 
-def fixed_revise(op: str, itinerary: Itinerary, snapshot: ConditionLedger, place_id: Optional[str]) -> Dict[str, Any]:
-    return stubs.load("m5").revise_draft(op, itinerary, snapshot, place_id)
+def fixed_revise(op: str, itinerary: Itinerary, snapshot: ConditionLedger, place_id: Optional[str],
+                 **more: Any) -> Dict[str, Any]:
+    return stubs.load("m5").revise_draft(op, itinerary, snapshot, place_id, **more)  # more: 1.6 move의 to_rank
 
 
 def fixed_via(itinerary: Itinerary, snapshot: ConditionLedger) -> List[dict]:
@@ -511,6 +513,12 @@ async def eval_text_turn(request: Request, body: EvalTextTurn):
 @app.post("/v1/demo/inject", response_model=DemoInjectResult)
 async def demo_inject(body: DemoInject):
     return await core.inject_situation(body, fixed_replan)
+
+
+@app.get("/v1/demo/clock", response_model=DemoClock)
+async def demo_clock(session_id: str):
+    """세션의 진행 중 여행이 판단에 쓰는 시각(1.6, 읽기만). 진행 중 여행이 없으면 지금 시작하면 될 시계를 본다."""
+    return core.demo_clock(session_id)
 
 
 # --- 기억 -------------------------------------------------------------------
