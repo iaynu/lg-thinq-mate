@@ -131,9 +131,26 @@ def draft_from_voice(http):
     return demo, proposal(question.proposal_id)
 
 
-def confirmed_with_rain_reconfirm(http):
+def draft_from_the_first_word(http):
+    """S1~S6을 처음부터 말로: 여행 시작 → 동행·분위기 → 귀가 시각(서버가 바로 추천) → 세 곳 담기(첫 초안)."""
+    demo = Demo.__new__(Demo)
+    demo.http, demo.session = http, new_id("spec-voice-session")
+    started = say(demo, "오늘은 둘이서 가볍게 다녀올까?")
+    assert started.template_id == "ack.start_travel" and started.pending_question.question_id.endswith(":companions")
+    demo.trip_id = http.get("/v1/sessions/%s" % demo.session).json()["active_trip_id"]
+    walk = say(demo, "둘이서 경주를 좀 걷고 싶어.")
+    assert walk.template_id == "cond.applied.ask_return_by"
+    told = say(demo, "저녁 여섯 시까지 돌아와야 해.")
+    assert (told.template_id, told.text) == ("rec.theme", "당일치기 여행으로 경주는 어때요?")
+    heard = say(demo, "월정교랑 대릉원에 가고, 황리단길에서 밥도 먹자.", list_version=record(demo).trip.list_version)
+    question = heard.pending_question
+    assert question is not None and question.kind == "approve_proposal"
+    return demo, proposal(question.proposal_id)
+
+
+def confirmed_with_rain_reconfirm(http, draft_from=draft_from_voice):
     """S7~S8: 초안 → 순서 고치기 → "승인하고 출발을 눌러 볼게요"(날씨 재확인) → "우산 챙겼어. 이대로 가자"(승인)."""
-    demo, draft = draft_from_voice(http)
+    demo, draft = draft_from(http)
     watch = Watch(demo)
     assert [x.place_id for x in draft.proposed.stops] == [YEOMION, DAEREUNG, WOLJEONG]
     [rain] = draft.advisories
@@ -193,6 +210,25 @@ def cafe_offer(demo, watch):
 
 def test_spec_flow_s7_to_s14_changes_the_course_only_through_the_gate(http):
     demo, watch = confirmed_with_rain_reconfirm(http)
+    s9_to_s14(demo, watch)
+
+
+def test_spec_flow_s1_to_s14_by_voice_from_the_first_word(http):
+    """S1~S14를 처음 말부터 끝까지(발표 순서). 이 시험이 읽어 준 문장이 tts/pregen_texts_spec.txt의 바탕이다
+    (scripts/make_spec_pregen_texts.py): 목록에 없는 동적 문장이 생기면 여기서 알린다."""
+    from scripts import make_spec_pregen_texts as listed
+
+    demo, watch = confirmed_with_rain_reconfirm(http, draft_from_the_first_word)
+    s9_to_s14(demo, watch)
+    if os.environ.get(listed.COLLECTING_ENV):
+        return  # scripts/make_spec_pregen_texts.py가 이 시험으로 목록을 새로 만드는 중
+    said = listed.dynamic_sentences(listed.spoken_texts(main.core.bus.history(demo.session)))
+    lines = listed.read_list()
+    assert said and set(said) <= set(lines), sorted(set(said) - set(lines))
+    assert not set(lines) & set(listed.fixed())
+
+
+def s9_to_s14(demo, watch):
     at_four(demo, watch)
     p1 = cafe_offer(demo, watch)
 
