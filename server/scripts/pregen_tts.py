@@ -102,7 +102,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.texts is not None:
         try:
             texts = read_texts(args.texts)
-        except (OSError, UnicodeDecodeError):
+        except (OSError, UnicodeDecodeError, ValueError):
             print("글 목록 파일을 읽지 못했다: %s" % args.texts, file=sys.stderr)
             return 2
     items = text_sentences(texts) if args.texts_only else sentences(texts)
