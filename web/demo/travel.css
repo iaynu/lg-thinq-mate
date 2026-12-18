@@ -979,7 +979,9 @@ body{margin:0;background:light-dark(#fff,#131213)}
 #lg-mate-gyeongju .dm-alert--plain{background:var(--ltm-surface);border-color:var(--ltm-line-strong);color:var(--ltm-text)}
 #lg-mate-gyeongju .dm-alert--plain b{font-size:26px;font-variant-numeric:tabular-nums}
 #lg-mate-gyeongju .dm-tag{display:inline-flex;padding:5px 11px;border-radius:99px;background:var(--ltm-info-soft);color:var(--ltm-info-text);font-size:13px;font-weight:700;white-space:nowrap}
-#lg-mate-gyeongju .dm-option{display:flex;flex-direction:column;gap:12px;min-height:0;padding:20px 24px 24px;border-radius:30px;background:var(--ltm-surface-card);border:2px solid var(--ltm-line-strong);font-size:18px}
+#lg-mate-gyeongju .dm-option{display:flex;flex-direction:column;gap:12px;padding:20px 24px 24px;border-radius:30px;background:var(--ltm-surface-card);border:2px solid var(--ltm-line-strong);font-size:18px}
+/* 카드는 내용 높이 아래로 줄지 않는다(대기 변동 배너가 더해져도 칸이 눌려 [승인 대기]가 아래 테두리에 붙지 않게, 넘치면 dm-pair가 스크롤) */
+#lg-mate-gyeongju .dm-option>*{flex-shrink:0}
 #lg-mate-gyeongju .dm-option[data-kind=sure]{border-color:var(--ltm-route)}
 #lg-mate-gyeongju .dm-option[data-kind=ask]{border:2px dashed var(--ltm-warn)}
 #lg-mate-gyeongju .dm-option[data-picked]{box-shadow:0 0 0 4px var(--ltm-accent-line)}

@@ -871,10 +871,26 @@
       return Object.assign({}, record, {
         proposalId: p.id, name: d.name || record.name, wait: wait,
         waitFrom: changed ? record.wait : record.waitFrom, waitTo: changed ? wait : record.waitTo,
-        stage: changed ? "compare" : record.stage,
+        stage: changed ? "compare" : record.stage, carried: true,
       });
     }
     return { proposalId: p.id, placeId: d.place_id, name: d.name || null, wait: waitOf(d), waitFrom: null, waitTo: null, stage: "offer", pick: null };
+  }
+
+  /** 같은 카페 기록을 이어 가는 새 안의 알림(서버 core.REST_WAIT_CHANGED: 주입 rest wait_min으로 대기 분이 바뀐 새 안). */
+  var REST_WAIT_CHANGED = "rest.wait_changed";
+
+  /**
+   * proposal.open 이벤트(서버가 새 변경안을 연다)가 카페 장면 기록을 어떻게 바꾸나. 돌려줌: 기록 또는 null(지운다).
+   * 새 카페 안이 열리면 앞 기록을 지운다: 시계 주입 등으로 앞 안이 그냥 stale로 닫힌 뒤 같은 카페를 다시 열어도 제안 카드(offer)부터
+   * 보인다. 서버가 대기 변동 알림(announce.template_id rest.wait_changed)을 실은 안만 앞 기록을 이어 간다(restTrack의 대기 변동 비교).
+   * 이미 이 안을 그리며 앞 기록을 이어 받은 기록(carried)이면 그것도 지운다. 카페 안이 아니면 그대로.
+   */
+  function restOpened(record, proposal, announce) {
+    if (!record || !isRest(proposal)) return record || null;
+    if (announce && announce.template_id === REST_WAIT_CHANGED) return record;
+    if (record.proposalId !== proposal.id || record.carried) return null;
+    return record;
   }
 
   /**
@@ -995,7 +1011,7 @@
 
   var api = {
     ORDER: ORDER, isReorder: isReorder, orderCompare: orderCompare, deltaText: deltaText, stopNames: stopNames,
-    REST: REST, isRest: isRest, restTrack: restTrack, restAfterReply: restAfterReply, restStays: restStays,
+    REST: REST, isRest: isRest, restTrack: restTrack, restOpened: restOpened, restAfterReply: restAfterReply, restStays: restStays,
     restHere: restHere, restView: restView, finishVisits: finishVisits,
     modalStep: modalStep, RATING: RATING, isRating: isRating, ratingView: ratingView, ratingOutcome: ratingOutcome,
     afterEnd: afterEnd, ratingAllowed: ratingAllowed, ratingAsk: ratingAsk,
