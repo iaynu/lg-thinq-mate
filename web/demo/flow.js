@@ -840,7 +840,8 @@
   // --- S10~S12 귀가 길 카페(명세 서버 2차, trigger=rest + detour) -----------------------
   // 화면은 서버 변경안(detour·proposed·diff·violations)과 확정 코스·조건 원장의 값만 그린다. 시각 차이·여유 분은 계산하지
   // 않는다(서버가 주지 않으므로 보이지 않는다). 상태를 바꾸는 버튼은 말과 같은 서버 연산으로 간다:
-  // [다음에 갈게요]·[바로 귀가] = 텍스트 턴 "다음에 갈게요"(말과 같은 규칙: 거절 + 다음에 갈 곳 저장 + 직행 확인 질문),
+  // [다음에 갈게요]·[바로 귀가] = 거절(POST decision reject). 서버가 말과 같은 결정 계획(거절 + 다음에 갈 곳 저장 + 직행
+  //   확인 질문)을 하고 그 문장·질문을 DecisionResult.reply로 준다(F.laterReply, 계약 1.6.1),
   // [카페 들르기]·[그래도 들르기] = 승인 게이트(POST decision approve, 말의 "응"과 같은 게이트),
   // [얼마나 걸리나?] = 화면 전환 + 텍스트 턴 "들렀을 때랑 바로 갈 때, 얼마나 차이 나?"(말과 같은 읽기),
   // 직행 확인의 보기 = 서버 choices 그대로 터치 턴(choice + observed.question_id).
@@ -853,8 +854,8 @@
     inTime: "희망 귀가 안에 도착해요", late: "희망 귀가보다 늦어요",
     // 명세 S10 카드 설명. 서버가 장소 설명을 주지 않아 place_id별 화면 문구로 둔다(없으면 그리지 않는다).
     blurb: { "spec-bomun-lakeside": "호수가 보이는 카페 거리" },
-    // 버튼이 보내는 말(서버 규칙이 말과 같은 의도로 읽는 문장: nlu/drive.py LATER, nlu/spec_phrases.py COMPARE)
-    sayLater: "다음에 갈게요", sayCompare: "들렀을 때랑 바로 갈 때, 얼마나 차이 나?",
+    // [얼마나 걸리나?]가 보내는 말(서버 규칙이 말과 같은 의도로 읽는 문장: nlu/spec_phrases.py COMPARE)
+    sayCompare: "들렀을 때랑 바로 갈 때, 얼마나 차이 나?",
   };
 
   /** 귀가 길 카페 변경안인가(trigger rest + detour). */
@@ -919,6 +920,16 @@
     if (t === "rest.later" || t === "rest.later.noq") return Object.assign({}, record, { stage: "later", pick: "direct" });
     if (t === "answer.direct") return Object.assign({}, record, { stage: "direct", pick: "direct" });
     return record;
+  }
+
+  /**
+   * 카페 안 거절 버튼의 응답(DecisionResult)에서 말과 같은 문장·질문(reply)을 꺼낸다. 화면은 이것을 말 응답처럼
+   * 읽고(자막·소리, speech_id가 있으면 서버 소리) 남겨 둠 단계·직행 확인 보기(reply.pending_question)를 그린다.
+   * reply가 없으면(명세 흐름이 아님·이미 거절된 안) null: 일반 거절(카페 기록을 지우고 확정 코스로).
+   */
+  function laterReply(result) {
+    var reply = result && result.reply;
+    return reply && reply.text ? reply : null;
   }
 
   /** 카페 안이 닫힌 뒤에도 카페 화면을 둘 단계인가(남겨 둠·직행 확정). */
@@ -1021,7 +1032,7 @@
 
   var api = {
     ORDER: ORDER, isReorder: isReorder, orderCompare: orderCompare, deltaText: deltaText, stopNames: stopNames,
-    REST: REST, isRest: isRest, restTrack: restTrack, restOpened: restOpened, restAfterReply: restAfterReply, restStays: restStays,
+    REST: REST, isRest: isRest, restTrack: restTrack, restOpened: restOpened, restAfterReply: restAfterReply, laterReply: laterReply, restStays: restStays,
     restHere: restHere, restView: restView, finishVisits: finishVisits,
     modalStep: modalStep, RATING: RATING, isRating: isRating, ratingView: ratingView, ratingOutcome: ratingOutcome,
     afterEnd: afterEnd, ratingAllowed: ratingAllowed, ratingAsk: ratingAsk,

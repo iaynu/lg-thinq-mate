@@ -331,7 +331,11 @@
           go("course");
         } else {
           L.closeProposal(state, proposal.id);
-          if (F.isRest(proposal)) { ui.rest = null; go("course"); } // 카페 안 거절(말을 보낼 수 없을 때): 확정 코스 그대로
+          var later = F.isRest(proposal) ? F.laterReply(result) : null;
+          // 카페 안 거절([다음에 갈게요]): 서버가 말과 같은 문장·직행 확인 질문을 주면 말 응답처럼 읽는다(onReply가
+          // 남겨 둠 단계·질문 보기·자막을 정한다). 소리는 reply.speech_id(미리 만든 소리, 없으면 단말 TTS).
+          if (later) talk.announce(later, "later-" + proposal.id);
+          else if (F.isRest(proposal)) { ui.rest = null; go("course"); } // reply 없음(명세 흐름이 아님): 확정 코스 그대로
           else go("places");
         }
       }, function (error) {
@@ -1232,10 +1236,9 @@
   // S10~S12 귀가 길 카페 ----------------------------------------------------------
   // 그리는 값은 F.restView(서버 변경안·확정 코스·조건 원장). 버튼은 말과 같은 서버 연산(flow.js REST 머리말).
 
-  /** [다음에 갈게요]·[바로 귀가]: 말과 같은 텍스트 턴(거절 + 다음에 갈 곳 저장 + "바로 돌아갈까요?").
-   * 말을 보낼 수 없으면(동의 안 함·연결 끊김) 버튼 거절(승인 게이트의 reject)만 한다: 이때 서버는 다음에 갈 곳으로 남기지 않는다. */
+  /** [다음에 갈게요]·[바로 귀가]: 승인 게이트의 거절. 서버가 말과 같은 결정 계획(거절 + 다음에 갈 곳 저장 + "바로 돌아갈까요?")을
+   * 하고 그 문장·질문을 DecisionResult.reply로 준다(decide → F.laterReply). 말 동의·연결과 상관없이 같은 길이다. */
   function restLater(p) {
-    if (canSendWords() && ui.conn === "open") { sendText(F.REST.sayLater); return; }
     decide(p, "reject");
   }
 

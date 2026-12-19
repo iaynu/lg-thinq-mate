@@ -1675,20 +1675,83 @@ test("S12: 직행 확인 보기는 터치 턴(choice + observed.question_id)으�
   talk.dispose();
 });
 
-test("버튼·말 동등: [다음에 갈게요]·[얼마나 걸리나?]는 서버 말 규칙이 읽는 문장을 텍스트 턴으로 보낸다", () => {
+test("버튼·말 동등: [얼마나 걸리나?]는 서버 말 규칙이 읽는 문장을 텍스트 턴으로 보낸다", () => {
   const fs = require("node:fs"), path = require("node:path");
   const server = (f) => fs.readFileSync(path.join(__dirname, "..", "..", "server", "nlu", f), "utf8");
-  assert.ok(server("drive.py").includes('"' + F.REST.sayLater + '"')); // 열린 카페 안 1개의 거절(rest.later)
   // 비교 읽기: 서버는 조각을 조합해 문장을 만든다(spec_phrases.COMPARE = _each(...)). 버튼 문장 = 조각을 이은 것, 각 조각이 서버에 있어야 한다.
   const comparePieces = ["들렀을 때랑 ", "바로 갈 때 ", "얼마나 차이 나"];
   assert.strictEqual(comparePieces.join(""), F.REST.sayCompare.replace(/,/g, "").replace(/\?/g, ""));
   for (const piece of comparePieces) assert.ok(server("spec_phrases.py").includes('"' + piece + '"'), piece);
   const { talk, turns } = talkSetup();
-  talk.sendText(F.REST.sayLater);
-  assert.deepStrictEqual([turns[0].input_mode, turns[0].text], ["text", "다음에 갈게요"]);
+  talk.sendText(F.REST.sayCompare);
+  assert.deepStrictEqual([turns[0].input_mode, turns[0].text], ["text", "들렀을 때랑 바로 갈 때, 얼마나 차이 나?"]);
   talk.dispose();
   const src = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
   assert.ok(src.includes('if (a.op === "visit") return decide(p, "approve");')); // 들르기 = 승인 게이트
+});
+
+// --- S12 [다음에 갈게요] = 거절 + DecisionResult.reply(계약 1.6.1) ------------------------------------
+
+const LATER_REPLY = {
+  template_id: "rest.later", values: { place: "보문호반길" }, speak: true, speech_id: "sp-later",
+  text: "보문호반길은 다음에 갈 곳으로 남겨 둘게요. 바로 돌아갈까요?", pending_question: DIRECT_Q,
+};
+
+/** travel.js decide의 거절 뒤처럼: F.laterReply가 준 reply를 talk.announce로 읽고, onReply가 카페 기록·질문을 정한다. */
+function laterScreen(result, record) {
+  const screen = { rest: record, question: null, captions: [] };
+  const { talk, spoken } = talkSetup({
+    onReply: (reply) => {
+      screen.rest = F.restAfterReply(screen.rest, reply);
+      screen.question = reply.pending_question || null;
+      screen.captions.push(reply.text);
+    },
+  });
+  const later = F.laterReply(result);
+  if (later) talk.announce(later, "later-p2");
+  else screen.rest = null; // 일반 거절: 카페 기록을 지우고 확정 코스로
+  talk.dispose();
+  return Object.assign(screen, { later, spoken });
+}
+
+test("S12: 버튼 [다음에 갈게요]는 글 턴이 아니라 거절(decide reject)이고, 말 문장 F.REST.sayLater는 더 없다", () => {
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  const body = src.slice(src.indexOf("function restLater(p) {"), src.indexOf("function restCompare()"));
+  assert.ok(body.includes('decide(p, "reject");') && !body.includes("sendText"));
+  assert.ok(src.includes("var later = F.isRest(proposal) ? F.laterReply(result) : null;"));
+  assert.ok(src.includes('if (later) talk.announce(later, "later-" + proposal.id);'));
+  assert.strictEqual(F.REST.sayLater, undefined);
+});
+
+test("S12: 거절 응답에 reply가 있으면 말과 같은 문장을 자막·서버 소리로 읽고, 남겨 둠 단계에 직행 확인 보기를 그린다", () => {
+  const record = F.restTrack(null, P2);
+  const screen = laterScreen({ proposal: Object.assign({}, P2, { status: "rejected" }), reply: LATER_REPLY }, record);
+  assert.strictEqual(screen.later, LATER_REPLY);
+  assert.deepStrictEqual(screen.captions, [LATER_REPLY.text]);
+  assert.deepStrictEqual(screen.spoken, [{ text: LATER_REPLY.text, id: "later-p2", options: { speech_url: "http://api/v1/speech/sp-later" } }]);
+  assert.strictEqual(screen.rest.stage, "later");
+  assert.strictEqual(F.restStays(screen.rest), true); // 카페 안이 닫혀도 카페 화면에 머문다
+  const m = restModel(screen.rest, null, screen.question);
+  assert.strictEqual(m.cafe.kept, true);
+  assert.deepStrictEqual(m.question, { questionId: "direct:t1" });
+  assert.deepStrictEqual(m.actions.map((a) => [a.op, a.value, a.label]), [["choice", "direct", "직행 경로 확정"], ["choice", "cancel", "취소"]]);
+});
+
+test("S12: reply.speech_id가 없으면 글만 넘겨 단말 음성으로 읽고, 질문 없는 문장(rest.later.noq)은 보기 없이 남겨 둠", () => {
+  const noq = Object.assign({}, LATER_REPLY, { template_id: "rest.later.noq", speech_id: null,
+    text: "보문호반길은 다음에 갈 곳으로 남겨 둘게요.", pending_question: null });
+  const screen = laterScreen({ proposal: P2, reply: noq }, F.restTrack(null, P2));
+  assert.deepStrictEqual(screen.spoken, [{ text: noq.text, id: "later-p2", options: undefined }]);
+  assert.strictEqual(screen.rest.stage, "later");
+  assert.strictEqual(screen.question, null);
+  assert.ok(restModel(screen.rest, null, null).actions.every((a) => a.op !== "choice"));
+});
+
+test("S12: 거절 응답에 reply가 없으면(null·글 없음) 일반 거절: 읽지 않고 카페 기록을 지운다", () => {
+  for (const result of [{ proposal: P2, reply: null }, { proposal: P2 }, { proposal: P2, reply: { text: "" } }, null]) {
+    const screen = laterScreen(result, F.restTrack(null, P2));
+    assert.deepStrictEqual([screen.later, screen.rest, screen.spoken, screen.captions], [null, null, [], []]);
+  }
 });
 
 test("S12: 카페 안의 거절 이벤트는 장소 화면으로 보내지 않고, 승인되면 카페 기록을 지운다", () => {
