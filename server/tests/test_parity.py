@@ -2,7 +2,7 @@
 한 번씩 실행해 상태와 나간 이벤트를 비교한다.
 
 같아야 하는 것: 세션 모드·모드 버전, 여행 상태, 조건 원장 버전, 후보 목록 버전, 변경안 상태, 확정 일정 버전,
-여행 유지 표시(mode_switch "유지"), 걸린 질문의 종류, 나간 상태 이벤트의 종류(turn.state 제외). 달라도 되는 것: ID, 시각, source, input_mode, 음성 답 문장.
+여행 유지 표시(mode_switch "유지"), 걸린 질문의 종류, 다음에 갈 곳, 나간 상태 이벤트의 종류(turn.state 제외). 달라도 되는 것: ID, 시각, source, input_mode, 음성 답 문장.
 거절(여행 모드 밖 등)은 오류 코드도 같아야 한다.
 
 새 동작을 더할 때는 ROWS에 한 줄을 더한다: (이름, 세계 만들기, 버튼 동작, 음성 발화).
@@ -18,8 +18,8 @@ import pytest
 
 import nlu
 import schemas as s
-from app import clock
-from app.core import Core, course_pick
+from app import clock, scenario
+from app.core import Core, _op_open_situation, course_pick
 from app.errors import ApiError
 from app.events import EventBus
 from app.main import fixed_destination, fixed_plan, fixed_recommend, fixed_summary
@@ -102,6 +102,23 @@ def world_trip_in(mode: str) -> Core:
     result = core.change_mode(SESSION, s.ModeChange(request_id=rid("mode"), mode=mode))
     if result.question is not None:
         choose(result.question, "keep")(core)
+    return core
+
+
+CAFE = "place-cafe-lake"
+
+
+def world_cafe() -> Core:
+    """명세 흐름(TRAVEL_DEMO_FLOW=spec, Row.spec_flow): 확정 코스 + 열린 카페 변경안(detour가 있는 rest, 명세 S10).
+    stub M5는 카페를 내지 않으므로 확정본을 그대로 제안하는 초안에 detour를 붙여 연다(주입 kind=rest와 같은 연산)."""
+    core = world_trip()
+    button_approve(core)
+    record = active_trip(core)
+    current = record.itineraries[record.trip.itinerary_version]
+    draft = {"reason": "카페에 들렀다 가기", "proposed": current.model_dump(mode="json"),
+             "detour": {"place_id": CAFE, "name": "보문호반길", "extra_drive_min": 10, "stay_min": 20, "wait_min": 5}}
+    core._run(rid("cafe"), rid("fp"), lambda w: _op_open_situation(
+        w, record.trip.id, current.version, "rest", draft, "cafe-open"))
     return core
 
 
@@ -197,6 +214,12 @@ def button_approve(core: Core) -> None:
     core.decide(proposal.id, rid("btn"), 0, "approve", "touch", rid("fp"))
 
 
+def button_reject(core: Core) -> None:
+    """[다음에 갈게요]: POST /v1/proposals/{id}/decision reject(본 확정 버전과 함께)."""
+    proposal = open_proposal(core)
+    core.decide(proposal.id, rid("btn"), proposal.base_version, "reject", "touch", rid("fp"))
+
+
 # --- 음성 --------------------------------------------------------------------------------------
 
 
@@ -277,6 +300,7 @@ def snapshot(core: Core, same_list: bool = True) -> dict:
                          r.trip.itinerary_version, r.kept_on_leave, r.asked_on_leave) for r in trips),
         "question": (lambda q: q.question.kind if q else None)(core.store.get_session(SESSION).question),
         "proposals": sorted(p.status for r in trips for p in core.proposals(r.trip.id)),
+        "later": sorted(tuple(r.later_place_ids) for r in trips),
         "conditions": sorted((c.key, str(c.value)) for r in trips for c in r.ledger.conditions),
         "events": [e.type for e in core.bus.history(SESSION)
                    if e.type != "turn.state" and (same_list or e.type != "candidates.ready")],
@@ -304,6 +328,8 @@ class Row:
     # 후보 목록까지 같아야 하는가. 알려진 차이: 후보 목록이 있는 세계에서 음성 조건 변경은 다시 추천하고(목록 버전·
     # candidates.ready) 버튼 PATCH는 조건만 바꾼다. 원장·질문·변경안·확정 일정은 그래도 같아야 한다.
     same_list: bool = True
+    # 명세 시연 흐름 스위치(TRAVEL_DEMO_FLOW=spec)를 켠 채로 비교한다(카페 변경안 거절 등)
+    spec_flow: bool = False
 
 
 ROWS = [
@@ -364,11 +390,17 @@ ROWS = [
         speak("코스 만들어 줘", seeing_list), same_question="approve_proposal"),
     Row("목적지가 있을 때 서버가 고른 코스", world_trip_listed_with_destination, button_course_pick,
         speak("코스 만들어 줘", seeing_list), same_question="approve_proposal"),
+    # 명세 S12: 카페 변경안 거절은 버튼 [다음에 갈게요](REST reject)와 말이 같은 결정 계획(core.later_plan)이다.
+    # 거절 + 다음에 갈 곳 저장 + 직행 확인 질문(other, "direct:<여행>")까지 같다.
+    Row("카페 거절([다음에 갈게요]·'호숫가는 다음에 가자')", world_cafe, button_reject,
+        speak("호숫가는 다음에 가자.", seeing_open_proposal), spec_flow=True),
 ]
 
 
 @pytest.mark.parametrize("row", ROWS, ids=lambda row: row.name)
-def test_button_and_voice_end_in_the_same_state(row):
+def test_button_and_voice_end_in_the_same_state(row, monkeypatch):
+    if row.spec_flow:
+        monkeypatch.setenv(scenario.FLOW_ENV, scenario.FLOW_SPEC)
     button_core, voice_core = row.world(), row.world()
     before = snapshot(button_core)
     assert snapshot(voice_core) == before  # 같은 세계에서 시작한다
@@ -399,3 +431,32 @@ def test_rows_cover_every_session_mode_change():
     names = " ".join(row.name for row in ROWS)
     for pair in ("travel→daily", "travel→care", "care→daily", "daily→care", "daily→travel", "care→travel", "같은 모드"):
         assert pair in names
+
+
+def test_cafe_reject_button_reply_is_the_spoken_reply(monkeypatch):
+    """버튼 [다음에 갈게요]의 DecisionResult.reply는 말 "호숫가는 다음에 가자"의 응답과 같은 문장·값·질문이다
+    (질문 ID의 여행 ID만 다르다). 스위치가 꺼져 있으면 버튼은 보통 거절이고 reply는 null, 저장도 없다."""
+    monkeypatch.setenv(scenario.FLOW_ENV, scenario.FLOW_SPEC)
+    button_core, voice_core = world_cafe(), world_cafe()
+    proposal = open_proposal(button_core)
+    result = button_core.decide(proposal.id, rid("btn"), proposal.base_version, "reject", "touch", rid("fp"))
+    speak("호숫가는 다음에 가자.", seeing_open_proposal)(voice_core)
+    said = [e.data.reply for e in voice_core.bus.history(SESSION) if e.type == "turn.state"
+            and getattr(e.data, "reply", None) is not None]
+    assert said, "말 응답이 없다"
+
+    def shape(reply, trip_id):
+        question = reply.pending_question
+        assert question.question_id == "direct:" + trip_id and question.target_id == trip_id
+        return (reply.template_id, reply.text, reply.values,
+                question.model_copy(update={"question_id": "direct:", "target_id": None}))
+
+    assert result.reply.text == "보문호반길은 다음에 갈 곳으로 남겨 둘게요. 바로 돌아갈까요?"
+    assert shape(result.reply, active_trip(button_core).trip.id) == shape(said[-1], active_trip(voice_core).trip.id)
+
+    monkeypatch.setenv(scenario.FLOW_ENV, "")
+    plain = world_cafe()
+    proposal = open_proposal(plain)
+    result = plain.decide(proposal.id, rid("btn"), proposal.base_version, "reject", "touch", rid("fp"))
+    assert (result.proposal.status, result.reply) == ("rejected", None)
+    assert active_trip(plain).later_place_ids == [] and plain.store.get_session(SESSION).question is None

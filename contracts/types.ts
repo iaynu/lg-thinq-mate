@@ -1,5 +1,5 @@
 // 자동 생성: server/ 에서 `python -m scripts.export_contracts`. 손으로 고치지 않는다.
-// contract_version: 1.6.0-draft
+// contract_version: 1.6.1-draft
 
 /** 변경안에 덧붙이는 안내(1.6). 위반(violations)이 아니고, 일정을 바꾸지 않는다. 문장은 서버가 만든다
  * (화면은 text를 그대로 보여 주고 숫자를 더하거나 빼지 않는다). 화면 규칙: 모르는 kind는 무시한다. */
@@ -141,6 +141,8 @@ export interface DecisionResult {
   proposal: ChangeProposal;
   itinerary?: Itinerary | null;
   replayed?: boolean;
+  /** (1.6.1) 결정과 함께 서버가 건 질문과 그 문장. 명세 흐름에서 카페 변경안을 거절하면(버튼 [다음에 갈게요]) 말 "다음에 가자"와 같은 일(거절 + 다음에 갈 곳 저장 + 직행 확인 질문)을 하고 같은 문장(rest.later)을 싣는다. 다른 변경안이 아직 열려 있으면 말과 같이 질문을 걸지 않고 질문 없는 문장(rest.later.noq)과 pending_question null을 싣는다(거절·저장은 한다). text를 읽어 주고 pending_question의 보기를 그린다. 그 밖의 결정이면 null. 같은 request_id로 다시 보낸 결정은 처음 reply를 그대로 돌려준다(replayed, 질문을 다시 걸지 않는다). 다른 요청으로 이미 거절된 안을 다시 거절하면 null. */
+  reply?: TurnReply | null;
 }
 
 /** GET /v1/demo/clock?session_id= 응답(1.6). 그 세션의 진행 중 여행이 판단에 쓰는 시각(읽기만, 시계를 만들거나

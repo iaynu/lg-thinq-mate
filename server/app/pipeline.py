@@ -43,7 +43,7 @@ from app.core import (  # noqa: F401 (effective_change: 테스트가 여기서 �
 from app.core import (
     ACK_TRIP_KEPT, ASK_MODE_SWITCH, ASK_QUESTION, KEEP_QUESTION, NO_QUESTION, RESUME_TRAVEL, QuestionGone,
     END_CONFIRM_PREFIX, LEAVE_PREFIX, leave_travel_step, mode_switch_question, resume_template,
-    DIRECT_PREFIX, RATING_PREFIX,
+    DIRECT_PREFIX, RATING_PREFIX, later_plan,
 )
 from app.course_speech import spoken_place_name
 from nlu.understand import goes_with_this_course
@@ -531,9 +531,10 @@ def _decision(intent: Intent, ctx: TurnContext) -> Plan:
             first = first_stop_name(target)
             if first is not None:
                 template_id, values = ACK_APPROVED_COURSE, {"first": first}
-        later = rest.detour_proposal(ctx, value) if decision == "reject" and rest.on() else None
-        if later is not None:  # 카페 변경안 거절: 다음에 갈 곳으로 남기고 직행을 확인한다(명세 S12)
-            return rest.later(ctx, later)
+        # 카페 변경안 거절: 다음에 갈 곳으로 남기고 직행을 확인한다(명세 S12). 버튼과 같은 결정 계획(core.later_plan)
+        later = later_plan(next((p for p in ctx.open_proposals if p.id == value), None), decision)
+        if later is not None:
+            return rest.later(later)
         return Plan(template_id, values=values, pending_question=None,
                     apply=lambda ops, _computed: ops.decide(value, decision))
     if kind == "ignore":  # 직전 질문이 승인 요청이 아니다: "응"은 승인이 아니다

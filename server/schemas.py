@@ -1,4 +1,4 @@
-"""Travel 모드 스키마 원본 (contract v1.6.0 초안).
+"""Travel 모드 스키마 원본 (contract v1.6.1 초안).
 
 - 이 파일이 팀 전체 데이터 계약의 유일한 원본이다. openapi.json과 types.ts / events.ts는
   여기서 자동 생성한다. 손으로 고치지 않는다.
@@ -17,7 +17,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "1.6.0-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
+CONTRACT_VERSION = "1.6.1-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
 
 ID = str
 
@@ -1032,6 +1032,13 @@ class DecisionResult(Contract):
     proposal: ChangeProposal
     itinerary: Optional[Itinerary] = None
     replayed: bool = False
+    reply: Optional[TurnReply] = Field(default=None, description=(
+        "(1.6.1) 결정과 함께 서버가 건 질문과 그 문장. 명세 흐름에서 카페 변경안을 거절하면(버튼 [다음에 갈게요]) 말 "
+        "\"다음에 가자\"와 같은 일(거절 + 다음에 갈 곳 저장 + 직행 확인 질문)을 하고 같은 문장(rest.later)을 싣는다. "
+        "다른 변경안이 아직 열려 있으면 말과 같이 질문을 걸지 않고 질문 없는 문장(rest.later.noq)과 "
+        "pending_question null을 싣는다(거절·저장은 한다). "
+        "text를 읽어 주고 pending_question의 보기를 그린다. 그 밖의 결정이면 null. 같은 request_id로 다시 보낸 결정은 "
+        "처음 reply를 그대로 돌려준다(replayed, 질문을 다시 걸지 않는다). 다른 요청으로 이미 거절된 안을 다시 거절하면 null."))
 
 
 class DemoInject(Contract):

@@ -5,7 +5,7 @@ TRAVEL_DEMO_FLOW=spec(시나리오 프로필 spec이 채운다)일 때만 파이
 변경안에 advisories가 있을 때만이고, advisories는 비 자료가 있는 지역 파일(demo16-spec.json)에서만 생긴다.
 
 - 확정 일정을 바꾸는 길은 승인 게이트(ops.decide) 하나다. 여기의 처리기는 변경안을 열거나(ops.open_rest), 거절과 함께
-  "다음에 갈 곳"을 저장하거나(ops.save_later), 답을 기록할(ops.answer) 뿐이다.
+  "다음에 갈 곳"을 저장하거나(ops.reject_later: 버튼 거절과 같은 core.later_plan), 답을 기록할(ops.answer) 뿐이다.
 - 숫자(도착 시각·분)는 M5가 낸 변경안 값(proposed.return_eta, detour, diff.return_eta_before)만 쓴다.
 - 들리는 문장과 실린 질문은 같다: 질문으로 끝나는 문장은 그 질문을 싣고, 실을 수 없으면 질문 없는 문장을 쓴다.
 """
@@ -134,20 +134,13 @@ def visit(ctx: Any) -> Any:
 # --- 거절("호숫가는 다음에 가자", S12) ----------------------------------------------------------------------
 
 
-def later(ctx: Any, proposal: ChangeProposal) -> Any:
-    """카페 변경안의 거절. 거절(게이트)과 "다음에 갈 곳" 저장을 한 반영에서 하고, 직행 확인을 묻는다."""
+def later(plan: Any) -> Any:
+    """카페 변경안의 거절. plan은 core.later_plan(버튼 [다음에 갈게요]와 같은 결정 계획)이다. 거절(게이트)과
+    "다음에 갈 곳" 저장을 한 반영에서 하고(ops.reject_later), 직행 확인을 묻는다."""
     p = _pipeline()
-    place_id = proposal.detour.place_id
-
-    def apply(ops: Any, _computed: Any) -> Any:
-        result = ops.decide(proposal.id, "reject")
-        ops.save_later(place_id)
-        return result
-
-    core = importlib.import_module("app.core")
-    return p.Plan(REST_LATER, values={"place": proposal.detour.name or "카페"},
-                  pending_question=core.direct_question(ctx.trip.id), template_without_question=REST_LATER_NOQ,
-                  apply=apply, closes=proposal.id)
+    return p.Plan(plan.template_id, values=plan.values, pending_question=plan.question,
+                  template_without_question=plan.template_without_question,
+                  apply=lambda ops, _computed: ops.reject_later(plan), closes=plan.proposal_id)
 
 
 # --- 직행 확인·회고의 답 ------------------------------------------------------------------------------------
