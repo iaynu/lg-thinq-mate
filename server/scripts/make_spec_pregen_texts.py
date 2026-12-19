@@ -3,10 +3,13 @@
     python scripts/make_spec_pregen_texts.py          # 흐름 시험을 돌려 목록 파일을 다시 쓴다(server/에서)
     python scripts/make_spec_pregen_texts.py --check  # 지금 파일이 뽑은 결과와 같은지만 본다(다르면 종료 코드 1)
 
-뽑는 법: tests/test_spec_flow.py의 발표 흐름 시험(FLOW_TESTS)을 같은 프로세스에서 돌리며 서버가 낸 이벤트를 모은다
-(EventBus.publish를 감싼다). 이벤트의 reply·announce 가운데 읽어 주는 것(speak)의 글을 문장 단위로 자르고
-(tts.sentences.split_sentences, 서버 캐시와 같은 단위), 서버가 이미 아는 고정 문장(tts.pregen.fixed_sentences)을 뺀다.
-같은 문장은 한 번만, 처음 나온 순서대로.
+뽑는 법: tests/test_spec_flow.py의 시험(FLOW_TESTS, 명세 흐름 S1~S15 전부)을 같은 프로세스에서 돌리며 서버가 읽어 준
+글을 모은다(listening): 이벤트의 reply·announce(EventBus.publish를 감싼다: 응답·안내·질문·직행·회고·ThinQ 전환)와
+REST 응답의 reply·announce(TestClient.request를 감싼다: 준비 질문 POST /ask, 버튼 종료의 회고 질문 TripSummary.reply).
+읽어 주는 것(speak)의 글을 문장 단위로 자르고(tts.sentences.split_sentences, 서버 캐시와 같은 단위), 서버가 이미 아는
+고정 문장(tts.pregen.fixed_sentences)을 뺀다. 같은 문장은 한 번만, 처음 나온 순서대로.
+같은 시험 파일의 자동 검사(test_spec_flow.py의 every_spoken_sentence_is_listed)가 시험마다 같은 방법으로 모아 이 목록에
+모두 있는지 본다.
 
 소리 만들기(비용)는 주인이 직접 한다:
     python -m scripts.pregen_tts --texts-only --texts tts/pregen_texts_spec.txt   # 어림만
@@ -16,18 +19,16 @@
 
 import os
 import sys
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterable, List
+from typing import Any, Iterable, Iterator, List
 
 SERVER = Path(__file__).resolve().parents[1]
 TARGET = SERVER / "tts" / "pregen_texts_spec.txt"
 COLLECTING_ENV = "SPEC_PREGEN_COLLECTING"  # 뽑는 중이면 흐름 시험이 목록 파일과 비교하지 않는다(새로 만들 파일이므로)
-FLOW_TESTS = [
-    "tests/test_spec_flow.py::test_spec_flow_s1_to_s14_by_voice_from_the_first_word",
-    "tests/test_spec_flow.py::test_yes_right_after_the_wait_injection_confirms_once_more_before_approving",
-    "tests/test_spec_flow.py::test_visit_the_cafe_on_the_late_proposal_confirms_with_the_return_warning",
-    "tests/test_spec_flow.py::test_later_right_after_the_wait_injection_rejects_saves_and_asks_direct_without_a_question",
-]
+# 명세 흐름 시험 파일 전체(S1~S15의 모든 갈래: 재확인·끼어들기·버튼·주입 경합·회고). 그 파일의 자동 검사가 같은 범위를 본다
+FLOW_TESTS = ["tests/test_spec_flow.py"]
+SPOKEN_KEYS = ("reply", "announce")  # 읽어 주는 글이 실리는 칸(TurnReply): 이벤트 데이터와 REST 응답 모두
 HEADER = """# 명세 흐름(S1~S15, docs/iaynu/spec-align.md)의 동적 문장: 장소 이름·시각이 들어가 고정 문장 목록에 없는 글.
 # scripts/make_spec_pregen_texts.py가 흐름 시험(tests/test_spec_flow.py, TRAVEL_DEMO_SCENARIO=spec, 시연 시계 10:30 멈춤)에서
 # 서버가 읽어 준 글을 모아 고정 문장을 뺀 것이다. 손으로 고치지 않는다: 흐름이 바뀌면 스크립트로 다시 만든다.
@@ -41,12 +42,65 @@ def spoken_texts(events: Iterable[Any]) -> List[str]:
     """이벤트에서 읽어 주는 글(reply·announce, speak가 참인 것)을 나온 순서대로."""
     found: List[str] = []
     for event in events:
-        for name in ("reply", "announce"):
+        for name in SPOKEN_KEYS:
             said = getattr(getattr(event, "data", None), name, None)
             text = getattr(said, "text", None)
             if text and getattr(said, "speak", True):
                 found.append(text)
     return found
+
+
+def spoken_in_json(value: Any) -> List[str]:
+    """REST 응답 JSON 어디에 있든 reply·announce의 글(speak가 거짓이 아닌 것)을 나온 순서대로.
+    준비 질문(AskResult.reply)·버튼 종료(TripSummary.reply)처럼 이벤트 없이 화면이 바로 읽는 글이 여기로 온다."""
+    found: List[str] = []
+
+    def walk(item: Any) -> None:
+        if isinstance(item, dict):
+            for key, inner in item.items():
+                if key in SPOKEN_KEYS and isinstance(inner, dict) and isinstance(inner.get("text"), str) \
+                        and inner["text"] and inner.get("speak", True) is not False:
+                    found.append(inner["text"])
+                walk(inner)
+        elif isinstance(item, list):
+            for inner in item:
+                walk(inner)
+
+    walk(value)
+    return found
+
+
+@contextmanager
+def listening() -> Iterator[List[str]]:
+    """그동안 서버가 읽어 준 글을 모은 목록을 준다: 이벤트(EventBus.publish)와 REST 응답(TestClient.request)의
+    reply·announce. 다른 스레드(주입 경합)에서 낸 이벤트도 모은다. 끝나면 원래대로 돌린다(겹쳐 써도 된다)."""
+    from fastapi.testclient import TestClient
+
+    from app import events
+
+    heard: List[str] = []
+    publish, request = events.EventBus.publish, TestClient.request
+
+    def publishing(self, *args, **kwargs):
+        event = publish(self, *args, **kwargs)
+        heard.extend(spoken_texts([event]))
+        return event
+
+    def requesting(self, *args, **kwargs):
+        response = request(self, *args, **kwargs)
+        if response.headers.get("content-type", "").startswith("application/json"):
+            try:
+                body = response.json()
+            except ValueError:
+                body = None
+            heard.extend(spoken_in_json(body))
+        return response
+
+    events.EventBus.publish, TestClient.request = publishing, requesting
+    try:
+        yield heard
+    finally:
+        events.EventBus.publish, TestClient.request = publish, request
 
 
 def fixed() -> List[str]:
@@ -79,28 +133,18 @@ def render(sentences: List[str]) -> str:
 
 
 def collect() -> List[str]:
-    """FLOW_TESTS를 돌려 서버가 낸 이벤트의 동적 문장을 모은다. 시험이 실패하면 RuntimeError."""
+    """FLOW_TESTS를 돌려 서버가 읽어 준 글의 동적 문장을 모은다. 시험이 실패하면 RuntimeError."""
     import pytest
-    from app import events
 
-    seen: List[Any] = []
-    original = events.EventBus.publish
-
-    def publish(self, session_id, type_, data, request_id=None):
-        event = original(self, session_id, type_, data, request_id)
-        seen.append(event)
-        return event
-
-    events.EventBus.publish = publish
     os.environ[COLLECTING_ENV] = "1"
     try:
-        code = pytest.main(FLOW_TESTS + ["-q", "-p", "no:cacheprovider"])
+        with listening() as heard:
+            code = pytest.main(FLOW_TESTS + ["-q", "-p", "no:cacheprovider"])
     finally:
-        events.EventBus.publish = original
         os.environ.pop(COLLECTING_ENV, None)
     if code != 0:
         raise RuntimeError("흐름 시험이 실패했다(종료 코드 %s)" % code)
-    return dynamic_sentences(spoken_texts(seen))
+    return dynamic_sentences(heard)
 
 
 def main(argv: List[str]) -> int:

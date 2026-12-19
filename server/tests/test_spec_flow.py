@@ -37,6 +37,21 @@ def http(monkeypatch):
         yield client
 
 
+@pytest.fixture(autouse=True)
+def every_spoken_sentence_is_listed():
+    """이 파일의 시험마다 서버가 읽어 준 글(이벤트·REST 응답의 reply·announce: 응답·안내·질문·직행·회고·ThinQ)을
+    문장으로 잘라 고정 문장이 아닌 것이 모두 미리 만들 소리 목록 tts/pregen_texts_spec.txt에 있는지 본다.
+    빠졌으면 python scripts/make_spec_pregen_texts.py로 목록을 다시 만든다(같은 방법으로 이 파일 전체에서 뽑는다)."""
+    from scripts import make_spec_pregen_texts as listed
+
+    with listed.listening() as heard:
+        yield heard
+    if os.environ.get(listed.COLLECTING_ENV):
+        return  # scripts/make_spec_pregen_texts.py가 이 파일로 목록을 새로 만드는 중
+    missing = [x for x in listed.dynamic_sentences(heard) if x not in set(listed.read_list())]
+    assert not missing, "미리 만들 소리 목록에 없는 문장(scripts/make_spec_pregen_texts.py로 다시 만든다): %s" % missing
+
+
 def record(demo):
     with main.core.store.transaction():
         return main.core.store.get_trip(demo.trip_id)
@@ -227,12 +242,8 @@ def test_spec_flow_s1_to_s14_by_voice_from_the_first_word(http):
 
     demo, watch = confirmed_with_rain_reconfirm(http, draft_from_the_first_word)
     s9_to_s14(demo, watch)
-    if os.environ.get(listed.COLLECTING_ENV):
-        return  # scripts/make_spec_pregen_texts.py가 이 시험으로 목록을 새로 만드는 중
-    said = listed.dynamic_sentences(listed.spoken_texts(main.core.bus.history(demo.session)))
-    lines = listed.read_list()
-    assert said and set(said) <= set(lines), sorted(set(said) - set(lines))
-    assert not set(lines) & set(listed.fixed())
+    # 이 흐름의 동적 문장이 목록에 있는지는 every_spoken_sentence_is_listed가 본다. 여기서는 뽑을 것이 있었는지만
+    assert listed.dynamic_sentences(listed.spoken_texts(main.core.bus.history(demo.session)))
 
 
 def s9_to_s14(demo, watch):
@@ -413,6 +424,21 @@ def test_this_way_is_an_approval_only_on_the_rain_reconfirm_of_the_first_draft(h
     assert yes.template_id == "ask.confirm_advisory" and proposal(draft.id).status == "open"
     assert say(demo, "응", proposal_id=draft.id).template_id == "ack.approved.course"
     assert record(demo).trip.itinerary_version == 1
+
+
+@pytest.mark.parametrize("text", ["우산 챙겼어. 이대로 가자?", "우산 챙겼어요 이대로 가요?"])
+def test_this_way_with_a_question_mark_on_the_rain_reconfirm_asks_back_and_keeps_that_question(http, text):
+    """"…이대로 가요?"는 승인을 묻는 말이다("응?"과 같다): 승인하지 않고 되묻고, 날씨 재확인 질문은 그대로 걸려 있어
+    다음 "우산 챙겼어. 이대로 가자."가 승인한다."""
+    demo, draft = advisory_asked(http)
+    watch = Watch(demo)
+    heard = say(demo, text, proposal_id=draft.id)
+    assert heard.template_id == "clarify.decision" and proposal(draft.id).status == "open"
+    assert session_question(demo).question_id == "advisory:" + draft.id
+    watch.same()
+    done = say(demo, "우산 챙겼어. 이대로 가자.", proposal_id=draft.id)
+    assert done.template_id == "ack.approved.course" and proposal(draft.id).status == "approved"
+    watch.approved()
 
 
 def advisory_asked(http):
@@ -807,12 +833,14 @@ def test_context_bound_sentences_do_not_approve_or_answer_outside_their_context(
 
 
 @pytest.mark.parametrize("text", ["우산 챙겼어. 이대로 가자.", "우산 챙겼어 이대로 가자", "우산, 챙겼어! 이대로 가자!",
-                                  "우산 챙겼어. 이대로 가자요", "이대로 가자", "우산 챙겼어"])
+                                  "우산 챙겼어. 이대로 가자요", "이대로 가자", "우산 챙겼어",
+                                  "우산 챙겼어. 이대로 가자?", "우산 챙겼어 이대로 가자？"])
 def test_this_way_check_and_its_rule_read_the_same_forms(text):
-    """파이프라인의 says_this_way와 규칙(spec_phrases.match)은 같은 비교 형태(normalize.variants)를 쓴다."""
+    """파이프라인의 says_this_way와 규칙(spec_phrases.match)은 같은 비교 형태(normalize.variants)와 같은 물음표 검사를 쓴다."""
     from nlu.normalize import variants
+    from nlu.replies import is_question
 
-    ruled = spec_phrases.match(variants(text), spec_ctx("우산 챙겼어. 이대로 가자."))
+    ruled = spec_phrases.match(variants(text), spec_ctx("우산 챙겼어. 이대로 가자."), is_question(text))
     assert spec_phrases.says_this_way(text) == (ruled is not None and ruled.type == s.IntentType.APPROVE)
 
 
@@ -874,6 +902,26 @@ def test_button_end_carries_the_same_sentence_the_question_and_the_real_visits(h
     again = end_by_button(demo)  # 다른 요청의 두 번째 종료: replayed, 문장·질문 없음
     assert again["replayed"] is True and again["reply"] is None
     assert [v["place_id"] for v in again["visits"]] == [YEOMION, DAEREUNG, WOLJEONG]
+
+
+def test_the_list_check_hears_rest_replies_and_turn_replies(http, every_spoken_sentence_is_listed):
+    """목록 검사는 이벤트 밖의 글도 듣는다: 버튼 종료의 TripSummary.reply(REST 응답, 화면이 바로 읽는다)와 말 턴의 응답."""
+    from scripts import make_spec_pregen_texts as listed
+
+    heard = every_spoken_sentence_is_listed
+    demo = visited_trip(http)
+    before = len(heard)
+    assert end_by_button(demo)["reply"]["text"] == END_TEXT and END_TEXT in heard[before:]
+    assert say(demo, "월정교! 다음엔 저녁에 가 보고 싶어.").text in heard
+    assert listed.spoken_in_json({"a": [{"reply": {"text": "읽어요"}}, {"announce": {"text": "안 읽어요", "speak": False}}],
+                                  "reply": None}) == ["읽어요"]
+
+
+def test_the_spoken_list_has_no_fixed_sentence_and_no_repeat():
+    from scripts import make_spec_pregen_texts as listed
+
+    lines = listed.read_list()
+    assert lines and len(lines) == len(set(lines)) and not set(lines) & set(listed.fixed())
 
 
 def test_every_rating_question_ends_with_skip_and_no_visits_means_no_question(http):
