@@ -582,6 +582,17 @@ def _button_sentence(key):
     return said
 
 
+def test_screen_and_server_keep_the_same_untimed_questions():
+    """화면(flow.js UNTIMED_QUESTIONS)이 60초가 지나도 남기는 질문과 서버(core.TOUCH_UNTIMED)가 60초가 지나도 받는
+    버튼의 질문은 같은 목록이다. 화면만 넓으면 서버가 버리는 죽은 버튼이 남고, 서버만 넓으면 받을 버튼을 화면이 지운다."""
+    from app.core import TOUCH_UNTIMED
+
+    text = (Path(__file__).resolve().parents[2] / "web" / "demo" / "flow.js").read_text(encoding="utf-8")
+    [listed] = re.findall(r"var UNTIMED_QUESTIONS = \[(.*?)\];", text)
+    screen = re.findall(r'\[\s*"([^"]*)"\s*,\s*"([^"]*)"\s*\]', listed)
+    assert screen and sorted(screen) == sorted(TOUCH_UNTIMED)
+
+
 def test_cafe_buttons_send_sentences_the_rules_read_as_text_turns(http):
     """[얼마나 걸리나?]·[다음에 갈게요] 버튼은 말과 같은 문장을 글 턴(input_mode text)으로 보낸다. 규칙 문구가 바뀌어
     버튼 문장을 못 읽게 되면 버튼이 조용히 깨지므로, 화면 파일의 문장 그대로 카페 안에서 비교 읽기·거절이 되는지 고정한다."""
