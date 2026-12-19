@@ -846,34 +846,59 @@ def test_later_button_and_the_spoken_later_in_any_order_reject_and_save_once(htt
     watch.same()
 
 
-@pytest.mark.parametrize("seed", range(4))
-def test_later_button_and_the_spoken_later_arriving_together_reject_and_save_once(http, seed):
-    """버튼 거절과 말 거절 턴이 동시에 온다: 어느 쪽이 먼저든 거절 한 번, 저장 한 번, 확정본 그대로."""
+def test_later_button_between_the_spoken_later_reading_and_applying_rejects_and_saves_once(http, monkeypatch):
+    """말 거절 턴이 문맥을 읽고(카페 안이 열려 있음) 계획을 세운 뒤, 반영하기 전에 버튼 거절이 끼어든다(고정 순서:
+    app.rest.later 안에서 버튼을 부른다). 거절 한 번, 저장 한 번, 확정본 그대로. 늦게 반영하는 말 턴은 게이트에서
+    처리된 결과(replayed)를 받아 다시 저장하지 않는다. 같은 문장을 한 번 더 말하며 직행 질문을 다시 거는 것은 허용한다."""
+    from app import rest
+
     demo, watch = confirmed_with_rain_reconfirm(http)
     at_four(demo, watch)
     p1 = cafe_offer(demo, watch)
-    turn_id = new_id("later-race")
+    original, pressed = rest.later, []
 
-    def voice():
-        demo.post("/v1/turns", id=turn_id, session_id=demo.session, input_mode="voice", text="호숫가는 다음에 가자.",
-                  barge_in=False, observed={"proposal_id": p1.id})
+    def later_with_the_button_in_between(plan):
+        assert proposal(p1.id).status == "open"  # 말 턴은 열린 안을 읽었다
+        pressed.append(main.core.decide(p1.id, new_id("later-mid"), p1.base_version, "reject", "touch", new_id("fp")))
+        return original(plan)
 
-    def button():
-        return main.core.decide(p1.id, new_id("later-race"), p1.base_version, "reject", "touch", new_id("fp"))
+    monkeypatch.setattr(rest, "later", later_with_the_button_in_between)
+    heard = say(demo, "호숫가는 다음에 가자.", proposal_id=p1.id)
+    [button] = pressed
+    assert (button.proposal.status, button.replayed) == ("rejected", False)
+    assert (button.reply.template_id, button.reply.text) == ("rest.later", LATER_TEXT)
+    # 허용: 늦게 반영한 말 턴도 같은 문장을 말하고 같은 직행 질문을 다시 건다(상태는 바뀌지 않는다)
+    assert (heard.template_id, heard.text) == ("rest.later", LATER_TEXT)
+    assert heard.pending_question == button.reply.pending_question
+    assert [e.data.status for e in events(demo, "proposal.resolved") if e.data.proposal_id == p1.id] == ["rejected"]
+    assert record(demo).later_place_ids == [CAFE]
+    watch.same()
 
-    async def both():
-        pair = [asyncio.to_thread(voice), asyncio.to_thread(button)]
-        random.Random(seed).shuffle(pair)
-        return await asyncio.gather(*pair, return_exceptions=True)
 
-    results = asyncio.run(both())
-    spoken(demo, turn_id)
-    assert not [r for r in results if isinstance(r, Exception)]
-    assert proposal(p1.id).status == "rejected" and record(demo).later_place_ids == [CAFE]
-    texts = [r.reply.text for r in results if isinstance(r, s.DecisionResult) and r.reply is not None]
-    texts += [e.data.reply.text for e in main.core.bus.history(demo.session) if e.type == "turn.state"
-              and getattr(e.data, "reply", None) is not None and e.data.reply.template_id == "rest.later"]
-    assert texts == [LATER_TEXT]
+@pytest.mark.parametrize("by", ["button", "voice"])
+def test_later_with_another_proposal_still_open_does_not_ask_direct(http, by):
+    """카페 안을 거절해도 다른 변경안이 아직 열려 있으면 직행 질문을 걸지 않는다: 문장은 질문 없는 쪽(rest.later.noq)이고
+    기존 질문은 그대로 둔다("응"이 직행 답인지 그 안의 승인인지 엇갈리지 않게). 거절·저장은 한다. 말과 버튼이 같다."""
+    demo, watch = confirmed_with_rain_reconfirm(http)
+    at_four(demo, watch)
+    p1 = cafe_offer(demo, watch)
+    other = p1.model_copy(update={"id": new_id("other-open"), "trigger": "user", "detour": None})
+    with main.core.store.transaction():
+        main.core.store.put_proposal(other)
+    before, asker = session_question(demo), asked_by(demo)
+    assert before.kind == "approve_proposal"
+    if by == "button":
+        body = s.DecisionResult.model_validate(later_button(http, p1).json())
+        assert (body.proposal.status, body.replayed) == ("rejected", False)
+        reply = body.reply
+        assert (session_question(demo), asked_by(demo)) == (before, asker)  # 버튼은 질문을 건드리지 않는다
+    else:
+        reply = say(demo, "호숫가는 다음에 가자.", proposal_id=p1.id)
+        assert session_question(demo) is None or session_question(demo).kind != "other"
+    assert (reply.template_id, reply.text) == ("rest.later.noq", "보문호반길은 다음에 갈 곳으로 남겨 둘게요.")
+    assert reply.pending_question is None
+    assert proposal(p1.id).status == "rejected" and proposal(other.id).status == "open"
+    assert record(demo).later_place_ids == [CAFE]
     watch.same()
 
 

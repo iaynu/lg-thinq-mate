@@ -744,7 +744,7 @@ def _op_save_later(w: Work, trip_id: str, place_id: str, origin: str) -> None:
 
 
 REST_LATER = "rest.later"            # 거절 + 다음에 갈 곳 저장 + "바로 돌아갈까요?"(app/rest.py와 같은 ID)
-REST_LATER_NOQ = "rest.later.noq"    # 위 문장에서 질문을 실을 수 없을 때(말 턴만: 버튼은 늘 질문을 건다)
+REST_LATER_NOQ = "rest.later.noq"    # 위 문장에서 질문을 실을 수 없을 때(다른 변경안이 열려 있음. 말·버튼 같은 규칙)
 
 
 @dataclass(frozen=True)
@@ -2299,10 +2299,19 @@ class Core:
             if plan is None:
                 return _op_decide(w, proposal_id, request_id, base_version, decision, input_mode, itinerary_id)
             result = _op_reject_later(w, plan, request_id, base_version, input_mode)
-            session_id = w.trip(plan.trip_id).trip.session_id
-            _ask_question(w, session_id, plan.question, asked_by=request_id, spoken_by=None)
-            reply = TurnReply(template_id=plan.template_id, values=plan.values,
-                              text=templates.render(plan.template_id, plan.values), pending_question=plan.question)
+            # 다른 변경안이 아직 열려 있으면 직행 질문을 걸지 않고 질문 없는 문장으로 말한다(말 턴의
+            # pipeline.question_blocked와 같은 규칙: "응"이 직행 답인지 그 안의 승인인지 엇갈리지 않게). 기존 질문은 그대로 둔다.
+            blocked = any(p.status == "open" and p.id != plan.proposal_id
+                          for p in w.proposals_for_trip(plan.trip_id))
+            if blocked:
+                reply = TurnReply(template_id=plan.template_without_question, values=plan.values,
+                                  text=templates.render(plan.template_without_question, plan.values),
+                                  pending_question=None)
+            else:
+                session_id = w.trip(plan.trip_id).trip.session_id
+                _ask_question(w, session_id, plan.question, asked_by=request_id, spoken_by=None)
+                reply = TurnReply(template_id=plan.template_id, values=plan.values,
+                                  text=templates.render(plan.template_id, plan.values), pending_question=plan.question)
             return result.model_copy(update={"reply": reply})
 
         return self._run(request_id, fp, op)
