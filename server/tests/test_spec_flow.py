@@ -764,6 +764,144 @@ def test_reject_and_save_later_is_one_change_on_resend(http):
     watch.same()
 
 
+
+# --- 버튼 [다음에 갈게요]: 말과 같은 결정 계획(core.later_plan) --------------------------------------------------
+
+LATER_TEXT = "보문호반길은 다음에 갈 곳으로 남겨 둘게요. 바로 돌아갈까요?"
+
+
+def later_button(http, p1, request_id=None, base_version=None):
+    """[다음에 갈게요]: POST /v1/proposals/{id}/decision reject. 글 턴을 보내지 않는다."""
+    return http.post("/v1/proposals/%s/decision" % p1.id, json={
+        "request_id": request_id or new_id("later-btn"), "decision": "reject", "input_mode": "touch",
+        "base_version": p1.base_version if base_version is None else base_version})
+
+
+def asked_by(demo):
+    with main.core.store.transaction():
+        asked = main.core.store.get_session(demo.session).question
+    return asked.asked_by if asked else None
+
+
+def test_later_button_rejects_saves_and_asks_direct_like_the_spoken_later(http):
+    """버튼 거절도 말 "호숫가는 다음에 가자"와 같은 일: 거절 + 다음에 갈 곳 저장 + 직행 질문, 같은 문장을 reply로.
+    같은 request_id 재전송은 처음 reply 그대로(replayed)이고 저장·질문을 다시 하지 않는다. 확정본은 그대로다."""
+    demo, watch = confirmed_with_rain_reconfirm(http)
+    at_four(demo, watch)
+    p1 = cafe_offer(demo, watch)
+    request_id = new_id("later-btn")
+    first = later_button(http, p1, request_id)
+    assert first.status_code == 200, first.text
+    body = s.DecisionResult.model_validate(first.json())
+    assert (body.proposal.status, body.itinerary, body.replayed) == ("rejected", None, False)
+    assert (body.reply.template_id, body.reply.text) == ("rest.later", LATER_TEXT)
+    question = body.reply.pending_question
+    assert (question.kind, question.question_id) == ("other", "direct:" + demo.trip_id)
+    assert [c.value for c in question.choices] == ["direct", "cancel"]
+    assert session_question(demo) == question and asked_by(demo) == request_id
+    assert record(demo).later_place_ids == [CAFE]
+    watch.same()
+
+    again = s.DecisionResult.model_validate(later_button(http, p1, request_id).json())
+    assert again.replayed and again.reply == body.reply
+    assert record(demo).later_place_ids == [CAFE] and asked_by(demo) == request_id
+    assert [e.data.status for e in events(demo, "proposal.resolved") if e.data.proposal_id == p1.id] == ["rejected"]
+
+    direct = say(demo, "응, 바로 돌아가자.")
+    assert (direct.template_id, direct.text) == ("answer.direct", "바로 돌아갈게요. 오후 5시 20분에 도착해요.")
+    assert session_question(demo) is None
+    watch.same()
+    watch.check_events()
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_later_button_and_the_spoken_later_in_any_order_reject_and_save_once(http, seed):
+    """버튼과 말이 차례로(순서 무작위) 온다: 거절·저장·직행 질문은 한 번. 늦게 온 버튼은 처리된 결과(replayed, reply
+    null)이고, 늦게 온 말은 다시 거절·저장하지 않는다."""
+    demo, watch = confirmed_with_rain_reconfirm(http)
+    at_four(demo, watch)
+    p1 = cafe_offer(demo, watch)
+    said = []
+
+    def button():
+        response = later_button(http, p1)
+        assert response.status_code == 200, response.text
+        said.append(("button", s.DecisionResult.model_validate(response.json())))
+
+    def voice():
+        said.append(("voice", say(demo, "호숫가는 다음에 가자.", proposal_id=p1.id)))
+
+    steps = [button, voice]
+    random.Random(seed).shuffle(steps)
+    for step in steps:
+        step()
+    first, late = said
+    first_reply = first[1].reply if first[0] == "button" else first[1]
+    assert (first_reply.template_id, first_reply.text) == ("rest.later", LATER_TEXT)
+    if late[0] == "button":
+        assert late[1].replayed and late[1].reply is None
+    else:
+        assert late[1].template_id != "rest.later"
+    assert proposal(p1.id).status == "rejected" and record(demo).later_place_ids == [CAFE]
+    watch.same()
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_later_button_and_the_spoken_later_arriving_together_reject_and_save_once(http, seed):
+    """버튼 거절과 말 거절 턴이 동시에 온다: 어느 쪽이 먼저든 거절 한 번, 저장 한 번, 확정본 그대로."""
+    demo, watch = confirmed_with_rain_reconfirm(http)
+    at_four(demo, watch)
+    p1 = cafe_offer(demo, watch)
+    turn_id = new_id("later-race")
+
+    def voice():
+        demo.post("/v1/turns", id=turn_id, session_id=demo.session, input_mode="voice", text="호숫가는 다음에 가자.",
+                  barge_in=False, observed={"proposal_id": p1.id})
+
+    def button():
+        return main.core.decide(p1.id, new_id("later-race"), p1.base_version, "reject", "touch", new_id("fp"))
+
+    async def both():
+        pair = [asyncio.to_thread(voice), asyncio.to_thread(button)]
+        random.Random(seed).shuffle(pair)
+        return await asyncio.gather(*pair, return_exceptions=True)
+
+    results = asyncio.run(both())
+    spoken(demo, turn_id)
+    assert not [r for r in results if isinstance(r, Exception)]
+    assert proposal(p1.id).status == "rejected" and record(demo).later_place_ids == [CAFE]
+    texts = [r.reply.text for r in results if isinstance(r, s.DecisionResult) and r.reply is not None]
+    texts += [e.data.reply.text for e in main.core.bus.history(demo.session) if e.type == "turn.state"
+              and getattr(e.data, "reply", None) is not None and e.data.reply.template_id == "rest.later"]
+    assert texts == [LATER_TEXT]
+    watch.same()
+
+
+def test_later_button_on_a_stale_version_saves_nothing_and_keeps_the_question(http):
+    """승인 게이트가 거절하면(본 확정 버전이 낡음) 저장도 질문도 없다: 반영 전체가 되돌아간다."""
+    demo, watch = confirmed_with_rain_reconfirm(http)
+    at_four(demo, watch)
+    p1 = cafe_offer(demo, watch)
+    before = session_question(demo)
+    response = later_button(http, p1, base_version=p1.base_version - 1)
+    assert response.status_code == 409 and response.json()["code"] == "STALE_VERSION"
+    assert proposal(p1.id).status == "open" and record(demo).later_place_ids == []
+    assert session_question(demo) == before and before.kind == "approve_proposal"
+    watch.same()
+
+
+def test_without_the_flow_switch_the_reject_button_is_a_plain_reject(http):
+    """스위치가 꺼져 있으면 버튼 거절은 예전 그대로: 거절만, reply null, 저장·질문 없음."""
+    demo, watch = confirmed_with_rain_reconfirm(http)
+    at_four(demo, watch)
+    p1 = cafe_offer(demo, watch)
+    os.environ["TRAVEL_DEMO_FLOW"] = ""  # clean 고정 장치(test_spec_profile)가 끝날 때 되돌린다
+    body = s.DecisionResult.model_validate(later_button(http, p1).json())
+    assert (body.proposal.status, body.reply) == ("rejected", None)
+    assert record(demo).later_place_ids == []
+    watch.same()
+
+
 # --- 규칙: 16문장 ------------------------------------------------------------------------------------------
 
 

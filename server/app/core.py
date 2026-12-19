@@ -743,6 +743,44 @@ def _op_save_later(w: Work, trip_id: str, place_id: str, origin: str) -> None:
         w.put_trip(record)
 
 
+REST_LATER = "rest.later"            # 거절 + 다음에 갈 곳 저장 + "바로 돌아갈까요?"(app/rest.py와 같은 ID)
+REST_LATER_NOQ = "rest.later.noq"    # 위 문장에서 질문을 실을 수 없을 때(말 턴만: 버튼은 늘 질문을 건다)
+
+
+@dataclass(frozen=True)
+class LaterPlan:
+    """카페 변경안 거절의 결정 계획(명세 S12 "호숫가는 다음에 가자"·버튼 [다음에 갈게요]). 말과 버튼이 같은 계획을 쓴다:
+    거절(승인 게이트) + 다음에 갈 곳 저장(_op_reject_later), 그리고 직행 확인 질문과 그 문장."""
+    proposal_id: str
+    trip_id: str
+    place_id: str
+    values: Dict[str, str]
+    question: PendingQuestion
+    template_id: str = REST_LATER
+    template_without_question: str = REST_LATER_NOQ
+
+
+def later_plan(proposal: Optional[ChangeProposal], decision: str) -> Optional[LaterPlan]:
+    """이 결정이 "다음에 갈게요"인가: 명세 흐름(TRAVEL_DEMO_FLOW=spec)에서 열린 카페 변경안(detour가 있는 rest)을
+    거절할 때만 계획을 낸다. 아니면 None(보통 결정 그대로). 말(pipeline._decision)과 버튼(Core.decide)이 이 함수 하나로
+    정한다. 확정 일정은 바꾸지 않는다(거절은 확정 버전을 그대로 둔다)."""
+    if (decision != "reject" or proposal is None or proposal.status != "open" or proposal.trigger != "rest"
+            or proposal.detour is None or not scenario.spec_flow()):
+        return None
+    return LaterPlan(proposal_id=proposal.id, trip_id=proposal.trip_id, place_id=proposal.detour.place_id,
+                     values={"place": proposal.detour.name or "카페"}, question=direct_question(proposal.trip_id))
+
+
+def _op_reject_later(w: Work, plan: LaterPlan, request_id: str, base_version: int,
+                     input_mode: str) -> DecisionResult:
+    """거절(승인 게이트 _op_decide)과 다음에 갈 곳 저장을 한 반영에서 한다. 게이트가 거절하면(낡은 버전·닫힌 안 등)
+    아무것도 저장하지 않는다(예외가 반영 전체를 되돌린다). 질문은 부르는 쪽이 건다(말: 턴 응답, 버튼: _ask_question)."""
+    result = _op_decide(w, plan.proposal_id, request_id, base_version, "reject", input_mode)
+    if not result.replayed:
+        _op_save_later(w, plan.trip_id, plan.place_id, request_id)
+    return result
+
+
 def _set_trip(w: Work, record: TripRecord, **update: Any) -> None:
     record.trip = record.trip.model_copy(update=update)
     w.put_trip(record)
@@ -1907,9 +1945,9 @@ class TurnOps:
         return _op_open_situation(self.w, self.basis.trip_id, self.versions["itinerary"], "rest", draft, self.origin,
                                   proposal_id=proposal_id, situation_version=self.basis.situation_version)
 
-    def save_later(self, place_id: str) -> None:
-        """"다음에 갈 곳"으로 남긴다(명세 S12). 카페 변경안 거절과 같은 반영 안에서 부른다."""
-        _op_save_later(self.w, self.basis.trip_id, place_id, self.origin)
+    def reject_later(self, plan: LaterPlan) -> DecisionResult:
+        """카페 변경안 거절 + "다음에 갈 곳" 저장(명세 S12). 버튼 [다음에 갈게요](Core.decide)와 같은 연산."""
+        return _op_reject_later(self.w, plan, self.origin, self.versions["itinerary"], self.turn.input_mode)
 
     def depart(self) -> Trip:
         """다음 목적지로 출발(음성). 버튼 POST /v1/trips/{id}/depart와 같은 연산."""
@@ -2252,8 +2290,22 @@ class Core:
 
     def decide(self, proposal_id: str, request_id: str, base_version: int, decision: str,
                input_mode: str, fp: str, itinerary_id: Optional[str] = None) -> DecisionResult:
-        return self._run(request_id, fp, lambda w: _op_decide(
-            w, proposal_id, request_id, base_version, decision, input_mode, itinerary_id))
+        """승인·거절·보류 버튼. 명세 흐름의 카페 변경안 거절은 말("다음에 가자")과 같은 결정 계획(later_plan)으로
+        거절 + 다음에 갈 곳 저장 + 직행 확인 질문을 하고, 그 문장과 질문을 DecisionResult.reply에 싣는다."""
+        def op(w: Work) -> DecisionResult:
+            proposal = w.proposal(proposal_id)
+            plan = later_plan(proposal, decision) \
+                if proposal is not None and itinerary_id in (None, proposal.itinerary_id) else None
+            if plan is None:
+                return _op_decide(w, proposal_id, request_id, base_version, decision, input_mode, itinerary_id)
+            result = _op_reject_later(w, plan, request_id, base_version, input_mode)
+            session_id = w.trip(plan.trip_id).trip.session_id
+            _ask_question(w, session_id, plan.question, asked_by=request_id, spoken_by=None)
+            reply = TurnReply(template_id=plan.template_id, values=plan.values,
+                              text=templates.render(plan.template_id, plan.values), pending_question=plan.question)
+            return result.model_copy(update={"reply": reply})
+
+        return self._run(request_id, fp, op)
 
     def end_trip(self, trip_id: str, body: TripEnd, summarize: SummaryFn) -> TripSummary:
         def op(w: Work) -> TripSummary:
