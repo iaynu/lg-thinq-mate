@@ -1892,15 +1892,44 @@ test("귀가 여유(slack_min): met·양수 'N분 여유', met·0은 글 없음,
   assert.strictEqual(F.slackText(undefined), null);
 });
 
-test("S10: 직행 40분 여유·카페 5분 여유·대기 25분 -15 '15분 늦어요'가 화면 모델에 그대로 실린다", () => {
+test("S10: 안이 열린 비교 화면에 직행 40분 여유·카페 5분 여유·대기 25분 -15 '15분 늦어요'가 모두 실린다(proposed.checks 실제 모양)", () => {
   const it = Object.assign({}, HOME_IT, { checks: [{ key: "return_by", state: "met", slack_min: 40 }] });
-  const track = F.restTrack(null, P2);
-  const mk = (viol) => F.restView({ record: track, proposal: Object.assign({}, P2, { violations: viol }), itinerary: it, version: 1, here: "월정교", hope: "오후 6시", question: null, clock: hm });
-  const cafe = mk([]);
-  assert.strictEqual(F.slackText(it.checks), "40분 여유");
-  const late = mk([{ key: "return_by", state: "violated", slack_min: -15 }]);
-  assert.strictEqual(cafe.via.note, undefined);
+  const withChecks = (p, checks, viol) => Object.assign({}, p, { proposed: Object.assign({}, p.proposed, { checks }), violations: viol || [] });
+  const view = (p, itin) => F.restView({ record: Object.assign(F.restTrack(null, p), { stage: "compare" }), proposal: p, itinerary: itin || it, version: 1, here: "월정교", hope: "오후 6시", question: null, clock: hm });
+  // 카페 5분 여유: 어긴 것이 없어 violations는 비어 있고, 판정은 proposed.checks에만 있다
+  const cafe = view(withChecks(P1, [{ key: "return_by", state: "met", slack_min: 5 }]));
+  assert.strictEqual(cafe.via.note, "5분 여유");
+  assert.strictEqual(cafe.via.state, "ok");
+  assert.strictEqual(cafe.direct.note, "40분 여유");
+  assert.strictEqual(cafe.direct.state, "ok");
+  // 대기 25분: 15분 늦음
+  const late = view(withChecks(P2, [{ key: "return_by", state: "violated", slack_min: -15 }], [{ key: "return_by", state: "violated", slack_min: -15 }]));
   assert.strictEqual(late.via.note, "15분 늦어요");
-  const direct = F.restView({ record: track, proposal: null, itinerary: it, version: 1, here: "월정교", hope: "오후 6시", question: null, clock: hm });
+  assert.strictEqual(late.via.state, "late");
+  assert.strictEqual(late.direct.note, "40분 여유");
+  // 안이 없는 화면(직행 확정 등)은 그대로 확정 코스 판정
+  const direct = F.restView({ record: F.restTrack(null, P2), proposal: null, itinerary: it, version: 1, here: "월정교", hope: "오후 6시", question: null, clock: hm });
   assert.strictEqual(direct.direct.note, "40분 여유");
+});
+
+test("S10: proposed.checks가 없으면 카페 판정은 violations 그대로, 어긴 것도 없으면 비운다", () => {
+  const it = Object.assign({}, HOME_IT, { checks: [{ key: "return_by", state: "met", slack_min: 40 }] });
+  const view = (p) => F.restView({ record: Object.assign(F.restTrack(null, p), { stage: "compare" }), proposal: p, itinerary: it, version: 1, here: "월정교", hope: "오후 6시", question: null, clock: hm });
+  const late = view(Object.assign({}, P2, { violations: [{ key: "return_by", state: "violated", slack_min: -15 }] }));
+  assert.strictEqual(late.via.note, "15분 늦어요");
+  assert.strictEqual(late.via.state, "late");
+  const none = view(P1);
+  assert.strictEqual(none.via.note, undefined);
+  assert.strictEqual(none.via.state, null);
+});
+
+test("S10: 바로 귀가 판정은 안이 비교하는 바로 그 확정 코스일 때만 읽는다(버전·귀가 시각이 다르면 비운다)", () => {
+  const it = Object.assign({}, HOME_IT, { checks: [{ key: "return_by", state: "met", slack_min: 40 }] });
+  const view = (p, itin, version) => F.restView({ record: Object.assign(F.restTrack(null, p), { stage: "compare" }), proposal: p, itinerary: itin, version, here: "월정교", hope: "오후 6시", question: null, clock: hm });
+  const same = view(P1, it, 1);
+  assert.deepStrictEqual([same.direct.state, same.direct.note], ["ok", "40분 여유"]);
+  const otherVersion = view(P1, it, 2); // 화면의 확정 버전과 안의 base_version이 다름
+  assert.deepStrictEqual([otherVersion.direct.state, otherVersion.direct.note], [null, undefined]);
+  const otherEta = view(P1, Object.assign({}, it, { return_eta: "2026-12-19T17:30:00+09:00" }), 1); // 확정 귀가 시각이 diff 전 값과 다름
+  assert.deepStrictEqual([otherEta.direct.state, otherEta.direct.note], [null, undefined]);
 });

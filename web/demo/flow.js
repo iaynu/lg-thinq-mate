@@ -946,6 +946,10 @@
     return i >= 0 && stop ? (stop.place && stop.place.name) || null : null;
   }
 
+  function hasReturnCheck(checks) {
+    return Array.isArray(checks) && checks.some(function (x) { return x && x.key === "return_by"; });
+  }
+
   function returnState(checks) {
     var c = (checks || []).filter(function (x) { return x && x.key === "return_by"; })[0];
     return c ? (c.state === "violated" ? "late" : c.state === "met" ? "ok" : null) : null;
@@ -978,6 +982,12 @@
     var diff = (p && p.diff) || {};
     var waitChanged = r.waitFrom !== null && r.waitTo !== null && r.waitFrom !== r.waitTo && !!p;
     var q = o.question && o.question.kind === "other" && /^direct:/.test(o.question.question_id || "") ? o.question : null;
+    // 바로 귀가 카드의 판정: 안이 열려 있어도 확정 코스(it)의 checks를 읽되, 그 코스가 이 안이 비교하는 바로 그 코스일 때만
+    // (확정 귀가 시각 = diff.return_eta_before, 안의 base_version = 화면의 확정 버전). 다르면 비운다.
+    var sameBase = !!(p && it && o.version && p.base_version === o.version && it.return_eta && it.return_eta === diff.return_eta_before);
+    var directChecks = p ? (sameBase ? it.checks : null) : it && it.checks;
+    // 카페 카드의 판정: 서버가 귀가 판정(proposed.checks)을 주면 그것, 없으면 어긴 것만 담긴 violations
+    var viaChecks = p && p.proposed && hasReturnCheck(p.proposed.checks) ? p.proposed.checks : p && p.violations;
     var model = {
       stage: stage, pick: r.pick || null,
       chips: { confirmed: o.version ? "확정 경로 v" + o.version : null, here: o.here ? o.here + REST.stopped : null, pending: !!p },
@@ -985,20 +995,20 @@
       hope: o.hope || null,
       direct: {
         eta: (p ? diff.return_eta_before : it && it.return_eta) || null,
-        version: o.version || null, state: p ? null : returnState(it && it.checks),
+        version: o.version || null, state: returnState(directChecks),
       },
       via: p ? {
         eta: (p.proposed && p.proposed.return_eta) || d.return_eta || null,
         drive: typeof d.extra_drive_min === "number" ? d.extra_drive_min : null,
         stay: typeof d.stay_min === "number" ? d.stay_min : null,
         wait: waitOf(d), waitUp: waitChanged && r.waitTo > r.waitFrom,
-        state: returnState(p.violations), // violations에는 어긴 것만 있다: 없으면 null(판정을 지어내지 않는다)
+        state: returnState(viaChecks), // violations에는 어긴 것만 있다: 판정 칸이 없으면 null(판정을 지어내지 않는다)
       } : null,
       banner: null, question: null, actions: [],
     };
     // 귀가 여유 글: 서버 slack_min이 있을 때만 칸을 만든다(없으면 지금과 같다)
-    var directNote = p ? null : slackText(it && it.checks);
-    var viaNote = p ? slackText(p.violations) : null;
+    var directNote = slackText(directChecks);
+    var viaNote = p ? slackText(viaChecks) : null;
     if (directNote) model.direct.note = directNote;
     if (viaNote) model.via.note = viaNote;
     if (stage === "direct" && it) {
