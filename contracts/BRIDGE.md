@@ -218,6 +218,7 @@ Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.
 - 새 읽기 `GET /v1/demo/clock?session_id=<세션 ID>` → `{now, basis_clock, frozen}`. 그 세션의 진행 중 여행이 판단에 쓰는 시각이다(`basis_clock`이 `sim`이면 시연 시계, `real`이면 서버 시각, `frozen`은 시연 시계가 멈춰 있는가). 읽기만 하고 세션·시계를 만들거나 흐르게 하지 않는다.
 - 회고 질문(`rating`)은 여행 종료 뒤에 묻는다: `target_id`는 끝난 여행 ID이고, 진행 중 여행이 없어도 모드가 그대로면 유효하다. 새 질문 종류·새 의도는 없다.
 - `ConditionCheck.slack_min`(1.6.2, 선택 칸): 코스(`Itinerary.checks`)의 귀가 판정(`return_by`)에만 싣는 귀가 여유(분)다. 귀가 조건 시각 − 예상 귀가(`return_eta`, 분 아래를 버린 시각)이고 양수는 여유, 음수는 늦음이다(명세 시연, 귀가 18:00: 바로 귀가 17:20 → 40, 카페 17:55 → 5 "5분 여유", 대기 25분 18:15 → -15 "15분 늦어요"). 늦었는지는 state(violated)로 판단하고 slack_min은 숫자만 쓴다. violated인데 0일 수 있다(1분 미만 늦음). `ChangeProposal.violations`의 `return_by`에도 같은 숫자가 실린다. 화면은 이 숫자를 그대로 보여 주고 시각에서 다시 빼지 않는다. 다른 조건·후보 판정·unknown 판정은 null이다. `state`·`flags`(`margin_short`)와 승인 판단은 그대로다.
+- `TripSummary.later_places`·`ratings`(1.6.3, 선택 칸, 기본 빈 값): 화면이 "다음에 갈 곳"과 회고 답을 돌려받아 보여 주기만 한다(추천·일정에는 쓰지 않는다). `later_places`는 [다음에 갈게요]·"다음에 가자"로 남긴 장소의 이름 목록(저장 순서, 중복 없음)이고, `ratings`는 장소 ID(`VisitSummary.place_id`) → `again`·`good`이다(별점 숫자가 아니다. 답하지 않은 장소는 키가 없다). 회고 답은 종료 응답 뒤에 오므로 처음 종료 응답의 `ratings`는 보통 비어 있고, 최신 값은 같은 여행의 종료를 새 `request_id`로 다시 보내면(`replayed: true`) 그때의 값으로 온다(같은 `request_id` 재전송은 처음 응답 그대로). `TripSummary.reply.speech_id`는 서버 TTS가 켜져 있으면 붙고 소리가 없으면 만들기를 시작만 한다(기다리지 않는다. 받는 쪽 규칙은 `speech_id`와 같다).
 
 ### 명세 서버 2차(같은 계약 1.6, `TRAVEL_DEMO_SCENARIO=spec`)
 

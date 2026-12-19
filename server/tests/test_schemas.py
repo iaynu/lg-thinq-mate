@@ -41,7 +41,7 @@ def batch(event):
 
 
 def test_contract_version_and_error_code():
-    assert CONTRACT_VERSION == "1.6.2-draft"
+    assert CONTRACT_VERSION == "1.6.3-draft"
     assert ErrorCode.INVALID_STATE.value == "INVALID_STATE"
 
 

@@ -1,5 +1,5 @@
 // 자동 생성: server/ 에서 `python -m scripts.export_contracts`. 손으로 고치지 않는다.
-// contract_version: 1.6.2-draft
+// contract_version: 1.6.3-draft
 
 /** 변경안에 덧붙이는 안내(1.6). 위반(violations)이 아니고, 일정을 바꾸지 않는다. 문장은 서버가 만든다
  * (화면은 text를 그대로 보여 주고 숫자를 더하거나 빼지 않는다). 화면 규칙: 모르는 kind는 무시한다. */
@@ -659,8 +659,12 @@ export interface TripSummary {
   visits: VisitSummary[];
   expired_condition_keys: string[];
   replayed?: boolean;
-  /** (1.6) 종료와 함께 서버가 건 질문과 그 문장(명세 회고: 버튼으로 끝내도 말로 끝낼 때와 같은 문장). text를 읽어 주고 pending_question의 보기를 그린다. 질문을 걸지 않은 종료면 null. 같은 request_id로 다시 보낸 종료는 처음 reply를 그대로 돌려준다(replayed). 다른 요청으로 이미 끝난 여행을 다시 끝내면(replayed) null. */
+  /** (1.6) 종료와 함께 서버가 건 질문과 그 문장(명세 회고: 버튼으로 끝내도 말로 끝낼 때와 같은 문장). text를 읽어 주고 pending_question의 보기를 그린다. 질문을 걸지 않은 종료면 null. 같은 request_id로 다시 보낸 종료는 처음 reply를 그대로 돌려준다(replayed). 다른 요청으로 이미 끝난 여행을 다시 끝내면(replayed) null. speech_id는 서버 TTS가 켜져 있으면 붙고(1.6.3: 소리가 캐시에 없으면 만들기를 시작만 하고 기다리지 않는다), 꺼져 있거나 하루 한도·글자 상한·시간 초과 쉼이면 null이다(단말 TTS로 text를 읽는다). */
   reply?: TurnReply | null;
+  /** (1.6.3) "다음에 갈 곳"으로 남긴 장소의 이름(저장한 순서, 중복 없음). 카페 변경안을 [다음에 갈게요]·말 "다음에 가자"로 거절하면 저장하고(명세 흐름), 그때 문장(rest.later)에 읽어 준 그 이름이다. 없으면 빈 목록. 화면이 보여 주기만 하고 추천·일정에는 쓰지 않는다. 종료 응답에는 종료 때까지 남긴 곳이 실린다. */
+  later_places?: string[];
+  /** (1.6.3) 회고 답(명세 S13 rating 질문): 장소 ID(VisitSummary.place_id와 같다) → "again"(또 가고 싶어요) 또는 "good"(좋았어요). 답하지 않았거나 "나중에 할게요"면 그 장소 키는 없다(모두 없으면 빈 객체). 별점 숫자는 아니다. 회고 답은 종료 응답 뒤에 오므로 처음 종료 응답은 보통 빈 객체이고, 최신 값은 같은 여행의 종료를 새 request_id로 다시 보내면(replayed=true) 그때의 값으로 돌려준다(같은 request_id 재전송은 처음 응답 그대로). 화면이 보여 주기만 하고 추천에는 쓰지 않는다. */
+  ratings?: Record<string, string>;
 }
 
 export interface TtsDoneEvent {

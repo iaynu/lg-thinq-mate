@@ -39,11 +39,13 @@ class TripRecord:
     # 명세 서버 2차: "다음에 갈 곳"으로 남긴 장소(카페 변경안을 거절하며 저장, 순서대로·중복 없이)와
     # 여행 종료 뒤 회고 답(place_id → "again"·"good"). 서버 안 기록이고 계약 모양이 아니다(추천 가중은 P2).
     later_place_ids: List[str] = field(default_factory=list)
+    later_place_names: Dict[str, str] = field(default_factory=dict)  # place_id → 저장할 때 읽어 준 이름(TripSummary.later_places)
     ratings: Dict[str, str] = field(default_factory=dict)
 
     def copy(self) -> "TripRecord":
         return replace(self, candidates=list(self.candidates), itineraries=dict(self.itineraries),
-                       later_place_ids=list(self.later_place_ids), ratings=dict(self.ratings))
+                       later_place_ids=list(self.later_place_ids),
+                       later_place_names=dict(self.later_place_names), ratings=dict(self.ratings))
 
 
 @dataclass
