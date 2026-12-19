@@ -196,8 +196,10 @@ def minutes(seconds: Optional[int]) -> Optional[int]:
     return None if seconds is None else ceil(seconds / 60)
 
 
-def to_check(c: e.ConditionCheck, places: Optional[Dict[str, e.PlaceInfo]] = None) -> s.ConditionCheck:
-    """places를 주면(코스 판정) 어느 방문지의 판정인지 evidence 앞에 적는다. 계약에 place_id 칸이 없다."""
+def to_check(c: e.ConditionCheck, places: Optional[Dict[str, e.PlaceInfo]] = None,
+             slack_min: Optional[int] = None) -> s.ConditionCheck:
+    """places를 주면(코스 판정) 어느 방문지의 판정인지 evidence 앞에 적는다. 계약에 place_id 칸이 없다.
+    slack_min은 코스의 귀가 판정에만 to_itinerary가 넘긴다(1.6.2). 엔진의 slack_min은 그대로 옮기지 않는다(_return_slack)."""
     evidence = c.evidence
     place = places.get(c.place_id) if places and c.place_id else None
     if place is not None and place.name:
@@ -205,7 +207,16 @@ def to_check(c: e.ConditionCheck, places: Optional[Dict[str, e.PlaceInfo]] = Non
     return s.ConditionCheck(
         key=c.key, state=c.state, reason_code=c.reason_code, evidence=evidence, data_source=c.data_source,
         # 계약은 fetched_at이 필수인데 엔진이 계산한 판정에는 조회 시각이 없다. 임시로 기준 시각을 넣는다(계약 요청).
-        fetched_at=c.fetched_at or c.basis_time, basis_time=c.basis_time, basis_clock=c.basis_clock, flags=list(c.flags))
+        fetched_at=c.fetched_at or c.basis_time, basis_time=c.basis_time, basis_clock=c.basis_clock, flags=list(c.flags),
+        slack_min=slack_min)
+
+
+def _return_slack(c: e.ConditionCheck, eta: Optional[datetime]) -> Optional[int]:
+    """코스 판정 c가 귀가 판정(return_by)이면 화면 시각 기준 귀가 여유(분), 아니면 None. 계산은 planner.order.return_slack."""
+    if c.key != "return_by":
+        return None
+    from planner.order import return_slack  # planner.order가 이 파일을 import하므로 여기서 읽는다(순환 피하기)
+    return return_slack(c.slack_min, eta)
 
 
 def _summary(place: e.PlaceInfo) -> s.PlaceSummary:
@@ -237,5 +248,6 @@ def to_itinerary(itinerary: e.Itinerary, ledger: s.ConditionLedger, places: Dict
         stops=[s.Stop(place_id=x.place_id, arrive=x.arrive, depart=x.depart, visited=x.visited,
                       dwell=s.Dwell(**x.dwell.model_dump()), place=_stop_place(places.get(x.place_id)))
                for x in itinerary.stops],
-        return_eta=itinerary.return_eta, checks=[to_check(c, places) for c in itinerary.checks],
+        return_eta=itinerary.return_eta,
+        checks=[to_check(c, places, _return_slack(c, itinerary.return_eta)) for c in itinerary.checks],
         route_ref=itinerary.route_ref)

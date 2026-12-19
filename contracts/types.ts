@@ -1,5 +1,5 @@
 // 자동 생성: server/ 에서 `python -m scripts.export_contracts`. 손으로 고치지 않는다.
-// contract_version: 1.6.1-draft
+// contract_version: 1.6.2-draft
 
 /** 변경안에 덧붙이는 안내(1.6). 위반(violations)이 아니고, 일정을 바꾸지 않는다. 문장은 서버가 만든다
  * (화면은 text를 그대로 보여 주고 숫자를 더하거나 빼지 않는다). 화면 규칙: 모르는 kind는 무시한다. */
@@ -103,6 +103,8 @@ export interface ConditionCheck {
   basis_clock: "sim" | "real";
   /** '충족이지만 여유 부족' 표시. 지표에서는 met으로 집계(C-2, C-5). */
   flags?: "margin_short"[];
+  /** (1.6.2) 귀가 여유(분). 코스 판정(Itinerary.checks)의 key 'return_by'에만 싣는다: 귀가 조건 시각 − 예상 귀가(같은 Itinerary의 return_eta, 분 아래를 버린 시각). 양수는 여유(5 = '5분 여유'), 0은 딱 맞음, 음수는 늦음(-15 = '15분 늦어요'). 화면이 보여 주는 두 시각(분까지)의 차이와 같다. 다른 조건, 후보 판정(Candidate.checks), 예상 귀가나 조건 값을 몰라 unknown인 판정은 null이다. 표시용 숫자이고 state·flags·승인 판단에는 쓰지 않는다. */
+  slack_min?: number | null;
 }
 
 /** GET /v1/trips/{id}/conditions 응답. 추천·코스·재계획·지표가 모두 이 사본(버전)을 참조한다. */

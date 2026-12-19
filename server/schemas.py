@@ -1,4 +1,4 @@
-"""Travel 모드 스키마 원본 (contract v1.6.1 초안).
+"""Travel 모드 스키마 원본 (contract v1.6.2 초안).
 
 - 이 파일이 팀 전체 데이터 계약의 유일한 원본이다. openapi.json과 types.ts / events.ts는
   여기서 자동 생성한다. 손으로 고치지 않는다.
@@ -17,7 +17,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "1.6.1-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
+CONTRACT_VERSION = "1.6.2-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
 
 ID = str
 
@@ -144,6 +144,14 @@ class ConditionCheck(Contract):
     flags: List[Literal["margin_short"]] = Field(
         default_factory=list,
         description="'충족이지만 여유 부족' 표시. 지표에서는 met으로 집계(C-2, C-5).",
+    )
+    slack_min: Optional[int] = Field(
+        default=None,
+        description=("(1.6.2) 귀가 여유(분). 코스 판정(Itinerary.checks)의 key 'return_by'에만 싣는다: 귀가 조건 시각 − "
+                     "예상 귀가(같은 Itinerary의 return_eta, 분 아래를 버린 시각). 양수는 여유(5 = '5분 여유'), 0은 딱 맞음, "
+                     "음수는 늦음(-15 = '15분 늦어요'). 화면이 보여 주는 두 시각(분까지)의 차이와 같다. 다른 조건, 후보 판정"
+                     "(Candidate.checks), 예상 귀가나 조건 값을 몰라 unknown인 판정은 null이다. 표시용 숫자이고 state·flags·"
+                     "승인 판단에는 쓰지 않는다."),
     )
 
 

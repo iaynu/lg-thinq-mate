@@ -6,6 +6,8 @@ planner/revise.py(개발 C)의 revise_draft가 머리의 한 줄 분기로 이 �
 - fastest: 남은 방문지의 순서를 엔진이 고른다(plan_best fixed_order=False: 위반이 가장 적고 귀가가 가장 이른 순서).
 숫자(도착·출발·귀가 예정)는 엔진 값 그대로다. return_delta_min만 분 아래를 버린 두 귀가 시각의 차이로 센다(_shown_delta, 화면의
 두 시각과 같게). core를 부르지 않는다(규칙 13).
+코스 귀가 판정의 여유 숫자(ConditionCheck.slack_min, 1.6.2)도 같은 기준으로 여기서 센다(return_slack, 모든 코스 변환에서
+travel.bridge.to_itinerary가 부른다).
 
 개발 C에게: planner/revise.py에 넣은 줄은 revise_draft 머리의 `if op in ORDER_OPS: return order.revise(...)` 하나와
 함수 머리의 `to_rank` 키워드 인자다. 끄려면 그 분기를 지우면 된다(그러면 move·fastest는 아래 INVALID_STATE로 거절된다).
@@ -81,6 +83,20 @@ def _shown_delta(before, after) -> Optional[int]:
     if before is None or after is None:
         return None
     return int((_minute(after) - _minute(before)).total_seconds() // 60)
+
+
+def return_slack(slack: Optional[int], eta) -> Optional[int]:
+    """코스 귀가 판정의 ConditionCheck.slack_min(계약 1.6.2): 귀가 조건 시각 − 분 아래를 버린 예상 귀가(분).
+    양수는 여유, 음수는 늦음. travel.bridge.to_itinerary가 return_by 판정에만 부른다.
+
+    _shown_delta와 같은 이유로 화면의 시각으로 센다: 화면은 예상 귀가를 분까지 보여 주므로 "17:55 · 5분 여유"가 맞아야 한다.
+    엔진 판정(conditions._return_by)의 slack은 초까지 센 차이의 내림이라, 예상 귀가에 초가 있으면 화면보다 1분 작다
+    (18:00 − 17:55:30 → 4). 귀가 조건 시각은 늘 분 단위("HH:MM" → app.times.due_at)이므로 조건 값을 다시 읽지 않고
+    그 1분만 되돌린다. 엔진이 여유를 내지 않았으면(조건 값·예상 귀가를 몰라 unknown) None이다.
+    """
+    if slack is None or eta is None:
+        return None
+    return slack + (1 if eta != _minute(eta) else 0)
 
 
 def _minute(at):
