@@ -1,6 +1,6 @@
 {
   "status": "출처 확인 전, 시연용",
-  "note": "시연 장소 사진 출처. 출처 확인 전, 시연용으로만 쓴다. 외부 공개 자료에 쓰기 전에 출처와 표기를 확인한다. 사진은 화면용으로 줄인 판(EXIF 없음)만 저장소에 올리고 원본은 올리지 않는다(README.md). 모르는 값은 \"확인 전\". 근거: docs/iaynu/places-16.md 6절.",
+  "note": "시연 장소 사진 출처. 출처 확인 전, 시연용으로만 쓴다. set: places64 줄은 CC 라이선스 확인본(2026-12-20 Commons 대조). 외부 공개 자료에 쓰기 전에 출처와 표기를 확인한다. 사진은 화면용으로 줄인 판(EXIF 없음)만 저장소에 올리고 원본은 올리지 않는다(README.md). 모르는 값은 \"확인 전\". 근거: docs/iaynu/places-16.md 6절.",
   "photos": {
     "tour-129778": {
       "file": "tour-129778.jpg",
@@ -134,6 +134,237 @@
       "license": "확인 전",
       "source_url": "https://tong.visitkorea.or.kr/cms/resource/15/4066015_image2_1.jpg",
       "note": "표: 라이선스 유형 미확인. 사진에 한국관광공사 워터마크"
+    },
+    "P201": {
+      "file": "P201.jpg",
+      "name": "국립중앙박물관",
+      "db_no": "P201",
+      "set": "places64",
+      "author": "Richard Mortel from Riyadh, Saudi Arabia",
+      "license": "CC BY 2.0",
+      "license_url": "https://creativecommons.org/licenses/by/2.0",
+      "source_url": "https://commons.wikimedia.org/wiki/File:National_Museum_of_Korea,_Seoul_(2)_(40236586235).jpg",
+      "modified": "화면용으로 축소·재압축(긴 변 1000px 이하, JPEG, 메타데이터 제거)"
+    },
+    "P202": {
+      "file": "P202.jpg",
+      "name": "리움미술관",
+      "db_no": "P202",
+      "set": "places64",
+      "author": "takato marui",
+      "license": "CC BY-SA 2.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/2.0",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Leeum,_Samsung_Museum_of_Art.jpg",
+      "modified": "화면용으로 축소·재압축(긴 변 1000px 이하, JPEG, 메타데이터 제거)"
+    },
+    "P205": {
+      "file": "P205.jpg",
+      "name": "짜장면박물관",
+      "db_no": "P205",
+      "set": "places64",
+      "author": "Mobius6",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Jajangmyeon_Museum_20230430_003.jpg",
+      "modified": "화면용으로 축소·재압축(긴 변 1000px 이하, JPEG, 메타데이터 제거)"
+    },
+    "P206": {
+      "file": "P206.jpg",
+      "name": "대불호텔전시관",
+      "db_no": "P206",
+      "set": "places64",
+      "author": "나비요정",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "source_url": "https://commons.wikimedia.org/wiki/File:%EB%8C%80%EB%B6%88%ED%98%B8%ED%85%94.jpg",
+      "modified": "화면용으로 축소·재압축(긴 변 1000px 이하, JPEG, 메타데이터 제거)"
+    },
+    "P209": {
+      "file": "P209.jpg",
+      "name": "이성당 본점",
+      "db_no": "P209",
+      "set": "places64",
+      "author": "Minseong Kim",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Isungdang.jpg",
+      "modified": "화면용으로 축소·재압축(긴 변 1000px 이하, JPEG, 메타데이터 제거)"
+    },
+    "P210": {
+      "file": "P210.jpg",
+      "name": "군산근대역사박물관",
+      "db_no": "P210",
+      "set": "places64",
+      "author": "Kimhs5400",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Gunsanhistorym.jpg",
+      "modified": "화면용으로 축소·재압축(긴 변 1000px 이하, JPEG, 메타데이터 제거)"
+    },
+    "P213": {
+      "file": "P213.jpg",
+      "name": "아침고요수목원",
+      "db_no": "P213",
+      "set": "places64",
+      "author": "Nyj2019",
+      "license": "CC BY-SA 3.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+      "source_url": "https://commons.wikimedia.org/wiki/File:%EC%95%84%EC%B9%A8%EA%B3%A0%EC%9A%94%EC%88%98%EB%AA%A9%EC%9B%90_%EC%84%9C%ED%99%94%EC%97%B0.jpg",
+      "modified": "화면용으로 축소·재압축(긴 변 1000px 이하, JPEG, 메타데이터 제거)"
+    },
+    "P217": {
+      "file": "P217.jpg",
+      "name": "순천만국가정원",
+      "db_no": "P217",
+      "set": "places64",
+      "author": "Donghwan Seong",
+      "license": "CC BY-SA 3.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Panorama_of_International_Garden_Exposition_Suncheon_Bay_Korea_2013.jpg",
+      "modified": "화면용으로 축소·재압축(긴 변 1000px 이하, JPEG, 메타데이터 제거)"
+    },
+    "P218": {
+      "file": "P218.jpg",
+      "name": "순천만습지",
+      "db_no": "P218",
+      "set": "places64",
+      "author": "Jjw",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "source_url": "https://commons.wikimedia.org/wiki/File:20181231_Suncheon_Bay_002.jpg",
+      "modified": "화면용으로 축소·재압축(긴 변 1000px 이하, JPEG, 메타데이터 제거)"
+    },
+    "P219": {
+      "file": "P219.jpg",
+      "name": "선암사",
+      "db_no": "P219",
+      "set": "places64",
+      "author": "Steve46814",
+      "license": "CC BY-SA 3.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Seonamsa_Iljumun_11-06782.JPG",
+      "modified": "화면용으로 축소·재압축(긴 변 1000px 이하, JPEG, 메타데이터 제거)"
+    },
+    "P221": {
+      "file": "P221.jpg",
+      "name": "죽녹원",
+      "db_no": "P221",
+      "set": "places64",
+      "author": "Christian Bolz (크리스티안 볼츠)",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Damyang_Jungnogwon_(1).jpg",
+      "modified": "화면용으로 축소·재압축(긴 변 1000px 이하, JPEG, 메타데이터 제거)"
+    },
+    "P222": {
+      "file": "P222.jpg",
+      "name": "관방제림",
+      "db_no": "P222",
+      "set": "places64",
+      "author": "Dalgial",
+      "license": "CC BY-SA 3.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+      "source_url": "https://commons.wikimedia.org/wiki/File:%EA%B4%80%EB%B0%A9%EC%A0%9C%EB%A6%BC.JPG",
+      "modified": "화면용으로 축소·재압축(긴 변 1000px 이하, JPEG, 메타데이터 제거)"
+    },
+    "P018": {
+      "file": "P018.jpg",
+      "name": "동궁과 월지",
+      "db_no": "P018",
+      "set": "places64",
+      "author": "Basile Morin",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Water_reflection_of_Donggung_Palace_in_Wolji_Pond_at_blue_hour_in_Gyeongju_South_Korea.jpg",
+      "modified": "화면용으로 축소·재압축(긴 변 1000px 이하, JPEG, 메타데이터 제거)"
+    },
+    "P225": {
+      "file": "P225.jpg",
+      "name": "경기전",
+      "db_no": "P225",
+      "set": "places64",
+      "author": "Motoko C. K.",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0",
+      "source_url": "https://commons.wikimedia.org/wiki/File:%EC%A0%84%EC%A3%BC_%EA%B2%BD%EA%B8%B0%EC%A0%84_%ED%99%8D%EC%82%B4%EB%AC%B8_1.jpg",
+      "modified": "화면용으로 축소·재압축(긴 변 1000px 이하, JPEG, 메타데이터 제거)"
+    },
+    "P226": {
+      "file": "P226.jpg",
+      "name": "전주한옥마을",
+      "db_no": "P226",
+      "set": "places64",
+      "author": "Songk1122",
+      "license": "CC BY-SA 3.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+      "source_url": "https://commons.wikimedia.org/wiki/File:%EC%A0%84%EC%A3%BC%ED%95%9C%EC%98%A5%EB%A7%88%EC%9D%84_%EC%A0%84%EA%B2%BD.JPG",
+      "modified": "화면용으로 축소·재압축(긴 변 1000px 이하, JPEG, 메타데이터 제거)"
+    },
+    "P227": {
+      "file": "P227.jpg",
+      "name": "전동성당",
+      "db_no": "P227",
+      "set": "places64",
+      "author": "Mobius6",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Jeondong_Catholic_Cathedral_20230408_005.jpg",
+      "modified": "화면용으로 축소·재압축(긴 변 1000px 이하, JPEG, 메타데이터 제거)"
+    },
+    "P229": {
+      "file": "P229.jpg",
+      "name": "화성행궁",
+      "db_no": "P229",
+      "set": "places64",
+      "author": "잉여빵",
+      "license": "CC BY-SA 3.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+      "source_url": "https://commons.wikimedia.org/wiki/File:%ED%99%94%EC%84%B1%ED%96%89%EA%B6%81_%ED%8C%94%EB%8B%AC%EC%82%B0%EC%97%90%EC%84%9C.jpg",
+      "modified": "화면용으로 축소·재압축(긴 변 1000px 이하, JPEG, 메타데이터 제거)"
+    },
+    "P230": {
+      "file": "P230.jpg",
+      "name": "방화수류정",
+      "db_no": "P230",
+      "set": "places64",
+      "author": "Seungh",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "source_url": "https://commons.wikimedia.org/wiki/File:%EC%95%84%EB%A6%84%EB%8B%A4%EC%9A%B4_%EB%B0%A9%ED%99%94%EC%88%98%EB%A5%98%EC%A0%95.jpg",
+      "modified": "화면용으로 축소·재압축(긴 변 1000px 이하, JPEG, 메타데이터 제거)"
+    },
+    "P231": {
+      "file": "P231.jpg",
+      "name": "수원화성박물관",
+      "db_no": "P231",
+      "set": "places64",
+      "author": "Mobius6",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Suwon_Hwaseong_Museum_20240929_001.jpg",
+      "modified": "화면용으로 축소·재압축(긴 변 1000px 이하, JPEG, 메타데이터 제거)"
+    },
+    "P057": {
+      "file": "P057.jpg",
+      "name": "해운대해수욕장",
+      "db_no": "P057",
+      "set": "places64",
+      "author": "StephNurnberg",
+      "license": "CC BY 2.0",
+      "license_url": "https://creativecommons.org/licenses/by/2.0",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Haeundae_Beach_in_Busan.jpg",
+      "modified": "화면용으로 축소·재압축(긴 변 1000px 이하, JPEG, 메타데이터 제거)"
+    },
+    "P237": {
+      "file": "P237.jpg",
+      "name": "오동도",
+      "db_no": "P237",
+      "set": "places64",
+      "author": "Mobius6",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Yeosu_Odongdo_20180929_002.jpg",
+      "modified": "화면용으로 축소·재압축(긴 변 1000px 이하, JPEG, 메타데이터 제거)"
     }
   }
 }

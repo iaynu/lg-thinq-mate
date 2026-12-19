@@ -11,6 +11,10 @@
 - 원본(합계 약 43MB, EXIF·GPS 있음)은 저장소 밖에 둔다. 출처 확인은 원본(EXIF)으로 한다.
 - 사진이 없어도 화면은 돈다. 사진이 없으면 기본 그림을 쓴다.
 
+## 장소 64곳 사진(places64)
+
+`server/travel/fixtures/places64.json`(시연 장소 64곳, `docs/iaynu/places-64.md`)의 사진은 `P<번호>.jpg`(장소의 `place_id`와 같은 이름, 예: `P201.jpg`)다. **라이선스(CC BY·BY-SA)와 작가·원본 URL이 분명한 21장만** 올렸고, 긴 변 1000px 이하·장당 약 150KB·EXIF 없음으로 줄인 판이다. 나머지 43장(유튜브 썸네일 31, 출처 미확인 11, 병합 전에 뺀 P156 1)은 올리지 않았다. 사진마다 작가·라이선스는 `credits.json`의 같은 키(`set: "places64"`)에 있고, CC 표기(작가·라이선스·변경 표시)는 화면에 쓸 때 지켜야 한다. 시연 16곳 사진(`tour-*.jpg`)과 `credits.json`의 그 줄들은 바꾸지 않았다.
+
 ## 파일 이름 규칙
 
 - `tour-<contentid>.jpg`: 장소의 `place_id`와 같은 이름이다(예: 불국사 `tour-126166` → `tour-126166.jpg`).
@@ -19,5 +23,5 @@
 
 ## 올리지 않는 것
 
-- `.gitignore`는 이 폴더에서 `README.md`, `credits.json`, `tour-*.jpg`만 올린다. 하위 폴더(원본 폴더 등)와 다른 이름의 파일(표의 처음 이름 `<DB 번호>_<이름>.jpg` 등)은 제외된다.
+- `.gitignore`는 이 폴더에서 `README.md`, `credits.json`, `tour-*.jpg`, `P<번호 3자리>.jpg`만 올린다. 하위 폴더(원본 폴더 등)와 다른 이름의 파일(표의 처음 이름 `<DB 번호>_<이름>.jpg` 등)은 제외된다.
 - 테스트(`server/tests/test_demo16_fixture.py`)가 사진 16장의 이름, EXIF 없음, 장당 450KB 이하, 합계 5.5MB 이하를 확인한다.
