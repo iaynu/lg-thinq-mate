@@ -3,14 +3,13 @@
 
 STUB_MODE=m3,m7(실제 말 이해 규칙과 엔진, fixture 데이터), TRAVEL_SIM_START 2026-12-19 10:00. LLM 키는 없다."""
 
-import time
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app import main
 from test_destination_voice import Voice, stored, waiting
-from test_mvp_demo import MORNING, Demo, new_id
+from test_mvp_demo import MORNING, Demo, new_id, spoken_replies
 
 pytestmark = pytest.mark.pipeline
 
@@ -41,11 +40,7 @@ def press(demo, value, question_id):
     demo.http.post("/v1/turns", json={"id": turn_id, "session_id": demo.session, "request_id": new_id("aq-req"),
                                       "input_mode": "touch", "barge_in": False, "choice": value,
                                       "observed": {"question_id": question_id}}).raise_for_status()
-    until = time.monotonic() + 5
-    while main.core.turn(turn_id).state == "processing" and time.monotonic() < until:
-        time.sleep(0.01)
-    [reply] = [e.data.reply for e in main.core.bus.history(demo.session)
-               if e.type == "turn.state" and e.data.turn_id == turn_id and e.data.state == "speaking"]
+    [reply] = spoken_replies(demo.session, turn_id)
     return reply
 
 

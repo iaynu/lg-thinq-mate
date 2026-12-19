@@ -40,8 +40,23 @@ CONTEXTS = {
 }
 
 
+@pytest.fixture(scope="module", autouse=True)
+def one_event_loop():
+    """이 파일은 understand를 수천 번 부른다. 부를 때마다 asyncio.run으로 새 이벤트 루프를 만들면 Windows에서 루프마다
+    socketpair를 새로 맺는데, 여러 시험 프로세스가 동시에 돌 때 그 accept()에서 멈춘 적이 있다(전체 실행 69%).
+    루프 하나를 이 파일 끝까지 같이 쓴다. 시험마다 부르는 understand와 결과는 같다."""
+    global _RUNNER
+    with asyncio.Runner() as runner:
+        _RUNNER = runner
+        yield
+    _RUNNER = None
+
+
+_RUNNER = None
+
+
 def run(text, context):
-    return asyncio.run(understand(text, context))
+    return _RUNNER.run(understand(text, context))
 
 
 # --- 1. 층별 의도 표 ------------------------------------------------------------------------------

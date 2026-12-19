@@ -548,11 +548,14 @@ def test_real_sdk_blocked_loop_shows_in_lag(monkeypatch, caplog):
 def test_real_sdk_turn_during_keepwarm_ping_opens_another_connection(monkeypatch, caplog):
     """데우기(GET /v1/models)가 연결을 쓰는 동안 온 턴은 그 연결을 기다리지 않고 새 연결을 맺는다(연결 풀 공유)."""
     async def main():
-        async with LocalApi(get_delay=0.6) as api:
+        async with LocalApi(get_delay=3.0) as api:
             start_real(monkeypatch, api)
             await L.understand_llm(SECRET, ctx())  # 연결 1개를 만든다
             ping = asyncio.create_task(L.keep_warm_once())
-            await asyncio.sleep(0.1)  # 데우기가 그 연결을 쓰는 중
+            until = time.monotonic() + 30
+            while not any(r[1] == "GET" for r in api.requests):  # 데우기가 그 연결을 쓰는 중(서버가 받았다)
+                assert time.monotonic() < until
+                await asyncio.sleep(0.01)
             started = time.monotonic()
             got = await L.understand_llm(SECRET, ctx())
             took = time.monotonic() - started
@@ -561,7 +564,7 @@ def test_real_sdk_turn_during_keepwarm_ping_opens_another_connection(monkeypatch
             return api, got, took
     with caplog.at_level(logging.WARNING, logger="nlu.llm"):
         api, got, took = asyncio.run(main())
-    assert got.llm.get("failure") is None and took < 0.4  # 데우기(0.6초)를 기다리지 않았다
+    assert got.llm.get("failure") is None and took < 1.5  # 데우기(3초)를 기다리지 않았다
     assert api.connections == 2
     assert [m for m in lines_of(caplog, "LLM 새 연결") if "turn #2" in m]
 

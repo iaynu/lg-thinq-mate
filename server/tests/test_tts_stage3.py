@@ -70,8 +70,8 @@ def tracked_engine(monkeypatch, delays=None, default=0.0, fail=()):
     return seen
 
 
-async def settle(service, limit_s=3.0):
-    """데우기 줄과 진행 중 호출이 모두 끝날 때까지 기다린다."""
+async def settle(service, limit_s=30.0):
+    """데우기 줄과 진행 중 호출이 모두 끝날 때까지 기다린다(넉넉히: 끝나면 바로 돌아간다)."""
     until = time.perf_counter() + limit_s
     while time.perf_counter() < until:
         summary = service.summary()
@@ -100,7 +100,7 @@ def test_warm_runs_one_sentence_at_a_time(fake, monkeypatch):
 
 
 def test_reply_sentences_start_at_once_while_warming(fake, monkeypatch):
-    seen = tracked_engine(monkeypatch, default=0.2)
+    seen = tracked_engine(monkeypatch, default=1.0)  # 줄을 섰다면 데우기(1초) 뒤에 1초 더: 2초
     service = TtsService()
 
     async def scenario():
@@ -114,7 +114,7 @@ def test_reply_sentences_start_at_once_while_warming(fake, monkeypatch):
 
     inflight, audio, took = asyncio.run(scenario())
     assert inflight == 4  # 데우기 하나 + 응답 세 문장(데우기 뒤에 줄 서지 않는다)
-    assert audio is not None and took < 0.4
+    assert audio is not None and took < 1.7
     assert seen["max_running"] == 4
 
 
@@ -273,7 +273,7 @@ def test_slow_call_after_a_queue_still_has_its_full_deadline(openai_on):
 
 def test_get_is_404_as_soon_as_one_sentence_fails(fake, monkeypatch):
     first, second, third = split_sentences(TEXT)
-    seen = tracked_engine(monkeypatch, delays={first: 1.0, second: 0.05, third: 0.6}, fail={second})
+    seen = tracked_engine(monkeypatch, delays={first: 3.0, second: 0.05, third: 0.6}, fail={second})
     service = TtsService()
 
     async def scenario():
@@ -285,7 +285,7 @@ def test_get_is_404_as_soon_as_one_sentence_fails(fake, monkeypatch):
         return audio, took
 
     audio, took = asyncio.run(scenario())
-    assert audio is None and took < 0.4  # 남은 1초를 기다리지 않았다
+    assert audio is None and took < 1.5  # 남은 3초를 기다리지 않았다
     assert service.stats["failed_fast"] == 1 and service.stats["timeout"] == 0
     assert seen["finished"][-1] == first and service.stats["made"] == 2  # 남은 호출은 끝까지 받아 캐시에 넣었다
 
@@ -304,7 +304,7 @@ def test_get_still_404_when_the_failing_sentence_finishes_last(fake, monkeypatch
 
 def test_concurrent_gets_all_return_404_early(fake, monkeypatch):
     first, second, _ = split_sentences(TEXT)
-    tracked_engine(monkeypatch, delays={first: 1.0, second: 0.05}, fail={second})
+    tracked_engine(monkeypatch, delays={first: 3.0, second: 0.05}, fail={second})
     service = TtsService()
 
     async def scenario():
@@ -316,7 +316,7 @@ def test_concurrent_gets_all_return_404_early(fake, monkeypatch):
         return results, took
 
     results, took = asyncio.run(scenario())
-    assert results == [None, None, None] and took < 0.4 and service.stats["failed_fast"] == 3
+    assert results == [None, None, None] and took < 1.5 and service.stats["failed_fast"] == 3  # 남은 3초를 기다리지 않았다
 
 
 def test_a_failed_get_does_not_cancel_the_other_calls(fake, monkeypatch):

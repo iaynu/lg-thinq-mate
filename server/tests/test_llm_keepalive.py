@@ -177,16 +177,37 @@ def test_keepalive_setting_decides_when_idle_connection_closes(monkeypatch, keep
 
 
 def test_keep_warm_pings_on_same_connection_without_cost_or_utterance(monkeypatch, caplog):
+    """부하에 흔들리지 않게: 연결 유지(1초)는 데우기 간격(0.2초)의 다섯 배라 루프가 0.8초 늦어도 연결이 살아 있고,
+    데우기 루프는 데우기 하나가 끝난 바로 뒤(다음 간격을 쉬는 중)에 멈춘다. 그래서 보낸 도중 끊긴 데우기가 없어
+    센 호출 수와 서버가 받은 조회 수가 정확히 같다."""
     monkeypatch.setattr(L, "KEEPWARM_MIN_S", 0.05)
+    finished, signal = [], {}
+    real_once = L.keep_warm_once
+
+    async def keep_warm_once():
+        got = await real_once()
+        finished.append(got)
+        signal["done"].set()
+        return got
+    monkeypatch.setattr(L, "keep_warm_once", keep_warm_once)
 
     async def main():
+        signal["done"] = asyncio.Event()
         async with LocalApi() as api:
-            st = start_real(monkeypatch, api, LLM_KEEPWARM="1", LLM_KEEPWARM_S="0.2", LLM_KEEPALIVE_S="0.5")
+            st = start_real(monkeypatch, api, LLM_KEEPWARM="1", LLM_KEEPWARM_S="0.2", LLM_KEEPALIVE_S="1")
             assert st.keepwarm_s == pytest.approx(0.2)
-            assert L.start_keep_warm() is not None
+            task = L.start_keep_warm()
+            assert task is not None
             await turn()
-            spent = st.spent_today
-            await asyncio.sleep(1.2)  # 연결 유지(0.5초)보다 길게 쉰다: 데우기가 없으면 닫혔을 연결
+            spent, rested = st.spent_today, time.monotonic()
+            # 연결 유지(1초)보다 길게 쉰다: 데우기가 없으면 닫혔을 연결. 느린 컴퓨터에서도 세 번은 데울 때까지 기다린다
+            while time.monotonic() - rested < 1.5 or len(finished) < 3:
+                assert time.monotonic() - rested < 30, finished
+                await asyncio.sleep(0.05)
+            signal["done"].clear()
+            await signal["done"].wait()  # 데우기 하나가 막 끝났다: 루프는 다음 간격을 쉬는 중이다
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
             assert st.spent_today == spent  # 데우기는 토큰을 쓰지 않아 예산에 더하지 않는다
             await turn()
             await L.stop()
@@ -194,7 +215,8 @@ def test_keep_warm_pings_on_same_connection_without_cost_or_utterance(monkeypatc
     with caplog.at_level(logging.WARNING, logger="nlu.llm"):
         api, st = asyncio.run(main())
     pings = [r for r in api.requests if r[1] == "GET"]
-    assert len(pings) >= 3 and all(r[2] == "/v1/models/" + MODEL for r in pings)
+    assert len(pings) >= 4 and all(r[2] == "/v1/models/" + MODEL for r in pings)
+    assert finished == [None] * len(pings)  # 데우기는 모두 성공했고, 서버가 받은 것만큼 끝났다
     assert all(body == b"" for (_, method, _), body in zip(api.requests, api.bodies) if method == "GET")
     assert api.connections == 1 and st.new_connections == 1  # 두 번째 턴도 처음 연결을 쓴다
     assert st.calls["keepwarm"] == len(pings) and st.calls["turn"] == 2
@@ -202,14 +224,17 @@ def test_keep_warm_pings_on_same_connection_without_cost_or_utterance(monkeypatc
 
 
 def test_keep_warm_waits_while_turns_keep_coming(monkeypatch):
-    """턴이 interval보다 자주 오면 데우지 않는다(턴 호출이 이미 연결을 데운다)."""
+    """턴이 interval보다 자주 오면 데우지 않는다(턴 호출이 이미 연결을 데운다). 턴이 이어진 시간은 interval의 두 배를
+    넘고(턴이 데우기를 미루지 않으면 데웠을 시간), 턴 사이(0.15초)는 interval(1초)보다 훨씬 짧아 부하로 늦어져도 같다."""
     monkeypatch.setattr(L, "KEEPWARM_MIN_S", 0.05)
 
     async def main():
         async with LocalApi() as api:
-            start_real(monkeypatch, api, LLM_KEEPWARM="1", LLM_KEEPWARM_S="0.4")
+            st = start_real(monkeypatch, api, LLM_KEEPWARM="1", LLM_KEEPWARM_S="1")
+            assert st.keepwarm_s == pytest.approx(1.0)
             L.start_keep_warm()
-            for _ in range(5):
+            started = time.monotonic()
+            while time.monotonic() - started < 2.2:
                 await turn()
                 await asyncio.sleep(0.15)
             await L.stop()
@@ -230,7 +255,8 @@ def test_stop_closes_connection_and_background_tasks(monkeypatch):
             tasks = [L.start_warm_up(), L.start_keep_warm()]
             await turn()
             await L.stop()
-            for _ in range(50):  # 서버 쪽이 닫힘(EOF)을 볼 때까지
+            until = time.monotonic() + 10
+            while time.monotonic() < until:  # 서버 쪽이 닫힘(EOF)을 볼 때까지
                 if api.closed == api.connections:
                     break
                 await asyncio.sleep(0.02)
@@ -342,13 +368,15 @@ def test_keep_warm_uses_short_own_limits_and_no_retry():
 
 
 def test_turn_during_slow_ping_is_not_delayed_or_changed():
-    """데우기가 걸려 있는 동안 온 턴도 그대로 끝난다(데우기는 턴을 기다리게 하지 않는다)."""
-    fake = FakeClient(ping_delay=0.5)
+    """데우기가 걸려 있는 동안 온 턴도 그대로 끝난다(데우기는 턴을 기다리게 하지 않는다). 데우기(3초)와 턴의 한도(1.5초)
+    사이를 넓게 둬서 부하로 턴이 늦어져도 같은 결과다: 턴이 데우기를 기다렸다면 3초를 넘는다."""
+    fake = FakeClient(ping_delay=3.0)
     install(fake)
 
     async def main():
         ping = asyncio.create_task(L.keep_warm_once())
         await asyncio.sleep(0.05)
+        assert fake.pings == [MODEL]  # 데우기가 나가 있다
         started = time.monotonic()
         got = await L.understand_llm(SECRET, ctx())
         took = time.monotonic() - started
@@ -356,7 +384,7 @@ def test_turn_during_slow_ping_is_not_delayed_or_changed():
         await ping
         return got, took
     got, took = asyncio.run(main())
-    assert got.llm.get("failure") is None and took < 0.3
+    assert got.llm.get("failure") is None and took < 1.5
 
 
 def test_keep_warm_loop_survives_failures(monkeypatch):
@@ -366,7 +394,9 @@ def test_keep_warm_loop_survives_failures(monkeypatch):
 
     async def main():
         task = L.start_keep_warm()
-        await asyncio.sleep(0.5)
+        until = time.monotonic() + 30
+        while len(fake.pings) < 4 and time.monotonic() < until:  # 느린 컴퓨터에서도 네 번 데울 때까지
+            await asyncio.sleep(0.05)
         alive = not task.done()
         await L.stop()
         return alive, task
@@ -445,7 +475,9 @@ def test_server_lifespan_starts_keep_warm_and_closes_client(monkeypatch):
     fake = FakeClient()
     monkeypatch.setattr(L, "start", lambda env=None: install(fake, keepwarm_s=0.05))
     with TestClient(main.app) as client:
-        time.sleep(0.4)
+        until = time.monotonic() + 30
+        while not (fake.calls and fake.pings) and time.monotonic() < until:  # 예열 한 번과 데우기 한 번까지
+            time.sleep(0.05)
         llm = client.get("/v1/metrics/summary").json()["metrics"]["llm"]
         tasks = list(L.state().tasks)
     assert len(fake.calls) == 1 and len(fake.pings) >= 1  # 예열 한 번, 쉬는 동안 데우기

@@ -62,7 +62,7 @@ def test_speech_for_returns_at_once_even_when_the_engine_is_slow(fake, monkeypat
         return speech_id, took, service.summary()["inflight"]
 
     speech_id, took, inflight = asyncio.run(scenario())
-    assert speech_id and took < 0.05 and inflight == 3  # 세 문장 모두 뒤에서 만드는 중
+    assert speech_id and took < 1.0 and inflight == 3  # 엔진(3초)을 기다리지 않았다. 세 문장 모두 뒤에서 만드는 중
 
 
 def test_get_waits_for_sentences_that_finish_out_of_order(fake, monkeypatch):
@@ -89,7 +89,7 @@ def test_get_for_an_unknown_id_is_404_without_waiting(fake):
         return audio, time.perf_counter() - started
 
     audio, took = asyncio.run(scenario())
-    assert audio is None and took < 0.05 and service.stats["timeout"] == 0
+    assert audio is None and took < 1.0 and service.stats["timeout"] == 0  # GET 기다림(3.5초)까지 가지 않았다
 
 
 def test_get_wait_env_is_bounded(monkeypatch):

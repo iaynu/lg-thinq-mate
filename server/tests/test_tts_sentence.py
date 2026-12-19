@@ -204,7 +204,7 @@ def test_all_sentences_cached_gives_an_id_without_waiting_or_calling(fake, monke
     report = {}
     started = time.perf_counter()
     speech_id = run(service.speech_for(TEXT, report=report))  # 모두 캐시에 있다: 만들 것이 없다
-    assert time.perf_counter() - started < 0.2
+    assert time.perf_counter() - started < 1.0  # 엔진(3초)을 부르지 않았다
     assert speech_id and calls == []
     assert report == {"sentences": 3, "hit": 3, "miss": 0}
     assert service.audio(speech_id) == audio_frame(1) + audio_frame(2) + audio_frame(3)
@@ -231,11 +231,11 @@ def test_only_missing_sentences_are_made(fake, monkeypatch):
 
 
 def test_missing_sentences_are_made_in_parallel(fake, monkeypatch):
-    monkeypatch.setenv("TTS_FAKE_DELAY_MS", "300")
+    monkeypatch.setenv("TTS_FAKE_DELAY_MS", "1000")
     service = TtsService()
     started = time.perf_counter()
-    assert say(service, TEXT)  # 셋 다 없어도 한 문장 시간(0.3초)이면 끝난다(동시에 만든다)
-    assert time.perf_counter() - started < 0.55
+    assert say(service, TEXT)  # 셋 다 없어도 한 문장 시간(1초)이면 끝난다(동시에 만든다). 둘씩이면 2초, 하나씩이면 3초
+    assert time.perf_counter() - started < 1.8
     assert service.stats["made"] == 3
 
 

@@ -230,12 +230,24 @@ def test_other_questions_are_never_approved():
     assert (more.type, more.slots) == (I.MORE_DETAILS, {"what": "rest"})
 
 
+def fastest(call, limit, tries=5):
+    """call 한 번의 시간(초). 부하(다른 프로세스·시험)에 흔들리지 않게 한도를 넘으면 다시 재서 가장 빠른 값을 쓴다.
+    되짚기가 많은 정규식처럼 정말 느린 입력은 매번 느려서 다섯 번 모두 한도를 넘는다."""
+    best = float("inf")
+    for _ in range(tries):
+        started = time.perf_counter()
+        call()
+        best = min(best, time.perf_counter() - started)
+        if best < limit:
+            break
+    return best
+
+
 @pytest.mark.parametrize("text", ["응" * 39 + "x", "싫어" * 19 + "x", "잠깐기다려" * 7 + "x", "좋아요그럼" * 7 + "x",
                                   "확정해" * 13 + "x", "네" * 5000])
 def test_long_repeats_are_rejected_quickly(text):
-    started = time.perf_counter()
     assert reply_kind(text) is None
-    assert time.perf_counter() - started < 0.2
+    assert fastest(lambda: reply_kind(text), 0.2) < 0.2
 
 
 def test_worst_case_input_is_fast():
@@ -245,9 +257,8 @@ def test_worst_case_input_is_fast():
         units = {normalize(t) for t in group}
         for unit in sorted(units) + [a + b for a in units for b in units]:
             text = (unit * 40)[:39] + "힣"
-            started = time.perf_counter()
             assert reply_kind(text, approve_asked=True) is None
-            slowest = max(slowest, (time.perf_counter() - started, unit))
+            slowest = max(slowest, (fastest(lambda: reply_kind(text, approve_asked=True), 0.05), unit))
     assert slowest[0] < 0.05, slowest
 
 

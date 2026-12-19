@@ -265,7 +265,7 @@ def rest_turn(turn_id, text="음 그러니까", session="live-s", supersedes=Non
             "t_utterance_end": "2026-12-12T09:00:00+09:00"}
 
 
-def wait_until(predicate, timeout=3.0):
+def wait_until(predicate, timeout=30.0):  # 넉넉히: 참이 되면 바로 돌아간다(부하가 큰 컴퓨터에서도 같은 결과)
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         if predicate():

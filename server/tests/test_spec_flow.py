@@ -12,7 +12,6 @@ import asyncio
 import os
 import random
 import re
-import time
 from pathlib import Path
 
 import pytest
@@ -23,7 +22,7 @@ from app import main, scenario
 from app.errors import ApiError
 from nlu import spec_phrases
 from nlu.understand import understand
-from test_mvp_demo import Demo, new_id
+from test_mvp_demo import Demo, new_id, spoken_replies
 from test_mvp_flow import events, inject
 from test_spec_profile import CAFE, DAEREUNG, WOLJEONG, YEOMION, clean, hm  # noqa: F401 (clean: autouse)
 
@@ -119,12 +118,7 @@ def turn(demo, **body):
 
 
 def spoken(demo, turn_id):
-    until = time.monotonic() + 5
-    while main.core.turn(turn_id).state == "processing" and time.monotonic() < until:
-        time.sleep(0.01)
-    assert main.core.turn(turn_id).state == "speaking"
-    [reply] = [e.data.reply for e in main.core.bus.history(demo.session)
-               if e.type == "turn.state" and e.data.turn_id == turn_id and e.data.state == "speaking"]
+    [reply] = spoken_replies(demo.session, turn_id)
     return reply
 
 

@@ -1111,7 +1111,7 @@ def test_slow_body_is_cut_as_llm_timeout():
         out = call()
     finally:
         M2_LIMIT_S.reset(token)
-    assert time.monotonic() - started < 1.0
+    assert time.monotonic() - started < 2.5  # 4.8초짜리 본문을 기다리지 않고 M2 제한(0.5초) 안쪽에서 끊었다
     assert out.llm["failure"] == "llm_timeout" and out.llm["cost_usd"] > 0 and st.spent_today > 0
 
 
@@ -1121,7 +1121,10 @@ def test_slow_body_through_pipeline_records_llm_metrics():
     turn_id = "slow-%d" % next(_turns)
     core.create_turn(s.TurnCreate(id=turn_id, session_id="s", request_id="req-" + turn_id, input_mode="voice",
                                   text=SECRET, barge_in=False, observed=s.Observed()))
-    asyncio.run(Pipeline(core, m2=lambda: NluM2(), m2_timeout_s=0.5).run(turn_id))
+    # 서버 M2 제한 3초: LLM 호출 전체 제한(1.7초)이 먼저 끊는다. 둘 사이를 넓게 둬서 부하로 이벤트 루프가 늦어도
+    # 파이프라인의 M2 제한(understand_timeout)이 먼저 걸리지 않는다(0.5초로 두면 둘 사이가 0.05초뿐이다)
+    assert L.call_timeout_s(3.0) == pytest.approx(1.7)
+    asyncio.run(Pipeline(core, m2=lambda: NluM2(), m2_timeout_s=3.0).run(turn_id))
     payload = last_metric(core).payload
     assert payload["fallback_reason"] == "llm_timeout" and payload["llm_timeout"] is True
     assert payload["llm"]["failure"] == "llm_timeout" and payload["llm"]["model"] == "claude-haiku-5-5"

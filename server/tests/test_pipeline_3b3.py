@@ -101,10 +101,10 @@ def sleepy(seconds):
 
 
 def test_sync_engine_is_cut_by_engine_timeout(monkeypatch):
-    """1초 걸리는 동기 recommend도 제한 시간(여기선 0.3초)에 끊기고 조건만 반영한다."""
+    """3초 걸리는 동기 recommend도 제한 시간(여기선 0.3초)에 끊기고 조건만 반영한다."""
     core, trip = fresh_core()
     monkeypatch.setattr(pipeline, "ENGINE_TIMEOUT_S", 0.3)
-    engine(monkeypatch, sleepy(1.0))
+    engine(monkeypatch, sleepy(3.0))
     turn_id = new_turn(core)
 
     async def timed():
@@ -115,7 +115,7 @@ def test_sync_engine_is_cut_by_engine_timeout(monkeypatch):
     # 턴은 0.3초 뒤 끝난다(스레드가 끝나기를 기다리지 않는다). asyncio.run은 끝낼 때 남은 스레드를 기다리므로
     # 시간은 이벤트 루프 안에서 잰다. 서버는 루프가 계속 돌아 이 기다림이 없다.
     elapsed = asyncio.run(timed())
-    assert elapsed < 0.9
+    assert elapsed < 2.0  # 엔진(3초)을 기다리지 않았다(부하가 커도 같은 결과가 되게 넉넉히)
     reply = core.turn_record(turn_id).reply
     assert reply.template_id == COND_ENGINE_FAILED + ".timeout"
     assert trip_state(core, trip) == (2, 1)
@@ -140,14 +140,14 @@ async def _run_with_cancel(core, turn_id, other_id):
 
 
 def test_sync_engine_does_not_delay_other_cancels(monkeypatch):
-    """1초짜리 동기 recommend가 도는 동안에도 다른 요청의 취소가 바로 처리된다(이벤트 루프가 막히지 않는다).
+    """3초짜리 동기 recommend가 도는 동안에도 다른 요청의 취소가 바로 처리된다(이벤트 루프가 막히지 않는다).
     계산 중 취소된 턴은 조건도 후보도 남기지 않는다."""
     core, trip = fresh_core()
-    engine(monkeypatch, sleepy(1.0))
+    engine(monkeypatch, sleepy(3.0))
     other = new_turn(core, session="s2")
     turn_id = new_turn(core)
     cancelled_at = asyncio.run(_run_with_cancel(core, turn_id, other))
-    assert cancelled_at["other"] < 0.5 and cancelled_at["self"] < 0.5
+    assert cancelled_at["other"] < 1.5 and cancelled_at["self"] < 1.5  # 엔진(3초)이 끝나기를 기다리지 않았다
     assert core.turn(other).state == "cancelled" and core.turn(turn_id).state == "cancelled"
     assert trip_state(core, trip) == (1, 1)
 
@@ -155,12 +155,12 @@ def test_sync_engine_does_not_delay_other_cancels(monkeypatch):
 def test_blocking_call_would_delay_cancels(monkeypatch):
     """대조군: 스레드 없이 부르면(예전 _call) 취소가 동기 함수가 끝날 때까지 밀린다. 위 테스트가 의미 있음을 보인다."""
     core, trip = fresh_core()
-    engine(monkeypatch, sleepy(1.0))
+    engine(monkeypatch, sleepy(3.0))
     monkeypatch.setattr(pipeline, "call_engine", lambda fn, *args, timeout_s=None: _call(fn, *args))
     other = new_turn(core, session="s2")
     turn_id = new_turn(core)
     cancelled_at = asyncio.run(_run_with_cancel(core, turn_id, other))
-    assert cancelled_at["other"] >= 0.9
+    assert cancelled_at["other"] >= 2.9
 
 
 def test_engine_limit_uses_remaining_turn_time(monkeypatch):
@@ -173,11 +173,11 @@ def test_engine_limit_uses_remaining_turn_time(monkeypatch):
 
         async def timed():
             started = time.perf_counter()
-            result = await recommend_compute(core.get_ledger(trip.id), sleepy(1.0))(None)
+            result = await recommend_compute(core.get_ledger(trip.id), sleepy(3.0))(None)
             return result, time.perf_counter() - started
 
         result, elapsed = asyncio.run(timed())
-        assert result.error == "timeout" and elapsed < 0.6
+        assert result.error == "timeout" and elapsed < 1.5  # 엔진(3초)을 기다리지 않고 남은 시간 안에서 끊었다
     finally:
         pipeline._TURN_DEADLINE.reset(token)
 

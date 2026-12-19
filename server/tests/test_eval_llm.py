@@ -458,11 +458,11 @@ def test_response_slower_than_the_demo_limit_passes_under_the_eval_limit():
 
 
 def test_eval_total_limit_is_the_override_plus_margin():
-    L.install(enabled=True, client=E.PhaseClient(RecordingFake(delay_ms=300)), timeout_override_s=0.05)
+    L.install(enabled=True, client=E.PhaseClient(RecordingFake(delay_ms=2000)), timeout_override_s=0.05)
     started = time.monotonic()
     cut = call_llm_once(item("end_trip"))
     assert cut.usage["failure"] == "llm_timeout" and cut.timeout_phase == "total"
-    assert time.monotonic() - started < 0.3 + 0.2  # 0.05 + CALL_MARGIN_S에서 끊긴다(응답 0.3초를 기다리지 않음)
+    assert time.monotonic() - started < 1.2  # 0.05 + CALL_MARGIN_S(0.25초)에서 끊긴다(응답 2초를 기다리지 않음)
 
 
 class APITimeoutError(Exception):

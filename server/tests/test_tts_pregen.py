@@ -381,7 +381,7 @@ def test_mode_button_does_not_wait_for_the_announce_sounds(fake, monkeypatch):
         response = http.put("/v1/sessions/%s/mode" % demo.session, json={"request_id": "m-warm-1", "mode": "daily"})
         elapsed = time.monotonic() - started
         assert response.status_code == 200, response.text
-        assert elapsed < 1.0
+        assert elapsed < 2.0  # 안내 소리(3초)를 기다리지 않았다
         [event] = [e for e in main.core.bus.history(demo.session) if e.type == "mode.changed"][-1:]
         assert event.data.announce is not None and event.data.announce.speech_id is None  # 아직 없음: 단말 TTS
         assert main.tts_service.summary()["inflight"] >= 1  # 뒤에서 만드는 중

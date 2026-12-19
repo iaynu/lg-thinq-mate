@@ -143,6 +143,22 @@ def fake_llm(monkeypatch, answers):
     return asked
 
 
+def spoken_replies(session, turn_id, limit_s=30.0):
+    """턴이 말하기(speaking)까지 가서 그 turn.state 이벤트가 나올 때까지 기다려 그 응답들을 돌려준다.
+    서버는 턴 기록을 저장한 다음 이벤트를 발행한다(core commit): 상태가 speaking으로 보여도 이벤트는 아주 잠깐 뒤에
+    올 수 있으므로 상태가 아니라 이벤트를 기다린다. 넉넉히 기다린다(부하가 큰 컴퓨터에서도 같은 결과, 보통 0.1초 안)."""
+    until = time.monotonic() + limit_s
+    while True:
+        replies = [e.data.reply for e in main.core.bus.history(session)
+                   if e.type == "turn.state" and e.data.turn_id == turn_id and e.data.state == "speaking"]
+        state = main.core.turn(turn_id).state
+        if replies or state not in ("processing", "speaking") or time.monotonic() >= until:
+            break
+        time.sleep(0.01)
+    assert state == "speaking" and replies, "턴이 말하기까지 가지 않았다: %s" % state
+    return replies
+
+
 class Demo:
     """화면처럼 REST와 대화 턴을 보낸다."""
 
@@ -159,12 +175,7 @@ class Demo:
         turn_id = new_id("mvp-turn")
         self.post("/v1/turns", id=turn_id, session_id=self.session, input_mode="voice", text=text, barge_in=False,
                   observed=observed)
-        until = time.monotonic() + 5
-        while main.core.turn(turn_id).state == "processing" and time.monotonic() < until:
-            time.sleep(0.01)
-        assert main.core.turn(turn_id).state == "speaking"
-        [reply] = [e.data.reply for e in main.core.bus.history(self.session)
-                   if e.type == "turn.state" and e.data.turn_id == turn_id and e.data.state == "speaking"]
+        [reply] = spoken_replies(self.session, turn_id)
         return reply
 
     def ledger(self):
