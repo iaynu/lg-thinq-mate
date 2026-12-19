@@ -280,11 +280,11 @@ def test_slow_engine_turn_does_not_wait_and_get_waits(fake, http, monkeypatch):
 
 @pytest.mark.pipeline
 def test_engine_slower_than_the_get_wait_is_404(fake, http, monkeypatch):
-    monkeypatch.setenv("TTS_FAKE_DELAY_MS", "1500")
+    monkeypatch.setenv("TTS_FAKE_DELAY_MS", "4000")
     monkeypatch.setenv("TTS_GET_WAIT_S", "0.2")
     started = time.perf_counter()
     reply = Demo(http).say("추천해 줘")
-    assert reply.text and reply.speech_id and time.perf_counter() - started < 1.4  # 턴은 1.5초를 기다리지 않았다
+    assert reply.text and reply.speech_id and time.perf_counter() - started < 3.0  # 턴은 4초를 기다리지 않았다
     assert http.get("/v1/speech/" + reply.speech_id).status_code == 404
 
 

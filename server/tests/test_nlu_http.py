@@ -2,6 +2,7 @@
 
 import http.client
 import json
+import select
 import socket
 import threading
 import time
@@ -21,6 +22,7 @@ class Server:
 
     def __init__(self):
         outer, self.requests, self.connections, self.sockets = self, [], 0, []
+        counting = threading.Lock()  # 연결마다 다른 스레드가 센다: 번호가 겹치면 "연결을 나눠 썼다"로 잘못 보인다
         self.reply = lambda handler, body: handler.ok(body)
 
         class Handler(BaseHTTPRequestHandler):
@@ -28,9 +30,10 @@ class Server:
 
             def setup(self):
                 super().setup()
-                outer.connections += 1
-                self.number = outer.connections
-                outer.sockets.append(self.connection)
+                with counting:
+                    outer.connections += 1
+                    self.number = outer.connections
+                    outer.sockets.append(self.connection)
 
             def do_POST(self):
                 body = self.rfile.read(int(self.headers["Content-Length"]))
@@ -78,8 +81,17 @@ def server(monkeypatch):
     state.httpd.server_close()
 
 
-def post(body, seconds=2.0):
+def post(body, seconds=10.0):
+    """제한은 넉넉히(부하가 큰 컴퓨터에서도 같은 결과). 시간 초과를 보는 시험은 seconds를 직접 준다."""
     return _post(body, KEY, time.monotonic() + seconds)
+
+
+def wait_until_the_close_reaches_the_idle_connection():
+    """서버가 끊은 것(EOF)이 쉬는 연결의 소켓에 닿을 때까지. 정해진 시간만 쉬면 부하가 클 때 아직 닿지 않았을 수 있다."""
+    [(connection, _)] = openai_client._IDLE
+    until = time.monotonic() + 10
+    while not select.select([connection.sock], [], [], 0.01)[0]:
+        assert time.monotonic() < until, "끊긴 것이 10초 안에 닿지 않았다"
 
 
 def chunked(handler, body):
@@ -99,7 +111,7 @@ def test_connection_is_reused(server, reply):
 def test_connection_closed_while_idle_is_replaced_before_sending(server):
     assert post(b"a") == b"a"
     server.hang_up()
-    time.sleep(0.05)
+    wait_until_the_close_reaches_the_idle_connection()
     assert post(b"b") == b"b"
     assert server.requests == [(1, b"a"), (2, b"b")]  # 새 연결로, 한 번만
 

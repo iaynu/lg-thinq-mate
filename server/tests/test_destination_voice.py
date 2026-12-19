@@ -5,7 +5,6 @@
 STUB_MODE=m3,m7(실제 말 이해 규칙과 엔진, fixture 데이터), TRAVEL_SIM_START 2026-12-19 10:00. LLM 키는 없다.
 fixture의 목적지는 "양평"이고 장소표에 "가상 강변 산책로"·"가상 강변 카페" 등이 있다."""
 
-import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,7 +12,7 @@ from fastapi.testclient import TestClient
 import schemas as s
 from app import main
 from nlu.destinations import destination_answer
-from test_mvp_demo import MORNING, Demo, new_id
+from test_mvp_demo import MORNING, Demo, new_id, spoken_replies
 
 pytestmark = pytest.mark.pipeline
 
@@ -43,12 +42,7 @@ class Voice(Demo):
                 "input_mode": "voice", "text": text, "barge_in": False, "observed": observed}
         response = self.http.post("/v1/turns", json=body)
         assert response.status_code in (200, 202), response.text
-        until = time.monotonic() + 5
-        while main.core.turn(turn_id).state == "processing" and time.monotonic() < until:
-            time.sleep(0.01)
-        replies = [e.data.reply for e in main.core.bus.history(self.session)
-                   if e.type == "turn.state" and e.data.turn_id == turn_id and e.data.state == "speaking"]
-        return replies[-1], body
+        return spoken_replies(self.session, turn_id)[-1], body
 
     def say(self, text, **observed):
         reply, _ = self.turn(text, **observed)
@@ -165,9 +159,7 @@ def test_no_destination_goes_to_the_companions_question_and_stores_nothing(http)
     other.http.post("/v1/turns", json={"id": turn_id, "session_id": other.session, "request_id": new_id("dv-req"),
                                        "input_mode": "touch", "barge_in": False, "choice": "none",
                                        "observed": {"question_id": asked.question_id}}).raise_for_status()
-    until = time.monotonic() + 5
-    while main.core.turn(turn_id).state == "processing" and time.monotonic() < until:
-        time.sleep(0.01)
+    spoken_replies(other.session, turn_id)
     assert waiting(other).question_id == "prep:%s:companions" % other.trip_id
     assert stored(other) == stored(voice)
 

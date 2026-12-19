@@ -493,7 +493,7 @@ def test_dripping_response_stops_at_the_deadline(server):
     started = time.monotonic()
     with pytest.raises((openai_client.LLMError, OSError)):
         openai_client._post(b"{}", KEY, started + 0.3)
-    assert time.monotonic() - started < 1
+    assert time.monotonic() - started < 1.5  # 다 오는 데 2초 걸리는 답을 끝까지 기다리지 않았다
 
 
 # --- 실제 파이프라인 --------------------------------------------------------------------
