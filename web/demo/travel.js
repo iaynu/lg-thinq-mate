@@ -334,7 +334,8 @@
           var later = F.isRest(proposal) ? F.laterReply(result) : null;
           // 카페 안 거절([다음에 갈게요]): 서버가 말과 같은 문장·직행 확인 질문을 주면 말 응답처럼 읽는다(onReply가
           // 남겨 둠 단계·질문 보기·자막을 정한다). 소리는 reply.speech_id(미리 만든 소리, 없으면 단말 TTS).
-          if (later) talk.announce(later, "later-" + proposal.id);
+          // 읽던 소리(카페 안내 등)를 먼저 멈춘다: 읽는 중이면 announce가 새 문장을 읽지 않고 건너뛴다.
+          if (later) { talk.stopSpeech(); talk.announce(later, "later-" + proposal.id); }
           else if (F.isRest(proposal)) { ui.rest = null; go("course"); } // reply 없음(명세 흐름이 아님): 확정 코스 그대로
           else go("places");
         }

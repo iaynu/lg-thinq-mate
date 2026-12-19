@@ -1719,7 +1719,7 @@ test("S12: 버튼 [다음에 갈게요]는 글 턴이 아니라 거절(decide re
   const body = src.slice(src.indexOf("function restLater(p) {"), src.indexOf("function restCompare()"));
   assert.ok(body.includes('decide(p, "reject");') && !body.includes("sendText"));
   assert.ok(src.includes("var later = F.isRest(proposal) ? F.laterReply(result) : null;"));
-  assert.ok(src.includes('if (later) talk.announce(later, "later-" + proposal.id);'));
+  assert.ok(src.includes('if (later) { talk.stopSpeech(); talk.announce(later, "later-" + proposal.id); }'));
   assert.strictEqual(F.REST.sayLater, undefined);
 });
 
@@ -1735,6 +1735,27 @@ test("S12: 거절 응답에 reply가 있으면 말과 같은 문장을 자막·�
   assert.strictEqual(m.cafe.kept, true);
   assert.deepStrictEqual(m.question, { questionId: "direct:t1" });
   assert.deepStrictEqual(m.actions.map((a) => [a.op, a.value, a.label]), [["choice", "direct", "직행 경로 확정"], ["choice", "cancel", "취소"]]);
+});
+
+test("S12: 거절 응답의 reply는 읽던 소리를 먼저 멈추고(stopSpeech) 읽는다: 멈추지 않으면 announce가 읽지 않고 건너뛴다", () => {
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  const at = src.indexOf("var later = F.isRest(proposal) ? F.laterReply(result) : null;");
+  const branch = src.slice(at, src.indexOf("else if (F.isRest(proposal))", at));
+  assert.ok(at > 0 && branch.indexOf("talk.stopSpeech();") > 0);
+  assert.ok(branch.indexOf("talk.stopSpeech();") < branch.indexOf("talk.announce(later"), "stopSpeech가 announce보다 먼저");
+  // 카페 안내(proposal.open announce)를 읽는 중에 버튼을 누른 경우
+  const OFFER = { text: "귀가 길에 카페가 있어요. 들를까요?", speech_id: null };
+  const skipped = talkSetup();
+  skipped.talk.announce(OFFER, "announce-p2");
+  skipped.talk.announce(LATER_REPLY, "later-p2"); // 멈추지 않으면: 읽는 중이라 건너뛴다
+  assert.deepStrictEqual(skipped.spoken.map((x) => x.id), ["announce-p2"]);
+  skipped.talk.dispose();
+  const { talk, spoken } = talkSetup();
+  talk.announce(OFFER, "announce-p2");
+  talk.stopSpeech();
+  talk.announce(LATER_REPLY, "later-p2");
+  assert.deepStrictEqual(spoken.map((x) => x.id), ["announce-p2", "later-p2"]);
+  talk.dispose();
 });
 
 test("S12: reply.speech_id가 없으면 글만 넘겨 단말 음성으로 읽고, 질문 없는 문장(rest.later.noq)은 보기 없이 남겨 둠", () => {
