@@ -102,7 +102,7 @@ export interface ConditionCheck {
   basis_clock: "sim" | "real";
   /** '충족이지만 여유 부족' 표시. 지표에서는 met으로 집계(C-2, C-5). */
   flags?: "margin_short"[];
-  /** (1.6.2) 귀가 여유(분). 코스 판정(Itinerary.checks)의 key 'return_by'에만 싣는다: 귀가 조건 시각 − 예상 귀가(같은 Itinerary의 return_eta, 분 아래를 버린 시각). 양수는 여유(5 = '5분 여유'), 0은 딱 맞음, 음수는 늦음(-15 = '15분 늦어요'). 화면이 보여 주는 두 시각(분까지)의 차이와 같다. 다른 조건, 후보 판정(Candidate.checks), 예상 귀가나 조건 값을 몰라 unknown인 판정은 null이다. 표시용 숫자이고 state·flags·승인 판단에는 쓰지 않는다. */
+  /** (1.6.2) 귀가 여유(분). 코스 판정(Itinerary.checks)의 key 'return_by'에만 싣는다: 귀가 조건 시각 − 예상 귀가(같은 Itinerary의 return_eta, 분 아래를 버린 시각). 양수는 여유(5 = '5분 여유'), 음수는 늦음(-15 = '15분 늦어요'). 늦었는지는 state(violated)로 판단하고 slack_min은 숫자만 쓴다. violated인데 0일 수 있다(1분 미만 늦음). ChangeProposal.violations의 return_by에도 같은 숫자가 실린다. 화면이 보여 주는 두 시각(분까지)의 차이와 같다. 다른 조건, 후보 판정(Candidate.checks), 예상 귀가나 조건 값을 몰라 unknown인 판정은 null이다. 표시용 숫자이고 state·flags·승인 판단에는 쓰지 않는다. */
   slack_min?: number | null;
 }
 
