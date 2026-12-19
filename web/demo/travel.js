@@ -1858,6 +1858,8 @@
         if (["home", "setup", "plan"].indexOf(ui.view) >= 0) ui.view = "places";
       } else if (event.type === "proposal.open") {
         ui.view = "review";
+        // 새 카페 안이면 앞 카페 기록을 지워 제안 카드부터(대기 변동 알림을 실은 안만 이어 간다, F.restOpened)
+        ui.rest = F.restOpened(ui.rest, event.data.proposal, event.data.announce);
         if (event.data.announce) talk.announce(event.data.announce, "announce-" + event.data.proposal.id);
       } else if (event.type === "proposal.resolved" && event.data.trip_id === (state.trip && state.trip.id)) {
         var restClosed = !!ui.rest && ui.rest.proposalId === event.data.proposal_id;

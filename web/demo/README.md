@@ -87,6 +87,8 @@ Chrome에서 <http://127.0.0.1:5500/travel.html>을 엽니다(마이크 권한�
 | S13 | `?scenario=spec`이고 `TripSummary.visits`가 모두 확정 코스 안이면 그 목록, 이름만. 아니면 확정 코스 방문지 | — |
 
 - 단계는 응답 `template_id`(rest.compare, clarify.visit_rest, rest.later(.noq), answer.direct)로 정해 말과 버튼이 같다.
+- 새 카페 안이 열리면(`proposal.open`) 앞 카페 기록을 지워 제안 카드(S10)부터 보인다. 시계 주입 등으로 앞 안이 그냥 stale로 닫힌 뒤 같은 카페를 다시 열어도 그렇다. 서버가 대기 변동 알림(`announce.template_id` `rest.wait_changed`, 주입 `rest {"wait_min":…}`)을 실은 안만 앞 기록을 이어 가 S11 대기 변동 배너를 보인다(`F.restOpened`).
+- 지도의 카페 핀 이름(서버 `detour.name`)은 늘 붙인다: 위·아래가 다른 핀으로 막히면 오른쪽·왼쪽에 쓴다(`MAP.placeNames`). 방문지 이름은 막히면 뺀다.
 - 새로 고침에도 회고 질문 문장(`questionAsk`), 카페 기록, 빠른 순서 기록을 `sessionStorage`에 남긴다.
 - 서버와 다른 곳: 여유·늦음 분("희망 귀가보다 40분 여유" 등), S7 왕복 거리·운전 시간은 서버가 주지 않아 보이지 않는다. 카페 설명 문구와 S10 첫 카드("커피 한잔하고 갈까요?" [바로 갈게요] [여섯 시까지 될까?])는 서버 값이 없다(설명은 화면 문구, 첫 카드는 만들지 않았다). 보문호반길 사진은 없어 사진 자리만 보인다.
 

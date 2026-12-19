@@ -241,6 +241,28 @@
     };
   }
 
+  /**
+   * 핀 이름 자리. names: [이름, x, y, must]. 이름은 다른 핀을 가리지 않는 쪽(위·아래)에만 쓴다.
+   * must(귀가 길 카페 핀)는 먼저 자리를 잡고, 위·아래가 모두 막히면 오른쪽·왼쪽, 그래도 막히면 위에 쓴다(이름이 꼭 보이게).
+   * 돌려줌: [이름, x, y] 목록(must가 앞). 이름이 빈 핀은 뺀다.
+   */
+  function placeNames(names) {
+    var list = (names || []).filter(function (n) { return n && n[0]; });
+    function free(n, dx, dy) {
+      return list.every(function (m) { return m === n || Math.abs(m[1] - (n[1] + dx)) > 48 || Math.abs(m[2] - (n[2] + dy)) > 24; });
+    }
+    var out = [];
+    list.filter(function (n) { return n[3]; }).forEach(function (n) {
+      var side = [[0, -28], [0, 29], [74, 0], [-74, 0]].filter(function (d) { return free(n, d[0], d[1]); })[0] || [0, -28];
+      out.push([n[0], n[1] + side[0], n[2] + side[1]]);
+    });
+    list.filter(function (n) { return !n[3]; }).forEach(function (n) {
+      var side = [-28, 29].filter(function (dy) { return free(n, 0, dy); })[0];
+      if (side !== undefined) out.push([n[0], n[1], n[2] + side]);
+    });
+    return out;
+  }
+
   // --- 그리기(브라우저) --------------------------------------------------------
 
   // 지도 자료가 끝나는 동쪽·남쪽 바다를 이어 칠하는 해안선(시제품 값. 남쪽은 간절곶이 육지에 오도록 고쳤다).
@@ -399,7 +421,7 @@
       }
       if (pin.kind === "detour" || pin.kind === "kept") {
         dot(x, y, 14, pin.kind === "detour" ? c.proposed : c.pin, pin.kind === "detour" ? c.pinBorder : c.label, pin.kind === "kept" ? [4, 3] : null);
-        names.push([pin.name, x, y]);
+        names.push([pin.name, x, y, true]); // 카페 이름은 늘 붙인다(placeNames must)
         return;
       }
       var draft = pin.kind === "stop" && mdl.draft;
@@ -407,13 +429,7 @@
       number(pin.number, x, y, draft ? c.inverseText : c.pinBorder);
       names.push([pin.name, x, y]);
     });
-    // 이름은 다른 번호를 가리지 않는 쪽(위·아래)에만 쓴다.
-    names.forEach(function (n) {
-      var side = [-28, 29].filter(function (s) {
-        return names.every(function (m) { return m === n || Math.abs(m[1] - n[1]) > 48 || Math.abs(m[2] - (n[2] + s)) > 24; });
-      })[0];
-      if (side !== undefined) label(n[0], n[1], n[2] + side, true, true);
-    });
+    placeNames(names).forEach(function (n) { label(n[0], n[1], n[2], true, true); });
     // 지명은 점·번호를 가리지 않는 곳에만 쓴다.
     shown.forEach(function (p) { used.push([p[0], p[1]]); });
     if (data) data.place.forEach(function (p) {
@@ -424,7 +440,7 @@
 
   var api = {
     START: START, BOUNDS: BOUNDS, ATTRIBUTION: ATTRIBUTION, PLACES: PLACES,
-    placeXY: placeXY, inBounds: inBounds, mercator: mercator, fit: fit, spread: spread, model: model, draw: draw,
+    placeXY: placeXY, inBounds: inBounds, mercator: mercator, fit: fit, spread: spread, model: model, placeNames: placeNames, draw: draw,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.MateMap = api;

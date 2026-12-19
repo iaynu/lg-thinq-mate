@@ -1686,6 +1686,65 @@ test("S10: 지도는 확정 코스 실선 + 열린 카페 안이면 마지막 �
   assert.strictEqual(kept.pins[kept.pins.length - 1].kind, "kept");
 });
 
+test("S10: 지도 카페 핀 이름(보문호반길)은 위·아래가 다른 핀으로 막혀도 옆에 붙여 늘 보인다(방문지 이름은 막히면 뺀다)", () => {
+  const M = require("./map.js");
+  const open = M.model({ view: "rest", stops: [{ place_id: "tour-2603509", place: { name: "월정교" } }], detour: { place_id: CAFE_ID, name: "보문호반길" }, detourOpen: true });
+  assert.strictEqual(open.pins[open.pins.length - 1].name, "보문호반길"); // 이름은 서버 detour.name 그대로
+  // 카페(200,200) 바로 위·아래에 방문지 핀이 있어 위·아래 자리가 막힌다
+  const placed = M.placeNames([["첨성대", 200, 172, false], ["대릉원", 200, 229, false], ["보문호반길", 200, 200, true]]);
+  assert.deepStrictEqual(placed[0], ["보문호반길", 274, 200]); // 카페가 먼저, 오른쪽에
+  assert.ok(placed.every((n) => n[0] !== "보문호반길" || n === placed[0]));
+  // 막히지 않으면 지금처럼 위에, 이름 없는 핀은 뺀다
+  assert.deepStrictEqual(M.placeNames([["보문호반길", 100, 100, true], ["", 300, 300, false], ["월정교", 400, 400, false]]),
+    [["보문호반길", 100, 72], ["월정교", 400, 372]]);
+  // 사방이 막혀도 카페 이름은 위에 쓴다
+  const crowd = [[0, -28], [0, 29], [74, 0], [-74, 0]].map((d, i) => ["s" + i, 200 + d[0], 200 + d[1], false]);
+  assert.deepStrictEqual(M.placeNames(crowd.concat([["보문호반길", 200, 200, true]]))[0], ["보문호반길", 200, 172]);
+});
+
+test("S11: 대기 변동 화면에서 카드가 눌리지 않아 [승인 대기]가 아래 테두리에 붙지 않는다(카드 min-height:0 없음, 안의 칸은 줄지 않음)", () => {
+  const css = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.css"), "utf8");
+  const rule = css.match(/\.dm-option\{[^}]*\}/)[0];
+  assert.ok(!/min-height:0/.test(rule), rule);
+  assert.ok(css.includes("#lg-mate-gyeongju .dm-option>*{flex-shrink:0}"));
+  assert.ok(css.includes("#lg-mate-gyeongju .dm-pair{display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:auto;align-content:start;gap:14px;min-height:0;overflow:auto}")); // 넘치면 스크롤
+});
+
+test("S10: 시계 주입 등으로 앞 카페 안이 stale로 닫힌 뒤 같은 카페의 새 안이 열리면 앞 기록을 지우고 제안 카드부터", () => {
+  const compared = Object.assign(F.restTrack(null, P1), { stage: "compare", pick: "cafe" });
+  const again = restProposal("p5", 5, "2026-12-19T18:05:00+09:00", false);
+  // 새 안의 proposal.open(알림 없음 또는 rest.offer.announce) → 기록을 지운다 → 그리면 제안 단계
+  assert.strictEqual(F.restOpened(compared, again, null), null);
+  assert.strictEqual(F.restOpened(compared, again, { template_id: "rest.offer.announce" }), null);
+  const fresh = F.restTrack(F.restOpened(compared, again, null), again);
+  assert.deepStrictEqual([fresh.proposalId, fresh.stage, fresh.pick, fresh.waitFrom], ["p5", "offer", null, null]);
+  assert.strictEqual(restModel(fresh, again).stage, "offer");
+  // 이벤트보다 먼저 그려 앞 기록을 이어 받았어도(carried) 이벤트가 오면 지운다
+  const carried = F.restTrack(compared, again);
+  assert.strictEqual(carried.carried, true);
+  assert.strictEqual(F.restOpened(carried, again, null), null);
+  // 그 안을 처음부터 그린 기록(이어 받지 않음)은 그대로
+  const own = F.restTrack(null, again);
+  assert.strictEqual(F.restOpened(own, again, null), own);
+  // 카페 안이 아니거나 기록이 없으면 그대로
+  assert.strictEqual(F.restOpened(compared, S7_MOVED, null), compared);
+  assert.strictEqual(F.restOpened(null, again, null), null);
+});
+
+test("S11: 서버가 대기 변동 알림(rest.wait_changed)을 실은 새 안만 앞 기록을 이어 가 배너를 보인다", () => {
+  const r = F.restTrack(null, P1);
+  const kept = F.restOpened(r, P2, { template_id: "rest.wait_changed" });
+  assert.strictEqual(kept, r);
+  const next = F.restTrack(kept, P2);
+  assert.deepStrictEqual([next.waitFrom, next.waitTo, next.stage], [5, 25, "compare"]);
+  assert.strictEqual(F.restOpened(next, P2, { template_id: "rest.wait_changed" }), next); // 이어 받은 기록도 그대로
+  assert.strictEqual(restModel(next, P2).banner.text, "카페 대기가 5분에서 25분으로 늘었어요");
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  assert.ok(src.includes("ui.rest = F.restOpened(ui.rest, event.data.proposal, event.data.announce);"));
+  const server = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "..", "server", "app", "core.py"), "utf8");
+  assert.ok(server.includes('REST_WAIT_CHANGED = "rest.wait_changed"'));
+});
+
 // --- 마무리 화면·저장 ---------------------------------------------------------------------
 
 test("마무리: 명세 시연에서 서버 visits가 모두 확정 코스 안이면 서버 목록, 이름만(도착 시각 없음)", () => {
