@@ -141,7 +141,7 @@ export interface DecisionResult {
   proposal: ChangeProposal;
   itinerary?: Itinerary | null;
   replayed?: boolean;
-  /** (1.6.1) 결정과 함께 서버가 건 질문과 그 문장. 명세 흐름에서 카페 변경안을 거절하면(버튼 [다음에 갈게요]) 말 "다음에 가자"와 같은 일(거절 + 다음에 갈 곳 저장 + 직행 확인 질문)을 하고 같은 문장(rest.later)을 싣는다. 다른 변경안이 아직 열려 있으면 말과 같이 질문을 걸지 않고 질문 없는 문장(rest.later.noq)과 pending_question null을 싣는다(거절·저장은 한다). text를 읽어 주고 pending_question의 보기를 그린다. 그 밖의 결정이면 null. 같은 request_id로 다시 보낸 결정은 처음 reply를 그대로 돌려준다(replayed, 질문을 다시 걸지 않는다). 다른 요청으로 이미 거절된 안을 다시 거절하면 null. */
+  /** (1.6.1) 결정과 함께 서버가 건 질문과 그 문장. 명세 흐름에서 카페 변경안을 거절하면(버튼 [다음에 갈게요]) 말 "다음에 가자"와 같은 일(거절 + 다음에 갈 곳 저장 + 직행 확인 질문)을 하고 같은 문장(rest.later)을 싣는다. 다른 변경안이 아직 열려 있으면 말과 같이 질문을 걸지 않고 질문 없는 문장(rest.later.noq)과 pending_question null을 싣는다(거절·저장은 한다). text를 읽어 주고 pending_question의 보기를 그린다. speech_id는 그 문장의 미리 만든 소리가 서버 TTS 캐시에 있을 때만 붙는다(없으면 null, 단말 TTS로 text를 읽는다). 그 밖의 결정이면 null. 같은 request_id로 다시 보낸 결정은 처음 reply를 그대로 돌려준다(replayed, 질문을 다시 걸지 않는다). 다른 요청으로 이미 거절된 안을 다시 거절하면 null. */
   reply?: TurnReply | null;
 }
 
