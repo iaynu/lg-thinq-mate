@@ -1877,3 +1877,30 @@ test("새로 고침: 질문 문장(questionAsk)·카페 기록·빠른 순서 �
   assert.ok(src.includes("rest: saved.rest || null"));
   assert.ok(src.includes("fastFrom: saved.fastFrom || null"));
 });
+
+test("귀가 여유(slack_min): met·양수 'N분 여유', met·0은 글 없음, violated·0은 '늦어요'만, 음수는 'N분 늦어요', null은 그리지 않음", () => {
+  const chk = (state, slack_min) => [{ key: "return_by", state, slack_min }];
+  assert.strictEqual(F.slackText(chk("met", 5)), "5분 여유");
+  assert.strictEqual(F.slackText(chk("met", 40)), "40분 여유");
+  assert.strictEqual(F.slackText(chk("met", 0)), null);
+  assert.strictEqual(F.slackText(chk("violated", 0)), "늦어요");
+  assert.strictEqual(F.slackText(chk("violated", -15)), "15분 늦어요");
+  assert.strictEqual(F.slackText(chk("violated", null)), null);
+  assert.strictEqual(F.slackText(chk("met", null)), null);
+  assert.strictEqual(F.slackText([{ key: "return_by", state: "met" }]), null);
+  assert.strictEqual(F.slackText([{ key: "arrive_by", state: "violated", slack_min: -3 }]), null);
+  assert.strictEqual(F.slackText(undefined), null);
+});
+
+test("S10: 직행 40분 여유·카페 5분 여유·대기 25분 -15 '15분 늦어요'가 화면 모델에 그대로 실린다", () => {
+  const it = Object.assign({}, HOME_IT, { checks: [{ key: "return_by", state: "met", slack_min: 40 }] });
+  const track = F.restTrack(null, P2);
+  const mk = (viol) => F.restView({ record: track, proposal: Object.assign({}, P2, { violations: viol }), itinerary: it, version: 1, here: "월정교", hope: "오후 6시", question: null, clock: hm });
+  const cafe = mk([]);
+  assert.strictEqual(F.slackText(it.checks), "40분 여유");
+  const late = mk([{ key: "return_by", state: "violated", slack_min: -15 }]);
+  assert.strictEqual(cafe.via.note, undefined);
+  assert.strictEqual(late.via.note, "15분 늦어요");
+  const direct = F.restView({ record: track, proposal: null, itinerary: it, version: 1, here: "월정교", hope: "오후 6시", question: null, clock: hm });
+  assert.strictEqual(direct.direct.note, "40분 여유");
+});

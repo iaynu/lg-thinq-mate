@@ -1299,9 +1299,9 @@
     }
     if (view.stage === "offer") return h("section", { class: "ltm-main ltm-main--focus gm-rest" }, map);
 
-    function stateLine(st) {
-      if (st === "late") return h("span", { class: "dm-late" }, icon("triangle-alert"), F.REST.late);
-      if (st === "ok") return h("span", { class: "dm-ok" }, icon("circle-check"), F.REST.inTime);
+    function stateLine(st, slack) {
+      if (st === "late") return h("span", { class: "dm-late" }, icon("triangle-alert"), slack ? "희망 귀가보다 " + slack : F.REST.late);
+      if (st === "ok") return h("span", { class: "dm-ok" }, icon("circle-check"), F.REST.inTime + (slack ? " · " + slack : ""));
       return null;
     }
     function timeLine(eta) {
@@ -1310,7 +1310,7 @@
     var directCard = h("article", { class: "dm-option", "data-kind": "sure", "data-picked": view.pick === "direct" ? "" : null },
       h("button", { type: "button", class: "dm-option__pick cursor-interaction", "aria-pressed": String(view.pick === "direct"), onclick: function () { restPick("direct"); } },
         h("span", { class: "dm-option__home" }, icon("house")), h("h2", {}, F.REST.directTitle)),
-      timeLine(view.direct.eta), stateLine(view.direct.state), h("p", {}, F.REST.noExtra),
+      timeLine(view.direct.eta), stateLine(view.direct.state, view.direct.note), h("p", {}, F.REST.noExtra),
       view.direct.version ? h("span", { class: "ltm-plan-keep" }, icon("circle-check"), "확정 경로 v" + view.direct.version) : null);
     var cafeCard;
     if (view.via) {
@@ -1321,7 +1321,7 @@
       cafeCard = h("article", { class: "dm-option", "data-kind": "ask", "data-picked": view.pick === "cafe" ? "" : null },
         h("button", { type: "button", class: "dm-option__pick cursor-interaction", "aria-pressed": String(view.pick === "cafe"), onclick: function () { restPick("cafe"); } },
           photo(view.cafe.placeId, cafeName), h("h2", {}, F.REST.cafeTitle)),
-        timeLine(v.eta), stateLine(v.state),
+        timeLine(v.eta), stateLine(v.state, v.note),
         h("ul", { class: "dm-sum" }, cell(F.REST.drive, v.drive), cell(F.REST.stay, v.stay), cell(F.REST.wait, v.wait, v.waitUp)),
         h("span", { class: "ltm-badge ltm-badge--warn" }, icon("circle-help"), F.REST.pending));
     } else {
