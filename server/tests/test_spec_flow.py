@@ -590,14 +590,15 @@ def test_screen_and_server_keep_the_same_untimed_questions():
 def test_cafe_buttons_compare_by_text_turn_and_later_by_reject(http):
     """[얼마나 걸리나?]는 말과 같은 문장을 글 턴(input_mode text)으로 보낸다. 규칙 문구가 바뀌어 버튼 문장을 못 읽게 되면
     버튼이 조용히 깨지므로, 화면 파일의 문장 그대로 카페 안에서 비교 읽기가 되는지 고정한다. [다음에 갈게요]는 글 턴을
-    보내지 않고 거절(POST decision reject)이며(화면에 보낼 문장 sayLater가 없다), 응답 reply가 말과 같은 문장·질문이다."""
-    compare = _button_sentence("sayCompare")
+    보내지 않고 거절(POST decision reject)이며, 응답 reply가 말과 같은 문장·질문이다. 말 "다음에 갈게요"(화면 문장이
+    아니라 사용자가 하는 말)는 지금처럼 규칙이 거절로 읽는다."""
+    compare, later = _button_sentence("sayCompare"), "다음에 갈게요"
     assert compare == "들렀을 때랑 바로 갈 때, 얼마나 차이 나?"
-    assert not re.findall(r"sayLater:", (Path(__file__).resolve().parents[2] / "web" / "demo" / "flow.js")
-                          .read_text(encoding="utf-8"))
     ctx = s.UnderstandContext(session_id="s", trip_id="t", pending_question=APPROVE_Q, open_proposals=REST)
-    intent = asyncio.run(understand(compare, ctx))
-    assert (intent.source, intent.type, intent.slots) == ("rule", s.IntentType.MORE_DETAILS, {"what": "detail"})
+    for text, expected in ((compare, (s.IntentType.MORE_DETAILS, {"what": "detail"})),
+                           (later, (s.IntentType.REJECT, {"proposal_id": "p1"}))):
+        intent = asyncio.run(understand(text, ctx))
+        assert (intent.source, intent.type, intent.slots) == ("rule", *expected), text
 
     demo, watch = confirmed_with_rain_reconfirm(http)
     at_four(demo, watch)
