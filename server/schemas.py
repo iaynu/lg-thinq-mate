@@ -1,4 +1,4 @@
-"""Travel 모드 스키마 원본 (contract v1.6.2 초안).
+"""Travel 모드 스키마 원본 (contract v1.6.3 초안).
 
 - 이 파일이 팀 전체 데이터 계약의 유일한 원본이다. openapi.json과 types.ts / events.ts는
   여기서 자동 생성한다. 손으로 고치지 않는다.
@@ -17,7 +17,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "1.6.2-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
+CONTRACT_VERSION = "1.6.3-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
 
 ID = str
 
@@ -1312,6 +1312,9 @@ class VisitSummary(Contract):
     memory_id: ID  # 이 방문의 visit_record 기억. 평가는 PATCH /v1/memory/{id}
 
 
+RatingMark = Literal["again", "good"]  # 회고 답(TripSummary.ratings 값). 서버가 만든 보기 값(again:<place_id>·good:<place_id>)의 앞부분과 같다
+
+
 class TripSummary(Contract):
     """POST /v1/trips/{id}/end 응답."""
 
@@ -1322,7 +1325,19 @@ class TripSummary(Contract):
     reply: Optional[TurnReply] = Field(default=None, description=(
         "(1.6) 종료와 함께 서버가 건 질문과 그 문장(명세 회고: 버튼으로 끝내도 말로 끝낼 때와 같은 문장). "
         "text를 읽어 주고 pending_question의 보기를 그린다. 질문을 걸지 않은 종료면 null. 같은 request_id로 다시 보낸 "
-        "종료는 처음 reply를 그대로 돌려준다(replayed). 다른 요청으로 이미 끝난 여행을 다시 끝내면(replayed) null."))
+        "종료는 처음 reply를 그대로 돌려준다(replayed). 다른 요청으로 이미 끝난 여행을 다시 끝내면(replayed) null. "
+        "speech_id는 서버 TTS가 켜져 있으면 붙고(1.6.3: 소리가 캐시에 없으면 만들기를 시작만 하고 기다리지 않는다), "
+        "꺼져 있거나 하루 한도·글자 상한·시간 초과 쉼이면 null이다(단말 TTS로 text를 읽는다)."))
+    later_places: List[str] = Field(default_factory=list, description=(
+        "(1.6.3) \"다음에 갈 곳\"으로 남긴 장소의 이름(저장한 순서, 중복 없음). 카페 변경안을 [다음에 갈게요]·말 "
+        "\"다음에 가자\"로 거절하면 저장하고(명세 흐름), 그때 문장(rest.later)에 읽어 준 그 이름이다. 없으면 빈 목록. "
+        "화면이 보여 주기만 하고 추천·일정에는 쓰지 않는다. 종료 응답에는 종료 때까지 남긴 곳이 실린다."))
+    ratings: Dict[str, RatingMark] = Field(default_factory=dict, description=(
+        "(1.6.3) 회고 답(명세 S13 rating 질문): 장소 ID(VisitSummary.place_id와 같다) → \"again\"(또 가고 싶어요) 또는 "
+        "\"good\"(좋았어요). 답하지 않았거나 \"나중에 할게요\"면 그 장소 키는 없다(모두 없으면 빈 객체). 별점 숫자는 "
+        "아니다. 회고 답은 종료 응답 뒤에 오므로 처음 종료 응답은 보통 빈 객체이고, 최신 값은 같은 여행의 종료를 새 "
+        "request_id로 다시 보내면(replayed=true) 그때의 값으로 돌려준다(같은 request_id 재전송은 처음 응답 그대로). "
+        "화면이 보여 주기만 하고 추천에는 쓰지 않는다."))
 
 
 class MemoryCreate(Contract):

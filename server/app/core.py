@@ -464,6 +464,8 @@ def _session_state(w: Work, session_id: str) -> SessionState:
 
 # 서버 TTS(tts.service.TtsService.cached). main이 바꾼다. 기본은 늘 None(TTS 꺼짐과 같음).
 speech_cached: Callable[[str], Optional[str]] = lambda text: None
+# 서버 TTS(tts.service.TtsService.start_for). 캐시에 없으면 만들기를 시작만 하고 ID를 준다(기다리지 않는다). main이 바꾼다.
+speech_start: Callable[[str], Optional[str]] = lambda text: None
 
 
 def _set_mode(w: Work, session_id: str, mode: str, origin: Optional[str],
@@ -684,6 +686,8 @@ def _answer_rating(w: Work, question: PendingQuestion, value: str, origin: str, 
         raise QuestionGone(question.kind, origin)
     if value != RATING_SKIP:
         mark, _, place_id = value.partition(":")
+        if mark not in RATING_MARKS or not place_id:  # 보기 값은 서버가 만들지만 저장 앞에서 한 번 더 막는다(again·good만 저장)
+            raise QuestionGone(question.kind, origin)
         record.ratings[place_id] = mark
         w.put_trip(record)
     return None
@@ -693,6 +697,7 @@ AnswerHandler = Callable[[Work, PendingQuestion, str, str, bool, Optional[Summar
 DIRECT_PREFIX, RATING_PREFIX = "direct:", "rating:"
 END_RATING = "ack.end_trip.rating"  # "여행을 마칠게요. 오늘 들른 곳 중에 어디가 제일 좋았어요?"(app/rest.py와 같은 ID)
 RATING_SKIP = "skip"
+RATING_MARKS = ("again", "good")  # TripSummary.ratings 값(schemas.RatingMark와 같다: 시험이 맞춰 본다)
 # 답 처리기 표(question_id 접두사, 질문 종류, 처리기). 닫힌 목록이다: 표에 없는 질문의 답은 INVALID_STATE.
 # 처리기는 _op_decide·확정 일정을 부르지 않는다(확정 일정을 바꾸는 길은 승인 게이트 하나).
 ANSWER_HANDLERS: Tuple[Tuple[str, str, AnswerHandler], ...] = (
@@ -735,11 +740,14 @@ def rating_question(trip_id: str, itinerary: Optional[Itinerary]) -> Optional[Pe
                            options=[c.value for c in choices], choices=choices)
 
 
-def _op_save_later(w: Work, trip_id: str, place_id: str, origin: str) -> None:
-    """"다음에 갈 곳"으로 남긴다(명세 S12). 같은 곳은 한 번만(재전송 멱등). 일정·조건은 바꾸지 않는다."""
+def _op_save_later(w: Work, trip_id: str, place_id: str, origin: str, name: Optional[str] = None) -> None:
+    """"다음에 갈 곳"으로 남긴다(명세 S12). 같은 곳은 한 번만(재전송 멱등). 일정·조건은 바꾸지 않는다.
+    name은 그때 문장에서 읽어 준 이름이다(TripSummary.later_places로 돌려준다. 처음 저장한 이름을 지킨다)."""
     record = _require_trip(w, trip_id, origin)
     if place_id not in record.later_place_ids:
         record.later_place_ids.append(place_id)
+        if name:
+            record.later_place_names[place_id] = name
         w.put_trip(record)
 
 
@@ -777,7 +785,7 @@ def _op_reject_later(w: Work, plan: LaterPlan, request_id: str, base_version: in
     아무것도 저장하지 않는다(예외가 반영 전체를 되돌린다). 질문은 부르는 쪽이 건다(말: 턴 응답, 버튼: _ask_question)."""
     result = _op_decide(w, plan.proposal_id, request_id, base_version, "reject", input_mode)
     if not result.replayed:
-        _op_save_later(w, plan.trip_id, plan.place_id, request_id)
+        _op_save_later(w, plan.trip_id, plan.place_id, request_id, plan.values.get("place"))
     return result
 
 
@@ -1487,7 +1495,8 @@ def _op_end_trip(w: Work, trip_id: str, origin: str, summarize: SummaryFn) -> Tr
     record = _require_trip(w, trip_id, origin, active=False)
     if record.trip.status != "active":
         done = w.idempotent("end:" + trip_id)
-        return done.result.model_copy(update={"replayed": True})
+        # 이미 끝난 여행을 다른 요청으로 다시 끝내면 처음 요약에 지금의 다음에 갈 곳·회고 답을 싣는다(회고는 종료 뒤에 온다)
+        return _with_choices(done.result.model_copy(update={"replayed": True}), record)
     _set_trip(w, record, status="ended", ended_at=clock.now())
     if w.session(record.trip.session_id).mode == "travel":
         _set_mode(w, record.trip.session_id, "daily", origin)  # 여행을 끝내면 일상으로(care는 그대로 둔다)
@@ -1501,7 +1510,15 @@ def _op_end_trip(w: Work, trip_id: str, origin: str, summarize: SummaryFn) -> Tr
     if visits is not None:  # 명세 시연: 고정 요약 대신 확정 코스에서 실제로 들른 곳(화면 "오늘 들른 곳")
         summary = summary.model_copy(update={"visits": visits})
     w.put_idempotent("end:" + trip_id, Idempotent(origin, summary))
-    return summary
+    return _with_choices(summary, record)
+
+
+def _with_choices(summary: TripSummary, record: TripRecord) -> TripSummary:
+    """요약에 "다음에 갈 곳"(이름)과 회고 답을 지금 값으로 싣는다(계약 1.6.3, 화면 표시용. 추천·일정에는 쓰지 않는다).
+    이름을 모르면(옛 저장) 장소 ID를 그대로 쓴다. 저장 기록이 바뀌지 않게 복사해서 싣는다."""
+    return summary.model_copy(update={
+        "later_places": [record.later_place_names.get(p) or p for p in record.later_place_ids],
+        "ratings": dict(record.ratings)})
 
 
 def _visits(record: TripRecord) -> List[VisitSummary]:
@@ -2328,7 +2345,8 @@ class Core:
                 _ask_question(w, record.trip.session_id, question, asked_by=body.request_id, spoken_by=None)
                 text = templates.render(END_RATING, {})  # 말로 끝낼 때와 같은 문장(app/rest.py END_RATING)
                 summary = summary.model_copy(update={"reply": TurnReply(
-                    template_id=END_RATING, values={}, text=text, pending_question=question)})
+                    template_id=END_RATING, values={}, text=text, pending_question=question,
+                    speech_id=speech_start(text))})  # 서버 TTS: 만들기만 시작(없으면 None, 단말 TTS)
             return summary
 
         return self._run(body.request_id, fingerprint("trip.end", body, trip_id=trip_id), op)

@@ -303,6 +303,19 @@ class TtsService:
         꺼짐·빈 글·글자 상한·하루 한도면 None. left_s는 예전 호출 모양을 위해 받기만 한다(턴은 기다리지 않는다).
         report에 사전을 주면 문장 수·적중·누락(sentences·hit·miss)을 적는다(글 없이 수만).
         시간 초과 쉼 동안은 캐시에 없는 문장이 있으면 만들지 않고 None이다(report의 rest가 True)."""
+        return self._speech_for(text, report)
+
+    def start_for(self, text: str) -> Optional[str]:
+        """턴 없이 서버가 읽는 문장(REST 응답의 reply)용 speech_for의 동기판: 캐시에 있으면 그 ID, 없으면 만들기를
+        시작만 하고 ID를 바로 준다(기다리지 않는다. 소리는 GET이 기다렸다가 낸다). 꺼짐·빈 글·글자 상한·하루 한도·
+        쉬는 중이면 None. 실행 중인 이벤트 루프 밖(스레드 풀 등)에서 불리면 만들 수 없으므로 cached와 같다."""
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return self.cached(text)
+        return self._speech_for(text, None)
+
+    def _speech_for(self, text: str, report: Optional[MutableMapping[str, Any]]) -> Optional[str]:
         name = config.engine()
         if name is None or not text:
             return None

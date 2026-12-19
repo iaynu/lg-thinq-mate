@@ -172,6 +172,7 @@ core.stt_link = _stt_link
 tts_service = TtsService()
 core.speech_for = tts_service.speech_for
 core_module.speech_cached = tts_service.cached
+core_module.speech_start = tts_service.start_for
 
 
 # --- 오류 ------------------------------------------------------------------
