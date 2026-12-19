@@ -450,9 +450,10 @@
     if (q) ui.expired = false;
   }
 
-  /** 받은 지 60초가 지난 질문은 서버가 버렸다: 화면에서도 지우고 '질문이 지나갔어요'를 보인다. */
+  /** 받은 지 60초가 지난 질문은 서버가 버렸다: 화면에서도 지우고 '질문이 지나갔어요'를 보인다.
+   *  직행 확인·회고는 서버가 60초 뒤에도 버튼을 받으므로 지우지 않는다(F.questionExpired). */
   function expireQuestion() {
-    if (!ui.question || Date.now() - ui.questionAt < F.QUESTION_TTL_MS) return false;
+    if (!F.questionExpired(ui.question, ui.questionAt, Date.now())) return false;
     ui.question = null;
     ui.expired = true;
     return true;

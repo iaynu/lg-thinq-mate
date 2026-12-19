@@ -1594,6 +1594,25 @@ QUESTION_RULES: Dict[str, Tuple[str, ...]] = {
 }
 
 
+# 보기 버튼(터치 턴: choice + 같은 observed.question_id)만 유효 시간을 보지 않는 질문(question_id 접두사, 종류).
+# 답이 확정 일정·조건·승인 게이트를 건드리지 않는 질문만 둔다(처리기 _answer_direct·_answer_rating: 직행 확인은 아무것도
+# 바꾸지 않고, 회고는 끝난 여행에 저장만 한다). 발표에서 설명하느라 1분이 넘어도 화면 버튼이 죽지 않게 한다.
+# 승인 질문(approve_proposal)·mode_switch(나가기·종료 재확인)·준비 보기(조건을 바꾼다)는 넣지 않는다: 60초 그대로다.
+# 말로 한 답과 세션 상태(GET 세션·mode.changed)의 질문은 60초 그대로다("응" 한마디를 늦게 다른 뜻으로 읽지 않게).
+# 유효 시간 말고 다른 조건(이 턴이 본 그 질문, 끊김, 여행·모드 버전 등 QUESTION_RULES)은 그대로 본다.
+TOUCH_UNTIMED: Tuple[Tuple[str, str], ...] = ((DIRECT_PREFIX, "other"), (RATING_PREFIX, "rating"))
+
+
+def _touch_untimed(asked: Optional[SessionQuestion], record: TurnRecord) -> bool:
+    """이 턴이 걸린 질문의 보기 버튼이고(choice가 있고 observed.question_id가 그 질문), 그 질문이 TOUCH_UNTIMED인가."""
+    if asked is None or record.choice is None:
+        return False
+    question = asked.question
+    return (record.observed.question_id == question.question_id
+            and any(question.kind == kind and question.question_id.startswith(prefix)
+                    for prefix, kind in TOUCH_UNTIMED))
+
+
 def _same_question(a: Optional[PendingQuestion], b: Optional[PendingQuestion]) -> bool:
     """같은 질문을 다시 묻는가. question_id만으로는 부족하다(승인 질문은 변경안이 달라도 ID가 같다).
     승인 질문은 (종류, 변경안)이 같으면 같은 질문이다: "이대로 확정할까요?"(ask.approve_proposal)와
@@ -1709,7 +1728,8 @@ def _question_after(w: "Work", record: TurnRecord, asks: Optional[PendingQuestio
             candidate = _stamp(w, session_id, asks, record.turn.id, record.turn.id, record.applied_at, mode_version)
             outcome = "new"
         dropped = "ask_dropped"
-    if _valid_question(w, candidate, trip, record.barge_in, mode_version)[0] is None:
+    if _valid_question(w, candidate, trip, record.barge_in, mode_version,
+                       check_time=not _touch_untimed(candidate, record))[0] is None:
         return untouched, dropped, True  # 반영 뒤 이미 죽은 질문은 싣지 않는다
     return candidate, outcome, False
 
@@ -2387,7 +2407,8 @@ class Core:
             session = w.session(session_id)
             mode = session.mode
             pending, dropped, interrupted = _valid_question(w, session.question, trip, record.barge_in,
-                                                            session.mode_version)
+                                                            session.mode_version,
+                                                            check_time=not _touch_untimed(session.question, record))
             dropped_reason = _closed_reason(w, session.question.question.proposal_id) \
                 if dropped == "proposal_closed" else None
             observed, ui_actions_dropped = _known_ui_actions(record.observed)
@@ -2456,7 +2477,8 @@ class Core:
                 seen is not None and seen.question is not None and before.question is not None
                 and before.question.asked_by == seen.asked_by
                 and _valid_question(w, before.question, _active_trip(w, session_id), record.barge_in,
-                                    before.mode_version)[0] is not None)
+                                    before.mode_version,
+                                    check_time=not _touch_untimed(before.question, record))[0] is not None)
             result = None
             if apply is not None:
                 if basis is None and not session_level:
