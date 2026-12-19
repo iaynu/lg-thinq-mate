@@ -197,7 +197,7 @@ def understand_rules(text: str, ctx: UnderstandContext) -> Optional[Intent]:
         if n in rules.CONTROLS:
             type_, slots = rules.CONTROLS[n]
             return _rule(type_, dict(slots))
-    spec = spec_phrases.match(norms, ctx)  # 명세 시연 16문장(nlu/spec_phrases.py, 문맥이 안 맞으면 None)
+    spec = spec_phrases.match(norms, ctx, is_question(text))  # 명세 시연 16문장(nlu/spec_phrases.py, 문맥이 안 맞으면 None)
     if spec is not None:
         return spec
     screen = screen_actions.match(text, norms)  # ⑥ 화면 동작(닫힌 문구)

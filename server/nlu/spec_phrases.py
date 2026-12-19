@@ -12,7 +12,7 @@
 | 둘이서 경주를 좀 걷고 싶어 | set_condition companions=friends(연인은 friends), mood=culture |
 | 월정교랑 대릉원에 가고 황리단길에서 밥도 먹자 | select_candidate names(목록이 없으면 되묻기) |
 | 밥 먹고 월정교부터 가면 어때 | edit_plan move 월정교 → 2번째 |
-| 우산 챙겼어 이대로 가자 | 날씨 재확인 질문(advisory:)의 승인. 그 밖에는 되묻기(clarify.decision) |
+| 우산 챙겼어 이대로 가자 | 날씨 재확인 질문(advisory:)의 승인. 그 밖에는 되묻기(clarify.decision). 물음표가 붙으면("…이대로 가요?") 어디서든 되묻기 |
 | 커피 한 잔 하고 싶은데 여섯 시까지 갈 수 있을까 | request_rest place=카페 |
 | 들렀을 때랑 바로 갈 때 얼마나 차이 나 | more_details detail(열린 카페 변경안이 있을 때) |
 | 그럼 카페에 들르자 | 승인 재확인(clarify.visit_rest, 열린 카페 변경안이 있을 때) |
@@ -25,6 +25,7 @@
 from typing import Any, Dict, List, Optional
 
 from nlu.normalize import normalize, variants
+from nlu.replies import is_question
 from schemas import Intent, IntentType, PendingQuestion, UnderstandContext
 
 ADVISORY_PREFIX, DIRECT_PREFIX, RATING_PREFIX = "advisory:", "direct:", "rating:"
@@ -89,8 +90,9 @@ def _rest_ids(ctx: UnderstandContext) -> List[str]:
 
 def says_this_way(text: str) -> bool:
     """"우산 챙겼어. 이대로 가자." 모양인가(문맥은 보지 않는다). 파이프라인이 첫 초안의 날씨 재확인에만 승인으로 둔다.
-    규칙(match)과 같은 비교 형태(normalize.variants: 끝의 "요" 뗀 것 포함)로 본다."""
-    return any(n in THIS_WAY for n in variants(text))
+    규칙(match)과 같은 비교 형태(normalize.variants: 끝의 "요" 뗀 것 포함)로 본다. 물음표가 붙은 말("…이대로 가요?")은
+    승인을 묻는 말이지 승인이 아니다("응?"과 같다, nlu/replies.py is_question). normalize가 물음표를 지우므로 원문에서 본다."""
+    return not is_question(text) and any(n in THIS_WAY for n in variants(text))
 
 
 def _revisit(norms: List[str], pending: Optional[PendingQuestion]) -> Optional[Intent]:
@@ -108,8 +110,10 @@ def _revisit(norms: List[str], pending: Optional[PendingQuestion]) -> Optional[I
     return None
 
 
-def match(norms: List[str], ctx: UnderstandContext) -> Optional[Intent]:
-    """정규화한 발화 형태들이 이 파일의 문장과 같고 문맥이 맞으면 Intent, 아니면 None."""
+def match(norms: List[str], ctx: UnderstandContext, asking: bool) -> Optional[Intent]:
+    """정규화한 발화 형태들이 이 파일의 문장과 같고 문맥이 맞으면 Intent, 아니면 None.
+    asking: 원문에 물음표가 있는가(nlu/replies.py is_question. normalize가 물음표를 지우므로 부르는 쪽이 원문에서 본다).
+    물음표가 붙은 승인 문구는 승인이 아니라 되묻기다(다음 층·LLM으로 넘기지 않는다: 승인으로 읽힐 수 있다)."""
     def said(phrases: frozenset) -> bool:
         return any(n in phrases for n in norms)
 
@@ -126,7 +130,7 @@ def match(norms: List[str], ctx: UnderstandContext) -> Optional[Intent]:
     if said(MOVE):
         return _rule(IntentType.EDIT_PLAN, {"op": "move", "place": "월정교", "to_rank": 2})
     if said(THIS_WAY):
-        if _asked(pending, ADVISORY_PREFIX) and pending.proposal_id:
+        if not asking and _asked(pending, ADVISORY_PREFIX) and pending.proposal_id:
             return _rule(IntentType.APPROVE, {"proposal_id": pending.proposal_id})
         return _clarify("clarify.decision")
     if said(REST):

@@ -9,8 +9,9 @@ import asyncio
 import pytest
 
 import schemas as s
-from nlu import spec_phrases
-from nlu.normalize import variants
+from nlu import mode_phrases, spec_phrases
+from nlu.normalize import normalize, variants
+from nlu.replies import is_question
 from nlu.understand import understand
 from test_spec_flow import APPROVE_Q, EXPECTED, SPEC_16, USER, spec_ctx
 
@@ -74,9 +75,29 @@ def test_longer_or_partial_forms_are_not_the_closed_approval_or_rejection(text):
     assert not (cafe.source == "rule" and cafe.type == s.IntentType.REJECT)
 
 
-@pytest.mark.parametrize("text", VARIANTS[7] + ["우산 챙겼어요 이대로 가자 아니 잠깐만", "이대로 가요"])
+# 날씨 재확인 승인 문구(닫힌 4문구: 명세 문장 "우산 챙겼어. 이대로 가자." 포함) × 물음 꼴(물음표, 전각 물음표, 문장 사이 쉼표·마침표)
+QUESTIONED = [form.format(head, go) for head in ("우산 챙겼어", "우산 챙겼어요") for go in ("가자", "가요")
+              for form in ("{0} 이대로 {1}?", "{0}. 이대로 {1}?", "{0}, 이대로 {1}？", "{0} 이대로 {1}??")]
+
+
+def test_the_questioned_forms_cover_every_closed_approval_phrase():
+    assert len(QUESTIONED) == 16 and {normalize(q) for q in QUESTIONED} == set(spec_phrases.THIS_WAY)
+
+
+@pytest.mark.parametrize("text", QUESTIONED)
+def test_approval_phrase_with_a_question_mark_is_not_an_approval(text):
+    """"우산 챙겼어요 이대로 가요?"는 승인을 묻는 말이다("응?" 규칙과 같다). 날씨 재확인 질문이 걸려 있어도 승인이 아니고
+    되묻는다(규칙이 잡아 LLM으로 넘기지 않는다). 파이프라인 검사(says_this_way)도 승인 문구로 보지 않는다."""
+    intent = asyncio.run(understand(text, spec_ctx(SPEC_16[7])))
+    assert (intent.type, intent.source, intent.clarify_question_id) == (s.IntentType.UNKNOWN, "rule", "clarify.decision")
+    assert not spec_phrases.says_this_way(text)
+    plain = text.replace("？", "").replace("?", "")
+    assert asyncio.run(understand(plain, spec_ctx(SPEC_16[7]))).type == s.IntentType.APPROVE  # 물음표만 뺀 같은 말은 승인
+
+
+@pytest.mark.parametrize("text", VARIANTS[7] + ["우산 챙겼어요 이대로 가자 아니 잠깐만", "이대로 가요"] + QUESTIONED[:4])
 def test_this_way_check_reads_the_variants_like_its_rule(text):
-    ruled = spec_phrases.match(variants(text), spec_ctx(SPEC_16[7]))
+    ruled = spec_phrases.match(variants(text), spec_ctx(SPEC_16[7]), is_question(text))
     assert spec_phrases.says_this_way(text) == (ruled is not None and ruled.type == s.IntentType.APPROVE)
 
 
@@ -84,14 +105,28 @@ def test_this_way_check_reads_the_variants_like_its_rule(text):
     "씽큐 메이트 불러줘", "씽큐 메이트 불러 줘.", "씽큐메이트 불러", "씽큐 메이트 불러 줄래?", "씽큐 불러줘",
     "ThinQ 메이트 불러줘", "thinq mate 불러줘", "띵큐 메이트 불러줘", "싱큐 메이트 불러 줄래", "띵큐 불러",
     "씽큐 메이트 불러줘요", "띵큐 모드로 바꿔줘", "싱큐 메이트 모드로 가자",
+    "씽큐 메이트 불러 주세요", "씽큐 메이트 불러주세요.", "ThinQ 불러 주세요", "띵큐 메이트 불러 주세요!",
 ])
 def test_calling_the_thinq_mate_switches_to_thinq_mode(text):
     intent = asyncio.run(understand(text, s.UnderstandContext(session_id="s", trip_id="t")))
     assert (intent.type, intent.slots, intent.source) == (s.IntentType.SET_MODE, {"mode": "thinq"}, "rule")
 
 
+@pytest.mark.parametrize("name", mode_phrases._NAMES["thinq"])
+@pytest.mark.parametrize("ending", mode_phrases._CALL_ENDINGS)
+def test_every_thinq_name_with_every_calling_ending_switches_to_thinq_mode(name, ending):
+    """이름 × 부르는 끝말(불러줘·불러·불러 줄래·불러 주세요·불러주세요)의 모든 조합. 끝말 표는 docs/iaynu/spec-phrase-variants.md."""
+    intent = asyncio.run(understand(name + ending, s.UnderstandContext(session_id="s", trip_id="t")))
+    assert (intent.type, intent.slots, intent.source) == (s.IntentType.SET_MODE, {"mode": "thinq"}, "rule")
+
+
+def test_calling_endings_include_the_polite_request():
+    assert {" 불러 주세요", " 불러주세요"} <= set(mode_phrases._CALL_ENDINGS)
+
+
 @pytest.mark.parametrize("text", ["씽큐 메이트 불러줘 그리고 에어컨 켜", "씽큐 메이트 불러올까", "불러줘", "메이트 불러줘",
-                                  "띵큐 메이트 불러서 공기청정기 켜 줘"])
+                                  "띵큐 메이트 불러서 공기청정기 켜 줘", "불러 주세요", "메이트 불러 주세요",
+                                  "씽큐 메이트 불러 주세요 그리고 에어컨 켜 주세요", "케어 메이트 불러 주세요"])
 def test_calling_phrases_are_closed(text):
     intent = asyncio.run(understand(text, s.UnderstandContext(session_id="s", trip_id="t")))
     assert not (intent.source == "rule" and intent.type == s.IntentType.SET_MODE)
