@@ -587,11 +587,13 @@ def test_screen_and_server_keep_the_same_untimed_questions():
     assert screen and sorted(screen) == sorted(TOUCH_UNTIMED)
 
 
-def test_cafe_buttons_send_sentences_the_rules_read_as_text_turns(http):
-    """[얼마나 걸리나?]·[다음에 갈게요] 버튼은 말과 같은 문장을 글 턴(input_mode text)으로 보낸다. 규칙 문구가 바뀌어
-    버튼 문장을 못 읽게 되면 버튼이 조용히 깨지므로, 화면 파일의 문장 그대로 카페 안에서 비교 읽기·거절이 되는지 고정한다."""
-    compare, later = _button_sentence("sayCompare"), _button_sentence("sayLater")
-    assert (compare, later) == ("들렀을 때랑 바로 갈 때, 얼마나 차이 나?", "다음에 갈게요")
+def test_cafe_buttons_compare_by_text_turn_and_later_by_reject(http):
+    """[얼마나 걸리나?]는 말과 같은 문장을 글 턴(input_mode text)으로 보낸다. 규칙 문구가 바뀌어 버튼 문장을 못 읽게 되면
+    버튼이 조용히 깨지므로, 화면 파일의 문장 그대로 카페 안에서 비교 읽기가 되는지 고정한다. [다음에 갈게요]는 글 턴을
+    보내지 않고 거절(POST decision reject)이며, 응답 reply가 말과 같은 문장·질문이다. 말 "다음에 갈게요"(화면 문장이
+    아니라 사용자가 하는 말)는 지금처럼 규칙이 거절로 읽는다."""
+    compare, later = _button_sentence("sayCompare"), "다음에 갈게요"
+    assert compare == "들렀을 때랑 바로 갈 때, 얼마나 차이 나?"
     ctx = s.UnderstandContext(session_id="s", trip_id="t", pending_question=APPROVE_Q, open_proposals=REST)
     for text, expected in ((compare, (s.IntentType.MORE_DETAILS, {"what": "detail"})),
                            (later, (s.IntentType.REJECT, {"proposal_id": "p1"}))):
@@ -608,8 +610,10 @@ def test_cafe_buttons_send_sentences_the_rules_read_as_text_turns(http):
     assert told.pending_question.proposal_id == p1.id and proposal(p1.id).status == "open"
     watch.same()
 
-    left = turn(demo, input_mode="text", text=later, observed={"proposal_id": p1.id})
-    assert (left.template_id, left.text) == ("rest.later", "보문호반길은 다음에 갈 곳으로 남겨 둘게요. 바로 돌아갈까요?")
+    response = later_button(http, p1)
+    assert response.status_code == 200, response.text
+    left = s.DecisionResult.model_validate(response.json()).reply
+    assert (left.template_id, left.text) == ("rest.later", LATER_TEXT)
     question = left.pending_question
     assert (question.kind, question.question_id) == ("other", "direct:" + demo.trip_id)
     assert [c.value for c in question.choices] == ["direct", "cancel"]

@@ -2312,6 +2312,7 @@ class Core:
                 _ask_question(w, session_id, plan.question, asked_by=request_id, spoken_by=None)
                 reply = TurnReply(template_id=plan.template_id, values=plan.values,
                                   text=templates.render(plan.template_id, plan.values), pending_question=plan.question)
+            reply.speech_id = speech_cached(reply.text)  # 서버 TTS: 안내문처럼 미리 만든 소리만(없으면 None, 단말 TTS)
             return result.model_copy(update={"reply": reply})
 
         return self._run(request_id, fp, op)
