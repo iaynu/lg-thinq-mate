@@ -686,6 +686,8 @@ def _answer_rating(w: Work, question: PendingQuestion, value: str, origin: str, 
         raise QuestionGone(question.kind, origin)
     if value != RATING_SKIP:
         mark, _, place_id = value.partition(":")
+        if mark not in RATING_MARKS or not place_id:  # 보기 값은 서버가 만들지만 저장 앞에서 한 번 더 막는다(again·good만 저장)
+            raise QuestionGone(question.kind, origin)
         record.ratings[place_id] = mark
         w.put_trip(record)
     return None
@@ -695,6 +697,7 @@ AnswerHandler = Callable[[Work, PendingQuestion, str, str, bool, Optional[Summar
 DIRECT_PREFIX, RATING_PREFIX = "direct:", "rating:"
 END_RATING = "ack.end_trip.rating"  # "여행을 마칠게요. 오늘 들른 곳 중에 어디가 제일 좋았어요?"(app/rest.py와 같은 ID)
 RATING_SKIP = "skip"
+RATING_MARKS = ("again", "good")  # TripSummary.ratings 값(schemas.RatingMark와 같다: 시험이 맞춰 본다)
 # 답 처리기 표(question_id 접두사, 질문 종류, 처리기). 닫힌 목록이다: 표에 없는 질문의 답은 INVALID_STATE.
 # 처리기는 _op_decide·확정 일정을 부르지 않는다(확정 일정을 바꾸는 길은 승인 게이트 하나).
 ANSWER_HANDLERS: Tuple[Tuple[str, str, AnswerHandler], ...] = (

@@ -384,7 +384,7 @@
     ui.questionAsk = next.ask;
     if (next.question) { ui.questionAt = Date.now(); ui.expired = false; }
     go("finish");
-    if (next.reply) talk.announce(next.reply, "end-" + summary.trip.id); // speech_id 없음: 셸이 text를 읽는다
+    if (next.reply) talk.announce(next.reply, "end-" + summary.trip.id); // speech_id는 있으면 서버 소리를, 없으면 셸 TTS가 text를 읽는다(announce가 가른다)
     syncSession(); // 세션에 걸린 회고 질문(rating)도 읽어 U8 모달을 띄운다
   }
 

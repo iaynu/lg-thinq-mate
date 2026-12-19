@@ -664,7 +664,7 @@ export interface TripSummary {
   /** (1.6.3) "다음에 갈 곳"으로 남긴 장소의 이름(저장한 순서, 중복 없음). 카페 변경안을 [다음에 갈게요]·말 "다음에 가자"로 거절하면 저장하고(명세 흐름), 그때 문장(rest.later)에 읽어 준 그 이름이다. 없으면 빈 목록. 화면이 보여 주기만 하고 추천·일정에는 쓰지 않는다. 종료 응답에는 종료 때까지 남긴 곳이 실린다. */
   later_places?: string[];
   /** (1.6.3) 회고 답(명세 S13 rating 질문): 장소 ID(VisitSummary.place_id와 같다) → "again"(또 가고 싶어요) 또는 "good"(좋았어요). 답하지 않았거나 "나중에 할게요"면 그 장소 키는 없다(모두 없으면 빈 객체). 별점 숫자는 아니다. 회고 답은 종료 응답 뒤에 오므로 처음 종료 응답은 보통 빈 객체이고, 최신 값은 같은 여행의 종료를 새 request_id로 다시 보내면(replayed=true) 그때의 값으로 돌려준다(같은 request_id 재전송은 처음 응답 그대로). 화면이 보여 주기만 하고 추천에는 쓰지 않는다. */
-  ratings?: Record<string, string>;
+  ratings?: Record<string, "again" | "good">;
 }
 
 export interface TtsDoneEvent {

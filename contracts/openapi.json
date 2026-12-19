@@ -6252,7 +6252,11 @@
           },
           "ratings": {
             "additionalProperties": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "again",
+                "good"
+              ]
             },
             "type": "object",
             "title": "Ratings",

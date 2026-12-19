@@ -23,7 +23,7 @@ from tts.service import TtsService
 from test_mvp_demo import new_id
 from test_spec_flow import (  # noqa: F401 (http·clean: 시험 장치)
     CAFE, END_TEXT, WOLJEONG, at_four, cafe_offer, confirmed_with_rain_reconfirm, end_by_button, http, later_button,
-    record, say, visited_trip)
+    record, say, session_question, visited_trip)
 from test_spec_profile import clean  # noqa: F401 (autouse)
 
 pytestmark = pytest.mark.pipeline
@@ -127,6 +127,33 @@ def test_old_summary_without_the_new_fields_still_reads_and_the_fields_are_optio
     assert not {"later_places", "ratings"} & set(shape["required"])  # 필수 칸이 아니다(옛 서버·옛 화면 호환)
     assert shape["properties"]["later_places"]["items"] == {"type": "string"}
     assert s.CONTRACT_VERSION == "1.6.3-draft"
+
+
+def test_ratings_values_are_only_again_or_good_in_the_contract_and_in_what_gets_stored(http):
+    from pydantic import ValidationError
+    from app import core as core_module
+
+    shape = s.TripSummary.model_json_schema()["properties"]["ratings"]
+    assert shape["additionalProperties"] == {"enum": ["again", "good"], "type": "string"}  # 계약(openapi·types)도 두 값만
+    assert set(core_module.RATING_MARKS) == {"again", "good"}  # 저장 앞의 검사와 계약 값이 같다
+    assert s.TripSummary.model_validate({**load("trip_summary", s.TripSummary).model_dump(mode="json"),
+                                         "ratings": {WOLJEONG: "good"}}).ratings == {WOLJEONG: "good"}
+    for bad in ("skip", "5", "", "great", "again:" + WOLJEONG):
+        with pytest.raises(ValidationError):
+            s.TripSummary.model_validate({**load("trip_summary", s.TripSummary).model_dump(mode="json"),
+                                          "ratings": {WOLJEONG: bad}})
+
+    demo = visited_trip(http)
+    end_by_button(demo)
+    question = session_question(demo)
+    for value in ("5:" + WOLJEONG, "great:" + WOLJEONG, "again:", ":" + WOLJEONG, "again"):  # 보기에 없는 값이 처리기에 닿아도
+        with pytest.raises(core_module.QuestionGone):
+            with main.core.store.transaction():
+                core_module._answer_rating(main.core._work(), question, value, new_id("r"), False, None)
+    assert record(demo).ratings == {}  # 저장되지 않는다
+    assert say(demo, "월정교").template_id == "answer.rating"
+    assert set(record(demo).ratings.values()) <= {"again", "good"}
+    assert set(end_by_button(demo)["ratings"].values()) <= {"again", "good"}
 
 
 def test_default_flow_end_has_empty_choices_and_the_old_fields_are_unchanged(monkeypatch):

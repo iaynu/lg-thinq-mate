@@ -1312,6 +1312,9 @@ class VisitSummary(Contract):
     memory_id: ID  # 이 방문의 visit_record 기억. 평가는 PATCH /v1/memory/{id}
 
 
+RatingMark = Literal["again", "good"]  # 회고 답(TripSummary.ratings 값). 서버가 만든 보기 값(again:<place_id>·good:<place_id>)의 앞부분과 같다
+
+
 class TripSummary(Contract):
     """POST /v1/trips/{id}/end 응답."""
 
@@ -1329,7 +1332,7 @@ class TripSummary(Contract):
         "(1.6.3) \"다음에 갈 곳\"으로 남긴 장소의 이름(저장한 순서, 중복 없음). 카페 변경안을 [다음에 갈게요]·말 "
         "\"다음에 가자\"로 거절하면 저장하고(명세 흐름), 그때 문장(rest.later)에 읽어 준 그 이름이다. 없으면 빈 목록. "
         "화면이 보여 주기만 하고 추천·일정에는 쓰지 않는다. 종료 응답에는 종료 때까지 남긴 곳이 실린다."))
-    ratings: Dict[str, str] = Field(default_factory=dict, description=(
+    ratings: Dict[str, RatingMark] = Field(default_factory=dict, description=(
         "(1.6.3) 회고 답(명세 S13 rating 질문): 장소 ID(VisitSummary.place_id와 같다) → \"again\"(또 가고 싶어요) 또는 "
         "\"good\"(좋았어요). 답하지 않았거나 \"나중에 할게요\"면 그 장소 키는 없다(모두 없으면 빈 객체). 별점 숫자는 "
         "아니다. 회고 답은 종료 응답 뒤에 오므로 처음 종료 응답은 보통 빈 객체이고, 최신 값은 같은 여행의 종료를 새 "
