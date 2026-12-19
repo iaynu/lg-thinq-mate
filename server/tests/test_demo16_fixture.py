@@ -7,6 +7,7 @@ TRAVEL_FIXTURE=demo16.json으로 16곳이 로드되는지, 주제 엔진이 rain
 
 import json
 import math
+import re
 from datetime import date, datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
@@ -227,7 +228,8 @@ def test_photos_are_named_by_place_id_and_listed_in_credits():
     assert doc["status"] == "출처 확인 전, 시연용"
     credits = doc["photos"]
     places = data()["places"]
-    assert set(credits) == {p["place_id"] for p in places}
+    # places64(장소 64곳)의 새 사진 줄(set == "places64")은 test_places64_fixture.py가 본다. 시연 16곳 줄은 그대로 16개다.
+    assert {k for k, v in credits.items() if v.get("set") != "places64"} == {p["place_id"] for p in places}
     for p in places:
         assert p["provenance"]["photo_file"] == p["place_id"] + ".jpg", p["name"]
         row = credits[p["place_id"]]
@@ -243,7 +245,9 @@ def test_committed_photos_are_the_small_copies_without_exif():
     """올린 사진은 화면용으로 줄인 16장뿐이다. 원본(큰 파일, EXIF·GPS)이 섞이지 않았는지 본다."""
     from pathlib import Path
     places_dir = Path(__file__).resolve().parents[2] / "web" / "demo" / "assets" / "places"
-    photos = sorted(p for p in places_dir.iterdir() if p.suffix.lower() in (".jpg", ".jpeg"))
+    # P<번호 3자리>.jpg(장소 64곳 사진)만 뺀다(그쪽은 test_places64_fixture.py가 본다). 나머지 사진 파일은 모두 16장과 비교한다.
+    photos = sorted(p for p in places_dir.iterdir()
+                    if p.name not in ("README.md", "credits.json") and not re.fullmatch(r"P\d{3}\.jpg", p.name))
     assert [p.name for p in photos] == sorted(pl["place_id"] + ".jpg" for pl in data()["places"])
     total = 0
     for p in photos:
