@@ -951,6 +951,17 @@
     return c ? (c.state === "violated" ? "late" : c.state === "met" ? "ok" : null) : null;
   }
 
+  /** 귀가 판정의 여유 글(서버 ConditionCheck.slack_min 그대로, 시각에서 다시 빼지 않는다). 늦었는지는 state로만 정한다.
+   * met·양수 "N분 여유", violated·음수 "N분 늦어요", violated·0 "늦어요", 그 밖(null·met 0)은 null. */
+  function slackText(checks) {
+    var c = (checks || []).filter(function (x) { return x && x.key === "return_by"; })[0];
+    if (!c || typeof c.slack_min !== "number" || !isFinite(c.slack_min)) return null;
+    var n = Math.floor(Math.abs(c.slack_min));
+    if (c.state === "violated") return c.slack_min < 0 && n > 0 ? n + "분 늦어요" : "늦어요";
+    if (c.state === "met" && c.slack_min > 0 && n > 0) return n + "분 여유";
+    return null;
+  }
+
   /**
    * S10~S12 화면 모델. s: {record, proposal(열린 카페 안 또는 null), itinerary, version, progress, hope(희망 귀가 글),
    * question(서버 질문), clock(시각 글 만들기)}. 숫자는 서버 값 그대로이고, 없으면 null(화면은 비운다).
@@ -985,6 +996,11 @@
       } : null,
       banner: null, question: null, actions: [],
     };
+    // 귀가 여유 글: 서버 slack_min이 있을 때만 칸을 만든다(없으면 지금과 같다)
+    var directNote = p ? null : slackText(it && it.checks);
+    var viaNote = p ? slackText(p.violations) : null;
+    if (directNote) model.direct.note = directNote;
+    if (viaNote) model.via.note = viaNote;
     if (stage === "direct" && it) {
       model.banner = { kind: "ok", text: "바로 귀가로 확정했어요. " + clock(it.return_eta) + "에 도착해요.", tag: null };
     } else if (waitChanged) {
@@ -1033,7 +1049,7 @@
   var api = {
     ORDER: ORDER, isReorder: isReorder, orderCompare: orderCompare, deltaText: deltaText, stopNames: stopNames,
     REST: REST, isRest: isRest, restTrack: restTrack, restOpened: restOpened, restAfterReply: restAfterReply, laterReply: laterReply, restStays: restStays,
-    restHere: restHere, restView: restView, finishVisits: finishVisits,
+    restHere: restHere, restView: restView, slackText: slackText, finishVisits: finishVisits,
     modalStep: modalStep, RATING: RATING, isRating: isRating, ratingView: ratingView, ratingOutcome: ratingOutcome,
     afterEnd: afterEnd, ratingAllowed: ratingAllowed, ratingAsk: ratingAsk,
     THINQ: THINQ, thinqView: thinqView, entersThinq: entersThinq, viewForMode: viewForMode, endingKey: endingKey, clockShown: clockShown,
