@@ -243,6 +243,16 @@
 
   var QUESTION_TTL_MS = 60000; // 서버는 처음 물은 지 60초가 지난 질문을 버린다(dev-a-rules 승인 규칙)
   var REPLY_GRACE_MS = 2000;   // 마지막 답 뒤 추천(candidates.ready)이 올 때까지 기다리는 시간
+  // 서버가 보기 버튼을 60초가 지나도 받는 질문(server/app/core.py TOUCH_UNTIMED): 직행 확인과 회고.
+  // 일정을 바꾸지 않는 질문이라 설명하느라 1분이 넘어도 버튼을 남긴다. 승인·mode_switch·준비 질문은 60초에 지운다.
+  var UNTIMED_QUESTIONS = [["direct:", "other"], ["rating:", "rating"]];
+
+  /** 화면이 받은 지 60초가 지난 질문을 지울 때인가(직행 확인·회고는 지우지 않는다). questionAt·now는 ms. */
+  function questionExpired(question, questionAt, now) {
+    if (!question || now - (questionAt || 0) < QUESTION_TTL_MS) return false;
+    var id = question.question_id || "";
+    return !UNTIMED_QUESTIONS.some(function (u) { return id.indexOf(u[0]) === 0 && question.kind === u[1]; });
+  }
 
   /**
    * 준비 화면에 무엇을 보일지. ask = 질문과 보기, checking = 답을 확인하는 중, expired = 질문이 지나갔다(다시 받기),
@@ -1030,6 +1040,7 @@
     CAN_REMOVE_STOP: CAN_REMOVE_STOP, stopCells: stopCells,
     uiActions: uiActions, viewForReply: viewForReply, viewForQuestion: viewForQuestion,
     QUESTION_TTL_MS: QUESTION_TTL_MS, REPLY_GRACE_MS: REPLY_GRACE_MS, setupState: setupState,
+    questionExpired: questionExpired,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.MateFlow = api;

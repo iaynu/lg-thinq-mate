@@ -52,6 +52,29 @@ test("질문 따라가기: 준비 질문이 아니거나 홈·조건·질문 화
   for (const view of ["places", "review", "course", "finish"]) assert.strictEqual(F.viewForQuestion(view, COMPANIONS, null), view);
 });
 
+test("60초 지운 질문: 직행 확인·회고는 60초가 지나도 화면에 남기고(서버도 받는다) 승인·mode_switch·준비 질문은 지운다", () => {
+  const at = 1000000;
+  const late = at + F.QUESTION_TTL_MS + 1000; // 받은 지 61초 뒤
+  const direct = { question_id: "direct:t1", kind: "other", choices: [{ value: "direct", label: "직행 경로 확정" }, { value: "cancel", label: "취소" }] };
+  const rating = { question_id: "rating:t1", kind: "rating", choices: [{ value: "skip", label: "나중에 할게요" }] };
+  assert.strictEqual(F.questionExpired(direct, at, late), false);
+  assert.strictEqual(F.questionExpired(rating, at, late), false);
+  assert.strictEqual(F.questionExpired(rating, at, at + 3 * 3600 * 1000), false); // 시간을 늘린 것이 아니라 보지 않는다
+  const expired = [
+    { question_id: "q-approve", kind: "approve_proposal", proposal_id: "p1" },
+    { question_id: "advisory:p1", kind: "approve_proposal", proposal_id: "p1" },
+    { question_id: "mode_switch:t1", kind: "mode_switch", target_id: "t1" },
+    { question_id: "end_confirm:t1", kind: "mode_switch", target_id: "t1" },
+    COMPANIONS,
+    { question_id: "direct:t1", kind: "approve_proposal" }, // 접두사만 같고 종류가 다르면 남기지 않는다
+  ];
+  for (const q of expired) {
+    assert.strictEqual(F.questionExpired(q, at, late), true, q.question_id);
+    assert.strictEqual(F.questionExpired(q, at, at + F.QUESTION_TTL_MS - 1), false, q.question_id); // 60초 안은 그대로
+  }
+  assert.strictEqual(F.questionExpired(null, at, late), false);
+});
+
 test("준비 질문: 서버 보기에 없는 값의 버튼은 그리지 않는다(서버가 받지 않는 choice를 보내지 않는다)", () => {
   const narrow = prep("mood", [["relaxed", "휴식"], ["food", "맛집"]]);
   assert.deepStrictEqual(F.questionView(narrow).options.map((o) => o.value), ["relaxed", "food"]);
