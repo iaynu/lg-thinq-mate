@@ -1076,7 +1076,7 @@
         primary("코스 확인하기", function () { makeCourse(state.selected); }, { disabled: !current || !state.selected.length }));
     return h("section", { class: "ltm-main gm-main--split" },
       h("div", { class: "ltm-sheet gm-places" }, steps(1), head,
-        h("div", { class: "gm-places-tools" }, tabs, shell("gm-searchfield", [icon("search"), h("span", {}, "장소 검색")])), outdated,
+        h("div", { class: "gm-places-tools" }, tabs, shell("gm-searchfield", [icon("search"), h("span", {}, "장소 검색")], "장소 검색", notReady)), outdated,
         h("div", { class: "ltm-sheet__body gm-scroll" },
           !list ? h("p", { class: "gm-empty" }, "아직 후보가 없어요.")
             : shown.length ? h("ul", { class: "gm-cards" }, shown.map(function (c) { return placeCard(c, limit); }))
@@ -1206,7 +1206,7 @@
       h("aside", { class: "ltm-sheet gm-review", "aria-label": "코스 확인" }, steps(2),
         h("div", { class: "gm-places-head" }, h("h1", { class: "ltm-sheet__title" }, title),
           h("span", { class: "ltm-badge ltm-badge--warn" }, icon("circle-help"), "승인 대기")),
-        shell("gm-searchfield", [icon("search"), h("span", {}, "목적지나 경유지 검색")]),
+        shell("gm-searchfield", [icon("search"), h("span", {}, "목적지나 경유지 검색")], "목적지나 경유지 검색", notReady),
         h("div", { class: "ltm-sheet__body gm-scroll" },
           h("p", { class: "gm-endpoint" }, icon("house"), h("b", {}, START_NAME), h("span", {}, "출발")),
           // [x 빼기]는 서버가 remove_stop을 받을 때까지 그리지 않는다(F.CAN_REMOVE_STOP, 409 INVALID_STATE).
