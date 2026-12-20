@@ -9,7 +9,11 @@ import re
 
 _GREETING = r"(?:하이|헤이|hi|hey)"
 _NAME = r"(?:메이트|메이드|매이트|매이드|메잇|mate)"
-_WAKE = re.compile(r"^\s*%s[\s,.!~·]*%s(?:야|아)?(?![가-힣A-Za-z0-9])[\s,.!?~·]*" % (_GREETING, _NAME), re.IGNORECASE)
+# 호출어 뒤에 바로 글자가 붙으면(예: "하이 메이트님") 호출어로 보지 않는다. 다만 받아쓰기가 시작 말을 모두 붙여 적은
+# "하이메이트여행모드"는 뗀다(주인 승인 2026-12-21): 뒤가 바로 "여행 모드"·"나들이 모드"일 때만이다.
+_GLUED_START = r"(?=(?:여행|나들이)\s*모드)"
+_WAKE = re.compile(r"^\s*%s[\s,.!~·]*%s(?:야|아)?(?:(?![가-힣A-Za-z0-9])|%s)[\s,.!?~·]*" % (_GREETING, _NAME, _GLUED_START),
+                   re.IGNORECASE)
 
 
 def strip_wake(text: str) -> str:
