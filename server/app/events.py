@@ -50,6 +50,11 @@ class EventBus:
                 queue.put_nowait(event)
             return event
 
+    def last_seq(self, session_id: str) -> int:
+        """이 세션에 마지막으로 낸 이벤트의 seq(아직 없으면 0). 읽기만 한다(세션 칸을 만들지 않는다)."""
+        with self._lock:
+            return self._seq.get(session_id, 0)
+
     def history(self, session_id: str) -> List[Any]:
         with self._lock:
             return list(self._history[session_id])

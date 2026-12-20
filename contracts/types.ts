@@ -1,5 +1,5 @@
 // 자동 생성: server/ 에서 `python -m scripts.export_contracts`. 손으로 고치지 않는다.
-// contract_version: 1.6.3-draft
+// contract_version: 1.6.4-draft
 
 /** 변경안에 덧붙이는 안내(1.6). 위반(violations)이 아니고, 일정을 바꾸지 않는다. 문장은 서버가 만든다
  * (화면은 text를 그대로 보여 주고 숫자를 더하거나 빼지 않는다). 화면 규칙: 모르는 kind는 무시한다. */
@@ -515,6 +515,30 @@ export interface SavedContent {
   source_url?: string | null;
   title?: string | null;
   job: JobState;
+}
+
+/** GET /v1/sessions/{id}/snapshot 응답(1.6.4, 읽기만). 새로고침·재접속한 화면이 지금 상태를 한 번에 받아 통째로 교체한다.
+ * 
+ * 지난 이벤트를 다시 보내지 않는다(이벤트 재전달 없음). 화면은 이 값으로 그린 뒤 seq가 이 값 이하인 WS 이벤트를 버린다.
+ * 읽기는 아무것도 바꾸지 않는다: 질문을 다시 걸거나 유효 시간(60초)을 늘리지 않고, 확정 일정·변경안·후보도 그대로다.
+ * 처음 보는 세션은 GET /v1/sessions/{id}처럼 daily로 등록한다. */
+export interface SessionSnapshot {
+  /** GET /v1/sessions/{id}와 같은 값. pending_question은 지금 유효한 질문만 싣는다(60초 규칙 그대로). 화면은 이 질문의 보기 버튼을 다시 그리되 문장을 다시 읽어 주지 않는다. */
+  session: SessionState;
+  /** 진행 중 여행(session.active_trip_id). 없으면 null. 진행 상태(progress)와 버전(condition·list·itinerary)을 여기서 읽는다. */
+  trip?: Trip | null;
+  /** 진행 중 여행의 조건 원장. 여행이 없으면 null. */
+  ledger?: ConditionLedger | null;
+  /** 진행 중 여행의 확정 일정(trip.itinerary_version 버전, 방문 기록 Stop.visited 포함). 확정본이 없으면 null. */
+  itinerary?: Itinerary | null;
+  /** 진행 중 여행의 열린 변경안(status open). 승인·거절은 지금처럼 각 변경안 ID와 base_version으로 보낸다. */
+  open_proposals?: ChangeProposal[];
+  /** 최신 후보 목록(trip.list_version 버전). 추천 전이면 빈 목록. */
+  candidates?: Candidate[];
+  /** GET /v1/demo/clock과 같은 값(판단 기준 시각, 읽기만). */
+  clock: DemoClock;
+  /** 이 상태까지 반영된 이 세션의 마지막 WS 이벤트 seq(아직 없으면 0). 화면은 seq가 이 값 이하인 이벤트를 버린다. */
+  seq: number;
 }
 
 /** GET /v1/sessions/{id} 응답. M6 세션 상태(Trip과 분리). */

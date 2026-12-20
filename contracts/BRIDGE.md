@@ -164,8 +164,8 @@ Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.
 - 호환 순서: 서버를 먼저 배포한다. 새 화면이 옛 서버에 `choice`·`observed.question_id`를 보내면 422, `PUT /v1/sessions/{id}/mode`는 404가 난다.
 - 세션·모드는 실제로 동작한다. `GET /v1/sessions/{id}`는 처음 보는 세션을 `daily`(mode_version 1)로 등록해 돌려준다. `PUT /v1/sessions/{id}/mode`는 같은 모드면 아무것도 바꾸지 않고(버전·이벤트 없음), 다르면 즉시 바꿔 `mode_version`을 올리고 `mode.changed`를 보낸다. 같은 `request_id` 재전송은 처음 결과를 `replayed=true`로 돌려준다. `travel`로 가는데 진행 중 여행이 없으면 새로 시작하고, `POST /v1/trips`도 모드를 `travel`로 바꾸며, 여행을 끝내면 `travel`이던 모드는 `daily`가 된다(`care`는 그대로).
 - 여행 모드가 아니면 조건 변경·추천·코스 초안·변경안 결정(승인·거절·보류)·되돌리기는 409 `INVALID_STATE`다(조회·여행 종료·영상·찜·기억은 모드와 무관). 화면은 이 버튼들을 `travel`일 때만 켠다. 음성도 같은 규칙이라 "그건 여행 모드에서 할 수 있어요. '여행 모드'라고 말해 주세요."라고 답한다.
-- 모드가 바뀌면 걸려 있던 질문은 버려진다(다시 `travel`로 돌아와도 되살아나지 않는다). 열린 변경안은 닫히지 않지만 `travel`로 돌아오기 전에는 승인할 수 없다. 진행 중 여행이 있을 때 모드를 나가면 서버는 "여행은 그대로 둘까요?" 질문을 아직 만들지 않는다(`question`은 늘 비어 있다, 후속 서버 PR).
-- 아직 고정 응답: `POST /v1/trips/{id}/destination`은 계약 모양만 선언했고 상태를 바꾸지 않는다. 실제 동작은 후속 서버 PR에서 붙는다.
+- 모드가 바뀌면 걸려 있던 질문은 버려진다(다시 `travel`로 돌아와도 되살아나지 않는다). 열린 변경안은 닫히지 않지만 `travel`로 돌아오기 전에는 승인할 수 없다. 진행 중 여행이 있을 때 모드를 나가면 서버가 "여행은 그대로 둘까요?"(`mode_switch`)를 묻는다(위 항목. 처음 1.4를 낼 때는 `question`이 늘 비어 있었지만 지금은 실제로 건다).
+- 처음 1.4를 낼 때 `POST /v1/trips/{id}/destination`은 고정 응답이었지만 지금은 실제로 동작한다: 장소를 찾으면 목적지를 조건 원장에 저장하고(`status: set`, `base_version`이 다르면 409 `STALE_VERSION`), 못 찾으면 `status: not_found`이고 함께 보낸 조건도 반영하지 않는다.
 
 ## 계약 1.5 (UI 기준본: 모드 5개·준비 질문·화면 동작·초안 고치기·주행)
 
@@ -182,7 +182,7 @@ Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.
 - 조건 키 `mood`(취향: 순서를 정한다. `place_type`처럼 꼭 지키는 조건이 아니다)와 `saved_places`(`include` 찜 반영 / `exclude` 찜 없이 보기)가 늘었다. 조건 PATCH로 보낸다.
 - 둘러보기 추천: 후보 `theme`(묶음 제목)과 추천 응답·`candidates.ready`의 `themes`(묶음 제목 목록, 표시 순서). 묶음 회전·이름 검색은 받은 목록 안에서 화면이 한다. 장소를 고르는 중간 상태는 화면만 갖고, 다 고르면 `POST /v1/itineraries`로 보낸다. 말로 이름을 대면 `select_candidate{names}`가 된다.
 - 코스 초안 고치기: [순서 바꾸기]·경유 추가/취소는 `POST /v1/proposals/{id}/revise`(`op`: `reorder`·`add_stop`·`remove_stop`, `place_id` 또는 `rank` 중 하나. 둘 다 넣으면 422. 둘 다 없으면 `add_stop`은 첫 경유 후보를 더하고 `remove_stop`은 409)로 보낸다. 응답은 새 초안(`ProposalResult`)이다. 옛 초안은 `proposal.resolved`(`status: stale`, `replaced_by`: 새 초안 ID)로 닫히고, 옛 초안에 대한 승인은 받지 않는다. 경유 후보는 `proposal.via_options`(장소, 운전 추가 분, 귀가 예정)이다. 방문지는 최대 `MAX_STOPS`(4)곳이다(목적지 포함 `stops` 길이. 출발지·귀가는 세지 않는다).
-- 출발: "다음 목적지로 출발"은 `POST /v1/trips/{id}/depart`로 보낸다. 응답 `Trip.progress`(`stop_index`: 몇 번째 방문지(0부터). 마지막 방문지를 떠난 귀가 구간은 `stops` 길이와 같다, `at_stop`: 머무는 중인가)로 화면 진행 상태를 복원한다. 화면 저장소에 따로 두지 않는다.
+- 출발: "다음 목적지로 출발"은 `POST /v1/trips/{id}/depart`로 보낸다. 응답 `Trip.progress`(`stop_index`: 몇 번째 방문지(0부터). 마지막 방문지를 떠난 귀가 구간은 `stops` 길이와 같다, `at_stop`: 머무는 중인가)가 진행 상태다. 지금 서버에서 진행 상태를 바꾸는 것은 출발(버튼·"출발하자" 말)뿐이고, 출발하면 떠난 방문지에 `Stop.visited`가 붙고 `at_stop`은 늘 `false`다(도착 처리는 아직 없다). 새로고침·재접속한 화면은 `GET /v1/sessions/{id}/snapshot`(1.6.4)의 `trip.progress`와 `itinerary`로 복원한다. 화면 저장소에 따로 두지 않는다.
 - 시연 주입 `kind`에 `nearby`가 늘었다.
 - 호환 순서: 서버를 먼저 배포한다. 새 화면이 옛 서버(1.4)에 새 모드 값·`observed.ui_actions`를 보내면 422(1.4 서버는 `observed.ui_actions`를 모르는 칸으로 거절한다), 새 경로 3개는 404가 난다. 옛 화면은 새 칸이 모두 선택 칸이라 그대로 동작한다.
 - 1.5를 처음 낼 때 `ask`·`revise`·`depart`는 고정 응답이었지만 지금(1.6.0 서버)은 모두 실제로 동작한다: `POST /v1/trips/{id}/ask`는 준비 질문을 건다(1.5.3), `POST /v1/proposals/{id}/revise`는 `reorder`·`add_stop`(1.6에서 `move`·`fastest`)으로 새 초안을 열고, `POST /v1/trips/{id}/depart`는 확정 일정의 진행(`progress`)을 바꾼다. 셋 다 여행·변경안 ID를 확인한다(없는 ID 404 `NOT_FOUND`). `revise`는 `base_version`이 지금 확정 버전과 다르면 409 `STALE_VERSION`이고, `depart`는 `base_version`을 넣었을 때만 같은 검사를 한다. `revise`의 `remove_stop`만 아직 받지 않는다(409 `INVALID_STATE`). `ui_action`·`edit_plan`·`depart` 발화도 같은 연산으로 처리한다(`ui_action`은 서버 상태를 바꾸지 않고 화면에 넘긴다).
@@ -241,6 +241,21 @@ Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.
   - 저장했을 때만 "기억해 둘게요."(`answer.rating`)이다. `skip`은 "알겠어요. 다음에 들려주세요."(`answer.rating.skip`)이고 아무것도 저장하지 않는다. 질문이 지나간 뒤의 답, 다른 질문(`question_id`가 다른 보기)의 답, 보기에 없는 말은 저장하지 않고 "기억해 둘게요"를 말하지 않는다. 같은 답이 두 번 와도 한 번만 저장한다.
   - 스위치가 켜져 있으면 `TripSummary.visits`는 확정 코스에서 실제로 들른 곳(코스 순서, 도착·출발은 확정 일정의 예정 시각)이다. 화면은 "오늘 들른 곳"을 이 목록으로 그린다. `memory_id`는 "visit-<여행 ID>-<순번>" 이름만 있고 기억 레코드는 아직 없다.
   - `DecisionResult.reply`(1.6.1, 선택 칸): 스위치가 켜져 있을 때 열린 카페 변경안을 버튼으로 거절하면(`POST /v1/proposals/{id}/decision` `reject`, 화면 [다음에 갈게요]) 말 "호숫가는 다음에 가자"와 같은 일(거절 + 다음에 갈 곳 저장 + 직행 확인 질문 `direct:<여행>`)을 하고, 같은 문장(`rest.later`, "…은 다음에 갈 곳으로 남겨 둘게요. 바로 돌아갈까요?")과 질문을 `reply`에 싣는다. 화면은 정해진 문장을 글 턴으로 보내지 않고 이 거절 하나로 끝낸다(web/demo [다음에 갈게요]·[바로 귀가]). `reply.speech_id`는 그 문장의 미리 만든 소리가 서버 TTS 캐시에 있을 때만 붙고, 없으면 null이라 단말 TTS로 `text`를 읽는다. 다른 변경안이 아직 열려 있으면 말과 같이 직행 질문을 걸지 않고 질문 없는 문장(`rest.later.noq`, "…은 다음에 갈 곳으로 남겨 둘게요.")과 `pending_question: null`을 싣는다(거절·저장은 한다). 그 밖의 결정이면 null이고, 재전송 규칙은 `TripSummary.reply`와 같다.
+
+## 계약 1.6.4 (새로고침 복구 스냅샷)
+
+- `GET /v1/sessions/{id}/snapshot` → `SessionSnapshot`(새 경로·새 모델, 기존 응답은 그대로). 새로고침·재접속한 화면은 이것 하나로 지금 상태를 받아 **통째로 교체**한다. 지난 이벤트는 다시 보내지 않는다.
+- 칸: `session`(GET 세션과 같은 값), `trip`(진행 중 여행. 진행 상태 `progress`와 버전들), `ledger`(조건 원장), `itinerary`(확정 일정, 확정본이 없으면 `null`), `open_proposals`(열린 변경안, 연 순서), `candidates`(최신 후보 목록), `clock`(`GET /v1/demo/clock`과 같은 값), `seq`(이 상태까지 반영된 이 세션의 마지막 WS 이벤트 순번, 없으면 0). 진행 중 여행이 없으면 `trip`·`ledger`·`itinerary`는 `null`, 목록은 빈 목록이다.
+- 순서: WS에 먼저 붙고 스냅샷을 읽은 뒤, `seq`가 스냅샷의 `seq` 이하인 이벤트는 버린다. 스냅샷에 든 반영의 이벤트는 모두 그 `seq` 이하다(서버가 같은 잠금 안에서 읽는다).
+- 읽기는 아무것도 바꾸지 않는다: 질문을 다시 걸거나 유효 시간(60초)을 늘리지 않고, 확정 일정·변경안·후보도 그대로다. 처음 보는 세션은 GET 세션처럼 `daily`로 등록한다.
+- `session.pending_question`은 GET 세션과 같은 규칙이다(60초 그대로. 직행·회고 질문의 버튼이 60초를 보지 않는 예외는 버튼 턴에만 있다). 화면은 이 질문의 보기 버튼을 다시 그리되 **문장을 다시 읽어 주지 않는다**(스냅샷에는 소리 `speech_id`가 없다).
+- 승인·거절은 지금처럼 `open_proposals`의 변경안 ID와 `base_version`으로 보낸다(승인 게이트는 그대로).
+- 호환: 새 경로라 옛 화면은 영향이 없다. 새 화면이 옛 서버에 부르면 404다.
+- 화면 연결은 아직 하지 않았다(12/22 발표 뒤 별도 PR). 그 PR이 지킬 것:
+  1. WS를 먼저 붙이고 그다음 스냅샷을 읽는다(반대 순서면 그 사이 이벤트를 놓친다).
+  2. 이벤트를 버리는 기준은 화면이 기억하던 seq가 아니라 **스냅샷의 `seq`**다. 서버가 다시 시작하면 seq가 0부터 다시 센다.
+  3. sessionStorage에 저장해 되살리던 질문 복원은 없앤다(질문은 스냅샷의 `session.pending_question`만 쓴다).
+- 한계: 추천 응답의 `course_pick`·`themes`·`shortage`는 서버에 저장하지 않아 스냅샷에 없다. 화면이 새로고침 뒤 주제 순서·코스 후보를 다시 그리려면 선택 칸으로 더해야 한다(계약 추가). 끝난 여행의 요약(`TripSummary`)도 스냅샷에 없다(진행 중 여행만 싣는다).
 
 ## 이벤트 순서도
 
