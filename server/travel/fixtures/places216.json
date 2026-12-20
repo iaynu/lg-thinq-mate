@@ -949,15 +949,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P301",
-    "photo_file": null,
+    "photo_file": "P301.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P301.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=2774e87d-5ee2-49c8-aa9c-43c0bd8179d9"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=2774e87d-5ee2-49c8-aa9c-43c0bd8179d9",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -1043,15 +1044,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P301",
-    "photo_file": null,
+    "photo_file": "P302.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P302.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=ff8a334c-6081-401e-bcf2-b6c3b5876b1c"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=ff8a334c-6081-401e-bcf2-b6c3b5876b1c",
+     "unverified": true
     },
     "ops": {
      "notes": "- 4월~10월 연중무휴 / - 11월~3월 매주 월요일 / (단, 월요일 공휴일 시 익일 대체 휴관)",
@@ -1129,15 +1131,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P301",
-    "photo_file": null,
+    "photo_file": "P303.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P303.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=420a9ab2-121b-4741-af87-8ba4ace05c9c"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=420a9ab2-121b-4741-af87-8ba4ace05c9c",
+     "unverified": true
     },
     "ops": {
      "notes": "점포별 상이",
@@ -1222,15 +1225,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P301",
-    "photo_file": null,
+    "photo_file": "P304.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P304.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=69167f55-5920-433a-9a2a-6bceb4d04182"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=69167f55-5920-433a-9a2a-6bceb4d04182",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 월요일 (단, 월요일이 공휴일인 경우 다음날 휴관) / 1월 1일 / 설·추석 당일 / 그 밖에 군수가 필요하여 정하는 날",
@@ -1310,15 +1314,17 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P301",
-    "photo_file": null,
+    "photo_file": "P305.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P305.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=ac602603-421e-4671-8493-865677668420"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=ac602603-421e-4671-8493-865677668420",
+     "unverified": true,
+     "mark": "블로그"
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -1404,15 +1410,17 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P301",
-    "photo_file": null,
+    "photo_file": "P306.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P306.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=54ec0b8f-db39-4bef-860a-b380c444bcb5"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=54ec0b8f-db39-4bef-860a-b380c444bcb5",
+     "unverified": true,
+     "mark": "블로그"
     },
     "ops": {
      "notes": "매주 월요일 (단, 월요일이 법정공휴일인 경우 다음날 휴관) / 1월 1일 / 설·추석 연휴",
@@ -1589,15 +1597,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": "쉼 또는 자연 산책",
     "saved_place": "P213",
-    "photo_file": null,
+    "photo_file": "P134.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P134.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "유튜브 썸네일, 별도 허락 미확인(일성건설 트루엘 채널)",
      "author": "일성건설 트루엘 채널",
      "license": "유튜브 썸네일 · 별도 허락 미확인",
      "license_url": null,
-     "source_url": "https://www.youtube.com/watch?v=mrbQVSykz8k"
+     "source_url": "https://www.youtube.com/watch?v=mrbQVSykz8k",
+     "unverified": true
     },
     "ops": {
      "notes": "외부 자료 기준. 수목원로 지점 확인",
@@ -1683,15 +1692,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": "쉼 또는 자연 산책",
     "saved_place": "P213",
-    "photo_file": null,
+    "photo_file": "P215.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P215.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "유튜브 썸네일, 별도 허락 미확인(cjsstory-여행과산행 채널)",
      "author": "cjsstory-여행과산행 채널",
      "license": "유튜브 썸네일 · 별도 허락 미확인",
      "license_url": null,
-     "source_url": "https://www.youtube.com/watch?v=P1iX47-qnK4"
+     "source_url": "https://www.youtube.com/watch?v=P1iX47-qnK4",
+     "unverified": true
     },
     "ops": {
      "notes": "월요일 휴관. 폐장 1시간 전 입장 마감, 산불 통제 확인",
@@ -1769,15 +1779,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": "쉼 또는 자연 산책",
     "saved_place": "P213",
-    "photo_file": null,
+    "photo_file": "P131.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P131.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "유튜브 썸네일, 별도 허락 미확인(제니데이즈 채널)",
      "author": "제니데이즈 채널",
      "license": "유튜브 썸네일 · 별도 허락 미확인",
      "license_url": null,
-     "source_url": "https://www.youtube.com/watch?v=kSlTo7KL5iM"
+     "source_url": "https://www.youtube.com/watch?v=kSlTo7KL5iM",
+     "unverified": true
     },
     "ops": {
      "notes": "카페와 체험장 마감이 다름. 상면에서 차량 이동 필요",
@@ -1860,15 +1871,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P213",
-    "photo_file": null,
+    "photo_file": "P307.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P307.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=61d77c8c-5d72-4bef-a70a-5faef43d0ff3"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=61d77c8c-5d72-4bef-a70a-5faef43d0ff3",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -1948,15 +1960,17 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P213",
-    "photo_file": null,
+    "photo_file": "P308.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P308.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=9e0dc5ff-2abc-487b-980a-406322ea3bdc"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=9e0dc5ff-2abc-487b-980a-406322ea3bdc",
+     "unverified": true,
+     "mark": "업체 이름 표시"
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -2034,15 +2048,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P309",
-    "photo_file": null,
+    "photo_file": "P309.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P309.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=bc97ed77-c0af-4ee7-b054-fe596110066d"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=bc97ed77-c0af-4ee7-b054-fe596110066d",
+     "unverified": true
     },
     "ops": {
      "notes": "※ 시설 별 상이하므로 전화문의 요망",
@@ -2125,15 +2140,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P309",
-    "photo_file": null,
+    "photo_file": "P310.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P310.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=fb0bb3ed-7684-4c87-800b-7cbb8f9b36fc"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=fb0bb3ed-7684-4c87-800b-7cbb8f9b36fc",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -2216,15 +2232,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P309",
-    "photo_file": null,
+    "photo_file": "P311.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P311.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=47d2a0cb-359d-46fe-aa9e-3871dfc2b665"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=47d2a0cb-359d-46fe-aa9e-3871dfc2b665",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 월요일",
@@ -2304,15 +2321,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P309",
-    "photo_file": null,
+    "photo_file": "P312.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P312.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=57683b67-4a01-4509-9470-4023791db136"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=57683b67-4a01-4509-9470-4023791db136",
+     "unverified": true
     },
     "ops": {
      "notes": "시설별 상이하므로 전화문의 요망",
@@ -2390,15 +2408,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P309",
-    "photo_file": null,
+    "photo_file": "P313.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P313.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=4c9d46c5-c6a3-421d-a03e-b813723c55d7"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=4c9d46c5-c6a3-421d-a03e-b813723c55d7",
+     "unverified": true
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -2484,15 +2503,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P309",
-    "photo_file": null,
+    "photo_file": "P314.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P314.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=d4476048-f390-42ca-a1e1-b2a63202d7af"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=d4476048-f390-42ca-a1e1-b2a63202d7af",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -2578,15 +2598,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P315",
-    "photo_file": null,
+    "photo_file": "P315.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P315.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=67acc948-276a-431d-817c-2e4124d8bcf8"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=67acc948-276a-431d-817c-2e4124d8bcf8",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -2672,15 +2693,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P315",
-    "photo_file": null,
+    "photo_file": "P316.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P316.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=3da23fb2-33c1-470d-9591-f150d3c0b240"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=3da23fb2-33c1-470d-9591-f150d3c0b240",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -2767,15 +2789,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P315",
-    "photo_file": null,
+    "photo_file": "P317.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P317.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=6c305513-5f6b-43a8-9be1-2842f7bf800f"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=6c305513-5f6b-43a8-9be1-2842f7bf800f",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 월요일 / 1월 1일 / 설날·추석 당일",
@@ -2860,15 +2883,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P315",
-    "photo_file": null,
+    "photo_file": "P318.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P318.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=69ebae25-c213-44c2-ab71-28332b3e9605"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=69ebae25-c213-44c2-ab71-28332b3e9605",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -2948,15 +2972,17 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P315",
-    "photo_file": null,
+    "photo_file": "P319.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P319.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=be12b78d-fd3d-4ce5-8840-5cf0cbf97106"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=be12b78d-fd3d-4ce5-8840-5cf0cbf97106",
+     "unverified": true,
+     "mark": "인스타그램"
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -3039,15 +3065,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P315",
-    "photo_file": null,
+    "photo_file": "P320.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P320.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=323b82ab-f9e4-414b-b893-1cc19d3afc74"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=323b82ab-f9e4-414b-b893-1cc19d3afc74",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 월요일",
@@ -3127,15 +3154,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P321",
-    "photo_file": null,
+    "photo_file": "P321.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P321.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=36ef1ae5-d4aa-4316-878d-66304a28c94f"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=36ef1ae5-d4aa-4316-878d-66304a28c94f",
+     "unverified": true
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -3218,15 +3246,17 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P321",
-    "photo_file": null,
+    "photo_file": "P322.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P322.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=3b7f6ed1-8b09-4cb0-9158-5f9f7db1bd57"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=3b7f6ed1-8b09-4cb0-9158-5f9f7db1bd57",
+     "unverified": true,
+     "mark": "인천투어"
     },
     "ops": {
      "notes": "매월 첫째, 셋째 월요일",
@@ -3313,15 +3343,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P321",
-    "photo_file": null,
+    "photo_file": "P323.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P323.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=5a0a7327-8f6e-4540-b40d-bd18c05190ee"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=5a0a7327-8f6e-4540-b40d-bd18c05190ee",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -3408,15 +3439,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P321",
-    "photo_file": null,
+    "photo_file": "P324.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P324.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=2b8be702-1d37-4cd2-89fb-1501c0c101aa"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=2b8be702-1d37-4cd2-89fb-1501c0c101aa",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -3502,15 +3534,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P321",
-    "photo_file": null,
+    "photo_file": "P325.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P325.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=6310411d-0b9d-4e1e-9dcb-f9b11c2da0e8"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=6310411d-0b9d-4e1e-9dcb-f9b11c2da0e8",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -3597,15 +3630,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P321",
-    "photo_file": null,
+    "photo_file": "P326.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P326.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=5a061a7d-665c-41d1-8ff4-dce321a8560f"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=5a061a7d-665c-41d1-8ff4-dce321a8560f",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -3691,15 +3725,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P327",
-    "photo_file": null,
+    "photo_file": "P327.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P327.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=166cb497-e426-48a4-b2d5-9ac9969e5d0e"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=166cb497-e426-48a4-b2d5-9ac9969e5d0e",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -3782,15 +3817,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P327",
-    "photo_file": null,
+    "photo_file": "P328.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P328.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=6ec64e8d-e4ff-4af9-99a1-1d2af4d9c355"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=6ec64e8d-e4ff-4af9-99a1-1d2af4d9c355",
+     "unverified": true
     },
     "ops": {
      "notes": "[포천아트밸리] / - 매달 첫 번째 화요일 (단, 정기휴장일이 공휴일인 경우 그 다음날 휴장) / [모노레일] / - 매주 월요일 오전 점검",
@@ -3868,15 +3904,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P327",
-    "photo_file": null,
+    "photo_file": "P329.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P329.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=62287823-6cfb-4151-8643-2937c38187c0"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=62287823-6cfb-4151-8643-2937c38187c0",
+     "unverified": true
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -3959,15 +3996,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P327",
-    "photo_file": null,
+    "photo_file": "P330.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P330.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=2f0f091c-d04f-48f5-af31-b8d4ed52263d"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=2f0f091c-d04f-48f5-af31-b8d4ed52263d",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -4050,15 +4088,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P327",
-    "photo_file": null,
+    "photo_file": "P331.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P331.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=80086daf-333c-4829-b426-eb8fa244efbd"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=80086daf-333c-4829-b426-eb8fa244efbd",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -4141,15 +4180,16 @@
     "sheet_theme": "근교 나들이",
     "legacy_theme": null,
     "saved_place": "P327",
-    "photo_file": null,
+    "photo_file": "P332.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P332.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=e298d946-487e-41c9-aa16-405a48c29766"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=e298d946-487e-41c9-aa16-405a48c29766",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 수요일 / ※ 공휴일, 설·추석 연휴 운영",
@@ -4423,15 +4463,16 @@
     "sheet_theme": "자연과 힐링",
     "legacy_theme": "쉼 또는 자연 산책",
     "saved_place": "P221",
-    "photo_file": null,
+    "photo_file": "P223.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P223.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "유튜브 썸네일, 별도 허락 미확인(포레스트 필름 채널)",
      "author": "포레스트 필름 채널",
      "license": "유튜브 썸네일 · 별도 허락 미확인",
      "license_url": null,
-     "source_url": "https://www.youtube.com/watch?v=MWE8Sg5JwYQ"
+     "source_url": "https://www.youtube.com/watch?v=MWE8Sg5JwYQ",
+     "unverified": true
     },
     "ops": {
      "notes": "유료 구간 기준. 명절 운영 여부 확인",
@@ -4509,15 +4550,17 @@
     "sheet_theme": "자연과 힐링",
     "legacy_theme": "쉼 또는 자연 산책",
     "saved_place": "P221",
-    "photo_file": null,
+    "photo_file": "P224.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P224.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "유튜브 썸네일, 별도 허락 미확인(담양군 채널)",
      "author": "담양군 채널",
      "license": "유튜브 썸네일 · 별도 허락 미확인",
      "license_url": null,
-     "source_url": "https://www.youtube.com/watch?v=AxHD-szN5G8"
+     "source_url": "https://www.youtube.com/watch?v=AxHD-szN5G8",
+     "unverified": true,
+     "people": "여성 2명 얼굴 식별 가능"
     },
     "ops": {
      "notes": "카페와 상점별 휴무 확인",
@@ -4602,15 +4645,16 @@
     "sheet_theme": "자연과 힐링",
     "legacy_theme": null,
     "saved_place": "P221",
-    "photo_file": null,
+    "photo_file": "P333.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P333.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=4ead590b-a844-4727-aa82-4acd2b82ca47"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=4ead590b-a844-4727-aa82-4acd2b82ca47",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -4696,15 +4740,16 @@
     "sheet_theme": "자연과 힐링",
     "legacy_theme": null,
     "saved_place": "P221",
-    "photo_file": null,
+    "photo_file": "P334.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P334.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=309a462d-c0a2-438a-8d1b-288ca38dad12"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=309a462d-c0a2-438a-8d1b-288ca38dad12",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 월요일 / 1월 1일 / 설·추석 당일",
@@ -4789,15 +4834,16 @@
     "sheet_theme": "자연과 힐링",
     "legacy_theme": null,
     "saved_place": "P335",
-    "photo_file": null,
+    "photo_file": "P335.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P335.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=900a2023-e05e-4435-993a-9783ca080d1c"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=900a2023-e05e-4435-993a-9783ca080d1c",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -4883,15 +4929,16 @@
     "sheet_theme": "자연과 힐링",
     "legacy_theme": null,
     "saved_place": "P335",
-    "photo_file": null,
+    "photo_file": "P336.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P336.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=f63ca9a3-2bac-4997-8351-d61088b0ebda"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=f63ca9a3-2bac-4997-8351-d61088b0ebda",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 월요일/1월 1일/설날 및 추석 당일",
@@ -4971,15 +5018,17 @@
     "sheet_theme": "자연과 힐링",
     "legacy_theme": null,
     "saved_place": "P335",
-    "photo_file": null,
+    "photo_file": "P337.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P337.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=249ef5af-98ec-4446-9b10-34290a60e20d"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=249ef5af-98ec-4446-9b10-34290a60e20d",
+     "unverified": true,
+     "mark": "블로그"
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -5065,15 +5114,16 @@
     "sheet_theme": "자연과 힐링",
     "legacy_theme": null,
     "saved_place": "P335",
-    "photo_file": null,
+    "photo_file": "P338.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P338.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=8ac4186b-4f32-4203-8360-cf2656a905d4"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=8ac4186b-4f32-4203-8360-cf2656a905d4",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -5156,15 +5206,16 @@
     "sheet_theme": "자연과 힐링",
     "legacy_theme": null,
     "saved_place": "P335",
-    "photo_file": null,
+    "photo_file": "P339.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P339.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=c3379667-3c6a-4ee5-b017-95414fbab05c"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=c3379667-3c6a-4ee5-b017-95414fbab05c",
+     "unverified": true
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -5250,15 +5301,17 @@
     "sheet_theme": "자연과 힐링",
     "legacy_theme": null,
     "saved_place": "P335",
-    "photo_file": null,
+    "photo_file": "P340.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P340.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=34b8bc34-e016-404a-82e2-1a51e4152410"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=34b8bc34-e016-404a-82e2-1a51e4152410",
+     "unverified": true,
+     "mark": "다님 기수 이름 표시"
     },
     "ops": {
      "notes": "연중무휴",
@@ -5624,15 +5677,16 @@
     "sheet_theme": "자연과 힐링",
     "legacy_theme": "쉼 또는 자연 산책",
     "saved_place": "P217",
-    "photo_file": null,
+    "photo_file": "P220.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P220.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "유튜브 썸네일, 별도 허락 미확인(순천시 채널)",
      "author": "순천시 채널",
      "license": "유튜브 썸네일 · 별도 허락 미확인",
      "license_url": null,
-     "source_url": "https://www.youtube.com/watch?v=PQT2Y0oSFqg"
+     "source_url": "https://www.youtube.com/watch?v=PQT2Y0oSFqg",
+     "unverified": true
     },
     "ops": {
      "notes": "월요일 휴무, 공휴일 예외. 다례와 다식 체험 사전 확인",
@@ -5719,15 +5773,16 @@
     "sheet_theme": "자연과 힐링",
     "legacy_theme": null,
     "saved_place": "P217",
-    "photo_file": null,
+    "photo_file": "P341.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P341.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=985ee378-81ab-4ea1-bca2-6d60a596e2bf"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=985ee378-81ab-4ea1-bca2-6d60a596e2bf",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -5805,15 +5860,17 @@
     "sheet_theme": "자연과 힐링",
     "legacy_theme": null,
     "saved_place": "P217",
-    "photo_file": null,
+    "photo_file": "P342.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P342.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=6b132289-e7d0-4529-9a83-c6bd971c4f63"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=6b132289-e7d0-4529-9a83-c6bd971c4f63",
+     "unverified": true,
+     "phone_visible": "트럭 옆면 광고에 적힌 휴대전화 번호"
     },
     "ops": {
      "notes": "※ 점포 별로 상이함",
@@ -5891,15 +5948,16 @@
     "sheet_theme": "자연과 힐링",
     "legacy_theme": null,
     "saved_place": "P343",
-    "photo_file": null,
+    "photo_file": "P343.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P343.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=d2d15fba-6209-4e70-9932-ea86eb4784cd"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=d2d15fba-6209-4e70-9932-ea86eb4784cd",
+     "unverified": true
     },
     "ops": {
      "notes": "설·추석 당일",
@@ -5985,15 +6043,16 @@
     "sheet_theme": "자연과 힐링",
     "legacy_theme": null,
     "saved_place": "P343",
-    "photo_file": null,
+    "photo_file": "P344.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P344.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=f4b6eb22-0757-4a57-a023-8523800c48fb"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=f4b6eb22-0757-4a57-a023-8523800c48fb",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -6074,15 +6133,16 @@
     "sheet_theme": "자연과 힐링",
     "legacy_theme": null,
     "saved_place": "P343",
-    "photo_file": null,
+    "photo_file": "P345.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P345.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=4d074ca0-b604-47f7-9a7f-6d267972b52c"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=4d074ca0-b604-47f7-9a7f-6d267972b52c",
+     "unverified": true
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -6160,15 +6220,16 @@
     "sheet_theme": "자연과 힐링",
     "legacy_theme": null,
     "saved_place": "P343",
-    "photo_file": null,
+    "photo_file": "P346.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P346.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=9c4ef619-f406-467f-b378-01efe53eca90"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=9c4ef619-f406-467f-b378-01efe53eca90",
+     "unverified": true
     },
     "ops": {
      "notes": "점포별로 상이함",
@@ -6254,15 +6315,16 @@
     "sheet_theme": "자연과 힐링",
     "legacy_theme": null,
     "saved_place": "P343",
-    "photo_file": null,
+    "photo_file": "P347.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P347.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=e84371f3-00c6-4b8c-a5bf-0729837edafa"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=e84371f3-00c6-4b8c-a5bf-0729837edafa",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 월요일 (단, 월요일이 공휴일인 경우 다음날 휴무) / 1월 1일 / 설·추석",
@@ -6345,15 +6407,16 @@
     "sheet_theme": "자연과 힐링",
     "legacy_theme": null,
     "saved_place": "P343",
-    "photo_file": null,
+    "photo_file": "P348.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P348.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=16e113d5-4b11-46c7-bf32-96707321079f"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=16e113d5-4b11-46c7-bf32-96707321079f",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -6436,15 +6499,16 @@
     "sheet_theme": "자연과 힐링",
     "legacy_theme": null,
     "saved_place": "P349",
-    "photo_file": null,
+    "photo_file": "P349.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P349.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=5656108d-1b45-4bbe-a5c4-682531bd5211"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=5656108d-1b45-4bbe-a5c4-682531bd5211",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴 / ※ 운행 중 기상악화 시 일시중단 가능 / ※ 방문 전 사전 확인 요망",
@@ -6531,15 +6595,16 @@
     "sheet_theme": "자연과 힐링",
     "legacy_theme": null,
     "saved_place": "P349",
-    "photo_file": null,
+    "photo_file": "P350.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P350.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=8535e686-de1e-4248-81b3-f4f043c332d7"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=8535e686-de1e-4248-81b3-f4f043c332d7",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -6619,15 +6684,16 @@
     "sheet_theme": "자연과 힐링",
     "legacy_theme": null,
     "saved_place": "P349",
-    "photo_file": null,
+    "photo_file": "P351.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P351.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=f4da1a98-5308-4d4d-ac62-cdf62aca1a0a"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=f4da1a98-5308-4d4d-ac62-cdf62aca1a0a",
+     "unverified": true
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -6712,15 +6778,16 @@
     "sheet_theme": "자연과 힐링",
     "legacy_theme": null,
     "saved_place": "P349",
-    "photo_file": null,
+    "photo_file": "P352.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P352.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=c138870e-de73-4d2c-aa0e-7799c4276116"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=c138870e-de73-4d2c-aa0e-7799c4276116",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 월요일",
@@ -6806,15 +6873,16 @@
     "sheet_theme": "자연과 힐링",
     "legacy_theme": null,
     "saved_place": "P349",
-    "photo_file": null,
+    "photo_file": "P353.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P353.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=d5a0f1b7-0544-431d-83a0-0f13080cc1e1"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=d5a0f1b7-0544-431d-83a0-0f13080cc1e1",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -6900,15 +6968,16 @@
     "sheet_theme": "자연과 힐링",
     "legacy_theme": null,
     "saved_place": "P349",
-    "photo_file": null,
+    "photo_file": "P354.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P354.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=3a300e8b-d3cf-4a52-b610-7b93f45d1b14"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=3a300e8b-d3cf-4a52-b610-7b93f45d1b14",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -6995,15 +7064,16 @@
     "sheet_theme": "쉼·자연 산책",
     "legacy_theme": "쉼·자연 산책",
     "saved_place": "P141",
-    "photo_file": null,
+    "photo_file": "P141.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P141.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "출처 불명(사용자 제공 · 작가 미상)",
      "author": "사용자 제공 · 작가 미상",
      "license": "미확인",
      "license_url": null,
-     "source_url": null
+     "source_url": null,
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴로 안내. 산 아래 주차와 이동 방법은 별도 확인",
@@ -7088,15 +7158,16 @@
     "sheet_theme": "쉼·자연 산책",
     "legacy_theme": "쉼·자연 산책",
     "saved_place": "P141",
-    "photo_file": null,
+    "photo_file": "P139.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P139.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "출처 불명(사용자 제공 · 작가 미상)",
      "author": "사용자 제공 · 작가 미상",
      "license": "미확인",
      "license_url": null,
-     "source_url": null
+     "source_url": null,
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴. 낮 시간 추천, 강변 통제 여부 확인",
@@ -7178,15 +7249,16 @@
     "sheet_theme": "쉼·자연 산책",
     "legacy_theme": "쉼·자연 산책",
     "saved_place": "P141",
-    "photo_file": null,
+    "photo_file": "P142.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P142.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "출처 불명(사용자 제공 · 작가 미상)",
      "author": "사용자 제공 · 작가 미상",
      "license": "미확인",
      "license_url": null,
-     "source_url": null
+     "source_url": null,
+     "unverified": true
     },
     "ops": {
      "notes": "구층암 개별 관람시간 미확인. 차담과 실내 출입은 예약 가능 여부 확인",
@@ -7272,15 +7344,16 @@
     "sheet_theme": "쉼·자연 산책",
     "legacy_theme": "쉼·자연 산책",
     "saved_place": "P141",
-    "photo_file": null,
+    "photo_file": "P144.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P144.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "출처 불명(사용자 제공 · 작가 미상)",
      "author": "사용자 제공 · 작가 미상",
      "license": "미확인",
      "license_url": null,
-     "source_url": null
+     "source_url": null,
+     "unverified": true
     },
     "ops": {
      "notes": "산책로 기준 연중무휴. 사찰 전각 운영은 별도",
@@ -7363,15 +7436,16 @@
     "sheet_theme": "자연과 힐링",
     "legacy_theme": null,
     "saved_place": "P141",
-    "photo_file": null,
+    "photo_file": "P355.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P355.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=e96f150d-dc41-49cc-8978-a3fb5ad032e4"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=e96f150d-dc41-49cc-8978-a3fb5ad032e4",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -7451,15 +7525,16 @@
     "sheet_theme": "자연과 힐링",
     "legacy_theme": null,
     "saved_place": "P141",
-    "photo_file": null,
+    "photo_file": "P356.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P356.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=c62f2f76-262d-488f-ad13-9bd7c7014a9b"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=c62f2f76-262d-488f-ad13-9bd7c7014a9b",
+     "unverified": true
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -7540,15 +7615,16 @@
     "sheet_theme": "바다",
     "legacy_theme": "바다",
     "saved_place": "P135",
-    "photo_file": null,
+    "photo_file": "P135.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P135.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "출처 불명(사용자 제공 · 작가 미상)",
      "author": "사용자 제공 · 작가 미상",
      "license": "미확인",
      "license_url": null,
-     "source_url": null
+     "source_url": null,
+     "unverified": true
     },
     "ops": {
      "notes": "고정 관람시간 미확인. 기상과 현장 통제 확인 후 해변에서 조망",
@@ -7633,15 +7709,16 @@
     "sheet_theme": "바다",
     "legacy_theme": "바다",
     "saved_place": "P135",
-    "photo_file": null,
+    "photo_file": "P136.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P136.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "유튜브 썸네일, 별도 허락 미확인(방학숙제 A holiday homework 채널)",
      "author": "방학숙제 A holiday homework 채널",
      "license": "유튜브 썸네일 · 별도 허락 미확인",
      "license_url": null,
-     "source_url": "https://www.youtube.com/watch?v=tpRA-qR-WTE"
+     "source_url": "https://www.youtube.com/watch?v=tpRA-qR-WTE",
+     "unverified": true
     },
     "ops": {
      "notes": "공식 매장 안내 우선. 외부 정보는 20시 마감·수요일 휴무로 달라 방문 전 문의",
@@ -7727,15 +7804,16 @@
     "sheet_theme": "바다",
     "legacy_theme": "바다",
     "saved_place": "P135",
-    "photo_file": null,
+    "photo_file": "P156.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P156.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "사진 제외(2026-12-20, 병합 전 뺌). 재확인 뒤 다시 올릴 수 있다",
      "author": "최손",
      "license": "CC BY 2.0 kr",
      "license_url": "https://creativecommons.org/licenses/by/2.0/kr/deed.en",
-     "source_url": "https://commons.wikimedia.org/wiki/File:%EA%B0%95%EB%AC%B8%ED%95%B4%EB%B3%80.jpg"
+     "source_url": "https://commons.wikimedia.org/wiki/File:%EA%B0%95%EB%AC%B8%ED%95%B4%EB%B3%80.jpg",
+     "unverified": true
     },
     "ops": {
      "notes": "해변 산책 기준. 해수욕 가능 기간과 입수 시간 별도",
@@ -7820,15 +7898,16 @@
     "sheet_theme": "바다",
     "legacy_theme": "바다",
     "saved_place": "P135",
-    "photo_file": null,
+    "photo_file": "P161.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P161.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "유튜브 썸네일, 별도 허락 미확인(글빵 Q 채널)",
      "author": "글빵 Q 채널",
      "license": "유튜브 썸네일 · 별도 허락 미확인",
      "license_url": null,
-     "source_url": "https://www.youtube.com/watch?v=AwJSllzZsyc"
+     "source_url": "https://www.youtube.com/watch?v=AwJSllzZsyc",
+     "unverified": true
     },
     "ops": {
      "notes": "화요일 휴무. 주문 마감 18:20, 재료 소진 시 조기 마감 가능",
@@ -7915,15 +7994,16 @@
     "sheet_theme": "바다와 드라이브",
     "legacy_theme": null,
     "saved_place": "P135",
-    "photo_file": null,
+    "photo_file": "P357.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P357.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=5b4625f7-8d6c-4d26-81a4-ae034590ae31"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=5b4625f7-8d6c-4d26-81a4-ae034590ae31",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -8009,15 +8089,16 @@
     "sheet_theme": "바다와 드라이브",
     "legacy_theme": null,
     "saved_place": "P135",
-    "photo_file": null,
+    "photo_file": "P358.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P358.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=2f41c020-ad89-4e76-b3fe-9fb1b0a26015"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=2f41c020-ad89-4e76-b3fe-9fb1b0a26015",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -8191,15 +8272,16 @@
     "sheet_theme": "바다와 드라이브",
     "legacy_theme": "바다",
     "saved_place": "P057",
-    "photo_file": null,
+    "photo_file": "P056.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P056.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "유튜브 썸네일, 별도 허락 미확인(직방탈플러스 채널)",
      "author": "직방탈플러스 채널",
      "license": "유튜브 썸네일 · 별도 허락 미확인",
      "license_url": null,
-     "source_url": "https://www.youtube.com/watch?v=uJWSAmitBSQ"
+     "source_url": "https://www.youtube.com/watch?v=uJWSAmitBSQ",
+     "unverified": true
     },
     "ops": {
      "notes": "수요일 휴무. 마지막 주문 00:30, 외부 자료 시간 차이",
@@ -8285,15 +8367,16 @@
     "sheet_theme": "바다와 드라이브",
     "legacy_theme": "바다",
     "saved_place": "P057",
-    "photo_file": null,
+    "photo_file": "P061.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P061.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "유튜브 썸네일, 별도 허락 미확인(부산 구석구석 | Busan Walk 채널)",
      "author": "부산 구석구석 | Busan Walk 채널",
      "license": "유튜브 썸네일 · 별도 허락 미확인",
      "license_url": null,
-     "source_url": "https://www.youtube.com/watch?v=Rc1kqp1TRSg"
+     "source_url": "https://www.youtube.com/watch?v=Rc1kqp1TRSg",
+     "unverified": true
     },
     "ops": {
      "notes": "입수는 개장 기간과 기상 통제에 따름",
@@ -8373,15 +8456,16 @@
     "sheet_theme": "바다와 드라이브",
     "legacy_theme": "바다",
     "saved_place": "P057",
-    "photo_file": null,
+    "photo_file": "P063.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P063.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "유튜브 썸네일, 별도 허락 미확인(더 부티크 로그 채널)",
      "author": "더 부티크 로그 채널",
      "license": "유튜브 썸네일 · 별도 허락 미확인",
      "license_url": null,
-     "source_url": "https://www.youtube.com/watch?v=EcHR4S4zrA0"
+     "source_url": "https://www.youtube.com/watch?v=EcHR4S4zrA0",
+     "unverified": true
     },
     "ops": {
      "notes": "횟집별 가격과 영업시간 확인",
@@ -8467,15 +8551,16 @@
     "sheet_theme": "바다와 드라이브",
     "legacy_theme": null,
     "saved_place": "P057",
-    "photo_file": null,
+    "photo_file": "P359.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P359.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=d06338b8-a18e-4332-b683-7728800a094b"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=d06338b8-a18e-4332-b683-7728800a094b",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -8562,15 +8647,16 @@
     "sheet_theme": "바다와 드라이브",
     "legacy_theme": null,
     "saved_place": "P057",
-    "photo_file": null,
+    "photo_file": "P360.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P360.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=6e8a6f87-f917-4424-9a26-87e92435f3bd"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=6e8a6f87-f917-4424-9a26-87e92435f3bd",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -8739,15 +8825,16 @@
     "sheet_theme": "바다와 드라이브",
     "legacy_theme": "바다",
     "saved_place": "P237",
-    "photo_file": null,
+    "photo_file": "P238.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P238.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "유튜브 썸네일, 별도 허락 미확인(두부행복여행 채널)",
      "author": "두부행복여행 채널",
      "license": "유튜브 썸네일 · 별도 허락 미확인",
      "license_url": null,
-     "source_url": "https://www.youtube.com/watch?v=KPR0zKd4ZrA"
+     "source_url": "https://www.youtube.com/watch?v=KPR0zKd4ZrA",
+     "unverified": true
     },
     "ops": {
      "notes": "강풍과 정비 시 운휴. 돌산 쪽 승강장 기준",
@@ -8833,15 +8920,16 @@
     "sheet_theme": "바다와 드라이브",
     "legacy_theme": "바다",
     "saved_place": "P237",
-    "photo_file": null,
+    "photo_file": "P239.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P239.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "유튜브 썸네일, 별도 허락 미확인(수수네여행일기 채널)",
      "author": "수수네여행일기 채널",
      "license": "유튜브 썸네일 · 별도 허락 미확인",
      "license_url": null,
-     "source_url": "https://www.youtube.com/watch?v=_EzEUPkva7k"
+     "source_url": "https://www.youtube.com/watch?v=_EzEUPkva7k",
+     "unverified": true
     },
     "ops": {
      "notes": "등대 외부 산책 기준. 강풍 시 접근 주의",
@@ -8927,15 +9015,16 @@
     "sheet_theme": "바다와 드라이브",
     "legacy_theme": "바다",
     "saved_place": "P237",
-    "photo_file": null,
+    "photo_file": "P240.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P240.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "유튜브 썸네일, 별도 허락 미확인(마운틴TV MOUNTAIN TV 채널)",
      "author": "마운틴TV MOUNTAIN TV 채널",
      "license": "유튜브 썸네일 · 별도 허락 미확인",
      "license_url": null,
-     "source_url": "https://www.youtube.com/watch?v=SqAe1VYeMo4"
+     "source_url": "https://www.youtube.com/watch?v=SqAe1VYeMo4",
+     "unverified": true
     },
     "ops": {
      "notes": "수영 가능 시간과 개장 기간은 별도",
@@ -9022,15 +9111,16 @@
     "sheet_theme": "바다와 드라이브",
     "legacy_theme": null,
     "saved_place": "P237",
-    "photo_file": null,
+    "photo_file": "P361.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P361.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=019c0b1a-91b5-4ad4-b395-8ae1d445f846"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=019c0b1a-91b5-4ad4-b395-8ae1d445f846",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -9115,15 +9205,16 @@
     "sheet_theme": "바다와 드라이브",
     "legacy_theme": null,
     "saved_place": "P237",
-    "photo_file": null,
+    "photo_file": "P362.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P362.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=adb82a33-862d-4723-8562-7a40da759a20"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=adb82a33-862d-4723-8562-7a40da759a20",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -9201,15 +9292,16 @@
     "sheet_theme": "바다와 드라이브",
     "legacy_theme": null,
     "saved_place": "P363",
-    "photo_file": null,
+    "photo_file": "P363.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P363.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=fc7c4ff3-92c7-4090-9f6b-cf32c5c25e42"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=fc7c4ff3-92c7-4090-9f6b-cf32c5c25e42",
+     "unverified": true
     },
     "ops": {
      "notes": "전화 문의",
@@ -9287,15 +9379,16 @@
     "sheet_theme": "바다와 드라이브",
     "legacy_theme": null,
     "saved_place": "P363",
-    "photo_file": null,
+    "photo_file": "P364.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P364.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=033a7f6e-fcc8-449d-aa74-8bb7c9a853ff"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=033a7f6e-fcc8-449d-aa74-8bb7c9a853ff",
+     "unverified": true
     },
     "ops": {
      "notes": "점포별로 상이함",
@@ -9381,15 +9474,16 @@
     "sheet_theme": "바다와 드라이브",
     "legacy_theme": null,
     "saved_place": "P363",
-    "photo_file": null,
+    "photo_file": "P365.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P365.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=7a7597e4-53e6-4648-99a9-d276d54b8eea"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=7a7597e4-53e6-4648-99a9-d276d54b8eea",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -9476,15 +9570,16 @@
     "sheet_theme": "바다와 드라이브",
     "legacy_theme": null,
     "saved_place": "P363",
-    "photo_file": null,
+    "photo_file": "P366.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P366.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=99db6190-576b-46f1-8a76-c7fcd459582e"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=99db6190-576b-46f1-8a76-c7fcd459582e",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -9570,15 +9665,17 @@
     "sheet_theme": "바다와 드라이브",
     "legacy_theme": null,
     "saved_place": "P363",
-    "photo_file": null,
+    "photo_file": "P367.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P367.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=8bf07ef4-7c6d-461a-8332-75552d7ffb4c"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=8bf07ef4-7c6d-461a-8332-75552d7ffb4c",
+     "unverified": true,
+     "mark": "블로그"
     },
     "ops": {
      "notes": "매주 화요일 (단, 공휴일 및 성수기 제외)",
@@ -9664,15 +9761,16 @@
     "sheet_theme": "바다와 드라이브",
     "legacy_theme": null,
     "saved_place": "P363",
-    "photo_file": null,
+    "photo_file": "P368.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P368.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=c71ae17c-b000-4e93-81fb-a895a537964c"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=c71ae17c-b000-4e93-81fb-a895a537964c",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 화요일",
@@ -9758,15 +9856,16 @@
     "sheet_theme": "바다와 드라이브",
     "legacy_theme": null,
     "saved_place": "P369",
-    "photo_file": null,
+    "photo_file": "P369.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P369.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=be7a1e64-c7dd-4612-ab54-072ea43016b5"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=be7a1e64-c7dd-4612-ab54-072ea43016b5",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -9852,15 +9951,16 @@
     "sheet_theme": "바다와 드라이브",
     "legacy_theme": null,
     "saved_place": "P369",
-    "photo_file": null,
+    "photo_file": "P370.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P370.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=9fc9c768-5f34-4bbf-ad9f-22cbcc94d2f1"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=9fc9c768-5f34-4bbf-ad9f-22cbcc94d2f1",
+     "unverified": true
     },
     "ops": {
      "notes": "매월 첫 번째 수요일",
@@ -9940,15 +10040,17 @@
     "sheet_theme": "바다와 드라이브",
     "legacy_theme": null,
     "saved_place": "P369",
-    "photo_file": null,
+    "photo_file": "P371.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P371.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=6e20e86c-eaaa-4e3c-9079-f1fdddcc215f"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=6e20e86c-eaaa-4e3c-9079-f1fdddcc215f",
+     "unverified": true,
+     "mark": "블로그"
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -10034,15 +10136,16 @@
     "sheet_theme": "바다와 드라이브",
     "legacy_theme": null,
     "saved_place": "P369",
-    "photo_file": null,
+    "photo_file": "P372.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P372.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=9c1aba3a-6aa4-4c49-86b8-778c0e571a71"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=9c1aba3a-6aa4-4c49-86b8-778c0e571a71",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -10125,15 +10228,16 @@
     "sheet_theme": "바다와 드라이브",
     "legacy_theme": null,
     "saved_place": "P369",
-    "photo_file": null,
+    "photo_file": "P373.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P373.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=15bf35c5-ac96-482d-9667-4821f043397f"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=15bf35c5-ac96-482d-9667-4821f043397f",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -10218,15 +10322,16 @@
     "sheet_theme": "바다와 드라이브",
     "legacy_theme": null,
     "saved_place": "P369",
-    "photo_file": null,
+    "photo_file": "P374.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P374.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=e44494ad-e1f9-4216-bcf5-0fc3c97ccd7c"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=e44494ad-e1f9-4216-bcf5-0fc3c97ccd7c",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 월요일 (단, 월요일이 공휴일인 경우 그 다음날 휴관) / 설·추석 당일 / ※ 여름 성수기 기간 무휴 (7월 말~8월 초)",
@@ -10311,15 +10416,17 @@
     "sheet_theme": "목포 미식 여행",
     "legacy_theme": "목포 미식 여행",
     "saved_place": "P123",
-    "photo_file": null,
+    "photo_file": "P123.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P123.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "유튜브 썸네일, 별도 허락 미확인(엠뚜루마뚜루 · MBC 공식 채널)",
      "author": "엠뚜루마뚜루 · MBC 공식 채널",
      "license": "유튜브 썸네일 · 별도 허락 미확인",
      "license_url": null,
-     "source_url": "https://www.youtube.com/watch?v=kXoJ1WQ3Zzw"
+     "source_url": "https://www.youtube.com/watch?v=kXoJ1WQ3Zzw",
+     "unverified": true,
+     "people": "방송 출연자 3명 얼굴 식별 가능"
     },
     "ops": {
      "notes": "명절 휴무. 외부 지도엔 11시 개점, 15~17시 휴식으로 기재",
@@ -10408,15 +10515,17 @@
     "sheet_theme": "목포 미식 여행",
     "legacy_theme": "목포 미식 여행",
     "saved_place": "P123",
-    "photo_file": null,
+    "photo_file": "P122.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P122.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "유튜브 썸네일, 별도 허락 미확인(엠뚜루마뚜루 · MBC 공식 채널)",
      "author": "엠뚜루마뚜루 · MBC 공식 채널",
      "license": "유튜브 썸네일 · 별도 허락 미확인",
      "license_url": null,
-     "source_url": "https://www.youtube.com/watch?v=c63u3chZchI"
+     "source_url": "https://www.youtube.com/watch?v=c63u3chZchI",
+     "unverified": true,
+     "people": "방송 출연자 3명 얼굴 식별 가능"
     },
     "ops": {
      "notes": "10~11시 휴식. 일요일 휴무",
@@ -10501,15 +10610,17 @@
     "sheet_theme": "목포 미식 여행",
     "legacy_theme": "목포 미식 여행",
     "saved_place": "P123",
-    "photo_file": null,
+    "photo_file": "P125.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P125.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "유튜브 썸네일, 별도 허락 미확인(엠뚜루마뚜루 · MBC 공식 채널)",
      "author": "엠뚜루마뚜루 · MBC 공식 채널",
      "license": "유튜브 썸네일 · 별도 허락 미확인",
      "license_url": null,
-     "source_url": "https://www.youtube.com/watch?v=7G6_M2MQunE"
+     "source_url": "https://www.youtube.com/watch?v=7G6_M2MQunE",
+     "unverified": true,
+     "people": "방송 출연자 3명 얼굴 식별 가능"
     },
     "ops": {
      "notes": "목포시 기준 명절 휴무. 매장 홈페이지에는 19시 종료로 표시되어 방문 전 확인 권장",
@@ -10594,15 +10705,17 @@
     "sheet_theme": "목포 미식 여행",
     "legacy_theme": "목포 미식 여행",
     "saved_place": "P123",
-    "photo_file": null,
+    "photo_file": "P152.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P152.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "유튜브 썸네일, 별도 허락 미확인(엠뚜루마뚜루 · MBC 공식 채널)",
      "author": "엠뚜루마뚜루 · MBC 공식 채널",
      "license": "유튜브 썸네일 · 별도 허락 미확인",
      "license_url": null,
-     "source_url": "https://www.youtube.com/watch?v=z4jLOVv6sJs"
+     "source_url": "https://www.youtube.com/watch?v=z4jLOVv6sJs",
+     "unverified": true,
+     "people": "방송 출연자 3명 얼굴 식별 가능"
     },
     "ops": {
      "notes": "첫째·셋째 일요일 휴무. 외부 지도에는 10:30~21:40으로 표시",
@@ -10685,15 +10798,17 @@
     "sheet_theme": "바다와 드라이브",
     "legacy_theme": null,
     "saved_place": "P123",
-    "photo_file": null,
+    "photo_file": "P375.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P375.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=90cb04df-0733-41cb-97b5-c7271ed770d2"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=90cb04df-0733-41cb-97b5-c7271ed770d2",
+     "unverified": true,
+     "mark": "트래블리더 기수 이름 표시"
     },
     "ops": {
      "notes": "연중무휴 / (단, 기상, 사회적 여건에 따라 변경 될 수 있음)",
@@ -10776,15 +10891,16 @@
     "sheet_theme": "바다와 드라이브",
     "legacy_theme": null,
     "saved_place": "P123",
-    "photo_file": null,
+    "photo_file": "P376.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P376.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=3dbf5ee1-51f0-44ed-8672-57a19df0476f"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=3dbf5ee1-51f0-44ed-8672-57a19df0476f",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -10869,15 +10985,16 @@
     "sheet_theme": "비 오는 날 실내",
     "legacy_theme": "비 오는 날 실내",
     "saved_place": "P109",
-    "photo_file": null,
+    "photo_file": "P109.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P109.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "유튜브 썸네일, 별도 허락 미확인(대빵이의 먹방일기 채널)",
      "author": "대빵이의 먹방일기 채널",
      "license": "유튜브 썸네일 · 별도 허락 미확인",
      "license_url": null,
-     "source_url": "https://www.youtube.com/watch?v=U-CcQdZoS_A"
+     "source_url": "https://www.youtube.com/watch?v=U-CcQdZoS_A",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴. 매장 밖 대기 가능",
@@ -10963,15 +11080,16 @@
     "sheet_theme": "비 오는 날 실내",
     "legacy_theme": "비 오는 날 실내",
     "saved_place": "P109",
-    "photo_file": null,
+    "photo_file": "P072.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P072.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "출처 불명(사용자 제공 · 작가 미상)",
      "author": "사용자 제공 · 작가 미상",
      "license": "미확인",
      "license_url": null,
-     "source_url": null
+     "source_url": null,
+     "unverified": true
     },
     "ops": {
      "notes": "16:30 입장 마감. 월요일 휴관, 공휴일이면 다음 날 휴관. 1월 1일과 설·추석 당일 휴관",
@@ -11057,15 +11175,16 @@
     "sheet_theme": "비 오는 날 실내",
     "legacy_theme": "비 오는 날 실내",
     "saved_place": "P109",
-    "photo_file": null,
+    "photo_file": "P076.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P076.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "출처 불명(사용자 제공 · 작가 미상)",
      "author": "사용자 제공 · 작가 미상",
      "license": "미확인",
      "license_url": null,
-     "source_url": null
+     "source_url": null,
+     "unverified": true
     },
     "ops": {
      "notes": "17:30 입장 마감. 월요일 휴관, 공휴일이면 개원. 야외 정원과 시간 다름",
@@ -11150,15 +11269,16 @@
     "sheet_theme": "비 오는 날 실내",
     "legacy_theme": "비 오는 날 실내",
     "saved_place": "P109",
-    "photo_file": null,
+    "photo_file": "P077.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P077.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "출처 불명(사용자 제공 · 작가 미상)",
      "author": "사용자 제공 · 작가 미상",
      "license": "미확인",
      "license_url": null,
-     "source_url": null
+     "source_url": null,
+     "unverified": true
     },
     "ops": {
      "notes": "전시관 기준. 월요일, 1월 1일, 설·추석 당일 휴관. 매장 운영시간은 별도",
@@ -11244,15 +11364,16 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P109",
-    "photo_file": null,
+    "photo_file": "P377.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P377.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=d94a0870-2de4-40b9-9ab7-f4ed6e2a61a7"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=d94a0870-2de4-40b9-9ab7-f4ed6e2a61a7",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 월요일 (단, 공휴일이 월요일인 경우 다음날 휴관) / 1월 1일 / 설·추석 당일",
@@ -11338,15 +11459,17 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P109",
-    "photo_file": null,
+    "photo_file": "P378.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P378.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=16128884-a91d-4455-95bb-200e8f5ac024"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=16128884-a91d-4455-95bb-200e8f5ac024",
+     "unverified": true,
+     "mark": "블로그"
     },
     "ops": {
      "notes": "1월 1일 / 설·추석 당일 / 매주 월요일 (단, 월요일이 공휴일인 경우 그 다음날 휴관)",
@@ -11431,15 +11554,17 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P379",
-    "photo_file": null,
+    "photo_file": "P379.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P379.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=31240b61-5ec1-4842-9269-0526426ee300"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=31240b61-5ec1-4842-9269-0526426ee300",
+     "unverified": true,
+     "mark": "업체 이름 표시"
     },
     "ops": {
      "notes": "연중무휴",
@@ -11525,15 +11650,16 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P379",
-    "photo_file": null,
+    "photo_file": "P380.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P380.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=302ebc49-3502-45ff-ba49-a58c4c288265"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=302ebc49-3502-45ff-ba49-a58c4c288265",
+     "unverified": true
     },
     "ops": {
      "notes": "1월 1일 / 설·추석 당일 및 익일 / (단, 체험전시 매주 월요일 휴관)",
@@ -11623,15 +11749,16 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P379",
-    "photo_file": null,
+    "photo_file": "P381.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P381.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=d9b3a96e-e297-4170-95d7-3783afba07e2"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=d9b3a96e-e297-4170-95d7-3783afba07e2",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 월요일 / 1월 1일 / 설·추석 당일 / ※ 단, 월요일이 공휴일일 경우 익일 휴무",
@@ -11716,15 +11843,16 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P379",
-    "photo_file": null,
+    "photo_file": "P382.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P382.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=604d3827-b042-4645-88e0-d9dc78803b2f"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=604d3827-b042-4645-88e0-d9dc78803b2f",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -11804,15 +11932,17 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P379",
-    "photo_file": null,
+    "photo_file": "P383.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P383.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=705eedcd-e76c-46f0-8774-2b45f05cea8a"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=705eedcd-e76c-46f0-8774-2b45f05cea8a",
+     "unverified": true,
+     "mark": "블로그"
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -11892,15 +12022,17 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P379",
-    "photo_file": null,
+    "photo_file": "P384.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P384.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=b4c5a3c2-b439-43bf-a833-4f4809cd60a5"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=b4c5a3c2-b439-43bf-a833-4f4809cd60a5",
+     "unverified": true,
+     "mark": "블로그"
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -11983,15 +12115,16 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P385",
-    "photo_file": null,
+    "photo_file": "P385.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P385.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=1117b196-ecba-4671-9f52-08fe865842a0"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=1117b196-ecba-4671-9f52-08fe865842a0",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -12076,15 +12209,16 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P385",
-    "photo_file": null,
+    "photo_file": "P386.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P386.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=b41586ec-0a8c-457c-b85e-0a56449c04ae"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=b41586ec-0a8c-457c-b85e-0a56449c04ae",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -12164,15 +12298,16 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P385",
-    "photo_file": null,
+    "photo_file": "P387.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P387.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=f7fa3b9b-82f2-4fce-b984-3e92d5618b55"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=f7fa3b9b-82f2-4fce-b984-3e92d5618b55",
+     "unverified": true
     },
     "ops": {
      "notes": "시설별로 상이함 / 관람 가능 시간은 공연 일정 별도 확인",
@@ -12258,15 +12393,16 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P385",
-    "photo_file": null,
+    "photo_file": "P388.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P388.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=285a995a-5d71-479d-bd21-df38d39d6b16"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=285a995a-5d71-479d-bd21-df38d39d6b16",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 월요일(단, 월요일이 공휴일인 경우 공휴일 다음의 첫 번째 평일 휴관) / 1월 1일 / 설·추석 당일",
@@ -12346,15 +12482,17 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P385",
-    "photo_file": null,
+    "photo_file": "P389.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P389.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=3eaf8215-46f9-4954-9e42-636ea16be511"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=3eaf8215-46f9-4954-9e42-636ea16be511",
+     "unverified": true,
+     "mark": "'출처: 업체 이름' 표시"
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -12434,15 +12572,17 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P385",
-    "photo_file": null,
+    "photo_file": "P390.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P390.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=c92a9126-f677-4c2d-81e9-752037563cb3"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=c92a9126-f677-4c2d-81e9-752037563cb3",
+     "unverified": true,
+     "mark": "블로그"
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -12523,15 +12663,16 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P391",
-    "photo_file": null,
+    "photo_file": "P391.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P391.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=55d1a29b-3045-42c4-9df0-c679211b80d4"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=55d1a29b-3045-42c4-9df0-c679211b80d4",
+     "unverified": true
     },
     "ops": {
      "notes": "오로라 상영 시간 별도 확인",
@@ -12616,15 +12757,16 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P391",
-    "photo_file": null,
+    "photo_file": "P392.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P392.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=adee0bc7-3898-44f4-b74f-530b23e52289"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=adee0bc7-3898-44f4-b74f-530b23e52289",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -12710,15 +12852,17 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P391",
-    "photo_file": null,
+    "photo_file": "P393.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P393.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=bd937066-ca2b-4dd7-839e-201b42822001"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=bd937066-ca2b-4dd7-839e-201b42822001",
+     "unverified": true,
+     "mark": "인천투어"
     },
     "ops": {
      "notes": "1월 1일 / 설, 추석 연휴 / 매주 월요일 / (단, 설날 연휴 및 추석 연휴를 제외하고 월요일이 공휴일인 경우에는 그 다음날 휴관)",
@@ -12804,15 +12948,16 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P391",
-    "photo_file": null,
+    "photo_file": "P394.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P394.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=3632e126-59f3-4147-a054-d44f3d1f6d45"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=3632e126-59f3-4147-a054-d44f3d1f6d45",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 월요일 / 법정 공휴일",
@@ -12892,15 +13037,16 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P391",
-    "photo_file": null,
+    "photo_file": "P395.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P395.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=969033e7-7e86-41de-a352-dc68b3568d1e"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=969033e7-7e86-41de-a352-dc68b3568d1e",
+     "unverified": true
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -12980,15 +13126,16 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P391",
-    "photo_file": null,
+    "photo_file": "P396.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P396.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=4b2eeee4-f222-4002-b39d-a2b482f3b1fd"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=4b2eeee4-f222-4002-b39d-a2b482f3b1fd",
+     "unverified": true
     },
     "ops": {
      "notes": "전시 및 시설별 시간 별도 확인",
@@ -13073,15 +13220,16 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P397",
-    "photo_file": null,
+    "photo_file": "P397.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P397.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=6b66f08b-64ea-4b24-9257-854b285d7558"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=6b66f08b-64ea-4b24-9257-854b285d7558",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 월요일",
@@ -13167,15 +13315,16 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P397",
-    "photo_file": null,
+    "photo_file": "P398.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P398.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=c794a1c7-20a0-4734-a065-bcb6bfe34d7e"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=c794a1c7-20a0-4734-a065-bcb6bfe34d7e",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 월요일 (단, 월요일이 법정공휴일과 겹치는 경우 그 다음날 휴관) / 일요일 제외한 법정공휴일 및 대체공휴일",
@@ -13261,15 +13410,16 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P397",
-    "photo_file": null,
+    "photo_file": "P399.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P399.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=7a091e5e-d5be-4a4f-a536-72e8d5ff7ea0"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=7a091e5e-d5be-4a4f-a536-72e8d5ff7ea0",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 월요일 / 1월 1일 / 설·추석 당일",
@@ -13352,15 +13502,16 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P397",
-    "photo_file": null,
+    "photo_file": "P400.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P400.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=12910adf-029b-47e0-ba6f-e8accc4c0aca"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=12910adf-029b-47e0-ba6f-e8accc4c0aca",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -13445,15 +13596,16 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P397",
-    "photo_file": null,
+    "photo_file": "P401.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P401.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=c660bb30-7890-419d-92b6-25e186346936"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=c660bb30-7890-419d-92b6-25e186346936",
+     "unverified": true
     },
     "ops": {
      "notes": "설·추석 당일",
@@ -13533,15 +13685,16 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P397",
-    "photo_file": null,
+    "photo_file": "P402.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P402.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=c0e3dc82-5acd-4e4e-85dc-1388bad4b26d"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=c0e3dc82-5acd-4e4e-85dc-1388bad4b26d",
+     "unverified": true
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -13627,15 +13780,16 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P403",
-    "photo_file": null,
+    "photo_file": "P403.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P403.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=d1f83bef-8fe6-4b8e-9c9f-36e1b2b6d20f"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=d1f83bef-8fe6-4b8e-9c9f-36e1b2b6d20f",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 월요일 (단, 월요일이 공휴일인 경우 다음의 첫 평일 대체 휴관) / 설∙추석 당일",
@@ -13721,15 +13875,16 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P403",
-    "photo_file": null,
+    "photo_file": "P404.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P404.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=c427d7c2-1015-4b73-8759-b486638bd3da"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=c427d7c2-1015-4b73-8759-b486638bd3da",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 월요일 / 1월 1일",
@@ -13809,15 +13964,16 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P403",
-    "photo_file": null,
+    "photo_file": "P405.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P405.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=3e77bc06-6a6b-45b0-95f4-1f91a0c877bc"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=3e77bc06-6a6b-45b0-95f4-1f91a0c877bc",
+     "unverified": true
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -13903,15 +14059,16 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P403",
-    "photo_file": null,
+    "photo_file": "P406.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P406.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=58306b22-0516-442f-9a81-adec59b49967"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=58306b22-0516-442f-9a81-adec59b49967",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 월요일 (단, 월요일이 공휴일인 경우 그 다음날 휴관) / 1월 1일 / 설·추석 연휴 / 과천시장이 정하는 휴관일",
@@ -13997,15 +14154,16 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P403",
-    "photo_file": null,
+    "photo_file": "P407.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P407.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=92485c07-55d2-4290-9bda-222e72a9cf5e"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=92485c07-55d2-4290-9bda-222e72a9cf5e",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 월요일~화요일 / 1월 1일 / 설·추석 / 기타 임시휴관일",
@@ -14090,15 +14248,16 @@
     "sheet_theme": "실내 나들이",
     "legacy_theme": null,
     "saved_place": "P403",
-    "photo_file": null,
+    "photo_file": "P408.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P408.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=cd1e27b7-b161-4787-99c5-e017675a2ccd"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=cd1e27b7-b161-4787-99c5-e017675a2ccd",
+     "unverified": true
     },
     "ops": {
      "notes": "공휴일 / 1월 1일 / 설·추석 연휴 / 근로자의 날 / 시설정비일 / ※ 자세한 휴무일은 공식 홈페이지 참조 / 관람 가능 시간은 공연 일정 별도 확인",
@@ -14185,15 +14344,16 @@
     "sheet_theme": "당일치기",
     "legacy_theme": "당일치기",
     "saved_place": "P019",
-    "photo_file": null,
+    "photo_file": "P019.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P019.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "출처 불명(사용자 제공 · 작가 미상)",
      "author": "사용자 제공 · 작가 미상",
      "license": "미확인",
      "license_url": null,
-     "source_url": null
+     "source_url": null,
+     "unverified": true
     },
     "ops": {
      "notes": "동절기 21시까지. 연중무휴",
@@ -14279,15 +14439,16 @@
     "sheet_theme": "당일치기",
     "legacy_theme": "당일치기",
     "saved_place": "P019",
-    "photo_file": null,
+    "photo_file": "P043.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P043.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "출처 불명(사용자 제공 · 작가 미상)",
      "author": "사용자 제공 · 작가 미상",
      "license": "미확인",
      "license_url": null,
-     "source_url": null
+     "source_url": null,
+     "unverified": true
     },
     "ops": {
      "notes": "3~10월 토요일 20시까지. 종료 30분 전 입장 마감. 1월 1일과 설·추석 당일 휴관. 3·6·9·12월 둘째 월요일 실내 휴실",
@@ -14468,15 +14629,16 @@
     "sheet_theme": "당일치기",
     "legacy_theme": "당일치기",
     "saved_place": "P019",
-    "photo_file": null,
+    "photo_file": "P021.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P021.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "출처 불명(사용자 제공 · 작가 미상)",
      "author": "사용자 제공 · 작가 미상",
      "license": "미확인",
      "license_url": null,
-     "source_url": null
+     "source_url": null,
+     "unverified": true
     },
     "ops": {
      "notes": "문루 전시관은 10시부터",
@@ -14563,15 +14725,16 @@
     "sheet_theme": "역사와 문화",
     "legacy_theme": null,
     "saved_place": "P019",
-    "photo_file": null,
+    "photo_file": "P409.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P409.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=c770c22d-9010-41b6-a208-cc66c90408a3"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=c770c22d-9010-41b6-a208-cc66c90408a3",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -14649,15 +14812,16 @@
     "sheet_theme": "역사와 문화",
     "legacy_theme": null,
     "saved_place": "P019",
-    "photo_file": null,
+    "photo_file": "P410.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P410.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=c36f22a0-0ee8-45e2-b89e-dee07855c161"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=c36f22a0-0ee8-45e2-b89e-dee07855c161",
+     "unverified": true
     },
     "ops": {
      "notes": "점포 별로 상이함",
@@ -15014,15 +15178,17 @@
     "sheet_theme": "역사와 문화",
     "legacy_theme": "당일치기",
     "saved_place": "P225",
-    "photo_file": null,
+    "photo_file": "P228.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P228.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "유튜브 썸네일, 별도 허락 미확인(에헤라 티비 : KBS LIFE 채널)",
      "author": "에헤라 티비 : KBS LIFE 채널",
      "license": "유튜브 썸네일 · 별도 허락 미확인",
      "license_url": null,
-     "source_url": "https://www.youtube.com/watch?v=aSgwkBPxdtY"
+     "source_url": "https://www.youtube.com/watch?v=aSgwkBPxdtY",
+     "unverified": true,
+     "people": "남성 노인 1명 얼굴 식별 가능"
     },
     "ops": {
      "notes": "야시장 일정과 계절별 마감 확인",
@@ -15108,15 +15274,16 @@
     "sheet_theme": "역사와 문화",
     "legacy_theme": null,
     "saved_place": "P225",
-    "photo_file": null,
+    "photo_file": "P411.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P411.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=7ddac767-5bfa-4e65-a199-330822dc8ef8"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=7ddac767-5bfa-4e65-a199-330822dc8ef8",
+     "unverified": true
     },
     "ops": {
      "notes": "1월 1일",
@@ -15199,15 +15366,16 @@
     "sheet_theme": "역사와 문화",
     "legacy_theme": null,
     "saved_place": "P225",
-    "photo_file": null,
+    "photo_file": "P412.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P412.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=ac48fdf0-af43-4c20-8b72-f95a2177283f"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=ac48fdf0-af43-4c20-8b72-f95a2177283f",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -15294,15 +15462,16 @@
     "sheet_theme": "역사와 문화",
     "legacy_theme": null,
     "saved_place": "P413",
-    "photo_file": null,
+    "photo_file": "P413.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P413.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=6d69a70b-7af3-48cc-9052-489ae21b8a48"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=6d69a70b-7af3-48cc-9052-489ae21b8a48",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -15389,15 +15558,16 @@
     "sheet_theme": "역사와 문화",
     "legacy_theme": null,
     "saved_place": "P413",
-    "photo_file": null,
+    "photo_file": "P414.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P414.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=d1323f48-00d9-42fe-910b-d83c74ce449b"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=d1323f48-00d9-42fe-910b-d83c74ce449b",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -15483,15 +15653,16 @@
     "sheet_theme": "역사와 문화",
     "legacy_theme": null,
     "saved_place": "P413",
-    "photo_file": null,
+    "photo_file": "P415.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P415.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=9bc319a3-cb95-4226-b69a-9092e1231e16"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=9bc319a3-cb95-4226-b69a-9092e1231e16",
+     "unverified": true
     },
     "ops": {
      "notes": "1월 1일 / 설·추석 당일",
@@ -15574,15 +15745,16 @@
     "sheet_theme": "역사와 문화",
     "legacy_theme": null,
     "saved_place": "P413",
-    "photo_file": null,
+    "photo_file": "P416.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P416.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=5bfae494-e5d8-412f-9bb4-c8dc91d26323"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=5bfae494-e5d8-412f-9bb4-c8dc91d26323",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -15660,15 +15832,16 @@
     "sheet_theme": "역사와 문화",
     "legacy_theme": null,
     "saved_place": "P413",
-    "photo_file": null,
+    "photo_file": "P417.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P417.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=f91aa9b4-08b0-43f7-9461-1bf7c5ceacf6"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=f91aa9b4-08b0-43f7-9461-1bf7c5ceacf6",
+     "unverified": true
     },
     "ops": {
      "notes": "점포별로 상이함",
@@ -15748,15 +15921,16 @@
     "sheet_theme": "역사와 문화",
     "legacy_theme": null,
     "saved_place": "P413",
-    "photo_file": null,
+    "photo_file": "P418.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P418.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=aed05e1b-2bed-4d17-b82c-f26403b6a771"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=aed05e1b-2bed-4d17-b82c-f26403b6a771",
+     "unverified": true
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -16118,15 +16292,17 @@
     "sheet_theme": "역사와 문화",
     "legacy_theme": "당일치기",
     "saved_place": "P229",
-    "photo_file": null,
+    "photo_file": "P232.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P232.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "유튜브 썸네일, 별도 허락 미확인(홍석천이원일 채널)",
      "author": "홍석천이원일 채널",
      "license": "유튜브 썸네일 · 별도 허락 미확인",
      "license_url": null,
-     "source_url": "https://www.youtube.com/watch?v=ivngNxoQ2EA"
+     "source_url": "https://www.youtube.com/watch?v=ivngNxoQ2EA",
+     "unverified": true,
+     "people": "방송 출연자 2명 얼굴 식별 가능"
     },
     "ops": {
      "notes": "점포별 휴일과 대기 시간 확인",
@@ -16213,15 +16389,16 @@
     "sheet_theme": "역사와 문화",
     "legacy_theme": null,
     "saved_place": "P229",
-    "photo_file": null,
+    "photo_file": "P419.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P419.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=3f20ea61-0992-4bac-bc70-d41912b46184"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=3f20ea61-0992-4bac-bc70-d41912b46184",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -16308,15 +16485,16 @@
     "sheet_theme": "역사와 문화",
     "legacy_theme": null,
     "saved_place": "P229",
-    "photo_file": null,
+    "photo_file": "P420.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P420.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=d64b3852-ffe1-481d-b92a-57416916c6f3"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=d64b3852-ffe1-481d-b92a-57416916c6f3",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -16403,15 +16581,16 @@
     "sheet_theme": "역사와 문화",
     "legacy_theme": null,
     "saved_place": "P421",
-    "photo_file": null,
+    "photo_file": "P421.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P421.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=e9a2d704-24ee-429d-bf0f-4964f9f372de"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=e9a2d704-24ee-429d-bf0f-4964f9f372de",
+     "unverified": true
     },
     "ops": {
      "notes": "1월 1일 / 설·추석 당일",
@@ -16498,15 +16677,16 @@
     "sheet_theme": "역사와 문화",
     "legacy_theme": null,
     "saved_place": "P421",
-    "photo_file": null,
+    "photo_file": "P422.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P422.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=e7343184-ceeb-42c8-88d1-6342b74f1f07"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=e7343184-ceeb-42c8-88d1-6342b74f1f07",
+     "unverified": true
     },
     "ops": {
      "notes": "1월 1일 / 설·추석 당일",
@@ -16592,15 +16772,16 @@
     "sheet_theme": "역사와 문화",
     "legacy_theme": null,
     "saved_place": "P421",
-    "photo_file": null,
+    "photo_file": "P423.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P423.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=28e47a61-d8d5-4739-bfbf-f2b89d0e5b9d"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=28e47a61-d8d5-4739-bfbf-f2b89d0e5b9d",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 월요일 / 1월 1일 / 설·추석 당일 / ※ 월요일이 공휴일인 경우 정상 운영 이후 화요일 휴관",
@@ -16678,15 +16859,16 @@
     "sheet_theme": "역사와 문화",
     "legacy_theme": null,
     "saved_place": "P421",
-    "photo_file": null,
+    "photo_file": "P424.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P424.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=d017f8a4-c559-414b-8adf-9c2c2b02aeab"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=d017f8a4-c559-414b-8adf-9c2c2b02aeab",
+     "unverified": true
     },
     "ops": {
      "notes": "점포 별로 상이함",
@@ -16771,15 +16953,17 @@
     "sheet_theme": "역사와 문화",
     "legacy_theme": null,
     "saved_place": "P421",
-    "photo_file": null,
+    "photo_file": "P425.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P425.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=7d8b615a-049a-476c-8a97-74bdf6cb7b69"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=7d8b615a-049a-476c-8a97-74bdf6cb7b69",
+     "unverified": true,
+     "mark": "블로그"
     },
     "ops": {
      "notes": "연중무휴",
@@ -16865,15 +17049,16 @@
     "sheet_theme": "역사와 문화",
     "legacy_theme": null,
     "saved_place": "P421",
-    "photo_file": null,
+    "photo_file": "P426.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P426.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=0d938604-cf4a-40b9-8dc8-116583b1e693"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=0d938604-cf4a-40b9-8dc8-116583b1e693",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 월요일 / 1월 1일 / 설·추석 당일",
@@ -16959,15 +17144,16 @@
     "sheet_theme": "역사와 문화",
     "legacy_theme": null,
     "saved_place": "P427",
-    "photo_file": null,
+    "photo_file": "P427.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P427.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=06c8fe6a-cefe-4fe6-998e-08b7d60726b5"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=06c8fe6a-cefe-4fe6-998e-08b7d60726b5",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -17053,15 +17239,16 @@
     "sheet_theme": "역사와 문화",
     "legacy_theme": null,
     "saved_place": "P427",
-    "photo_file": null,
+    "photo_file": "P428.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P428.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=a8f5739d-84fa-47b7-801a-9c8292ccc7f1"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=a8f5739d-84fa-47b7-801a-9c8292ccc7f1",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 월요일 / 1월 1일 / 설·추석 당일",
@@ -17148,15 +17335,16 @@
     "sheet_theme": "역사와 문화",
     "legacy_theme": null,
     "saved_place": "P427",
-    "photo_file": null,
+    "photo_file": "P429.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P429.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=3ad56277-1887-4fe5-b7fe-7e8a62f8bb5b"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=3ad56277-1887-4fe5-b7fe-7e8a62f8bb5b",
+     "unverified": true
     },
     "ops": {
      "notes": "[정림사지 5층석탑] / - 연중무휴 / [정림사지 박물관] / - 매주 월요일 / 1월 1일 / 설·추석 당일",
@@ -17243,15 +17431,16 @@
     "sheet_theme": "역사와 문화",
     "legacy_theme": null,
     "saved_place": "P427",
-    "photo_file": null,
+    "photo_file": "P430.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P430.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=4028cc6c-5004-42ce-8571-59620531e80c"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=4028cc6c-5004-42ce-8571-59620531e80c",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -17337,15 +17526,16 @@
     "sheet_theme": "역사와 문화",
     "legacy_theme": null,
     "saved_place": "P427",
-    "photo_file": null,
+    "photo_file": "P431.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P431.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=98e72b5c-936e-420d-9fb1-0957eb69cd10"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=98e72b5c-936e-420d-9fb1-0957eb69cd10",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 월요일 (단, 월요일이 공휴일인 경우 그 다음날 휴관)",
@@ -17425,15 +17615,16 @@
     "sheet_theme": "역사와 문화",
     "legacy_theme": null,
     "saved_place": "P427",
-    "photo_file": null,
+    "photo_file": "P432.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P432.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=af02c755-b600-4d86-b4ba-adccfc07570f"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=af02c755-b600-4d86-b4ba-adccfc07570f",
+     "unverified": true
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -17514,15 +17705,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P433",
-    "photo_file": null,
+    "photo_file": "P433.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P433.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=e09d9228-f5d4-444a-bc2b-77f255d42adf"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=e09d9228-f5d4-444a-bc2b-77f255d42adf",
+     "unverified": true
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -17609,15 +17801,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P433",
-    "photo_file": null,
+    "photo_file": "P434.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P434.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=1b06e24a-f5b4-4d2e-b31d-f3eae4a7695b"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=1b06e24a-f5b4-4d2e-b31d-f3eae4a7695b",
+     "unverified": true
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -17695,15 +17888,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P433",
-    "photo_file": null,
+    "photo_file": "P435.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P435.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=dde261c9-22da-40bd-9bf1-2ab379891d07"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=dde261c9-22da-40bd-9bf1-2ab379891d07",
+     "unverified": true
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -17789,15 +17983,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P433",
-    "photo_file": null,
+    "photo_file": "P436.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P436.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=a5f5965a-ef24-4cd8-9266-0dc1b98dc50b"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=a5f5965a-ef24-4cd8-9266-0dc1b98dc50b",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -17880,15 +18075,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P433",
-    "photo_file": null,
+    "photo_file": "P437.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P437.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=56cc5ae9-cd70-471c-8da2-231f6ab458bc"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=56cc5ae9-cd70-471c-8da2-231f6ab458bc",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -17973,15 +18169,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P433",
-    "photo_file": null,
+    "photo_file": "P438.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P438.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=228dbe20-34f6-4562-9e34-e4aa0a0214f2"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=228dbe20-34f6-4562-9e34-e4aa0a0214f2",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -18059,15 +18256,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P439",
-    "photo_file": null,
+    "photo_file": "P439.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P439.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=1e693e77-716d-4820-b876-2097633c3d56"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=1e693e77-716d-4820-b876-2097633c3d56",
+     "unverified": true
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -18154,15 +18352,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P439",
-    "photo_file": null,
+    "photo_file": "P440.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P440.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=9c83ade4-e013-45e9-8584-c670530d0ef4"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=9c83ade4-e013-45e9-8584-c670530d0ef4",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 화요일",
@@ -18242,15 +18441,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P439",
-    "photo_file": null,
+    "photo_file": "P441.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P441.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=a72fa897-88cb-46f9-81f6-852e1f391176"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=a72fa897-88cb-46f9-81f6-852e1f391176",
+     "unverified": true
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -18333,15 +18533,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P439",
-    "photo_file": null,
+    "photo_file": "P442.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P442.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=9d2f72bd-6f3b-4172-a815-f13058782dae"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=9d2f72bd-6f3b-4172-a815-f13058782dae",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -18419,15 +18620,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P439",
-    "photo_file": null,
+    "photo_file": "P443.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P443.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=a122bdd5-6965-4de8-af35-53fcb1997b00"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=a122bdd5-6965-4de8-af35-53fcb1997b00",
+     "unverified": true
     },
     "ops": {
      "notes": "점포별로 상이함",
@@ -18505,15 +18707,17 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P439",
-    "photo_file": null,
+    "photo_file": "P444.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P444.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=816d2edb-a5b2-472b-9b54-902073751fbb"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=816d2edb-a5b2-472b-9b54-902073751fbb",
+     "unverified": true,
+     "mark": "다님 기수 이름 표시"
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -18596,15 +18800,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P445",
-    "photo_file": null,
+    "photo_file": "P445.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P445.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=59bb8349-458c-4321-a6b7-576d153e3e26"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=59bb8349-458c-4321-a6b7-576d153e3e26",
+     "unverified": true
     },
     "ops": {
      "notes": "매월 둘째, 넷째주 수요일 / ※ 자세한 사항은 홈페이지 참조",
@@ -18690,15 +18895,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P445",
-    "photo_file": null,
+    "photo_file": "P446.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P446.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=4a49888e-b7f5-4511-bc04-22bbb1a183a4"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=4a49888e-b7f5-4511-bc04-22bbb1a183a4",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -18781,15 +18987,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P445",
-    "photo_file": null,
+    "photo_file": "P447.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P447.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=bc8e00d2-67e7-4470-972d-040b60d3ebb6"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=bc8e00d2-67e7-4470-972d-040b60d3ebb6",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 수요일 (공휴일 연속일 경우 다음날 휴장) / 1월 1일 / 설·추석 당일 / ※ 내부사정으로 변경될 수 있으니 홈페이지 참조",
@@ -18872,15 +19079,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P445",
-    "photo_file": null,
+    "photo_file": "P448.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P448.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=57d541fd-0d60-4aaa-abff-6a6e68231f8e"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=57d541fd-0d60-4aaa-abff-6a6e68231f8e",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -18963,15 +19171,18 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P445",
-    "photo_file": null,
+    "photo_file": "P449.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P449.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=571aebdb-f3d5-457b-b0e5-9875be4e2905"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=571aebdb-f3d5-457b-b0e5-9875be4e2905",
+     "unverified": true,
+     "phone_visible": "가게 간판 두 곳의 휴대전화 번호",
+     "mark": "트래블리더 기수 이름 표시"
     },
     "ops": {
      "notes": "※ 점포 별로 상이함",
@@ -19058,15 +19269,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P445",
-    "photo_file": null,
+    "photo_file": "P450.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P450.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=bf5a3ae6-a555-4a38-aaac-381c594bb40a"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=bf5a3ae6-a555-4a38-aaac-381c594bb40a",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -19149,15 +19361,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P451",
-    "photo_file": null,
+    "photo_file": "P451.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P451.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=04a1220c-b027-413d-80af-30cc6e8eeed7"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=04a1220c-b027-413d-80af-30cc6e8eeed7",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -19240,15 +19453,17 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P451",
-    "photo_file": null,
+    "photo_file": "P452.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P452.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=0fd6bd39-b5e9-4346-aecc-739dde5a8de9"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=0fd6bd39-b5e9-4346-aecc-739dde5a8de9",
+     "unverified": true,
+     "mark": "블로그"
     },
     "ops": {
      "notes": "매주 화요일, 수요일 (비수기)",
@@ -19334,15 +19549,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P451",
-    "photo_file": null,
+    "photo_file": "P453.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P453.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=0f504761-b5e6-4e05-a5a5-bc730348b855"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=0f504761-b5e6-4e05-a5a5-bc730348b855",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -19427,15 +19643,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P451",
-    "photo_file": null,
+    "photo_file": "P454.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P454.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=9b04899a-3824-4e4a-9d4d-69174e32234c"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=9b04899a-3824-4e4a-9d4d-69174e32234c",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 월요일 / 1월 1일 / 설·추석 당일",
@@ -19521,15 +19738,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P451",
-    "photo_file": null,
+    "photo_file": "P455.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P455.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=6ebc5392-8efa-44cb-b96d-a782e173126b"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=6ebc5392-8efa-44cb-b96d-a782e173126b",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -19609,15 +19827,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P451",
-    "photo_file": null,
+    "photo_file": "P456.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P456.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=dae25cdb-ae58-4019-97bb-a40ff9e802fd"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=dae25cdb-ae58-4019-97bb-a40ff9e802fd",
+     "unverified": true
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -19700,15 +19919,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P457",
-    "photo_file": null,
+    "photo_file": "P457.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P457.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=006d4189-1cb1-48ed-97e1-a9c294a262f8"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=006d4189-1cb1-48ed-97e1-a9c294a262f8",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -19788,15 +20008,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P457",
-    "photo_file": null,
+    "photo_file": "P458.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P458.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=f25ff59f-c12c-4e3e-931e-d43de2cf39e3"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=f25ff59f-c12c-4e3e-931e-d43de2cf39e3",
+     "unverified": true
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -19879,15 +20100,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P457",
-    "photo_file": null,
+    "photo_file": "P459.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P459.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=00a20d4a-1485-4f44-96d4-4b7ecde2ca1e"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=00a20d4a-1485-4f44-96d4-4b7ecde2ca1e",
+     "unverified": true
     },
     "ops": {
      "notes": "설/추석 당일",
@@ -19973,15 +20195,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P457",
-    "photo_file": null,
+    "photo_file": "P460.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P460.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=62d88769-f25c-4eb6-bdde-29d8185817f8"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=62d88769-f25c-4eb6-bdde-29d8185817f8",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴",
@@ -20059,15 +20282,17 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P457",
-    "photo_file": null,
+    "photo_file": "P461.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P461.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=158ac1b7-6e45-47bd-ba6a-8e5e13e08203"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=158ac1b7-6e45-47bd-ba6a-8e5e13e08203",
+     "unverified": true,
+     "mark": "블로그"
     },
     "ops": {
      "notes": "점포 별로 상이함",
@@ -20147,15 +20372,17 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P457",
-    "photo_file": null,
+    "photo_file": "P462.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P462.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=00aa66fc-2ed3-42ae-bdaf-b9063d1b70ef"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=00aa66fc-2ed3-42ae-bdaf-b9063d1b70ef",
+     "unverified": true,
+     "mark": "블로그"
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -20233,15 +20460,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P463",
-    "photo_file": null,
+    "photo_file": "P463.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P463.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=bffa22ba-da9d-4b18-b99a-8ccb89598bc4"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=bffa22ba-da9d-4b18-b99a-8ccb89598bc4",
+     "unverified": true
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -20326,15 +20554,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P463",
-    "photo_file": null,
+    "photo_file": "P464.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P464.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=ba4b5593-c202-4bbe-96b3-8cbf9f07f7e1"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=ba4b5593-c202-4bbe-96b3-8cbf9f07f7e1",
+     "unverified": true
     },
     "ops": {
      "notes": "매주 월요일 / 1월 1일 / 설·추석 당일",
@@ -20414,15 +20643,18 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P463",
-    "photo_file": null,
+    "photo_file": "P465.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P465.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=f8920698-ac5c-44d6-9dd1-1b7d30934cf5"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=f8920698-ac5c-44d6-9dd1-1b7d30934cf5",
+     "unverified": true,
+     "blurred": "간판 전화번호",
+     "mark": "블로그"
     },
     "ops": {
      "notes": "휴무일 정보 없음",
@@ -20505,15 +20737,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P463",
-    "photo_file": null,
+    "photo_file": "P466.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P466.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=49a0e750-45cd-4f98-97ed-d96e84c6be48"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=49a0e750-45cd-4f98-97ed-d96e84c6be48",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴 / ※ 단, 기상 상황 등 안전상 이유로 사전에 공지없이 조기 운행마감 또는 휴장될 수 있음",
@@ -20596,15 +20829,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P463",
-    "photo_file": null,
+    "photo_file": "P467.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P467.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=006b6f66-37ad-49fe-a848-7b5e30a73af8"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=006b6f66-37ad-49fe-a848-7b5e30a73af8",
+     "unverified": true
     },
     "ops": {
      "notes": "연중무휴 / ※ 운영일 변동으로 방문 전 홈페이지 참조",
@@ -20682,15 +20916,16 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P463",
-    "photo_file": null,
+    "photo_file": "P468.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
+     "file": "P468.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
      "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=a6444b1f-8d20-48ec-be27-aaf09e5f6835"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=a6444b1f-8d20-48ec-be27-aaf09e5f6835",
+     "unverified": true
     },
     "ops": {
      "notes": "휴무일 정보 없음",
