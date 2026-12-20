@@ -143,6 +143,12 @@ TEMPLATES["answer.rating"] = "기억해 둘게요."
 TEMPLATES["answer.rating.skip"] = "알겠어요. 다음에 들려주세요."
 TEMPLATES["ack.end_trip.rating"] = "여행을 마칠게요. 오늘 들른 곳 중에 어디가 제일 좋았어요?"
 TEMPLATES["ask.confirm_advisory"] = "야외에 도착할 때 비 예보가 있어요. 그대로 갈까요?"
+# 말 이해 ④ likely 확인 질문(nlu/templates.py와 같은 문장)
+TEMPLATES["ask.likely.set_condition"] = "말씀하신 대로 조건을 바꿀까요?"
+TEMPLATES["ask.likely.select_candidate"] = "말씀하신 곳으로 코스를 만들까요?"
+TEMPLATES["ask.likely.edit_plan"] = "말씀하신 대로 코스 초안을 고칠까요?"
+TEMPLATES["ask.likely.set_destination"] = "말씀하신 곳을 목적지로 할까요?"
+TEMPLATES["answer.likely.no"] = "알겠어요. 다시 말씀해 주세요."
 
 
 def understand(text: str, ctx: UnderstandContext) -> Intent:
