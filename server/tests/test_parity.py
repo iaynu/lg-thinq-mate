@@ -462,13 +462,13 @@ def test_cafe_reject_button_reply_is_the_spoken_reply(monkeypatch):
     assert active_trip(plain).later_place_ids == [] and plain.store.get_session(SESSION).question is None
 
 
-def test_cafe_reject_button_reply_uses_the_cached_sound(monkeypatch):
-    """버튼 [다음에 갈게요]의 reply.speech_id는 안내문처럼 미리 만든 소리(core.speech_cached)만 쓴다. 캐시에 없으면 None
-    (화면은 단말 TTS로 text를 읽는다). 같은 request_id로 다시 보내면 처음 reply(같은 speech_id)를 돌려준다."""
+def test_cafe_reject_button_reply_starts_the_sound(monkeypatch):
+    """버튼 [다음에 갈게요]의 reply.speech_id는 소리 만들기를 시작한 ID다(core.speech_start, GET이 기다린다). 꺼짐·쉬는 중
+    이면 None(화면은 단말 TTS로 text를 읽는다). 같은 request_id로 다시 보내면 처음 reply(같은 speech_id)를 돌려준다."""
     from app import core as core_module
     monkeypatch.setenv(scenario.FLOW_ENV, scenario.FLOW_SPEC)
     asked = []
-    monkeypatch.setattr(core_module, "speech_cached", lambda text: asked.append(text) or "sp-later")
+    monkeypatch.setattr(core_module, "speech_start", lambda text: asked.append(text) or "sp-later")
     core = world_cafe()
     proposal = open_proposal(core)
     request_id, fp = rid("btn"), rid("fp")
@@ -478,7 +478,7 @@ def test_cafe_reject_button_reply_uses_the_cached_sound(monkeypatch):
     again = core.decide(proposal.id, request_id, proposal.base_version, "reject", "touch", fp)
     assert again.replayed and again.reply.speech_id == "sp-later" and len(asked) == seen  # 다시 찾지 않는다
 
-    monkeypatch.setattr(core_module, "speech_cached", lambda text: None)
+    monkeypatch.setattr(core_module, "speech_start", lambda text: None)
     core = world_cafe()
     proposal = open_proposal(core)
     result = core.decide(proposal.id, rid("btn2"), proposal.base_version, "reject", "touch", rid("fp2"))

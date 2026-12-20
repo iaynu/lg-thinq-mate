@@ -492,6 +492,8 @@ def _session_state(w: Work, session_id: str) -> SessionState:
 # 서버 TTS(tts.service.TtsService.cached). main이 바꾼다. 기본은 늘 None(TTS 꺼짐과 같음).
 speech_cached: Callable[[str], Optional[str]] = lambda text: None
 # 서버 TTS(tts.service.TtsService.start_for). 캐시에 없으면 만들기를 시작만 하고 ID를 준다(기다리지 않는다). main이 바꾼다.
+# 턴 없이 서버가 읽는 안내(mode.changed·proposal.open의 announce, 버튼 reply)는 모두 이것을 쓴다. 이벤트 루프 밖에서
+# 불리면 speech_cached와 같다(만들 수 없다). 쉬는 중·하루 한도·꺼짐이면 None(단말 TTS).
 speech_start: Callable[[str], Optional[str]] = lambda text: None
 
 
@@ -507,8 +509,8 @@ def _set_mode(w: Work, session_id: str, mode: str, origin: Optional[str],
     record.mode, record.mode_version, record.updated_at = mode, record.mode_version + 1, clock.now()
     w.put_session(record)
     said = announce(previous) if announce else None
-    if said is not None:  # 서버 TTS: 고정 문장의 소리가 캐시에 있으면 그 speech_id(없으면 None, 단말 TTS)
-        said.speech_id = speech_cached(said.text)
+    if said is not None:  # 서버 TTS: 캐시에 없으면 만들기를 시작만 한다(GET이 최대 3.5초 기다림, 못 받으면 단말 TTS)
+        said.speech_id = speech_start(said.text)
     w.publish(session_id, "mode.changed",
               {"session": _session_state(w, session_id), "previous_mode": previous, "announce": said}, origin)
     return True
@@ -1132,8 +1134,8 @@ def _open_proposal(w: Work, record: TripRecord, origin: str, trigger: str, reaso
     )
     w.put_proposal(proposal)
     said = announce(proposal, record) if announce is not None else None
-    if said is not None:  # 서버 TTS: 소리가 캐시에 있으면 그 speech_id(없으면 None, 단말 TTS)
-        said.speech_id = speech_cached(said.text)
+    if said is not None:  # 서버 TTS: 캐시에 없으면 만들기를 시작만 한다(GET이 최대 3.5초 기다림, 못 받으면 단말 TTS)
+        said.speech_id = speech_start(said.text)
     w.publish(trip.session_id, "proposal.open", {"trip_id": trip.id, "proposal": proposal, "announce": said}, origin)
     return proposal
 
@@ -2392,7 +2394,7 @@ class Core:
                 _ask_question(w, session_id, plan.question, asked_by=request_id, spoken_by=None)
                 reply = TurnReply(template_id=plan.template_id, values=plan.values,
                                   text=templates.render(plan.template_id, plan.values), pending_question=plan.question)
-            reply.speech_id = speech_cached(reply.text)  # 서버 TTS: 안내문처럼 미리 만든 소리만(없으면 None, 단말 TTS)
+            reply.speech_id = speech_start(reply.text)  # 서버 TTS: 만들기만 시작(GET이 기다림, 못 받으면 단말 TTS)
             return result.model_copy(update={"reply": reply})
 
         return self._run(request_id, fp, op)

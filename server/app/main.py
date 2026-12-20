@@ -418,8 +418,8 @@ async def get_speech(speech_id: str):
 
 @app.put("/v1/sessions/{session_id}/mode", response_model=ModeChangeResult)
 async def change_mode(session_id: str, body: ModeChange):
-    # 안내 고정 문장의 소리: 미리 만든 파일로 올라와 있지 않으면 뒤에서 만들기 시작만 한다(기다리지 않는다.
-    # 이번 안내는 캐시에 있을 때만 speech_id가 붙는다). 꺼졌으면 아무것도 안 함.
+    # 안내 고정 문장의 소리: 미리 만든 파일로 올라와 있지 않으면 뒤에서 만들기 시작만 한다(기다리지 않는다).
+    # 이번 안내는 core가 만들기를 시작하고 speech_id를 붙인다(GET이 기다린다). 꺼졌으면 아무것도 안 함.
     tts_service.warm_soon(core_module.ANNOUNCE_TEXT.values())
     return core.change_mode(session_id, body)
 

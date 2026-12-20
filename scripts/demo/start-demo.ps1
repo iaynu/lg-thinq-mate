@@ -57,7 +57,7 @@ if ($ApiPort -eq $Places216Port) { Stop-WithMessage '-ApiPort 와 -Places216Port
 # 바뀌지 않게 지워 두는 환경 변수. 앞에서 다른 값을 넣어 두었어도 이 시연은 아래 프로필 값만 씁니다.
 $ClearVars = @(
     'PORT', 'TRAVEL_FIXTURE', 'TRAVEL_DEMO_SCENARIO', 'TRAVEL_DEMO_FLOW', 'STUB_MODE',
-    'TTS_ENGINE', 'TTS_PREGEN_DIR', 'TTS_PREGEN_TEXTS', 'TTS_CACHE_MB', 'STT_ENGINE',
+    'TTS_ENGINE', 'TTS_PREGEN_DIR', 'TTS_PREGEN_TEXTS', 'TTS_CACHE_MB', 'TTS_TIMEOUT_REST', 'STT_ENGINE',
     'LLM_ENABLED', 'LLM_MODEL', 'LLM_OUTPUT_MODE', 'LLM_DAILY_BUDGET_USD', 'LLM_KEEPWARM',
     'LLM_THINKING', 'LLM_SDK_TIMEOUT_S', 'LLM_CONNECT_TIMEOUT_S', 'LLM_CALL_TIMEOUT_S', 'M2_TIMEOUT_S',
     'NLU_PROVIDER', 'ANTHROPIC_LOG', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY'
@@ -82,6 +82,8 @@ function Set-ProfileEnv([string]$name) {
     $values['TTS_ENGINE'] = 'openai'
     $values['TTS_PREGEN_DIR'] = 'tts_pregen'
     $values['TTS_CACHE_MB'] = '128'
+    # 시연: 소리 시간 초과가 이어져도 쉬지 않는다(쉬면 30초 동안 새 안내가 모두 브라우저 목소리가 된다)
+    $values['TTS_TIMEOUT_REST'] = 'off'
     if ($name -eq 'llm') {
         # llm-rehearsal-kit-2026-12-21.md 1절의 값 그대로
         $values['STT_ENGINE'] = 'openai'

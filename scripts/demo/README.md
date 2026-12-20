@@ -30,6 +30,8 @@
 | `start-demo-unified.bat` | unified (시도) | 서버 하나(8000). 216곳은 기본 경로, spec은 `/spec` 아래. 탭 2개: `travel.html`(216곳), `travel.html?scenario=spec&api=http://127.0.0.1:8000/spec`(spec). 발표 운영 주입은 `--api http://127.0.0.1:8000/spec`. 병합 전 시도라 발표는 both를 쓴다 |
 | `start-demo-llm.bat` | llm | 포트 8000. spec + LLM 켜기(리허설 키트 값). 키 2개(OpenAI, Anthropic) 필요. STT_ENGINE=openai 는 이 프로필에서만 켜져요 |
 
+모든 프로필은 `TTS_TIMEOUT_REST=off` 로 켜요. 새 안내 소리가 3.5초를 넘기는 일이 이어져도 서버가 30초 쉬지 않아서, 다음 안내는 다시 OpenAI 목소리를 시도해요.
+
 PowerShell에서 직접: `.\scripts\demo\start-demo.ps1 -Profile llm`
 옵션: `-DryRun`(단계만 보여 주고 아무것도 안 켬), `-NoBrowser`, `-SkipPull`, `-ApiPort`(spec·llm, 기본 8000), `-Places216Port`(기본 8001), `-WebPort`(기본 5500).
 
