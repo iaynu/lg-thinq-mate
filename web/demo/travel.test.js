@@ -1933,3 +1933,34 @@ test("S10: 바로 귀가 판정은 안이 비교하는 바로 그 확정 코스�
   const otherEta = view(P1, Object.assign({}, it, { return_eta: "2026-12-19T17:30:00+09:00" }), 1); // 확정 귀가 시각이 diff 전 값과 다름
   assert.deepStrictEqual([otherEta.direct.state, otherEta.direct.note], [null, undefined]);
 });
+
+// --- 기분 카드 사진·안내 다시 켜기 아이콘 ----------------------------------
+
+test("기분 카드 5장은 사진 경로를 갖고 파일이 실제로 있다", () => {
+  const fs = require("node:fs"), path = require("node:path");
+  assert.strictEqual(F.MOODS.length, 5);
+  for (const r of F.MOODS) {
+    assert.strictEqual(F.moodPhoto(r[0]), "assets/moods/" + r[0] + ".jpg");
+    const f = path.join(__dirname, F.moodPhoto(r[0]));
+    assert.ok(fs.existsSync(f), f);
+    assert.ok(fs.statSync(f).size <= 150 * 1024, r[0] + " 150KB 이하");
+  }
+  assert.strictEqual(F.moodPhoto("nope"), null);
+});
+
+test("기분 카드는 사진을 못 읽으면 사진을 떼고 그라데이션 그림만 남긴다", () => {
+  const fs = require("node:fs"), path = require("node:path");
+  const view = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  assert.match(view, /class: "tm-mood-photo", src: F\.moodPhoto\(r\[0\]\)[^\n]*onerror: function \(\) \{ this\.remove\(\); \}/);
+  assert.match(view, /class: "tm-mood-art"/);
+  const css = fs.readFileSync(path.join(__dirname, "travel.css"), "utf8");
+  assert.match(css, /\.tm-mood-art\{[^}]*linear-gradient/);
+  assert.match(css, /\.gm-mood::after\{[^}]*linear-gradient\(transparent,rgba\(12,8,22,\.9\)\)/);
+});
+
+test("안내 다시 켜기 단추는 중지와 다른 아이콘(play)이다", () => {
+  const view = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  assert.ok(view.includes('replaceChildren(icon(ui.sound ? "pause" : "play"))'));
+  assert.ok(view.includes('ui.sound ? "안내 일시정지" : "안내 다시 켜기"'));
+  assert.match(require("node:fs").readFileSync(require("node:path").join(__dirname, "icons.js"), "utf8"), /"play":\[/);
+});

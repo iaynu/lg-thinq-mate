@@ -6,6 +6,7 @@
 |---|---|---|
 | `mate/*.webp` | 메이트 캐릭터 표정 7장(idle·listen·speak는 0 = 기본, 1 = Travel 모자, sleep0) | 시제품 그림 |
 | `../mates.js` | 메이트 캐릭터 4종(Travel·Content·Care·ThinQ)의 몸·다리·팔·옆·뒤 그림(webp)과 눈 위치. S1·S2·S15에서 씀 | 디자인 기준 UI.html의 `window.LG_MATES`를 고치지 않고 옮김. 시제품 그림 |
+| `moods/*.jpg` | 기분 카드 5장 배경 사진(rest·food·culture·nature·any). UI 시제품(UI.html) 사진, 주인 사용 허락 2026-12-20 | 긴 변 1000px 이하로 줄인 JPEG. 시제품 사진 |
 | `slogan.png` | 홈 카드의 "Life's Good." 글자 | 시제품 그림(LG 브랜드) |
 | `fonts/PretendardVariable.woff2` | Pretendard Variable | SIL Open Font License 1.1(아래 고지), <https://github.com/orioncactus/pretendard> |
 
