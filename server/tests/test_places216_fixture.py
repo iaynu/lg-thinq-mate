@@ -412,7 +412,14 @@ def test_photo_files_stay_small_jpegs_without_metadata():
     assert len(list(PLACES_DIR.glob("tour-*.jpg"))) == 16
 
 
-def test_readme_says_the_unverified_photos_are_demo_only():
+def test_readme_and_credits_say_the_unverified_photos_are_demo_only_and_the_repo_is_public():
     text = (PLACES_DIR / "README.md").read_text(encoding="utf-8")
-    assert "places216-unverified" in text
-    assert "권리 확인 전 시연용, 공개 서비스 전 확인 필요 — 주인 결정 2026-12-20" in text
+    note = json.loads((PLACES_DIR / "credits.json").read_text(encoding="utf-8"))["note"]
+    for t in (text, note):
+        assert "places216-unverified" in t and "공개(PUBLIC)" in t
+        assert "권리 확인 전 시연용" in t and "주인 결정 2026-12-20" in t
+        assert "재사용을 허락하지 않" in t and "Issue" in t and "시연(12/22) 뒤 확인·정리" in t
+    assert "이력에는 남는다" in text and "이력 다시 쓰기" in text
+    # 확인 안 된 법적 결론을 쓰지 않는다
+    for bad in ("공정 이용", "비영리라 괜찮", "책임 없"):
+        assert bad not in text and bad not in note
