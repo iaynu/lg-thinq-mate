@@ -1,5 +1,5 @@
 // 자동 생성: server/ 에서 `python -m scripts.export_contracts`. 손으로 고치지 않는다.
-// contract_version: 1.6.4-draft
+// contract_version: 1.6.5-draft
 
 /** 변경안에 덧붙이는 안내(1.6). 위반(violations)이 아니고, 일정을 바꾸지 않는다. 문장은 서버가 만든다
  * (화면은 text를 그대로 보여 주고 숫자를 더하거나 빼지 않는다). 화면 규칙: 모르는 kind는 무시한다. */
@@ -653,6 +653,8 @@ export interface TripConditionInput {
 export interface TripCreate {
   session_id: string;
   request_id: string;
+  /** 출발·귀가 지역 이름(1.6.5, 선택). 지역 파일이 아는 목적지 이름(예: '양양')이면 그 지역 점에서 출발하고 그리로 돌아온다. 없으면 지금처럼 지역 파일의 집. 모르는 이름은 VALIDATION_ERROR. */
+  start?: string | null;
 }
 
 /** POST /v1/trips/{id}/end 본문. 평가는 여기 넣지 않는다(요약을 본 뒤에 하고, 건너뛸 수 있다).

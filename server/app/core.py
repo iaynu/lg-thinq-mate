@@ -2040,8 +2040,17 @@ class Core:
     # --- 여행·조건·후보 ---------------------------------------------------------
 
     def create_trip(self, body: TripCreate) -> Trip:
-        return self._run(body.request_id, fingerprint("trip.create", body),
-                         lambda w: _op_start_trip(w, body.session_id, body.request_id))
+        start = drive.start_key(body.start) if body.start is not None else None
+        if body.start is not None and start is None:
+            raise ApiError(ErrorCode.VALIDATION_ERROR, "출발 지역을 찾을 수 없습니다: " + body.start, body.request_id)
+
+        def op(w: Work) -> Trip:
+            trip = _op_start_trip(w, body.session_id, body.request_id)
+            if start is not None:  # 1.6.5: 고른 지역에서 출발·귀가(엔진 문맥, 없으면 지역 파일의 집)
+                drive.set_start(trip.id, start)
+            return trip
+
+        return self._run(body.request_id, fingerprint("trip.create", body), op)
 
     # --- 세션·모드 ---------------------------------------------------------------
 

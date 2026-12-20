@@ -126,7 +126,7 @@ def test_old_summary_without_the_new_fields_still_reads_and_the_fields_are_optio
     shape = s.TripSummary.model_json_schema()
     assert not {"later_places", "ratings"} & set(shape["required"])  # 필수 칸이 아니다(옛 서버·옛 화면 호환)
     assert shape["properties"]["later_places"]["items"] == {"type": "string"}
-    assert s.CONTRACT_VERSION == "1.6.4-draft"
+    assert s.CONTRACT_VERSION == "1.6.5-draft"
 
 
 def test_ratings_values_are_only_again_or_good_in_the_contract_and_in_what_gets_stored(http):
