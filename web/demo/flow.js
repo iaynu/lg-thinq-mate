@@ -735,6 +735,28 @@
     return !!(speaking && text && !listening && view !== "setup");
   }
 
+  /** 말풍선 문장이 가리키는 "돌아와요" 시각이 지금 보이는 코스의 귀가 시각과 같은가를 가르는 열쇠. 코스가 없으면 "". */
+  function returnSig(itinerary) {
+    return itinerary && itinerary.return_eta ? String(itinerary.return_eta) : "";
+  }
+
+  /**
+   * 말풍선에 보일 메이트 문장. 귀가 시각을 말한 문장("…에 돌아와요")은 그 말을 할 때의 코스 귀가 시각(entry.sig)이
+   * 지금 코스와 다르면(경유지를 더하거나 뺀 뒤) 낡은 시각이므로 지운다. 시각을 말하지 않은 문장은 그대로.
+   */
+  function bubbleText(entry, sig) {
+    if (!entry || typeof entry.text !== "string") return "";
+    if (/돌아와요/.test(entry.text) && typeof entry.sig === "string" && entry.sig !== sig) return "";
+    return entry.text;
+  }
+
+  var LOG_SHOWN = 6;
+  /** 입력창 아래 대화 기록 칩: 가장 최근 몇 개만(빽빽함을 줄인다). */
+  function logTail(log, n) {
+    var count = typeof n === "number" && n > 0 ? n : LOG_SHOWN;
+    return (log || []).slice(-count);
+  }
+
   // --- U3 TV 시청 목록(S3, 시연 예시) -------------------------------------------
   // 목록·영상·감지 장소는 시연용 고정 데이터다(화면에 "시연 예시"로 적는다). 시청 시간은 이 고정 데이터의 글이고
   // 화면이 계산하지 않는다. 장소 이름은 서버 목록에 있으면 서버 값, 없으면 고정 데이터. 거리·시간 줄은 서버 값이
@@ -743,6 +765,7 @@
     source: "거실 TV · webOS 시청 목록",
     title: "어제 이 영상을 보셨어요",
     note: "시청 기록 연동에 동의한 계정이에요. 목록은 시연 예시예요.",
+    hint: "세 영상 모두 고를 수 있어요. 눌러서 그 영상에 나온 장소를 찾아보세요.",
     videos: [
       { id: "bridge", title: "경주 하루 걷기 여행", watched: "어제 저녁 · 42분 시청", place_id: "tour-2603509", name: "월정교",
         scene: "월정교가 나온 장면", plain: "남천을 가로지르는 복원 목조 다리" },
@@ -770,7 +793,7 @@
     var at = pick >= 0 && pick < TV.videos.length ? pick : 0;
     var chosen = TV.videos[at];
     return {
-      source: TV.source, title: TV.title, note: TV.note, demo: true, pick: at,
+      source: TV.source, title: TV.title, note: TV.note, hint: TV.hint, demo: true, pick: at,
       videos: TV.videos.map(function (v, i) {
         return { id: v.id, title: v.title, watched: v.watched, place_id: v.place_id, name: v.name, enabled: true, pressed: i === at };
       }),
@@ -1299,6 +1322,7 @@
     uiActions: uiActions, viewForReply: viewForReply, viewForQuestion: viewForQuestion,
     QUESTION_TTL_MS: QUESTION_TTL_MS, REPLY_GRACE_MS: REPLY_GRACE_MS, setupState: setupState,
     questionExpired: questionExpired,
+    returnSig: returnSig, bubbleText: bubbleText, LOG_SHOWN: LOG_SHOWN, logTail: logTail,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.MateFlow = api;

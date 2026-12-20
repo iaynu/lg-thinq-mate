@@ -2726,3 +2726,109 @@ test("장소 검색: 주소·지역 이름(PlaceSummary.address/region)으로도
   assert.deepStrictEqual(ranks("제주"), []); // 없는 지역은 빈 목록(화면이 안내 문장을 보인다)
   assert.deepStrictEqual(ranks("카페"), [3]);
 });
+
+// --- QA 재검사 반영(12/21) ---------------------------------------------------
+
+test("QA 재검사 1: 동의 선택은 이번 탭 동안만 기억한다(sessionStorage), 저장·읽기 실패는 매번 묻는 예전 동작", () => {
+  const Lg = require("./logic.js");
+  const mem = () => { const m = {}; return { getItem: (k) => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); } }; };
+  const s = mem();
+  assert.strictEqual(Lg.readConsent(s), null, "처음에는 묻는다");
+  assert.strictEqual(Lg.writeConsent(s, "agreed"), true);
+  assert.strictEqual(Lg.readConsent(s), "agreed");
+  assert.strictEqual(Lg.writeConsent(s, "declined"), true);
+  assert.strictEqual(Lg.readConsent(s), "declined");
+  // 모르는 값은 저장하지 않고, 이미 저장된 엉뚱한 값은 없는 것으로 읽는다(동의로 읽히지 않는다)
+  assert.strictEqual(Lg.writeConsent(s, "yes"), false);
+  assert.strictEqual(Lg.writeConsent(s, null), false);
+  s.setItem(Lg.CONSENT_KEY, "true");
+  assert.strictEqual(Lg.readConsent(s), null);
+  // 새 탭(빈 저장소)이면 다시 묻는다
+  assert.strictEqual(Lg.readConsent(mem()), null);
+  // 저장소가 없거나 던지면 조용히 예전처럼
+  const broken = { getItem() { throw new Error("denied"); }, setItem() { throw new Error("denied"); } };
+  assert.strictEqual(Lg.readConsent(broken), null);
+  assert.strictEqual(Lg.writeConsent(broken, "agreed"), false);
+  assert.strictEqual(Lg.readConsent(null), null);
+  // 동의 규칙은 그대로: 동의한 경우만 말·글을 보내고, 거부는 목적지·버튼만
+  assert.strictEqual(Lg.canSendWords("agreed"), true);
+  assert.strictEqual(Lg.canSendWords("declined"), false);
+  assert.strictEqual(Lg.canSendWords(null), false);
+  assert.strictEqual(Lg.canSendDestination(null), false);
+});
+
+test("QA 재검사 1(2): 화면이 선택을 저장소에서 읽고 두 버튼에서 저장한다. 동의 문구는 그대로", () => {
+  const fs = require("node:fs");
+  const code = fs.readFileSync(require("path").join(__dirname, "travel.js"), "utf8");
+  assert.match(code, /var consent = L\.readConsent\(consentStorage\(\)\)/);
+  assert.match(code, /consent = "agreed"; L\.writeConsent\(consentStorage\(\), consent\)/);
+  assert.match(code, /consent = "declined";\s+L\.writeConsent\(consentStorage\(\), consent\)/);
+  assert.match(code, /function canSendWords\(\) \{ return L\.canSendWords\(consent\); \}/);
+  const Lg = require("./logic.js");
+  assert.strictEqual(Lg.CONSENT_TEXT.agree, "동의하고 시작");
+  assert.strictEqual(Lg.CONSENT_TEXT.decline, "동의하지 않고 버튼으로만 쓰기");
+});
+
+test("QA 재검사 2: 코스를 바꿔 귀가 시각이 달라지면 말풍선의 '돌아와요' 문구는 지우고, 다른 문장은 둔다", () => {
+  const before = F.returnSig({ return_eta: "2026-12-21T13:12:00+09:00" });
+  const after = F.returnSig({ return_eta: "2026-12-21T14:32:00+09:00" });
+  assert.notStrictEqual(before, after);
+  assert.strictEqual(F.returnSig(null), "");
+  const said = { who: "mate", text: "지금 코스로는 오후 1시 12분에 돌아와요.", sig: before };
+  assert.strictEqual(F.bubbleText(said, before), said.text, "코스가 그대로면 보인다");
+  assert.strictEqual(F.bubbleText(said, after), "", "경유지를 더한 뒤에는 낡은 시각을 지운다");
+  assert.strictEqual(F.bubbleText({ who: "mate", text: "경유지를 추가했어요.", sig: before }, after), "경유지를 추가했어요.");
+  assert.strictEqual(F.bubbleText({ who: "mate", text: "지금 코스로는 오후 1시 12분에 돌아와요." }, after), "지금 코스로는 오후 1시 12분에 돌아와요.", "처음 그리기 전(sig 없음)에는 지우지 않는다");
+  assert.strictEqual(F.bubbleText(null, after), "");
+});
+
+test("QA 재검사 2(2): 코스 확인·장소 단계의 말풍선은 캐릭터 위에 두어 아래 통계 카드를 가리지 않는다", () => {
+  const fs = require("node:fs");
+  const css = fs.readFileSync(require("path").join(__dirname, "travel.css"), "utf8");
+  assert.match(css, /data-view=review\],\[data-view=places\]\) \.gm-bubble\{right:0;left:auto;bottom:calc\(100% \+ 8px\)/);
+  const code = fs.readFileSync(require("path").join(__dirname, "travel.js"), "utf8");
+  assert.match(code, /F\.bubbleText\(entry, sig\)/);
+  assert.match(code, /currentPlan\(\)/);
+});
+
+test("QA 재검사 3: 마무리 화면의 시각은 확정 코스의 예정 시각이라 '도착 예정'으로 적는다(도착 버튼을 누르지 않은 곳이 도착한 것처럼 보이지 않게)", () => {
+  const fs = require("node:fs");
+  const code = fs.readFileSync(require("path").join(__dirname, "travel.js"), "utf8");
+  assert.match(code, /"도착 예정 " \+ L\.clockText\(v\.arrive\)/);
+  assert.doesNotMatch(code, /L\.clockText\(v\.arrive\) \+ " 도착"/);
+  // 시각 값은 확정 코스의 방문지 값 그대로(화면이 계산하지 않는다)
+  const it = { stops: [{ place_id: "a", arrive: "2026-12-21T11:16:00+09:00" }, { place_id: "b", arrive: "2026-12-21T12:37:00+09:00" }] };
+  assert.deepStrictEqual(F.courseVisits(it).map((v) => v.arrive), ["2026-12-21T11:16:00+09:00", "2026-12-21T12:37:00+09:00"]);
+});
+
+test("QA 재검사 4: 사진 목록은 폴더 목록을 먼저 읽고, 못 읽을 때만 index.json을 부른다(404 안 남김)", () => {
+  const fs = require("node:fs");
+  const code = fs.readFileSync(require("path").join(__dirname, "travel.js"), "utf8");
+  const folder = code.indexOf('list("assets/places/").then');
+  const index = code.indexOf('list("assets/places/index.json")');
+  assert.ok(folder > 0 && index > folder, "폴더 목록이 먼저");
+  assert.match(code, /return files\.length \? files : list\("assets\/places\/index\.json"\)/);
+});
+
+test("QA 재검사 5: 입력창 아래 대화 기록 칩은 가장 최근 6개만, 한 줄로 줄인다", () => {
+  const log = Array.from({ length: 20 }, (_, i) => ({ who: "mate", text: "문장 " + i }));
+  assert.strictEqual(F.LOG_SHOWN, 6);
+  assert.deepStrictEqual(F.logTail(log).map((m) => m.text), ["문장 14", "문장 15", "문장 16", "문장 17", "문장 18", "문장 19"]);
+  assert.strictEqual(F.logTail(log.slice(0, 3)).length, 3);
+  assert.deepStrictEqual(F.logTail(null), []);
+  const fs = require("node:fs");
+  const css = fs.readFileSync(require("path").join(__dirname, "travel.css"), "utf8");
+  assert.match(css, /\.tm-log li\{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap/);
+  assert.match(fs.readFileSync(require("path").join(__dirname, "travel.js"), "utf8"), /F\.logTail\(log\)\.map/);
+});
+
+test("QA 재검사 6: TV 영상 카드 3개 모두 선택 가능하고, 고를 수 있다는 설명이 있다", () => {
+  const m = F.tvView(0, null, 1);
+  assert.deepStrictEqual(m.videos.map((v) => v.enabled), [true, true, true]);
+  assert.deepStrictEqual(m.videos.map((v) => v.pressed), [false, true, false]);
+  assert.match(m.hint, /세 영상 모두 고를 수 있어요/);
+  const fs = require("node:fs");
+  const css = fs.readFileSync(require("path").join(__dirname, "travel.css"), "utf8");
+  assert.match(css, /\.dm-video:not\(:disabled\)\{cursor:pointer\}/);
+  assert.match(fs.readFileSync(require("path").join(__dirname, "travel.js"), "utf8"), /"aria-label": m\.hint/);
+});

@@ -458,7 +458,23 @@
     return canSendWords(consent) ? PLACEHOLDER_TEXT : PLACEHOLDER_BUTTONS_ONLY;
   }
 
+  // 동의 선택은 이번 탭 동안만 기억한다(sessionStorage). 탭을 닫으면 사라져 다시 묻고, 저장할 수 없는 환경이면 지금처럼 매번 묻는다.
+  var CONSENT_KEY = "lg-mate-consent";
+  /** 저장된 선택: "agreed" | "declined" | null(없음·모르는 값·저장소를 못 읽음). */
+  function readConsent(storage) {
+    try {
+      var value = storage && storage.getItem(CONSENT_KEY);
+      return value === "agreed" || value === "declined" ? value : null;
+    } catch (error) { return null; }
+  }
+  /** 선택을 저장한다. 두 값 말고는 저장하지 않고, 실패(사생활 보호 모드 등)는 조용히 넘긴다. 저장했으면 true. */
+  function writeConsent(storage, value) {
+    if (value !== "agreed" && value !== "declined") return false;
+    try { storage.setItem(CONSENT_KEY, value); return true; } catch (error) { return false; }
+  }
+
   var api = {
+    CONSENT_KEY: CONSENT_KEY, readConsent: readConsent, writeConsent: writeConsent,
     CONSENT_TEXT: CONSENT_TEXT, canSendWords: canSendWords, canSendDestination: canSendDestination,
     hasRecord: hasRecord, freshRecord: freshRecord, endTrips: endTrips,
     situationDefaults: situationDefaults, situationParams: situationParams,
