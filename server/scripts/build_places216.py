@@ -6,7 +6,7 @@ python scripts/build_places216.py <LG_Mate_216.zip 또는 풀어 둔 폴더> [--
         들어 있어 읽지 않는다. 원본은 읽기만 하고 복사·수정하지 않는다(zip이면 풀지도 않는다).
 쓰는 것: travel/fixtures/places216.json,
         web/demo/assets/places/P<번호>.jpg(아직 올라가지 않은 사진 전부: 라이선스가 분명한 CC 사진은 set "places216",
-        재사용 조건 미확인 사진은 주인 결정(2026-12-20)에 따라 set "places216-unverified"로. 얼굴이 크게 나온 사진은 FACE_HOLD로 뺀다),
+        재사용 조건 미확인 사진은 주인 결정(2026-12-20)에 따라 set "places216-unverified"로. FACE_HOLD에 적은 사진은 뺀다(지금은 비어 있음). 번호가 읽히는 P465는 PHOTO_BLUR로 흐려 올린다),
         web/demo/assets/places/credits.json(새로 올린 사진 줄만 더함. #136이 올린 줄은 그대로. 미확인 줄은 CSV 값을 사실 그대로 적는다).
 외부 API·원본 페이지는 부르지 않는다. 라이선스는 사진출처.csv 값을 그대로 믿는다. 필요한 패키지: Pillow(저장소 의존성에는 없다).
 근거: docs/iaynu/places-216.md. 장소 64곳 변환(build_places64.py)의 규칙·표를 다시 쓴다.
@@ -44,13 +44,17 @@ CC_RE = re.compile(r"^CC BY(-SA)? \d\.\d( kr)?$")
 PD_RE = re.compile(r"^(CC0 1\.0|퍼블릭 도메인|Public Domain)$", re.I)
 UNVERIFIED_SET = "places216-unverified"
 UNVERIFIED_NOTE = "권리 확인 전 시연용. 공개 서비스 전 사진별 이용 조건과 권리자 확인 필요 — 주인 결정 2026-12-20"
-# 얼굴이 크게 나온 사진은 주인 확인 전까지 올리지 않는다(눈으로 확인한 목록. 풀려면 여기서 지우고 다시 돌린다).
-FACE_HOLD = {
-    "P122": "얼굴이 크게 나옴(방송 출연자 4명 유튜브 썸네일)", "P123": "얼굴이 크게 나옴(방송 출연자 유튜브 썸네일)",
-    "P125": "얼굴이 크게 나옴(방송 출연자 4명 유튜브 썸네일)", "P152": "얼굴이 크게 나옴(방송 출연자 유튜브 썸네일)",
-    "P224": "얼굴이 크게 나옴(여성 2명 유튜브 썸네일)", "P228": "얼굴이 크게 나옴(남성 노인 유튜브 썸네일)",
-    "P232": "얼굴이 크게 나옴(방송 출연자 2명 유튜브 썸네일)",
-    "P465": "간판에 개인 휴대전화 번호가 읽힘(시연 16곳 사진 때 흐리게 처리한 것과 같은 사유)",
+# 올리지 않을 사진(번호 -> 사유). 주인 결정(2026-12-20, "제외하지 말고 이대로 올려")으로 지금은 비어 있다. 다시 빼려면 여기에 적는다.
+FACE_HOLD = {}
+# 얼굴이 크게 나왔지만 주인 결정으로 그대로 올리는 사진(눈으로 확인한 목록). credits 줄 note에 사실대로 적는다.
+FACES_SHOWN = {
+    "P122": "방송 출연자 3명", "P123": "방송 출연자 3명", "P125": "방송 출연자 3명", "P152": "방송 출연자 3명",
+    "P224": "여성 2명", "P228": "남성 노인 1명", "P232": "방송 출연자 2명",
+}
+FACES_NOTE = "얼굴이 보임(방송 출연자 등), 권리 확인 전 시연용. 사진 속 인물은 이 프로젝트와 무관하며 출연·추천·제휴를 뜻하지 않는다"
+# 올리기 전에 흐리게 처리하는 곳(원본 가로·세로 비율 0~1의 (왼, 위, 오른, 아래)). 시연 16곳 사진 때와 같은 사유(간판의 개인 전화번호).
+PHOTO_BLUR = {
+    "P465": {"boxes": [(0.114, 0.366, 0.293, 0.420)], "what": "간판 전화번호"},
 }
 SAME_PHOTO_MAX_DIFF = 3.0               # 이미 올라간 사진과 같은 사진인지(24x24 회색 평균 차이, 0~255)
 
@@ -217,6 +221,23 @@ def photo_verdict(row):
     return True, ""
 
 
+def blur_regions(raw, boxes):
+    """원본 바이트의 지정한 영역(비율)을 알아볼 수 없게 흐린다. 모자이크 뒤 가우시안 흐림이라 글자가 복원되지 않는다. 무손실 PNG로 돌려준다."""
+    from PIL import Image, ImageFilter, ImageOps
+
+    im = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGB")
+    w, h = im.size
+    for l, t, r, b in boxes:
+        box = (int(l * w), int(t * h), int(r * w) + 1, int(b * h) + 1)
+        part = im.crop(box)
+        pw, ph = part.size
+        part = part.resize((max(1, pw // 12), max(1, ph // 8)), Image.BILINEAR).resize((pw, ph), Image.NEAREST)
+        im.paste(part.filter(ImageFilter.GaussianBlur(4)), box)
+    out = io.BytesIO()
+    im.save(out, "PNG")
+    return out.getvalue()
+
+
 def small_signature(raw):
     from PIL import Image, ImageOps
 
@@ -372,6 +393,10 @@ def build(source, places_dir, with_photos=True):
                  "source_url": blank(ph["사진 원본 URL"])}
         if unverified:
             photo["unverified"] = True
+        if pid in FACES_SHOWN:
+            photo["people"] = FACES_SHOWN[pid] + " 얼굴 식별 가능"
+        if pid in PHOTO_BLUR:
+            photo["blurred"] = PHOTO_BLUR[pid]["what"]
         photo_report.append({"db_no": pid, "name": r["장소명"], "ok": ok, "unverified": unverified, "face_hold": face, "reason": why, "author": ph["작가·기관·채널"],
                              "license": ph["라이선스"], "license_url": blank(ph["라이선스 URL"]), "source_url": blank(ph["사진 원본 URL"]),
                              "sheet_path": ph["사진 경로"]})
@@ -395,6 +420,8 @@ def build(source, places_dir, with_photos=True):
                 photo.update({"file": pid + ".jpg", "status": "올림(이미 올라간 사진 재사용)"})
                 photo_report[-1].update({"file": pid + ".jpg", "reused": True})
             else:
+                if pid in PHOTO_BLUR:
+                    raw = blur_regions(raw, PHOTO_BLUR[pid]["boxes"])
                 uploads.append((pid, raw, r["장소명"], ph, not unverified))
         provenance_photo_file = photo["file"]
         saved_row = by_id[r["찜 장소 ID"]]
@@ -580,8 +607,8 @@ def main():
     reused = sum(1 for x in photos if x.get("reused"))
     print("장소 %d, 사진: 이미 올라간 것 재사용 %d / 새로 올림 %d / 올리지 않음 %d" % (
         len(fixture["places"]), reused, len(done), len(photos) - reused - len(done)))
-    print("권리 확인 전 사진(%s): %d장, 얼굴·번호 보류 %d장: %s" % (
-        UNVERIFIED_SET, sum(1 for x in photos if x["unverified"]), len(FACE_HOLD), ", ".join(sorted(FACE_HOLD))))
+    print("권리 확인 전 사진(%s): %d장, 보류 %d장: %s, 흐림 처리: %s" % (
+        UNVERIFIED_SET, sum(1 for x in photos if x["unverified"]), len(FACE_HOLD), ", ".join(sorted(FACE_HOLD)) or "-", ", ".join(sorted(PHOTO_BLUR))))
     print("영업시간 null %d곳, 지역 %d, legs %d" % (sum(1 for p in fixture["places"] if p["hours"]["value"] is None),
                                               len(fixture["destinations"]), len(fixture["legs"])))
     if args.report:
@@ -605,6 +632,14 @@ def main():
                 # CSV 값을 그대로 적는다. 라이선스가 있는 것처럼 쓰지 않는다(license 칸은 "재사용 조건 미확인" 등 CSV 값).
                 row.update({"set": UNVERIFIED_SET, "image_url": ph["이미지 직접 URL"], "usage_terms": ph["이용 조건"],
                             "retrieved": ph["조회일"], "verified": False, "note": UNVERIFIED_NOTE})
+                if pid in FACES_SHOWN:
+                    row["note"] += ". " + FACES_NOTE
+                    row["people"] = FACES_SHOWN[pid] + " 얼굴 식별 가능"
+                    row["consent"] = False
+                if pid in PHOTO_BLUR:
+                    row["note"] += ". %s를 흐리게 처리한 판(흐린 뒤 번호가 읽히지 않는 것을 확인함)" % PHOTO_BLUR[pid]["what"]
+                    row["blurred"] = PHOTO_BLUR[pid]["what"]
+                    row["modified"] += "; %s를 흐리게 처리" % PHOTO_BLUR[pid]["what"]
                 if pid in b64.PHOTO_HOLD:
                     row["note"] += ". CSV의 라이선스 칸은 CC지만 #136이 병합 전에 뺀 사진이라 확인 완료로 보지 않는다"
             credits["photos"][pid] = row

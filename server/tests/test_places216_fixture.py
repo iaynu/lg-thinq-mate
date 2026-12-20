@@ -29,8 +29,10 @@ KST = timezone(timedelta(hours=9))
 HOURS_NOT_IN_TEXT = {"P122", "P019"}
 # 사진출처.csv가 CC로 적었고 이미 올라가 있는 사진(#136). 216곳에서 다시 올리지 않는다. P156은 병합 전에 뺀 사진이라 여기 없다(사진 PR에서 권리 확인 전 줄로 올림).
 REUSED_PHOTOS = {"P018", "P057", "P213", "P217", "P218", "P219", "P221", "P222", "P225", "P226", "P227", "P229", "P230", "P231", "P237"}
-# 얼굴이 크게 나왔거나 개인 전화번호가 읽혀서 주인 확인 전까지 올리지 않는 8장(스크립트 FACE_HOLD, 눈으로 확인).
-HELD_BACK = {"P122", "P123", "P125", "P152", "P224", "P228", "P232", "P465"}
+# 얼굴이 식별되는 사진(주인 결정 2026-12-20으로 올림). credits 줄에 people·consent false가 있어야 하고, 이 목록과 번호가 같아야 한다.
+FACE_PHOTOS = {"P122": "방송 출연자 3명", "P123": "방송 출연자 3명", "P125": "방송 출연자 3명", "P152": "방송 출연자 3명",
+               "P224": "여성 2명", "P228": "남성 노인 1명", "P232": "방송 출연자 2명"}
+BLURRED_PHOTOS = {"P465"}       # 간판 전화번호를 흐리게 처리한 판만 올림
 UNVERIFIED_SET = "places216-unverified"
 UNVERIFIED_LICENSES = ("재사용 조건 미확인", "미확인", "유튜브 썸네일 · 별도 허락 미확인", "CC BY 2.0 kr")   # CSV 값 그대로(P156만 CC 표기)
 KNOWN_TAGS = {"실내", "전시", "산책", "대숲", "숲", "강변 전망", "역사", "유적", "문화재", "바다", "해변", "해안"}
@@ -333,37 +335,33 @@ def uploaded_unverified():
     return {p["place_id"] for p in places() if p["provenance"]["photo"].get("unverified")}
 
 
-def test_every_place_has_a_photo_except_the_held_back_ones():
-    """216곳 중 사진이 있는 곳: #136이 올린 CC 15장 + 권리 확인 전 193장. 얼굴·전화번호 때문에 보류한 8장은 없다."""
+def test_every_place_has_a_photo():
+    """216곳 전부 사진이 있다: #136이 올린 CC 15장 + 권리 확인 전 201장."""
     ps = places()
     used = {p["place_id"] for p in ps if p["provenance"]["photo_file"]}
-    assert len(used) == 208 and used == {p["place_id"] for p in ps} - HELD_BACK
-    assert REUSED_PHOTOS <= used and uploaded_unverified() == used - REUSED_PHOTOS and len(uploaded_unverified()) == 193
+    assert len(used) == 216
+    assert REUSED_PHOTOS <= used and uploaded_unverified() == used - REUSED_PHOTOS and len(uploaded_unverified()) == 201
     rows = credits()
     old64 = {p["place_id"]: p for p in places64()["places"]}
     for p in ps:
         photo, pid = p["provenance"]["photo"], p["place_id"]
+        assert p["provenance"]["photo_file"] == pid + ".jpg" == photo["file"], pid
+        assert pid + ".jpg" in photo_files(), pid
         if pid in REUSED_PHOTOS:
             # #136이 올린 같은 줄(set places64)이 있고 출처 값이 같다. 다시 올리거나 줄을 더하지 않았다.
-            assert p["provenance"]["photo_file"] == pid + ".jpg" == photo["file"] and photo["status"].startswith("올림") and photo["reason"] is None
+            assert photo["status"].startswith("올림") and photo["reason"] is None
             assert rows[pid]["set"] == "places64" and rows[pid]["file"] == pid + ".jpg", pid
             for k in ("author", "license", "source_url"):
                 assert rows[pid][k] == photo[k] == old64[pid]["provenance"]["photo"][k], (pid, k)
             assert CC_RE.match(photo["license"]), pid
-        elif pid in HELD_BACK:
-            assert photo["file"] is None and p["provenance"]["photo_file"] is None and photo["status"] == "올리지 않음", pid
-            assert "주인 확인 전 보류" in photo["reason"], pid
-            assert pid not in photo_files() and pid not in rows, pid           # 파일도 credits 줄도 없다
         else:
-            assert p["provenance"]["photo_file"] == pid + ".jpg" == photo["file"], pid
             assert photo["status"] == "올림(권리 확인 전, 시연용)" and photo["unverified"] is True and photo["reason"], pid
-            assert pid + ".jpg" in photo_files(), pid
 
 
 def test_unverified_credits_rows_state_the_sheet_values_as_they_are():
     """권리 확인 전 줄은 CSV 값 그대로다. 라이선스가 있는 것처럼 쓰지 않는다(P156만 CSV가 CC로 적었고 그대로 적되 확인 전으로 둔다)."""
     rows = {k: v for k, v in credits().items() if v.get("set") == UNVERIFIED_SET}
-    assert set(rows) == uploaded_unverified() and len(rows) == 193
+    assert set(rows) == uploaded_unverified() and len(rows) == 201
     ps = {p["place_id"]: p for p in places()}
     for pid, row in rows.items():
         photo = ps[pid]["provenance"]["photo"]
@@ -378,12 +376,48 @@ def test_unverified_credits_rows_state_the_sheet_values_as_they_are():
             assert not CC_RE.match(row["license"]), pid
     # 재사용 조건 미확인 168장(P301~P468, 신규 168곳)은 이용 조건 칸이 CSV 문장 그대로다
     open_tour = {k for k, v in rows.items() if v["license"] == "재사용 조건 미확인"}
-    assert open_tour == {"P%d" % i for i in range(301, 469)} - {"P465"}     # P465는 전화번호 때문에 보류
+    assert open_tour == {"P%d" % i for i in range(301, 469)}
     assert {rows[k]["usage_terms"] for k in open_tour} == {"공개 서비스 적용 전 사진별 이용 조건과 권리자 확인"}
-    assert Counter(v["license"] for v in rows.values()) == {"재사용 조건 미확인": 167, "유튜브 썸네일 · 별도 허락 미확인": 14, "미확인": 11, "CC BY 2.0 kr": 1}
+    assert Counter(v["license"] for v in rows.values()) == {"재사용 조건 미확인": 168, "유튜브 썸네일 · 별도 허락 미확인": 21, "미확인": 11, "CC BY 2.0 kr": 1}
     assert "병합 전에 뺀" in rows["P156"]["note"]
     sets = Counter(v.get("set", "tour") for v in credits().values())
-    assert sets == {"tour": 16, "places64": 21, UNVERIFIED_SET: 193}
+    assert sets == {"tour": 16, "places64": 21, UNVERIFIED_SET: 201}
+
+
+def test_rows_with_people_are_exactly_the_decided_list():
+    """얼굴이 식별되는 사진: people 칸이 있는 줄의 번호가 정해 둔 목록과 같아야 한다. consent는 false이고 인물과 무관하다는 문구가 있다."""
+    rows = credits()
+    assert {k for k, v in rows.items() if "people" in v} == set(FACE_PHOTOS)
+    ps = {p["place_id"]: p for p in places()}
+    assert {pid for pid, p in ps.items() if "people" in p["provenance"]["photo"]} == set(FACE_PHOTOS)
+    for pid, who in FACE_PHOTOS.items():
+        row = rows[pid]
+        assert row["people"] == who + " 얼굴 식별 가능" == ps[pid]["provenance"]["photo"]["people"], pid
+        assert row["consent"] is False and row["set"] == UNVERIFIED_SET and row["verified"] is False, pid
+        assert "얼굴이 보임(방송 출연자 등), 권리 확인 전 시연용" in row["note"], pid
+        assert "사진 속 인물은 이 프로젝트와 무관하며 출연·추천·제휴를 뜻하지 않는다" in row["note"], pid
+    # 얼굴 사진은 모두 유튜브 썸네일이다. 흐린 사진에는 people이 없다.
+    assert all(rows[pid]["license"].startswith("유튜브 썸네일") for pid in FACE_PHOTOS)
+    assert not (BLURRED_PHOTOS & set(FACE_PHOTOS))
+
+
+def test_blurred_photo_is_credited_as_modified_and_really_blurred():
+    rows = credits()
+    for pid in BLURRED_PHOTOS:
+        assert "간판 전화번호를 흐리게 처리" in rows[pid]["modified"] and rows[pid]["blurred"] == "간판 전화번호", pid
+        assert "번호가 읽히지 않는 것을 확인" in rows[pid]["note"], pid
+    assert {k for k, v in rows.items() if "blurred" in v} == BLURRED_PHOTOS
+    try:
+        from PIL import Image
+    except ImportError:          # Pillow는 저장소 의존성이 아니다. 없으면 credits 줄만 본다.
+        return
+    # P465: 전화번호가 있던 영역(가로 11~29%·세로 37~42%)은 거의 평평하다(원본은 글자라 변화가 크다. 흐리기 전 평균 변화 약 22, 지금 약 1.5).
+    im = Image.open(PLACES_DIR / "P465.jpg").convert("L")
+    w, h = im.size
+    box = im.crop((int(0.12 * w), int(0.37 * h), int(0.29 * w), int(0.42 * h)))
+    px, bw = list(box.getdata()), box.width
+    rough = sum(abs(px[i] - px[i + 1]) for i in range(len(px) - 1) if (i + 1) % bw) / len(px)
+    assert rough < 5, rough
 
 
 def test_photo_reasons_keep_the_sheet_values():
@@ -399,7 +433,7 @@ def test_photo_files_stay_small_jpegs_without_metadata():
     files = sorted(PLACES_DIR / n for n in photo_files())
     used = {p["place_id"] for p in places() if p["provenance"]["photo_file"]}
     p64_only = {p["place_id"] for p in places64()["places"] if p["provenance"]["photo_file"]} - {p["place_id"] for p in places()}
-    assert {f.stem for f in files} == used | p64_only and len(files) == 214
+    assert {f.stem for f in files} == used | p64_only and len(files) == 222
     for f in files:
         raw = f.read_bytes()
         assert len(raw) <= 150 * 1024 + 1024, f.name
@@ -420,6 +454,13 @@ def test_readme_and_credits_say_the_unverified_photos_are_demo_only_and_the_repo
         assert "권리 확인 전 시연용" in t and "주인 결정 2026-12-20" in t
         assert "재사용을 허락하지 않" in t and "Issue" in t and "시연(12/22) 뒤 확인·정리" in t
     assert "이력에는 남는다" in text and "이력 다시 쓰기" in text
+    # 얼굴 사진 목록과 주의 문구
+    for pid in FACE_PHOTOS:
+        assert pid in text, pid
+    assert "사진 속 인물은 이 프로젝트와 무관하며 출연·추천·제휴를 뜻하지 않는다" in text
+    assert "발표 영상·슬라이드·캡처 같은 다른 공개물에는 이 7장을 쓰지 않는다" in text
+    assert "저작권(채널·방송사)과 초상권(사진 속 본인)은 따로" in text
+    assert "간판 전화번호를 흐리게 처리" in text
     # 확인 안 된 법적 결론을 쓰지 않는다
     for bad in ("공정 이용", "비영리라 괜찮", "책임 없"):
         assert bad not in text and bad not in note

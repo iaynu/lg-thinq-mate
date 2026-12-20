@@ -4545,15 +4545,17 @@
     "sheet_theme": "자연과 힐링",
     "legacy_theme": "쉼 또는 자연 산책",
     "saved_place": "P221",
-    "photo_file": null,
+    "photo_file": "P224.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
-     "reason": "유튜브 썸네일, 별도 허락 미확인(담양군 채널); 얼굴이 크게 나옴(여성 2명 유튜브 썸네일), 주인 확인 전 보류",
+     "file": "P224.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
+     "reason": "유튜브 썸네일, 별도 허락 미확인(담양군 채널)",
      "author": "담양군 채널",
      "license": "유튜브 썸네일 · 별도 허락 미확인",
      "license_url": null,
-     "source_url": "https://www.youtube.com/watch?v=AxHD-szN5G8"
+     "source_url": "https://www.youtube.com/watch?v=AxHD-szN5G8",
+     "unverified": true,
+     "people": "여성 2명 얼굴 식별 가능"
     },
     "ops": {
      "notes": "카페와 상점별 휴무 확인",
@@ -10404,15 +10406,17 @@
     "sheet_theme": "목포 미식 여행",
     "legacy_theme": "목포 미식 여행",
     "saved_place": "P123",
-    "photo_file": null,
+    "photo_file": "P123.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
-     "reason": "유튜브 썸네일, 별도 허락 미확인(엠뚜루마뚜루 · MBC 공식 채널); 얼굴이 크게 나옴(방송 출연자 유튜브 썸네일), 주인 확인 전 보류",
+     "file": "P123.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
+     "reason": "유튜브 썸네일, 별도 허락 미확인(엠뚜루마뚜루 · MBC 공식 채널)",
      "author": "엠뚜루마뚜루 · MBC 공식 채널",
      "license": "유튜브 썸네일 · 별도 허락 미확인",
      "license_url": null,
-     "source_url": "https://www.youtube.com/watch?v=kXoJ1WQ3Zzw"
+     "source_url": "https://www.youtube.com/watch?v=kXoJ1WQ3Zzw",
+     "unverified": true,
+     "people": "방송 출연자 3명 얼굴 식별 가능"
     },
     "ops": {
      "notes": "명절 휴무. 외부 지도엔 11시 개점, 15~17시 휴식으로 기재",
@@ -10501,15 +10505,17 @@
     "sheet_theme": "목포 미식 여행",
     "legacy_theme": "목포 미식 여행",
     "saved_place": "P123",
-    "photo_file": null,
+    "photo_file": "P122.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
-     "reason": "유튜브 썸네일, 별도 허락 미확인(엠뚜루마뚜루 · MBC 공식 채널); 얼굴이 크게 나옴(방송 출연자 4명 유튜브 썸네일), 주인 확인 전 보류",
+     "file": "P122.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
+     "reason": "유튜브 썸네일, 별도 허락 미확인(엠뚜루마뚜루 · MBC 공식 채널)",
      "author": "엠뚜루마뚜루 · MBC 공식 채널",
      "license": "유튜브 썸네일 · 별도 허락 미확인",
      "license_url": null,
-     "source_url": "https://www.youtube.com/watch?v=c63u3chZchI"
+     "source_url": "https://www.youtube.com/watch?v=c63u3chZchI",
+     "unverified": true,
+     "people": "방송 출연자 3명 얼굴 식별 가능"
     },
     "ops": {
      "notes": "10~11시 휴식. 일요일 휴무",
@@ -10594,15 +10600,17 @@
     "sheet_theme": "목포 미식 여행",
     "legacy_theme": "목포 미식 여행",
     "saved_place": "P123",
-    "photo_file": null,
+    "photo_file": "P125.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
-     "reason": "유튜브 썸네일, 별도 허락 미확인(엠뚜루마뚜루 · MBC 공식 채널); 얼굴이 크게 나옴(방송 출연자 4명 유튜브 썸네일), 주인 확인 전 보류",
+     "file": "P125.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
+     "reason": "유튜브 썸네일, 별도 허락 미확인(엠뚜루마뚜루 · MBC 공식 채널)",
      "author": "엠뚜루마뚜루 · MBC 공식 채널",
      "license": "유튜브 썸네일 · 별도 허락 미확인",
      "license_url": null,
-     "source_url": "https://www.youtube.com/watch?v=7G6_M2MQunE"
+     "source_url": "https://www.youtube.com/watch?v=7G6_M2MQunE",
+     "unverified": true,
+     "people": "방송 출연자 3명 얼굴 식별 가능"
     },
     "ops": {
      "notes": "목포시 기준 명절 휴무. 매장 홈페이지에는 19시 종료로 표시되어 방문 전 확인 권장",
@@ -10687,15 +10695,17 @@
     "sheet_theme": "목포 미식 여행",
     "legacy_theme": "목포 미식 여행",
     "saved_place": "P123",
-    "photo_file": null,
+    "photo_file": "P152.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
-     "reason": "유튜브 썸네일, 별도 허락 미확인(엠뚜루마뚜루 · MBC 공식 채널); 얼굴이 크게 나옴(방송 출연자 유튜브 썸네일), 주인 확인 전 보류",
+     "file": "P152.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
+     "reason": "유튜브 썸네일, 별도 허락 미확인(엠뚜루마뚜루 · MBC 공식 채널)",
      "author": "엠뚜루마뚜루 · MBC 공식 채널",
      "license": "유튜브 썸네일 · 별도 허락 미확인",
      "license_url": null,
-     "source_url": "https://www.youtube.com/watch?v=z4jLOVv6sJs"
+     "source_url": "https://www.youtube.com/watch?v=z4jLOVv6sJs",
+     "unverified": true,
+     "people": "방송 출연자 3명 얼굴 식별 가능"
     },
     "ops": {
      "notes": "첫째·셋째 일요일 휴무. 외부 지도에는 10:30~21:40으로 표시",
@@ -15150,15 +15160,17 @@
     "sheet_theme": "역사와 문화",
     "legacy_theme": "당일치기",
     "saved_place": "P225",
-    "photo_file": null,
+    "photo_file": "P228.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
-     "reason": "유튜브 썸네일, 별도 허락 미확인(에헤라 티비 : KBS LIFE 채널); 얼굴이 크게 나옴(남성 노인 유튜브 썸네일), 주인 확인 전 보류",
+     "file": "P228.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
+     "reason": "유튜브 썸네일, 별도 허락 미확인(에헤라 티비 : KBS LIFE 채널)",
      "author": "에헤라 티비 : KBS LIFE 채널",
      "license": "유튜브 썸네일 · 별도 허락 미확인",
      "license_url": null,
-     "source_url": "https://www.youtube.com/watch?v=aSgwkBPxdtY"
+     "source_url": "https://www.youtube.com/watch?v=aSgwkBPxdtY",
+     "unverified": true,
+     "people": "남성 노인 1명 얼굴 식별 가능"
     },
     "ops": {
      "notes": "야시장 일정과 계절별 마감 확인",
@@ -16262,15 +16274,17 @@
     "sheet_theme": "역사와 문화",
     "legacy_theme": "당일치기",
     "saved_place": "P229",
-    "photo_file": null,
+    "photo_file": "P232.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
-     "reason": "유튜브 썸네일, 별도 허락 미확인(홍석천이원일 채널); 얼굴이 크게 나옴(방송 출연자 2명 유튜브 썸네일), 주인 확인 전 보류",
+     "file": "P232.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
+     "reason": "유튜브 썸네일, 별도 허락 미확인(홍석천이원일 채널)",
      "author": "홍석천이원일 채널",
      "license": "유튜브 썸네일 · 별도 허락 미확인",
      "license_url": null,
-     "source_url": "https://www.youtube.com/watch?v=ivngNxoQ2EA"
+     "source_url": "https://www.youtube.com/watch?v=ivngNxoQ2EA",
+     "unverified": true,
+     "people": "방송 출연자 2명 얼굴 식별 가능"
     },
     "ops": {
      "notes": "점포별 휴일과 대기 시간 확인",
@@ -20604,15 +20618,17 @@
     "sheet_theme": "체험과 액티비티",
     "legacy_theme": null,
     "saved_place": "P463",
-    "photo_file": null,
+    "photo_file": "P465.jpg",
     "photo": {
-     "file": null,
-     "status": "올리지 않음",
-     "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인); 간판에 개인 휴대전화 번호가 읽힘(시연 16곳 사진 때 흐리게 처리한 것과 같은 사유), 주인 확인 전 보류",
+     "file": "P465.jpg",
+     "status": "올림(권리 확인 전, 시연용)",
+     "reason": "재사용 조건 미확인(한국관광공사 열린관광 제공 · 촬영자 미확인)",
      "author": "한국관광공사 열린관광 제공 · 촬영자 미확인",
      "license": "재사용 조건 미확인",
      "license_url": null,
-     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=f8920698-ac5c-44d6-9dd1-1b7d30934cf5"
+     "source_url": "https://access.visitkorea.or.kr/ms/detail.do?cotId=f8920698-ac5c-44d6-9dd1-1b7d30934cf5",
+     "unverified": true,
+     "blurred": "간판 전화번호"
     },
     "ops": {
      "notes": "휴무일 정보 없음",
