@@ -187,6 +187,14 @@ class MemoryStore(Store):
         self._turns: Dict[str, TurnRecord] = {}
         self._tombstones: Dict[str, str] = {}
         self._idempotent: Dict[str, Idempotent] = {}
+        # 통합 시연(app/scenario.py unified): 세션·여행·변경안·턴을 만든 쪽("" = 기본, "/spec"). 다른 서버에서는 늘 ""
+        self._owners: Dict[str, str] = {}
+
+    def owner(self, kind: str, key: str) -> Optional[str]:
+        return self._owners.get(kind + ":" + key)
+
+    def claim(self, kind: str, key: str, side: str) -> None:
+        self._owners.setdefault(kind + ":" + key, side)
 
     @contextmanager
     def transaction(self) -> Iterator[None]:

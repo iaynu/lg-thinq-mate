@@ -114,15 +114,18 @@ async def lifespan(_app: FastAPI):
     if {"m4", "m5", "m7"} - stubs.stubbed():  # 실제 엔진을 쓸 때만. 지역 파일(TRAVEL_FIXTURE)이 잘못됐으면 시작에 실패한다
         from travel.providers import check_fixture
 
-        check_fixture()
-        if "m5" not in stubs.stubbed():  # 지역 파일의 시연 선택 칸(머무는 분·대기 분·비 시간대)도 읽어 본다
-            from planner import region_extra
+        from travel import demo_env as _startup_env
 
-            region_extra.check()
+        with _startup_env.request_side(""):  # 서버 시작 점검은 요청 밖 읽기가 아니다(기본 쪽)
+            check_fixture()
+            if "m5" not in stubs.stubbed():  # 지역 파일의 시연 선택 칸(머무는 분·대기 분·비 시간대)도 읽어 본다
+                from planner import region_extra
+
+                region_extra.check()
         from travel import demo_env  # 통합 시연: 덧씌우는 시나리오의 지역 파일도 시작 때 읽어 본다
 
-        for values in scenario._active_overlays.values():
-            with demo_env.overlay(values):
+        for prefix, values in scenario._active_overlays.items():
+            with demo_env.request_side(prefix, values):
                 check_fixture()
                 if "m5" not in stubs.stubbed():
                     region_extra.check()
@@ -165,14 +168,18 @@ class ScenarioPrefixMiddleware:
         from app import scenario
         from travel import demo_env
 
-        found = scenario.overlay_for(scope.get("path", "")) if scope["type"] in ("http", "websocket") else None
-        if found is None:
+        if scope["type"] not in ("http", "websocket") or not scenario.unified_active():
             await self.app(scope, receive, send)
+            return
+        found = scenario.overlay_for(scope.get("path", ""))
+        if found is None:  # 기본 쪽(216곳): os.environ 그대로, 쪽만 정한다
+            with demo_env.request_side(""):
+                await self.app(scope, receive, send)
             return
         prefix, values = found
         path = scope["path"][len(prefix):] or "/"
         scope = {**scope, "path": path, "raw_path": path.encode("utf-8")}
-        with demo_env.overlay(values):
+        with demo_env.request_side(prefix, values):
             await self.app(scope, receive, send)
 
 

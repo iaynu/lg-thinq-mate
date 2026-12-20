@@ -82,6 +82,9 @@ def apply(environ: Optional[MutableMapping[str, str]] = None) -> Optional[str]:
     chosen = name(env)
     if environ is None:
         _active_overlays.clear()  # 서버 시작마다 다시 정한다(앞 시작의 덧씌우기가 남지 않게)
+        from travel import demo_env
+
+        demo_env.watch_outside(False)
     if chosen is None:
         return None
     if chosen not in PROFILES:
@@ -105,9 +108,17 @@ def apply(environ: Optional[MutableMapping[str, str]] = None) -> Optional[str]:
     extra = OVERLAYS.get(chosen, {})
     if environ is None:
         _active_overlays.update(extra)
+        from travel import demo_env
+
+        demo_env.watch_outside(bool(extra))
     for prefix, over in extra.items():
         shown += "; {} 아래: {}".format(prefix, ", ".join("{}={}".format(k, v or "(끔)") for k, v in over.items()))
     return "시연 시나리오 {}: {}".format(chosen, shown)
+
+
+def unified_active() -> bool:
+    """이 서버가 통합 프로필로 시작했는가(덧씌우기가 하나라도 있다)."""
+    return bool(_active_overlays)
 
 
 def overlay_for(path: str) -> Optional[Tuple[str, Dict[str, str]]]:
