@@ -11,6 +11,7 @@
 from typing import Any, Dict, Optional
 
 from nlu import drive, place_names, prep_answers, rules, screen_actions, spec_phrases
+from nlu.wake import strip_wake
 from nlu.destinations import destination_answer
 from nlu.edits import edit_op
 from nlu.llm import understand_llm
@@ -193,6 +194,7 @@ FLEX_BLOCKED = (IntentType.APPROVE, IntentType.END_TRIP, IntentType.DEPART)
 
 def understand_rules(text: str, ctx: UnderstandContext) -> Optional[Intent]:
     """규칙으로 처리하면 Intent, 규칙이 아니면 None. 먼저 닫힌 문구로 보고, 못 맞으면 정규화 확장으로 한 번 더 본다."""
+    text = strip_wake(text)  # 맨 앞 호출어("하이 메이트")는 떼고 읽는다(nlu/wake.py)
     if len(text) > MAX_RULE_TEXT_LEN:  # 비정상적으로 긴 발화는 규칙 계층을 모두 건너뛴다
         return None
     norms = variants(text)
@@ -252,6 +254,7 @@ def _combined_reply(text: str, ctx: UnderstandContext) -> Optional[str]:
 
 
 async def understand(text: str, ctx: UnderstandContext) -> Intent:
+    text = strip_wake(text)  # 맨 앞 호출어를 뗀다. 호출어만 말했으면 빈 글이라 아래 규칙·LLM이 되묻는다
     if len(text) > MAX_RULE_TEXT_LEN:  # 긴 발화는 아래 규칙도 모두 건너뛴다(understand_rules와 같다)
         return await understand_llm(text, ctx)
     if edit_op(text):  # 코스 초안 고치기(서버 ⑦, nlu/edits.py). "순서 바꿔줘"가 승인 질문의 답으로 읽히지 않게 먼저 본다

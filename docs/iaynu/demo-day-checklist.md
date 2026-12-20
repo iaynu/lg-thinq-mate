@@ -25,7 +25,7 @@
 3. [ ] 창 3개가 떴다: spec 서버(8000), 216곳 서버(8001), 화면 서버(5500)
 4. [ ] 216곳 서버 창에 `시연 시나리오 places216` 로그가 보인다
 5. [ ] spec 서버 창에 `시연 시나리오 spec` 로그가 보인다
-6. [ ] 발표에서 LLM을 켜기로 했다면: `start-demo-llm.bat`은 **spec만** 켠다(키 2개). **LLM을 켠 채 216곳(unified)으로 하는 방법**은 `scripts/demo/README.md`의 "LLM을 켠 채 216곳으로 시연하기"(서버 창을 직접 띄우는 방법, 확인 로그, 끄는 법). 지금 스크립트에는 그 프로필이 없다. 판정은 리허설 키트 6절
+6. [ ] 발표에서 LLM을 켜기로 했다면: **`start-demo-llm.bat`은 spec만, `start-demo-llm-unified.bat`은 216곳+`/spec`을 LLM을 켠 채 켠다**(키 2개, #167로 병합됨). 켜는 순서·확인 로그(`LLM 켜짐, claude-haiku-5-5, 출력 plain`)·끄는 법은 `scripts/demo/README.md`의 "LLM을 켠 채 216곳으로 시연하기". 판정은 리허설 키트 6절. 주의: LLM 리허설은 spec 서버로만 했다(216곳 장면은 아직 안 함)
 
 `start-demo-unified.bat`(서버 하나, 216곳은 기본 경로·spec은 `/spec`, #160으로 병합됨)은 LLM 값을 넣지 않는다. 켜는 법·탭 주소는 `scripts/demo/README.md`의 "프로필" 표를 따른다. 발표 기본 구성은 두 서버(both)다.
 

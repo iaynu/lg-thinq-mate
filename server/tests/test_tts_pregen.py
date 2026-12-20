@@ -383,7 +383,9 @@ def test_mode_button_does_not_wait_for_the_announce_sounds(fake, monkeypatch):
         assert response.status_code == 200, response.text
         assert elapsed < 2.0  # 안내 소리(3초)를 기다리지 않았다
         [event] = [e for e in main.core.bus.history(demo.session) if e.type == "mode.changed"][-1:]
-        assert event.data.announce is not None and event.data.announce.speech_id is None  # 아직 없음: 단말 TTS
+        # 소리는 아직 없지만 만들기를 시작한 ID가 붙는다(GET이 기다린다. 경로 안내 소리 수정 (a))
+        assert event.data.announce is not None and event.data.announce.speech_id
+        assert main.tts_service.cached(event.data.announce.text) is None
         assert main.tts_service.summary()["inflight"] >= 1  # 뒤에서 만드는 중
 
 

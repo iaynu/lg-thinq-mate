@@ -17,7 +17,7 @@ def _read(name):
 
 
 def test_files_exist():
-    for n in PS_FILES + ["start-demo.bat", "start-demo-both.bat", "start-demo-places216.bat", "start-demo-unified.bat", "stop-demo.bat", "README.md"]:
+    for n in PS_FILES + ["start-demo.bat", "start-demo-both.bat", "start-demo-places216.bat", "start-demo-unified.bat", "start-demo-llm-unified.bat", "stop-demo.bat", "README.md"]:
         assert (DEMO / n).is_file(), n
 
 
@@ -56,7 +56,7 @@ def test_syntax_and_dry_runs(tmp_path):
     pid = DEMO / ".demo-pids.json"
     existed = pid.exists()
     outs = {}
-    for prof in ["spec", "places216", "llm", "both", "unified"]:
+    for prof in ["spec", "places216", "llm", "both", "unified", "llm-unified"]:
         r = subprocess.run([PS, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(DEMO / "start-demo.ps1"),
                             "-Profile", prof, "-DryRun"], capture_output=True, timeout=60)
         out = (r.stdout + r.stderr).decode("utf-8", "replace")
@@ -73,7 +73,7 @@ def test_syntax_and_dry_runs(tmp_path):
 
 def _servers(out):
     """건조 실행 글에서 서버마다 (프로필, 포트, 값들)을 읽는다."""
-    blocks = re.split(r"\[(spec|places216|llm|unified) \S+, \S+ (\d+)\]", out)
+    blocks = re.split(r"\[(spec|places216|llm-unified|llm|unified) \S+, \S+ (\d+)\]", out)
     return {(blocks[i], int(blocks[i + 1])): dict(re.findall(r"^\s+([A-Z_]+) = (\S+)", blocks[i + 2], re.M))
             for i in range(1, len(blocks) - 2, 3)}
 
@@ -101,6 +101,11 @@ def test_profiles_ports_pages_and_values():
     assert servers[("places216", 8001)].items() >= p216.items()
     assert "TRAVEL_FIXTURE" not in servers[("places216", 8001)] and "LLM_ENABLED" not in servers[("places216", 8001)]
     assert out.count("-m http.server 5500 --bind") == 1 and spec_page in out and p216_page in out
+
+    # 시연 프로필은 모두 시간 초과 쉼을 끈다(경로 안내 소리 수정 (a): 늦은 소리가 이어져도 다음 안내는 다시 OpenAI를 시도)
+    for prof in ("both", "places216", "spec", "llm", "unified", "llm-unified"):
+        for values in _servers(dry(prof)).values():
+            assert values.get("TTS_TIMEOUT_REST") == "off"
 
     out = dry("places216")
     assert set(_servers(out)) == {("places216", 8001)} and p216_page in out and "?scenario=spec" not in out
@@ -130,3 +135,33 @@ def test_unified_is_one_server_with_two_pages():
                                                   "TTS_PREGEN_TEXTS": "tts/pregen_texts_unified.txt"}.items()
     assert "http://127.0.0.1:5500/travel.html?scenario=spec&api=http://127.0.0.1:8000/spec" in out
     assert "8001" not in out and out.count("-m http.server 5500 --bind") == 1
+
+
+@pytest.mark.skipif(PS is None, reason="powershell 없음")
+def test_llm_unified_is_unified_plus_llm_values():
+    """llm-unified: unified와 같은 서버 하나·화면 둘에 llm 값을 더한다. 기존 unified·llm에는 LLM·키 값이 새지 않는다."""
+    def dry(prof):
+        r = subprocess.run([PS, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(DEMO / "start-demo.ps1"),
+                            "-Profile", prof, "-DryRun"], capture_output=True, timeout=60)
+        assert r.returncode == 0
+        return r.stdout.decode("utf-8", "replace")
+
+    out = dry("llm-unified")
+    servers = _servers(out)
+    assert set(servers) == {("llm-unified", 8000)}
+    values = servers[("llm-unified", 8000)]
+    assert values.items() >= {"TRAVEL_DEMO_SCENARIO": "unified", "STUB_MODE": "m3,m7", "TTS_TIMEOUT_REST": "off",
+                              "TTS_PREGEN_TEXTS": "tts/pregen_texts_unified.txt", "STT_ENGINE": "openai",
+                              "LLM_ENABLED": "true", "LLM_MODEL": "claude-haiku-5-5", "LLM_OUTPUT_MODE": "plain",
+                              "LLM_DAILY_BUDGET_USD": "5", "LLM_KEEPWARM": "true"}.items()
+    assert "http://127.0.0.1:5500/travel.html?scenario=spec&api=http://127.0.0.1:8000/spec" in out
+    assert "http://127.0.0.1:5500/travel.html" in out and "8001" not in out and out.count("-m http.server 5500 --bind") == 1
+    assert "dryrun-fake-value" not in out  # 키 값은 화면에 나오지 않는다
+    # 기존 프로필은 그대로: unified에는 LLM 값이 없고, llm은 spec 화면 하나
+    for prof in ("unified", "both"):
+        for v in _servers(dry(prof)).values():
+            assert "LLM_ENABLED" not in v and "STT_ENGINE" not in v
+    llm = _servers(dry("llm"))
+    assert set(llm) == {("llm", 8000)} and llm[("llm", 8000)]["TRAVEL_DEMO_SCENARIO"] == "spec"
+    # 키 입력 조건: llm과 llm-unified만 Anthropic 키를 묻는다
+    assert "if ($Profile -in @('llm', 'llm-unified')) { $env:ANTHROPIC_API_KEY" in _read("start-demo.ps1")
