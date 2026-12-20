@@ -15,7 +15,7 @@ from nlu.destinations import destination_answer
 from nlu.edits import edit_op
 from nlu.llm import understand_llm
 from nlu.modes import asks_daily_mode
-from nlu.normalize import variants
+from nlu.normalize import flex_variants, variants
 from nlu.recommends import asks_recommendation
 from nlu.replies import is_question, reply_kind
 from nlu.reverts import reverts_to_first
@@ -186,13 +186,31 @@ def goes_with_this_course(text: str) -> bool:
     return not is_question(text) and any(n in rules.APPROVE_COURSE for n in variants(text))
 
 
+# 정규화 확장(flex_variants)으로만 맞은 말이 될 수 없는 의도: 되돌리기 어렵거나 승인 기준에 닿는 것.
+# 승인·종료·출발은 닫힌 문구(variants)로만 읽는다. 새 승인 문구를 정규화로 늘리지 않는다.
+FLEX_BLOCKED = (IntentType.APPROVE, IntentType.END_TRIP, IntentType.DEPART)
+
+
 def understand_rules(text: str, ctx: UnderstandContext) -> Optional[Intent]:
-    """규칙으로 처리하면 Intent, 규칙이 아니면 None."""
+    """규칙으로 처리하면 Intent, 규칙이 아니면 None. 먼저 닫힌 문구로 보고, 못 맞으면 정규화 확장으로 한 번 더 본다."""
     if len(text) > MAX_RULE_TEXT_LEN:  # 비정상적으로 긴 발화는 규칙 계층을 모두 건너뛴다
         return None
     norms = variants(text)
     if not norms[0]:
         return None
+    intent = _understand_rules(text, ctx, norms)
+    if intent is None:
+        extra = flex_variants(text)
+        if extra:
+            intent = _understand_rules(text, ctx, extra)
+            if intent is not None and (intent.type in FLEX_BLOCKED or intent.slots.get("value") == "end"):
+                return None
+    if intent is not None and intent.type == IntentType.APPROVE and is_question(text):
+        return None  # 물음표로 끝나는 말은 승인이 아니다("이대로 가요?"). 어느 규칙 길로 와도 마지막으로 한 번 더 막는다
+    return intent
+
+
+def _understand_rules(text: str, ctx: UnderstandContext, norms) -> Optional[Intent]:
     for n in norms:
         if n in rules.CONTROLS:
             type_, slots = rules.CONTROLS[n]
