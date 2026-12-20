@@ -81,6 +81,7 @@
     userAt: 0,                             // 사용자가 마지막으로 말을 마친 때(하단 자막에 잠깐 남긴다)
     userTouch: false,                      // 마지막 사용자 턴이 보기 버튼 터치였다(자막에 사용자 말로 띄우지 않는다)
     mateAt: 0,                             // 메이트 말을 받은 때(소리를 껐을 때 자막에 잠깐 남긴다)
+    tvPick: 0,                             // U3: 고른 영상(0~2, 화면 상태만)
     tvStep: 0,                             // U3: 0 = 영상 목록, 1 = 장면 칩·감지 장소 카드
     advisoryFor: null,                     // U6: 출발 전 확인 모달을 띄운 변경안 ID
     questionAsk: saved.questionAsk || "",  // U8: 지금 질문을 물은 메이트 문장(서버 reply.text, 회고 모달 제목). 새로 고쳐도 남긴다
@@ -770,22 +771,23 @@
   /** S2의 [TV에서 본 곳 보기]: U3 TV 시청 목록(S3)으로. 서버를 부르지 않는다. */
   function showTv() {
     ui.tvStep = 0;
+    ui.tvPick = 0;
     go("tv");
   }
 
   /** U3 [여행 후보에 넣기]: 찜 호출 없이(월정교는 이미 찜) F.tvAdd가 정한 곳으로. 여행이 없으면 기존 시작 경로. */
   function addFromTv() {
-    var next = F.tvAdd(active(), state.list, L.listIsCurrent(state));
+    var next = F.tvAdd(active(), state.list, L.listIsCurrent(state), F.tvView(ui.tvStep, state.list, ui.tvPick).videos[ui.tvPick || 0].place_id);
     if (next.go === "start") { startTravel(false); return; }
     if (next.go === "places") { ui.tab = next.tab; go("places"); return; }
     resume();
   }
 
   function viewTv() {
-    var m = F.tvView(ui.tvStep, state.list);
-    var videos = h("ul", { class: "dm-list" }, m.videos.map(function (v) {
+    var m = F.tvView(ui.tvStep, state.list, ui.tvPick);
+    var videos = h("ul", { class: "dm-list" }, m.videos.map(function (v, i) {
       return h("li", {}, h("button", { type: "button", class: "dm-video cursor-interaction", disabled: !v.enabled,
-        "aria-pressed": String(v.pressed), onclick: v.enabled ? function () { ui.tvStep = 1; render(); } : null },
+        "aria-pressed": String(v.pressed), onclick: v.enabled ? function () { ui.tvPick = i; ui.tvStep = 1; render(); } : null },
       h("span", {}, photo(v.place_id, v.name), icon("play")), h("b", {}, v.title), h("small", {}, v.watched)));
     }));
     var offer = m.offer
@@ -802,7 +804,7 @@
         h("h1", { class: "ltm-sheet__title" }, m.title), videos,
         h("p", { class: "gm-foot-note dm-consent" }, icon("shield-check"), m.note)),
       h("section", { class: "ltm-card dm-tv", "aria-label": "영상 플레이어(시연 예시)" },
-        photo(m.videos[0].place_id, m.videos[0].name, "dm-tv__img"),
+        photo(m.videos[m.pick].place_id, m.videos[m.pick].name, "dm-tv__img"),
         h("div", { class: "dm-tv__bar" }, h("i"), m.chip ? h("b", {}, icon("map-pin"), m.chip) : null),
         offer));
   }

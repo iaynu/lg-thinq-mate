@@ -1101,7 +1101,7 @@ test("말풍선: 말하는 중에만, 듣는 중이나 질문 화면(setup)에�
 
 // --- U3 TV 시청 목록(S3) --------------------------------------------------------
 
-test("U3: 명세 문구·영상 3개(시연 예시), 첫 영상만 누를 수 있고 처음에는 칩·장소 카드가 없다", () => {
+test("U3: 명세 문구·영상 3개(시연 예시), 모두 누를 수 있고(처음 선택은 첫 영상) 처음에는 칩·장소 카드가 없다", () => {
   const m = F.tvView(0, null);
   assert.strictEqual(m.title, "어제 이 영상을 보셨어요");
   assert.strictEqual(m.source, "거실 TV · webOS 시청 목록");
@@ -1112,7 +1112,8 @@ test("U3: 명세 문구·영상 3개(시연 예시), 첫 영상만 누를 수 �
     ["동해 바다 드라이브", "어제 저녁 · 18분 시청"],
     ["밤에 더 예쁜 여행지", "어제 저녁 · 11분 시청"],
   ]);
-  assert.deepStrictEqual(m.videos.map((v) => v.enabled), [true, false, false]);
+  assert.deepStrictEqual(m.videos.map((v) => v.enabled), [true, true, true]); // 카드 3개 모두 고를 수 있다
+  assert.deepStrictEqual(m.videos.map((v) => v.pressed), [true, false, false]);
   assert.strictEqual(m.playing, "경주 하루 걷기 여행");
   assert.strictEqual(m.chip, null);
   assert.strictEqual(m.offer, null);
@@ -1122,7 +1123,7 @@ test("U3: 장소 찾기 뒤 장면 칩과 월정교 카드. 이름은 서버 목
   const m = F.tvView(1, null);
   assert.strictEqual(m.chip, "월정교가 나온 장면");
   assert.deepStrictEqual(m.offer, { place_id: "tour-2603509", name: "월정교", plain: "남천을 가로지르는 복원 목조 다리", distance: null });
-  assert.strictEqual(m.videos[0].pressed, true);
+  assert.strictEqual(m.videos[0].pressed, true); // 영상 선택은 화면 상태일 뿐 서버를 부르지 않는다
   const list = { candidates: [{ id: "c1", place_id: "tour-2603509", place: { name: "월정교(서버)" } }] };
   assert.strictEqual(F.tvView(1, list).offer.name, "월정교(서버)");
   assert.ok(!/\d+분|km/.test(JSON.stringify(F.tvView(1, list).offer)));
@@ -2235,4 +2236,25 @@ test("화면 다듬기 2: 같은 화면 다시 그리기는 등장 애니메이�
   assert.match(code, /content\.dataset\.replay = F\.replayEntry\(render\.view, ui\.view\) \? "on" : "off"/);
   assert.match(code, /if \(!patchSetup\(content, next, F\.patchableView\(render\.view, ui\.view\)\)\) content\.replaceChildren\(next\)/);
   assert.match(css, /#content\[data-replay=off\] \.gm-ask[^{]*\{animation:none\}/);
+});
+
+test("화면 다듬기 3: TV 영상 3개 모두 선택·변경할 수 있고 선택한 영상의 장면 칩·장소 카드·찜 대상이 따라 바뀐다", () => {
+  const b = F.tvView(1, null, 1);
+  assert.deepStrictEqual(b.videos.map((v) => v.pressed), [false, true, false]);
+  assert.strictEqual(b.playing, "동해 바다 드라이브");
+  assert.strictEqual(b.chip, "양남 주상절리가 나온 장면");
+  assert.strictEqual(b.offer.place_id, "tour-2614515");
+  assert.strictEqual(b.offer.name, "양남 주상절리");
+  const c = F.tvView(1, null, 2);
+  assert.deepStrictEqual(c.videos.map((v) => v.pressed), [false, false, true]);
+  assert.strictEqual(c.offer.name, "동궁과 월지");
+  assert.ok(!/\d+분|km/.test(JSON.stringify(c.offer)));
+  assert.strictEqual(F.tvView(1, null, 9).pick, 0); // 범위 밖이면 첫 영상
+  assert.strictEqual(F.tvView(0, null, 2).chip, null);
+  const list = { candidates: [{ id: "c9", place_id: "tour-2614515", place: { name: "양남 주상절리(서버)" } }] };
+  assert.strictEqual(F.tvView(1, list, 1).offer.name, "양남 주상절리(서버)");
+  assert.deepStrictEqual(F.tvAdd(true, list, true, "tour-2614515"), { go: "places", tab: "saved" });
+  assert.deepStrictEqual(F.tvAdd(true, list, true, "tour-128526"), { go: "resume" });
+  const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  assert.match(code, /onclick: v\.enabled \? function \(\) \{ ui\.tvPick = i; ui\.tvStep = 1; render\(\); \} : null/);
 });

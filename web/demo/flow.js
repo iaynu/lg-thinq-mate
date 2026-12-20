@@ -634,9 +634,12 @@
     title: "어제 이 영상을 보셨어요",
     note: "시청 기록 연동에 동의한 계정이에요. 목록은 시연 예시예요.",
     videos: [
-      { id: "bridge", title: "경주 하루 걷기 여행", watched: "어제 저녁 · 42분 시청", place_id: "tour-2603509", name: "월정교" },
-      { id: "jusangjeolli", title: "동해 바다 드라이브", watched: "어제 저녁 · 18분 시청", place_id: "tour-2614515", name: "양남 주상절리" },
-      { id: "donggung", title: "밤에 더 예쁜 여행지", watched: "어제 저녁 · 11분 시청", place_id: "tour-128526", name: "동궁과 월지" },
+      { id: "bridge", title: "경주 하루 걷기 여행", watched: "어제 저녁 · 42분 시청", place_id: "tour-2603509", name: "월정교",
+        scene: "월정교가 나온 장면", plain: "남천을 가로지르는 복원 목조 다리" },
+      { id: "jusangjeolli", title: "동해 바다 드라이브", watched: "어제 저녁 · 18분 시청", place_id: "tour-2614515", name: "양남 주상절리",
+        scene: "양남 주상절리가 나온 장면", plain: "바닷가에 기둥 모양 바위가 펼쳐진 곳" },
+      { id: "donggung", title: "밤에 더 예쁜 여행지", watched: "어제 저녁 · 11분 시청", place_id: "tour-128526", name: "동궁과 월지",
+        scene: "동궁과 월지가 나온 장면", plain: "연못에 밤 조명이 비치는 옛 궁궐 터" },
     ],
     scene: "월정교가 나온 장면",
     spot: { place_id: "tour-2603509", name: "월정교", plain: "남천을 가로지르는 복원 목조 다리" },
@@ -652,16 +655,18 @@
    * U3 화면 모델. step 0 = 영상 목록과 플레이어(제목·[영상 속 장소 찾기]), 1 = 장면 칩과 감지 장소 카드.
    * 첫 영상만 누를 수 있다(UI.html 장면 3). 카드 이름은 서버 목록 값 > 고정 데이터, 거리·시간은 없다(null).
    */
-  function tvView(step, list) {
+  function tvView(step, list, pick) {
     var found = step >= 1;
+    var at = pick >= 0 && pick < TV.videos.length ? pick : 0;
+    var chosen = TV.videos[at];
     return {
-      source: TV.source, title: TV.title, note: TV.note, demo: true,
+      source: TV.source, title: TV.title, note: TV.note, demo: true, pick: at,
       videos: TV.videos.map(function (v, i) {
-        return { id: v.id, title: v.title, watched: v.watched, place_id: v.place_id, name: v.name, enabled: i === 0, pressed: i === 0 && found };
+        return { id: v.id, title: v.title, watched: v.watched, place_id: v.place_id, name: v.name, enabled: true, pressed: i === at };
       }),
-      playing: TV.videos[0].title,
-      chip: found ? TV.scene : null,
-      offer: found ? { place_id: TV.spot.place_id, name: serverName(list, TV.spot.place_id) || TV.spot.name, plain: TV.spot.plain, distance: null } : null,
+      playing: chosen.title,
+      chip: found ? chosen.scene : null,
+      offer: found ? { place_id: chosen.place_id, name: serverName(list, chosen.place_id) || chosen.name, plain: chosen.plain, distance: null } : null,
     };
   }
 
@@ -669,9 +674,9 @@
    * U3 [여행 후보에 넣기]: 찜 호출 없이 다음 화면. 진행 중 여행의 지금 목록에 그 장소가 있으면 장소 화면(S4)의
    * '영상 힌트' 탭, 여행은 있지만 목록에 없으면 이어가기(resume), 여행이 없으면 기존 시작 경로(start = 여행 조건 고르기).
    */
-  function tvAdd(tripActive, list, listCurrent) {
+  function tvAdd(tripActive, list, listCurrent, placeId) {
     if (!tripActive) return { go: "start" };
-    if (listCurrent && serverName(list, TV.spot.place_id) !== null) return { go: "places", tab: "saved" };
+    if (listCurrent && serverName(list, placeId || TV.spot.place_id) !== null) return { go: "places", tab: "saved" };
     return { go: "resume" };
   }
 
