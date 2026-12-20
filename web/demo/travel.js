@@ -205,6 +205,7 @@
   /** 버튼 하나의 동작: 겹쳐 누르기를 막고, 실패는 쉬운 말로 알린다. 422의 message는 서버가 쓴 안내 문장이다. */
   function act(work) {
     if (ui.busy) return;
+    ui.lastInput = "touch"; // 카드·화면 버튼을 눌렀다: 자동 듣기는 직전 입력이 말일 때만
     ui.busy = true;
     banner("");
     render();
@@ -1921,7 +1922,7 @@
       window.mateBridge.stopListening();
       if (nativeBridge) { ui.listening = false; render(); }
     },
-    valid: function (key) { return !!ui.question && ui.question.question_id === key && canSendWords() && ui.conn === "open" && !ui.listening; },
+    valid: function (key) { return !!ui.question && F.questionKey(ui.question) === key && canSendWords() && ui.conn === "open" && !ui.listening; },
   });
 
   function sendText(text) {
@@ -1941,11 +1942,15 @@
   }
 
   /** 방금 받은 질문을 읽는 동안 자동 듣기를 준비한다: 음성으로 시작한 준비 질문(setup)이면 마이크도 미리 열고, 주행 화면 질문은 스위치·규칙을 만족할 때만(7초). */
-  function armAutoListen(q) {
+  function armAutoListen(q, source) {
     if (!q || !canSendWords()) return;
-    if (ui.autoListen && ui.view === "setup" && F.questionView(q)) { autoListen.arm(q.question_id, { prepare: true }); return; }
+    var key = F.questionKey(q);
+    var ttsId = source && (source.turnId || source.announceId) || null;
+    if (ui.autoListen && ui.view === "setup" && F.questionView(q)) { autoListen.arm(key, { prepare: true, ttsId: ttsId }); return; }
+    // 주행 화면: 말로 보낸 턴의 응답에 실린 질문에만(턴 없이 오는 안내·버튼으로 만든 변경안의 확정 질문은 아니다)
+    if (!(source && source.turnId)) return;
     if (F.autoListenAllowed({ enabled: AUTOLISTEN, lastInput: ui.lastInput, canSendWords: canSendWords() }) && F.autoListenWanted(q, ui.view)) {
-      autoListen.arm(q.question_id, { limitMs: F.AUTO_LISTEN_LIMIT_MS });
+      autoListen.arm(key, { limitMs: F.AUTO_LISTEN_LIMIT_MS, ttsId: ttsId });
     }
   }
 
@@ -1985,7 +1990,7 @@
         if (ui.rating && !ui.rating.said) ui.rating.awaiting = true; // 회고 모달이 열린 동안 보낸 답(U8)
         say("me", text); // 자막을 플레이어로 되돌리는 때는 paintCaption이 정한다
       },
-      onReply: function (reply) {
+      onReply: function (reply, source) {
         var q = reply.pending_question;
         settleRating(reply); // 회고 질문에 답한 응답이면 저장 문구·닫기(U8)
         setQuestion(L.knownQuestion(q), reply.text);
@@ -1999,7 +2004,7 @@
           state.held = state.held.filter(function (id) { return id !== q.proposal_id; });
         }
         ui.view = F.viewForReply(ui.view, q);
-        armAutoListen(q);
+        armAutoListen(q, source);
         // S10~S12: 비교·카페 강조·남겨 둠·직행 확정은 서버 응답(template_id)으로 정한다(말·버튼 같은 길)
         var rest = F.restAfterReply(ui.rest, reply);
         if (rest !== ui.rest) { ui.rest = rest; if (active()) ui.view = "review"; }
@@ -2121,7 +2126,7 @@
       if (event.name === "error" && /^(MIC_DENIED|STT_)/.test(event.error_code)) { ui.listening = false; ui.autoPending = false; ui.partial = ""; autoListen.ended(); }
       talk.bridgeEvent(event);
       // 질문을 다 읽었으면(tts_done) 자동 듣기를 켠다: 음성으로 시작한 준비 질문, 또는 주행 화면 질문(스위치).
-      if (event.name === "tts_done") autoListen.ttsDone();
+      if (event.name === "tts_done") autoListen.ttsDone(event.turn_id);
       renderChrome();
     });
     window.addEventListener("mate:laptop", function (e) {

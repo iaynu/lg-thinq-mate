@@ -2516,9 +2516,9 @@ test("자동 듣기(7): 주행 화면의 승인 질문·되묻기·회고만, �
 test("자동 듣기: 화면 연결(스위치 기본 끔·tts_done·한 번만·조용히 닫기·승인 게이트 불변)", () => {
   const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
   assert.match(code, /var AUTOLISTEN = params\.get\("autolisten"\) === "on";/);
-  assert.match(code, /if \(event\.name === "tts_done"\) autoListen\.ttsDone\(\);/);
-  assert.match(code, /autoListen\.arm\(q\.question_id, \{ limitMs: F\.AUTO_LISTEN_LIMIT_MS \}\)/);
-  assert.match(code, /autoListen\.arm\(q\.question_id, \{ prepare: true \}\)/);
+  assert.match(code, /if \(event\.name === "tts_done"\) autoListen\.ttsDone\(event\.turn_id\);/);
+  assert.match(code, /autoListen\.arm\(key, \{ limitMs: F\.AUTO_LISTEN_LIMIT_MS, ttsId: ttsId \}\)/);
+  assert.match(code, /autoListen\.arm\(key, \{ prepare: true, ttsId: ttsId \}\)/);
   assert.match(code, /ui\.lastInput = inputMode;/);
   assert.match(code, /ui\.quietClose = true/);
   assert.match(code, /autoListen\.cancel\(\); \/\/ 직접 누르면/);
@@ -2650,4 +2650,64 @@ test("끼어들기 넘기기: 처음부터 읽는 중이 아니었던 녹음은 
   assert.doesNotMatch(src, /decision|approve|itineraries|proposals/); // 승인 게이트는 이 파일 밖(서버)에만 있다
   const bridgeMd = fs.readFileSync(path.join(__dirname, "..", "..", "contracts", "BRIDGE.md"), "utf8");
   assert.match(bridgeMd, /STT_EMPTY[^\n]*STT_FAILED[^\n]*15초/);
+});
+
+// --- PR #155 검토 반영: 자동 듣기 a(질문 열쇠)·b(버튼이면 풀림, 턴 없는 안내 제외)·c(그 질문을 읽은 소리의 tts_done) ---
+test("자동 듣기(a): 질문 열쇠는 question_id + 변경안 ID(없으면 대상 ID)라 승인 질문마다 따로 켜진다", () => {
+  const approve = (pid) => ({ question_id: "ask.confirm_course", kind: "approve_proposal", proposal_id: pid });
+  assert.notStrictEqual(F.questionKey(approve("p1")), F.questionKey(approve("p2"))); // question_id가 같아도 변경안이 다르면 다른 질문
+  assert.strictEqual(F.questionKey(approve("p1")), F.questionKey(approve("p1")));
+  assert.notStrictEqual(F.questionKey({ question_id: "mode", kind: "rating", target_id: "t1" }), F.questionKey({ question_id: "mode", kind: "rating", target_id: "t2" }));
+  assert.strictEqual(F.questionKey({ question_id: "q" }), "q|");
+  assert.strictEqual(F.questionKey(null), null);
+  assert.strictEqual(F.questionKey({}), null);
+  const r = autoRig();
+  assert.strictEqual(r.auto.arm(F.questionKey(approve("p1")), {}), true);
+  r.auto.ttsDone();
+  r.clock.advance(300);
+  r.auto.ended();
+  assert.strictEqual(r.auto.arm(F.questionKey(approve("p1")), {}), false); // 같은 변경안 질문은 한 번만
+  assert.strictEqual(r.auto.arm(F.questionKey(approve("p2")), {}), true);  // 다음 변경안의 승인 질문은 다시 켜진다
+  const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  assert.match(code, /F\.questionKey\(ui\.question\) === key/); // 질문이 아직 화면에 있는지도 같은 열쇠로
+  assert.doesNotMatch(code, /ui\.question\.question_id === key/);
+});
+
+test("자동 듣기(b): 카드·화면 버튼을 누르면 직전 입력이 버튼으로 바뀌어 자동 듣기가 풀리고, 턴 없는 안내에는 걸지 않는다", () => {
+  const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  assert.match(code, /function act\(work\) \{\s+if \(ui\.busy\) return;\s+ui\.lastInput = "touch";/);
+  assert.match(code, /if \(!\(source && source\.turnId\)\) return;/); // 말로 보낸 턴의 응답(turnState)에 실린 질문에만
+  assert.match(code, /onReply: function \(reply, source\)/);
+  assert.match(code, /armAutoListen\(q, source\);/);
+  assert.strictEqual(F.autoListenAllowed({ enabled: true, lastInput: "touch", canSendWords: true }), false); // 버튼 뒤에는 꺼진다
+  // 보기 버튼(턴)은 onSent의 inputMode(touch)로 같은 값을 쓴다
+  assert.match(code, /ui\.lastInput = inputMode;/);
+});
+
+test("자동 듣기(b·c): talk가 응답 출처를 알려 준다(턴 응답은 turnId, 턴 없는 안내는 announceId)", () => {
+  const replies = [];
+  const { talk, turns } = talkSetup({ onReply: (reply, source) => replies.push(source) });
+  talk.sendText("혼자");
+  talk.turnState({ turn_id: turns[0].id, state: "speaking", reply: { text: "질문", speech_id: null } });
+  assert.deepStrictEqual(replies[0], { turnId: turns[0].id });
+  talk.stopSpeech();
+  talk.announce({ text: "안내", speech_id: null }, "ask-9");
+  assert.deepStrictEqual(replies[1], { announceId: "ask-9" });
+});
+
+test("자동 듣기(c): tts_done가 그 질문을 읽은 소리의 것일 때만 켠다(다른 소리의 tts_done는 무시)", () => {
+  const r = autoRig();
+  r.auto.arm("q1|p1", { limitMs: 7000, ttsId: "turn-7" });
+  assert.strictEqual(r.auto.ttsDone("turn-3"), false); // 다른 소리가 끝났다
+  assert.strictEqual(r.auto.ttsDone(undefined), false);
+  r.clock.advance(1000);
+  assert.deepStrictEqual(r.calls, []);
+  assert.strictEqual(r.auto.ttsDone("turn-7"), true); // 그 질문을 읽은 소리
+  r.clock.advance(300);
+  assert.deepStrictEqual(r.calls, ["start"]);
+  const free = autoRig(); // ttsId를 모르면 예전처럼 아무 tts_done
+  free.auto.arm("q2", {});
+  assert.strictEqual(free.auto.ttsDone("anything"), true);
+  const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  assert.match(code, /var ttsId = source && \(source\.turnId \|\| source\.announceId\) \|\| null;/);
 });

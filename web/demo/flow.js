@@ -308,6 +308,12 @@
   var AUTO_LISTEN_KINDS = ["approve_proposal", "destination_choice", "place_confirm", "condition_value", "rating", "more_candidates", "keep_attrs"];
   var AUTO_LISTEN_SCREENS = ["course", "review", "finish"];
 
+  /** 질문 하나를 알아보는 열쇠: question_id + (변경안 ID, 없으면 대상 ID). 승인 질문의 question_id는 늘 같아도(ask.confirm_course) 변경안마다 다르다. */
+  function questionKey(q) {
+    if (!q || !q.question_id) return null;
+    return q.question_id + "|" + (q.proposal_id || q.target_id || "");
+  }
+
   /** 주행 화면 자동 듣기를 켤 질문인가: 승인 질문·되묻기·직행 확인·회고만. 여행 종료 재확인(mode_switch)·질문 없는 안내는 아니다. */
   function autoListenWanted(q, view) {
     if (!q || AUTO_LISTEN_SCREENS.indexOf(view) < 0) return false;
@@ -339,14 +345,15 @@
         if (!key || used[key] || (armed && armed.key === key)) return false;
         disarm(true);
         used[key] = true;
-        armed = { key: key, limitMs: (opts && opts.limitMs) || 0, prepare: !!(opts && opts.prepare), fired: false };
+        armed = { key: key, limitMs: (opts && opts.limitMs) || 0, prepare: !!(opts && opts.prepare), fired: false, ttsId: (opts && opts.ttsId) || null };
         if (armed.prepare && o.prepare) o.prepare();
         armTimer = o.setTimer(function () { armTimer = null; disarm(true); }, o.armMs || AUTO_LISTEN_ARM_MS);
         return true;
       },
       /** 읽기가 끝났을 때(tts_done). 늦게 와도 그 질문이 아직 화면에 있으면 시작한다. */
-      ttsDone: function () {
+      ttsDone: function (ttsId) {
         if (!armed || armed.fired) return false;
+        if (armed.ttsId && ttsId !== armed.ttsId) return false; // 그 질문을 읽은 소리가 아니다
         var mine = armed;
         mine.fired = true;
         if (armTimer !== null) { o.clearTimer(armTimer); armTimer = null; }
@@ -1286,7 +1293,7 @@
     arrivalCard: arrivalCard, newerProgress: newerProgress, voiceDepart: voiceDepart, courseVisits: courseVisits,
     questionView: questionView, conditionText: conditionText, planPatch: planPatch, planFromLedger: planFromLedger,
     pickLimit: pickLimit, togglePick: togglePick, themePages: themePages, turnPage: turnPage, isSaved: isSaved,
-    tabCandidates: tabCandidates, createAutoListen: createAutoListen, autoListenWanted: autoListenWanted, autoListenAllowed: autoListenAllowed, AUTO_LISTEN_DELAY_MS: AUTO_LISTEN_DELAY_MS, AUTO_LISTEN_LIMIT_MS: AUTO_LISTEN_LIMIT_MS, DRIVE_LEG_MS: DRIVE_LEG_MS, driveRatio: driveRatio, driveLabel: driveLabel, driveActive: driveActive, driveKey: driveKey, replayEntry: replayEntry, patchableView: patchableView, searchCandidates: searchCandidates, searchQuery: searchQuery, regionOf: regionOf, searchCard: searchCard, searchMode: searchMode,
+    tabCandidates: tabCandidates, createAutoListen: createAutoListen, questionKey: questionKey, autoListenWanted: autoListenWanted, autoListenAllowed: autoListenAllowed, AUTO_LISTEN_DELAY_MS: AUTO_LISTEN_DELAY_MS, AUTO_LISTEN_LIMIT_MS: AUTO_LISTEN_LIMIT_MS, DRIVE_LEG_MS: DRIVE_LEG_MS, driveRatio: driveRatio, driveLabel: driveLabel, driveActive: driveActive, driveKey: driveKey, replayEntry: replayEntry, patchableView: patchableView, searchCandidates: searchCandidates, searchQuery: searchQuery, regionOf: regionOf, searchCard: searchCard, searchMode: searchMode,
     searchSteps: searchSteps, tripBody: tripBody, selectAfterSearch: selectAfterSearch, noticeOf: noticeOf, SEARCH_DELAY_MS: SEARCH_DELAY_MS, SEARCH_ADD_MAX: SEARCH_ADD_MAX, coursePick: coursePick, photoFiles: photoFiles, photoFor: photoFor,
     CAN_REMOVE_STOP: CAN_REMOVE_STOP, stopCells: stopCells,
     uiActions: uiActions, viewForReply: viewForReply, viewForQuestion: viewForQuestion,

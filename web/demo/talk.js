@@ -171,7 +171,7 @@
       if (turnId !== state.currentTurnId) return false; // 취소했거나 지난 턴의 늦은 결과는 버린다
       if (data.state === "speaking" && data.reply) {
         clearTimer();
-        options.onReply(data.reply);
+        options.onReply(data.reply, { turnId: turnId }); // 어느 턴의 응답인가(자동 듣기가 그 소리의 tts_done인지 알아보는 데 쓴다)
         if (data.reply.speak !== false && canSpeak()) read(data.reply, turnId);
         else state.currentTurnId = null;
       } else if (data.state !== "processing") {
@@ -204,7 +204,7 @@
       },
       /** 사용자 턴 없이 읽어 주는 한 줄. 대화가 진행 중이면 읽지 않는다. */
       announce: function (reply, id) {
-        options.onReply(reply);
+        options.onReply(reply, { announceId: id });
         if (reply.speak === false || state.currentTurnId || state.playing || !canSpeak()) return;
         carry = null;
         announceId = id;
