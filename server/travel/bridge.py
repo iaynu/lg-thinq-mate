@@ -15,7 +15,7 @@ import schemas as s
 from app.errors import ApiError
 from app.times import due_at
 from travel import engine as e
-from travel import taste
+from travel import region_first, taste
 from travel.context import KST, TripContext, contexts
 from travel.engine.schemas import GeoPoint, ItineraryStop, WeatherSlot
 from travel.providers import ProviderError
@@ -197,10 +197,14 @@ def minutes(seconds: Optional[int]) -> Optional[int]:
 
 
 def to_check(c: e.ConditionCheck, places: Optional[Dict[str, e.PlaceInfo]] = None,
-             slack_min: Optional[int] = None) -> s.ConditionCheck:
+             slack_min: Optional[int] = None, eta: Optional[datetime] = None) -> s.ConditionCheck:
     """places를 주면(코스 판정) 어느 방문지의 판정인지 evidence 앞에 적는다. 계약에 place_id 칸이 없다.
-    slack_min은 코스의 귀가 판정에만 to_itinerary가 넘긴다(1.6.2). 엔진의 slack_min은 그대로 옮기지 않는다(_return_slack)."""
+    slack_min은 코스의 귀가 판정에만 to_itinerary가 넘긴다(1.6.2). 엔진의 slack_min은 그대로 옮기지 않는다(_return_slack).
+    귀가 판정의 예상 귀가가 다음 날이면 "다음 날"을 붙인다(지역 우선 추천을 켠 지역 파일만, travel/region_first.py).
+    eta는 코스의 예상 귀가(to_itinerary), 후보 판정은 엔진의 slack_min으로 날짜를 안다."""
     evidence = c.evidence
+    if c.key == "return_by":
+        evidence = region_first.dated(evidence, c.basis_time, eta, c.slack_min)
     place = places.get(c.place_id) if places and c.place_id else None
     if place is not None and place.name:
         evidence = place.name + (": " + evidence if evidence else "")
@@ -227,14 +231,16 @@ def _summary(place: e.PlaceInfo) -> s.PlaceSummary:
     return s.PlaceSummary(name=place.name, data_source=source, category=place.category, as_of=min(dates, default=None))
 
 
-def to_candidate(c: e.Candidate, place: e.PlaceInfo, detour_known: bool, mood: Any = None) -> s.Candidate:
+def to_candidate(c: e.Candidate, place: e.PlaceInfo, detour_known: bool, mood: Any = None,
+                 region: Optional[str] = None) -> s.Candidate:
+    """region: 고른 지역(지역 우선 추천, travel/region_first.py). 먼 곳 안내(notice, 1.6.6)에 쓴다."""
     return s.Candidate(
         id="candidate-" + c.place_id, list_version=c.list_version, place_id=c.place_id, rank=c.rank,
         origin=ORIGINS.get(c.origin, c.origin), area=AREAS.get(c.origin), similar_to=c.similar_to,
         checks=[to_check(x) for x in c.checks],
         taste=s.Taste(score=c.taste.score, reasons=taste.describe(c.taste.reasons, mood)),
         place=_summary(place), travel_min=minutes(c.drive_s), detour_min=minutes(c.detour_s) if detour_known else None,
-        theme=c.theme)
+        theme=c.theme, notice=region_first.notice(c.place_id, c.checks, region))
 
 
 def _stop_place(place: Optional[e.PlaceInfo]) -> Optional[s.PlaceSummary]:
@@ -249,5 +255,6 @@ def to_itinerary(itinerary: e.Itinerary, ledger: s.ConditionLedger, places: Dict
                       dwell=s.Dwell(**x.dwell.model_dump()), place=_stop_place(places.get(x.place_id)))
                for x in itinerary.stops],
         return_eta=itinerary.return_eta,
-        checks=[to_check(c, places, _return_slack(c, itinerary.return_eta)) for c in itinerary.checks],
+        checks=[to_check(c, places, _return_slack(c, itinerary.return_eta), itinerary.return_eta)
+                for c in itinerary.checks],
         route_ref=itinerary.route_ref)

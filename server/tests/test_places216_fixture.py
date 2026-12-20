@@ -18,6 +18,7 @@ from app import main
 from test_demo16_fixture import _jpeg_header_markers
 from test_mvp_demo import Demo, new_id
 from test_places64_fixture import ALLOWED_TYPES, CATEGORY_TYPE, CC_RE, PLACES_DIR, _jpeg_size
+from travel import region_first
 from travel.engine import EngineSnapshot, TasteProfile, TravelEngine
 from travel.engine.policy import DEFAULT_POLICY
 from travel.providers import FixtureProviders, check_fixture, fixture
@@ -295,6 +296,7 @@ def test_server_flow_drafts_a_course_in_gyeongju(monkeypatch):
     """시연 서버를 이 파일로 켜면 목적지 '경주'(귀가 18:00)에서 후보가 나오고 2곳 코스 초안이 만들어진다(출발은 태화강역).
     구간 추정 대체를 끄면(TRAVEL_LEGS_FALLBACK=off) 예전처럼 지역 사이 코스를 거절한다. 켠 흐름은 test_legs_fallback.py."""
     monkeypatch.setenv("TRAVEL_LEGS_FALLBACK", "off")
+    monkeypatch.setattr(region_first, "regions", lambda: None)  # 다른 지역 후보가 목록에 들게 지역 우선(3단계)은 끈다
     monkeypatch.setenv("STUB_MODE", "m3,m7")
     monkeypatch.setenv("TRAVEL_FIXTURE", PLACES216)
     monkeypatch.setenv("TRAVEL_SIM_START", "2026-12-19T10:00+09:00")

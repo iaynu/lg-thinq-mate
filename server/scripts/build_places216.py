@@ -568,6 +568,8 @@ def build(source, places_dir, with_photos=True):
                      "지역 사이 구간은 없다(없으면 엔진은 녹화되지 않은 구간으로 본다)",
         # 지역 사이 구간은 서버가 같은 추정식으로 채운다(travel/providers/fixture.py Legs). TRAVEL_LEGS_FALLBACK=off로 끈다
         "legs_fallback": "estimate",
+        # 지역 우선 추천·먼 곳 안내·다음 날 귀가 문장(travel/region_first.py, 실사용 3단계)
+        "region_first": True,
         "weather": [],
         "preloaded": [],
         "source": "LG_Mate_216.zip(LG_Mate_216.json, regions.json, 사진출처.csv). base/ 보관본(기존 20곳)은 216곳에 포함돼 읽지 않았다",

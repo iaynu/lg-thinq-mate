@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from app import main, scenario
 from test_mvp_demo import Demo, new_id
+from travel import region_first
 from travel.context import contexts
 from travel.engine.schemas import GeoPoint
 from travel.providers import FixtureProviders, fixture
@@ -155,6 +156,7 @@ def test_server_drafts_a_course_across_two_regions(monkeypatch):
     monkeypatch.setenv("STUB_MODE", "m3,m7")
     monkeypatch.setenv("TRAVEL_FIXTURE", PLACES216)
     monkeypatch.setenv("TRAVEL_SIM_START", "2026-12-19T10:00+09:00")
+    monkeypatch.setattr(region_first, "regions", lambda: None)  # 두 지역 찜이 한 목록에 들게 지역 우선(3단계)은 끈다
     main.state.clear()
     yy, cc = saved_of("양양"), saved_of("춘천")
     with TestClient(main.app) as http:

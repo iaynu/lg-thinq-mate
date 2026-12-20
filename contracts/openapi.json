@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Travel Mate Core API",
-    "version": "1.6.5-draft"
+    "version": "1.6.6-draft"
   },
   "paths": {
     "/v1/contents": {
@@ -3493,6 +3493,19 @@
             ],
             "title": "Theme",
             "description": "둘러보기 추천 묶음 제목(1.5, 예: \"바다 보며 쉬기\"). RecommendResponse.themes 중 하나. 묶음 회전은 화면이 받은 목록 안에서 한다. TBD: 묶음 이름은 개발 C 확인."
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notice",
+            "description": "카드에 작게 보일 쉬운 말 안내 한 줄(1.6.6, 선택). 지금은 먼 곳 안내 \"이동이 길어 귀가가 늦어질 수 있어요.\" 하나다(고른 지역 밖이거나 귀가 판정이 늦음). 지역 우선 추천을 켠 지역 파일(places216)에서만 채운다. 화면 규칙: 값이 있으면 카드에 그대로 보여 주고, 없으면 아무것도 그리지 않는다."
           }
         },
         "additionalProperties": false,
