@@ -2215,3 +2215,24 @@ test("서버 검색: Candidate.notice 줄과 화면 연결(입력이 있을 때�
   // 기본 추천(recommend)은 include_place_ids를 보내지 않는다: 정상 경로 불변
   assert.match(code, /mutate\("POST", tripPath\("\/recommend"\), \{ base_version: state\.ledger\.version \}, function/);
 });
+
+test("화면 다듬기 4: 대기 문구는 마이크 버튼 안내, 호출어 문구는 없다", () => {
+  const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  const html = fs.readFileSync(path.join(__dirname, "travel.html"), "utf8");
+  assert.match(code, /idle: "마이크 버튼을 누르고 말씀하세요"/);
+  assert.match(html, />마이크 버튼을 누르고 말씀하세요</);
+  assert.doesNotMatch(code + html, /호출어 대기|하이 메이트/);
+});
+
+test("화면 다듬기 2: 같은 화면 다시 그리기는 등장 애니메이션을 끄고 질문 화면은 바뀐 칸만 갈아 끼운다", () => {
+  assert.strictEqual(F.replayEntry("home", "setup"), true);
+  assert.strictEqual(F.replayEntry("setup", "setup"), false);
+  assert.strictEqual(F.patchableView("setup", "setup"), true);
+  assert.strictEqual(F.patchableView("home", "setup"), false);
+  assert.strictEqual(F.patchableView("places", "places"), false);
+  const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  const css = fs.readFileSync(path.join(__dirname, "travel.css"), "utf8");
+  assert.match(code, /content\.dataset\.replay = F\.replayEntry\(render\.view, ui\.view\) \? "on" : "off"/);
+  assert.match(code, /if \(!patchSetup\(content, next, F\.patchableView\(render\.view, ui\.view\)\)\) content\.replaceChildren\(next\)/);
+  assert.match(css, /#content\[data-replay=off\] \.gm-ask[^{]*\{animation:none\}/);
+});

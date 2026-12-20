@@ -1602,7 +1602,7 @@
   }
 
   // 대화 상태·메이트 -------------------------------------------------------------
-  var CONVO_TEXT = { idle: "호출어 대기 · “하이 메이트”", listening: "듣는 중", thinking: "처리 중", speaking: "말하는 중",
+  var CONVO_TEXT = { idle: "마이크 버튼을 누르고 말씀하세요", listening: "듣는 중", thinking: "처리 중", speaking: "말하는 중",
     pending: "승인 대기 · 코스 초안", fail: "연결 끊김" };
   function convoState() {
     if (ui.conn === "closed") return "fail";
@@ -1710,6 +1710,23 @@
   var VIEWS = { mates: viewMates, hello: viewHello, tv: viewTv, ending: viewEnding, home: viewHome, setup: viewSetup, plan: viewPlan, places: viewPlaces, review: viewReview, course: viewCourse, finish: viewFinish,
     thinqOffer: viewThinqOffer, thinq: viewThinq };
 
+  /**
+   * 질문 화면에서 단계가 바뀔 때: 틀(.gm-setup)과 움직이지 않는 단계 표시·아래 줄은 그대로 두고 질문 부분만 바꾼다.
+   * 눌러서 쓰는 칸(보기 버튼)은 늘 새로 만든 것을 쓴다(옛 클릭 처리가 남지 않게).
+   */
+  function patchSetup(content, next, allowed) {
+    var old = allowed ? content.querySelector(":scope > .ltm-main .gm-setup") : null;
+    var fresh = next.querySelector(".gm-setup");
+    if (!old || !fresh || old.children.length !== fresh.children.length) return false;
+    Array.from(fresh.children).forEach(function (node, i) {
+      var was = old.children[i];
+      var still = node.classList.contains("ltm-steps") || node.classList.contains("ltm-sheet__foot");
+      if (still && was.outerHTML === node.outerHTML) return;
+      was.replaceWith(node);
+    });
+    return true;
+  }
+
   function render() {
     if (!talk) return;
     expireQuestion();
@@ -1722,11 +1739,15 @@
     mapToDraw = null;
     root.dataset.theme = root.dataset.ltmTheme = ui.theme; // 지도 색(CSS 변수)을 그리기 전에 테마부터
     root.dataset.view = ui.view;
-    $("content").replaceChildren((VIEWS[ui.view] || viewHome)());
+    var content = $("content");
+    var next = (VIEWS[ui.view] || viewHome)();
+    content.dataset.replay = F.replayEntry(render.view, ui.view) ? "on" : "off";
+    if (!patchSetup(content, next, F.patchableView(render.view, ui.view))) content.replaceChildren(next);
+    render.view = ui.view;
     placeModal(departModal() || (F.ratingAllowed(ui.view) ? ratingModal() : null));
     drawMap();
-    var next = document.querySelector(".gm-scroll");
-    if (next && page === render.page) next.scrollTop = top;
+    var nextScroll = document.querySelector(".gm-scroll");
+    if (nextScroll && page === render.page) nextScroll.scrollTop = top;
     render.page = page;
     renderChrome();
     save();

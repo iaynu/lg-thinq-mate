@@ -267,6 +267,12 @@
   function noticeOf(c) { return c && c.notice ? String(c.notice) : ""; }
 
 
+  /** 화면 그리기: 같은 화면을 다시 그릴 때는 등장 애니메이션을 다시 재생하지 않는다(첫 등장 한 번만). */
+  function replayEntry(prevView, nextView) { return prevView !== nextView; }
+
+  /** 같은 화면 안에서 바뀐 칸만 갈아 끼울 수 있나(질문 화면 setup만: 단계가 바뀌어도 틀·단계 표시·아래 줄은 그대로 둔다). */
+  function patchableView(prevView, nextView) { return prevView === nextView && nextView === "setup"; }
+
   /** 서버가 골라 둔 코스 후보 중 지금 목록에 있는 것(순서 그대로). */
   function coursePick(list) {
     if (!list || !list.course_pick) return [];
@@ -1172,7 +1178,7 @@
     arrivalCard: arrivalCard, newerProgress: newerProgress, voiceDepart: voiceDepart, courseVisits: courseVisits,
     questionView: questionView, conditionText: conditionText, planPatch: planPatch, planFromLedger: planFromLedger,
     pickLimit: pickLimit, togglePick: togglePick, themePages: themePages, turnPage: turnPage, isSaved: isSaved,
-    tabCandidates: tabCandidates, searchCandidates: searchCandidates, searchQuery: searchQuery, regionOf: regionOf, searchCard: searchCard, searchMode: searchMode,
+    tabCandidates: tabCandidates, replayEntry: replayEntry, patchableView: patchableView, searchCandidates: searchCandidates, searchQuery: searchQuery, regionOf: regionOf, searchCard: searchCard, searchMode: searchMode,
     searchSteps: searchSteps, tripBody: tripBody, selectAfterSearch: selectAfterSearch, noticeOf: noticeOf, SEARCH_DELAY_MS: SEARCH_DELAY_MS, SEARCH_ADD_MAX: SEARCH_ADD_MAX, coursePick: coursePick, photoFiles: photoFiles, photoFor: photoFor,
     CAN_REMOVE_STOP: CAN_REMOVE_STOP, stopCells: stopCells,
     uiActions: uiActions, viewForReply: viewForReply, viewForQuestion: viewForQuestion,

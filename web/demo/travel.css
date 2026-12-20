@@ -1015,3 +1015,6 @@ body{margin:0;background:light-dark(#fff,#131213)}
 #lg-mate-gyeongju .dm-keepnote svg{color:var(--ltm-text-accent)}
 #lg-mate-gyeongju .dm-foot{grid-column:1/-1;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:14px}
 #lg-mate-gyeongju .dm-foot .ltm-btn{min-height:72px;font-size:21px}
+
+/* 같은 화면을 다시 그릴 때는 등장 애니메이션을 다시 재생하지 않는다(질문 단계가 바뀔 때 깜빡임). 처음 들어올 때만 재생한다. */
+#lg-mate-gyeongju #content[data-replay=off] .gm-ask,#lg-mate-gyeongju #content[data-replay=off] .gm-ask-log,#lg-mate-gyeongju #content[data-replay=off] .gm-ask-options>*,#lg-mate-gyeongju #content[data-replay=off] .ltm-sheet{animation:none}
