@@ -150,3 +150,11 @@ def test_main_full_path(tmp_path, capsys):
     corpus.write_text(SAMPLE, encoding="utf-8")
     assert rc.main([str(corpus), "--path", "full"]) == 0
     assert "LLM 꺼진 서버의 말 이해 전체" in capsys.readouterr().out
+
+
+def test_marks_inside_the_utterance_cell_are_not_spoken():
+    """말 칸 안의 [STT 후보: …]·[확인 필요] 표시는 떼고 비고로 센다(표시가 붙은 채 재면 규칙이 못 맞춘다)."""
+    table = ("| 상황 | 의도 | 말 | 말투 | 비고 |\n|---|---|---|---|---|\n"
+             "| 준비: 귀가 시각 | set_condition | 여섯 시쯤 [STT 후보: 여섯 씨쯤] | 반말 | |\n")
+    rows, _ = rc.parse_rows(table)
+    assert rows[0]["text"] == "여섯 시쯤" and rc.tags_of(rows[0]["note"]) == ["STT 후보"]

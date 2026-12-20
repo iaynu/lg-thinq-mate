@@ -98,6 +98,9 @@ def context_for(situation: str, intent: str = "") -> s.UnderstandContext:
     return DEFAULT_CONTEXT()
 
 
+_MARK = re.compile(r"\s*\[(?:STT 후보|확인 필요)[^\]]*\]")
+
+
 def parse_rows(text: str) -> Tuple[List[Dict[str, str]], List[Dict[str, str]]]:
     """마크다운에서 (상황 표 행들, 위험 표 행들)을 읽는다. 행: {situation, intent, text} / {intent, text}."""
     rows: List[Dict[str, str]] = []
@@ -121,8 +124,10 @@ def parse_rows(text: str) -> Tuple[List[Dict[str, str]], List[Dict[str, str]]]:
             mode = None
             continue
         if mode == "rows" and cells[1] and cells[2]:
-            rows.append({"situation": cells[0], "intent": cells[1], "text": cells[2],
-                         "note": cells[4] if len(cells) > 4 else ""})
+            # 말 칸 안에 붙은 표시("여섯 시쯤 [STT 후보: 여섯 씨쯤]")는 말이 아니다: 떼고 비고로 옮긴다(정정 2026-12-21)
+            marks = " ".join(_MARK.findall(cells[2]))
+            note = " ".join(x for x in (cells[4] if len(cells) > 4 else "", marks) if x)
+            rows.append({"situation": cells[0], "intent": cells[1], "text": _MARK.sub("", cells[2]).strip(), "note": note})
         elif mode == "danger" and cells[0] in DANGER_NAMES and cells[1]:
             danger.append({"intent": cells[0], "text": cells[1], "note": cells[3] if len(cells) > 3 else ""})
     return rows, danger

@@ -84,6 +84,37 @@ _CLOCK = re.compile(
 )
 
 
+# 시각 질문(귀가·도착)이 걸려 있을 때만 쓰는 답의 끝말(말 범위 측정 2026-12-21). 떼고 남은 말이 시각 전체일 때만 답이다.
+# "넘으면 안 돼"·"넘지 마"는 "그 시각까지"와 같은 뜻이다. 묻는 말("도착 가능해요?")과 긴 말은 넣지 않는다(LLM 몫).
+_ANSWER_TAILS = tuple(sorted({normalize(t) for t in (
+    "넘으면 안 돼", "넘으면 안 되는데", "넘으면 안 돼요", "는 넘지 마", "넘지 마", "넘기지 마",
+    "전에만 들어가면 돼", "전에 들어가면 돼", "까지 들어가면 돼", "까지 와 줘", "까지 와줘", "에 와 줘", "까지 돌아올게",
+    "에 집 가야 돼", "까지 집 가야 돼", "에 집에 가야 돼", "말하는 거야", "말이야", "도착이요", "도착이", "도착", "에 도착",
+    "까지 도착", "로 해 줘", "으로 해 줘", "로 할게", "로 할래", "전이요", "전이",
+)}, key=len, reverse=True))
+_ANSWER_HEAD = re.compile(r"^(?:아니|아니야|그게아니라)?(?:[가-힣]{1,4}말고)")  # "아니 아침 말고 저녁 여섯 시"
+
+
+def parse_time_answer(text: str) -> Optional[TimeOfDay]:
+    """시각 질문의 답 한 문장. parse_time이 못 읽을 때 닫힌 앞말("아니 아침 말고")·끝말을 하나씩 떼고 다시 읽는다."""
+    found = parse_time(text)
+    if found is not None or len(text) > MAX_TEXT_LEN:
+        return found
+    norm = normalize(text)
+    if norm.endswith("요"):
+        norm = norm[:-1]
+    head = _ANSWER_HEAD.match(norm)
+    if head and len(norm) > head.end():
+        norm = norm[head.end():]
+        found = parse_time(norm)
+        if found is not None:
+            return found
+    for tail in _ANSWER_TAILS:
+        if norm.endswith(tail) and len(norm) > len(tail):
+            return parse_time(norm[: -len(tail)])
+    return None
+
+
 def parse_time(text: str) -> Optional[TimeOfDay]:
     if len(text) > MAX_TEXT_LEN:
         return None
@@ -105,7 +136,7 @@ def parse_time(text: str) -> Optional[TimeOfDay]:
             break
     if norm == "정오":
         return TimeOfDay(12, 0, "pm")
-    if norm == "자정":
+    if norm in ("자정", "자정이"):  # "자정이요"
         return TimeOfDay(0, 0, "am")
     m = _CLOCK.match(norm)
     if not m:

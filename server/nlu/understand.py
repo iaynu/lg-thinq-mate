@@ -20,7 +20,7 @@ from nlu.normalize import flex_variants, variants
 from nlu.recommends import asks_recommendation
 from nlu.replies import is_question, reply_kind
 from nlu.reverts import reverts_to_first
-from nlu.timeparse import parse_time
+from nlu.timeparse import parse_time, parse_time_answer
 from nlu.times import spoken_times, understand_time
 from nlu.weather import rain_condition
 from schemas import Intent, IntentType, PendingQuestion, UnderstandContext
@@ -156,7 +156,7 @@ def _typed_answer(norms, text: str, pending: Optional[PendingQuestion]) -> Optio
         picked = _meridiem_answer(norms, pending)  # 보기 있는 질문의 "오후"·"정오" 한마디(시각 규칙보다 먼저)
         if picked is not None:
             return picked
-        found = parse_time(text)
+        found = parse_time_answer(text)  # 시각 질문의 답 끝말("열한 시 도착이요", "여섯 시 넘으면 안 돼")까지 읽는다
         if found is None:
             if any(n in rules.TIME_FREE for n in norms):
                 return _rule(IntentType.SET_CONDITION, {"conditions": [
