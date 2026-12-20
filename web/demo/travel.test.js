@@ -2100,7 +2100,34 @@ test("화면 연결: 닫기 버튼·재연결 간격·준비 중 안내가 trave
 test("화면 QA 2차: 장소 검색 칸은 준비 중 안내를 띄우고, 코스 화면 말풍선은 캐릭터 위에 놓인다", () => {
   const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
   const css = fs.readFileSync(path.join(__dirname, "travel.css"), "utf8");
-  assert.match(code, /h\("span", \{\}, "장소 검색"\)\], "장소 검색", notReady\)/);
   assert.match(code, /h\("span", \{\}, "목적지나 경유지 검색"\)\], "목적지나 경유지 검색", notReady\)/);
   assert.match(css, /\[data-view=course\] \.gm-bubble\{right:0;left:auto;bottom:calc\(100% \+ 8px\)/);
+});
+
+test("장소 검색: 받아 둔 후보를 이름·분류·주제·위치로 걸러 낸다", () => {
+  const list = { candidates: [
+    { id: "c1", rank: 1, theme: "역사", area: "on_route", place: { name: "월정교", category: "문화유적" } },
+    { id: "c2", rank: 2, theme: "먹거리", area: "near_destination", place: { name: "황리단길 카페", category: "카페" } },
+    { id: "c3", rank: 3, theme: "역사", area: "near_destination", place: { name: "불국사", category: "사찰" }, origin: "video", saved: true },
+    { id: "c4", rank: 4, place: null },
+  ] };
+  const ranks = (q) => F.searchCandidates(list, q).map((c) => c.rank);
+  assert.deepStrictEqual(ranks(""), [1, 2, 3, 4]);
+  assert.deepStrictEqual(ranks("   "), [1, 2, 3, 4]);
+  assert.deepStrictEqual(ranks("월정"), [1]);
+  assert.deepStrictEqual(ranks("카페"), [2]);
+  assert.deepStrictEqual(ranks("역사"), [1, 3]);
+  assert.deepStrictEqual(ranks("목적지 근처"), [2, 3]);
+  assert.deepStrictEqual(ranks("목적지 역사"), [3]); // 낱말은 모두 맞아야 한다
+  assert.deepStrictEqual(ranks("가는 길"), [1]);
+  assert.deepStrictEqual(ranks("없는곳"), []);
+  assert.deepStrictEqual(F.searchCandidates(null, "x"), []);
+});
+
+test("장소 검색: 칸은 입력 때 목록만 다시 채우고 탭을 누르면 검색어를 지운다", () => {
+  const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  assert.match(code, /function searchField\(onChange\)/);
+  assert.match(code, /oninput: function \(\) \{ ui\.query = input\.value; onChange\(\); \}/);
+  assert.match(code, /ui\.tab = t\[0\]; ui\.query = ""; render\(\);/);
+  assert.match(code, /F\.searchCandidates\(list, q\)/);
 });

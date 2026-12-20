@@ -95,6 +95,7 @@
     leftQuestionId: saved.leftQuestionId || null, // 사용자가 직접 다른 화면으로 가며 두고 온 준비 질문(그 질문으로는 되돌리지 않는다)
     replyAt: 0,
     tab: saved.tab || "pick",
+    query: "",                           // 장소 검색어(화면 상태만)
     page: saved.page || 0,
     plan: null,                          // 조건 수정 화면의 고른 값
     suggestions: [],
@@ -1033,12 +1034,25 @@
           } }, icon(picked ? "check" : "plus"), picked ? "담음" : "담기")));
   }
 
+  /** 장소 검색 칸: 글자를 넣으면 받아 둔 후보 가운데 이름·분류·주제·위치가 맞는 카드만 보인다(서버 호출 없음).
+   *  한글을 조합하는 중에 칸이 다시 그려지면 글자가 끊기므로, 입력 때는 카드 목록만 바꾸고 칸은 그대로 둔다. */
+  function searchField(onChange) {
+    var input = h("input", { type: "search", class: "gm-searchinput", placeholder: "장소 검색 (이름·분류·지역)", "aria-label": "장소 검색",
+      value: ui.query || "", autocomplete: "off",
+      oninput: function () { ui.query = input.value; onChange(); } });
+    return h("label", { class: "gm-searchfield" }, icon("search"), input);
+  }
+
   function viewPlaces() {
     var list = state.list;
     var limit = F.pickLimit(state.ledger ? state.ledger.conditions : []);
     var pages = F.themePages(list);
     var page = F.turnPage(ui.page, pages.length, 0);
-    var shown = F.tabCandidates(list, ui.tab, page);
+    var shown = []; // fillBody가 채운다(검색어가 있으면 전체 후보에서 검색, 없으면 탭 규칙)
+    function currentShown() {
+      var q = (ui.query || "").trim();
+      return q ? F.searchCandidates(list, q) : F.tabCandidates(list, ui.tab, page);
+    }
     var current = L.listIsCurrent(state);
     var head;
     if (ui.tab === "pick") {
@@ -1056,7 +1070,7 @@
     }
     var tabs = h("div", { class: "gm-tabs", role: "group", "aria-label": "장소 필터" }, [["all", "전체"], ["saved", "영상 힌트"], ["pick", "맞춤 추천"]].map(function (t) {
       return h("button", { type: "button", class: "cursor-interaction", "aria-pressed": String(ui.tab === t[0]),
-        onclick: function () { ui.tab = t[0]; render(); } }, t[0] === "saved" ? icon("circle-play") : null, t[1]);
+        onclick: function () { ui.tab = t[0]; ui.query = ""; render(); } }, t[0] === "saved" ? icon("circle-play") : null, t[1]);
     }));
     var outdated = list && !current ? h("p", { class: "ltm-alert ltm-alert--warn", role: "status" },
       "조건이 바뀌어 이 목록은 옛 것이에요. 추천을 다시 받아 주세요.") : null;
@@ -1074,13 +1088,20 @@
         current ? null : btn("추천 다시 받기", function () { act(recommend); }, { cls: "gm-secondary ltm-btn ltm-btn--lg" }),
         btn("맞춤 코스", function () { makeCourse(picks); }, { cls: "gm-secondary ltm-btn ltm-btn--lg", glyph: "sparkles", disabled: !current || !list }),
         primary("코스 확인하기", function () { makeCourse(state.selected); }, { disabled: !current || !state.selected.length }));
+    var body = h("div", { class: "ltm-sheet__body gm-scroll" });
+    function fillBody() {
+      var q = (ui.query || "").trim();
+      shown = currentShown();
+      body.textContent = "";
+      body.appendChild(!list ? h("p", { class: "gm-empty" }, "아직 후보가 없어요.")
+        : shown.length ? h("ul", { class: "gm-cards" }, shown.map(function (c) { return placeCard(c, limit); }))
+          : h("p", { class: "gm-empty" }, q ? "\"" + q + "\"와 맞는 장소가 없어요. 다른 말로 찾아보세요." : list.candidates.length ? "여기에 맞는 장소가 아직 없어요." : "조건에 맞는 곳이 없어요. 조건을 바꿔 보세요."));
+    }
+    fillBody();
     return h("section", { class: "ltm-main gm-main--split" },
       h("div", { class: "ltm-sheet gm-places" }, steps(1), head,
-        h("div", { class: "gm-places-tools" }, tabs, shell("gm-searchfield", [icon("search"), h("span", {}, "장소 검색")], "장소 검색", notReady)), outdated,
-        h("div", { class: "ltm-sheet__body gm-scroll" },
-          !list ? h("p", { class: "gm-empty" }, "아직 후보가 없어요.")
-            : shown.length ? h("ul", { class: "gm-cards" }, shown.map(function (c) { return placeCard(c, limit); }))
-              : h("p", { class: "gm-empty" }, list.candidates.length ? "여기에 맞는 장소가 아직 없어요." : "조건에 맞는 곳이 없어요. 조건을 바꿔 보세요.")),
+        h("div", { class: "gm-places-tools" }, tabs, searchField(function () { fillBody(); })), outdated,
+        body,
         foot),
       mapCard({ view: "places", candidates: shown, all: list ? list.candidates : [], picked: state.selected, legend: true, pad: [70, 130, 110, 120] },
         [contextBadges(), mapControls()]));
