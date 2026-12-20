@@ -703,6 +703,7 @@ body{margin:0;background:light-dark(#fff,#131213)}
 #lg-mate-gyeongju .gm-bubble p{margin:2px 0 0}
 #lg-mate-gyeongju[data-view=home] .gm-bubble{right:auto;left:calc(100% - 30px);bottom:auto;top:62%}
 #lg-mate-gyeongju[data-view=course] .ltm-mate{right:32px;bottom:34px}
+#lg-mate-gyeongju[data-view=course] .gm-bubble{right:0;left:auto;bottom:calc(100% + 8px);max-width:min(320px,40vw)}
 #lg-mate-gyeongju[data-view=finish] .ltm-mate{right:60px;bottom:96px}
 /* 사진이 없는 장소: 자리 표시 */
 #lg-mate-gyeongju .tm-ph{display:grid;place-items:center;color:var(--ltm-muted);background:linear-gradient(135deg,rgba(160,107,255,.28),rgba(212,57,93,.22))}

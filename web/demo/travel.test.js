@@ -2096,3 +2096,11 @@ test("화면 연결: 닫기 버튼·재연결 간격·준비 중 안내가 trave
   assert.match(code, /function openPlan\(\) \{\s+if \(needsServer\(\)\) return;/);
   assert.doesNotMatch(code, /retryMs/); // 옛 고정 5초 상한이 남지 않았다
 });
+
+test("화면 QA 2차: 장소 검색 칸은 준비 중 안내를 띄우고, 코스 화면 말풍선은 캐릭터 위에 놓인다", () => {
+  const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  const css = fs.readFileSync(path.join(__dirname, "travel.css"), "utf8");
+  assert.match(code, /h\("span", \{\}, "장소 검색"\)\], "장소 검색", notReady\)/);
+  assert.match(code, /h\("span", \{\}, "목적지나 경유지 검색"\)\], "목적지나 경유지 검색", notReady\)/);
+  assert.match(css, /\[data-view=course\] \.gm-bubble\{right:0;left:auto;bottom:calc\(100% \+ 8px\)/);
+});
