@@ -61,6 +61,12 @@ def make_providers(day: date) -> FixtureProviders:
     for place in fixture.places:
         if place.hours.value:
             place.hours.value = [OpenInterval(open=i.open + shift, close=i.close + shift) for i in place.hours.value]
+    if fixture.extra_day is not None:  # 검색 전용 보조 장소도 그 파일의 날에서 여행 날짜로 옮긴다
+        extra_shift = day - fixture.extra_day
+        for place in fixture.extra.values():
+            if place.hours.value:
+                place.hours.value = [OpenInterval(open=i.open + extra_shift, close=i.close + extra_shift)
+                                     for i in place.hours.value]
     fixture._weather = [w.model_copy(update={"start": w.start + shift, "end": w.end + shift}) for w in fixture._weather]
     return fixture
 

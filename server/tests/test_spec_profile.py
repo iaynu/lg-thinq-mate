@@ -104,7 +104,7 @@ def test_the_same_value_is_fine_and_an_unknown_name_fails():
     env = {scenario.ENV: "script", "TRAVEL_FIXTURE": "demo16.json", "TRAVEL_SIM_FREEZE": " 1 "}
     scenario.apply(env)
     assert env["TRAVEL_DEMO_VIA"] == "saved_end"
-    with pytest.raises(scenario.ScenarioError, match="script 또는 spec"):
+    with pytest.raises(scenario.ScenarioError, match="script, spec 또는 places216"):
         scenario.apply({scenario.ENV: "video"})
 
 

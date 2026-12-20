@@ -133,8 +133,13 @@ def test_switched_off_keeps_the_old_refusal(monkeypatch):
 @pytest.mark.parametrize("name", ["demo16.json", "demo16-spec.json", "places64.json"])
 def test_demo_files_give_the_same_matrix(name, monkeypatch):
     """demo16·demo16-spec·places64의 모든 점 사이 경로표가 파일 구간과 같다(없는 칸은 예전처럼 not_supported).
-    demo16·demo16-spec은 구간이 모두 있어 스위치를 켜도 같다."""
-    fx = FixtureProviders(name)
+    demo16·demo16-spec은 구간이 모두 있어 스위치를 켜도 같다. demo16-spec의 검색 전용 보조 카탈로그(search_catalog)가 더한
+    목적지 점은 본 파일 점이 아니라 빼고 본다(보조 구간은 tests/test_search_catalog.py)."""
+    def own(made):
+        made.points = {k: v for k, v in made.points.items() if k in raw(name)["points"]}
+        return made
+
+    fx = own(FixtureProviders(name))
     legs = raw(name)["legs"]
     keys = [fx._key(p) for p in every_point(fx)]
     expected = [[(0, 0, None) if a == b else
@@ -144,7 +149,7 @@ def test_demo_files_give_the_same_matrix(name, monkeypatch):
     if name != "places64.json":
         assert all(f"{a}>{b}" in legs for a, b in product(keys, keys) if a != b)
         monkeypatch.setenv(LEGS_FALLBACK_ENV, "estimate")
-        assert matrix(FixtureProviders(name)) == expected
+        assert matrix(own(FixtureProviders(name))) == expected
 
 
 # --- 서버 흐름 ---------------------------------------------------------------------------

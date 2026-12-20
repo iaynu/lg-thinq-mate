@@ -2153,5 +2153,6 @@
    "end": "15:00",
    "prob": 80
   }
- ]
+ ],
+ "search_catalog": "places216.json"
 }

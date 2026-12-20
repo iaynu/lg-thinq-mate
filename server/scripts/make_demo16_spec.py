@@ -14,7 +14,8 @@ demo16.json은 건드리지 않는다(확정 대본 회귀). 바꾸는 것:
    경주의 다른 시연 장소 6곳(GYEONGJU_MORE: 첨성대·동궁과 월지·국립경주박물관·경북천년숲정원·보문호·불국사)도
    → 집 80분, → 보문호반길 10분이다(코스에 넣어 마지막 방문지가 되어도 16:00 장면이 17:20·17:55·18:15). 가는 방향은 그대로. 돌아오는 구간이 같으므로
    여미온 → 대릉원 → 월정교가 가장 빠른 순서이고(경주 안 이동이 가장 짧다) 마지막 방문지가 월정교다(16:00 정차 장면). 16:00 월정교에서 바로 귀가 17:20, 카페(체류 20 + 대기 5) 17:55, 대기 25분이면 18:15가 엔진 계산으로 나온다.
-3. 선택 칸: demo_dwell_min(명세 스토리보드의 머무는 분), demo_wait_min(카페 대기 5), demo_rain(S8 비 시간대).
+3. 선택 칸: demo_dwell_min(명세 스토리보드의 머무는 분), demo_wait_min(카페 대기 5), demo_rain(S8 비 시간대),
+   search_catalog(장소 검색·담기 전용 보조 카탈로그 places216.json, 216곳 전체 시연 ①).
 4. 찜은 월정교 하나(명세: 영상 힌트 월정교, 나머지는 추천에서 담는다).
 숫자는 입력일 뿐이고 도착·귀가 예정은 엔진이 계산한다(통합 규칙 4).
 """
@@ -91,6 +92,9 @@ def estimate(a: GeoPoint, b: GeoPoint) -> dict:
     return {"s": round(meters / (40 / 3.6)), "m": meters}
 
 
+SEARCH_CATALOG = "places216.json"
+
+
 def build() -> dict:
     data = json.loads(SOURCE.read_text(encoding="utf-8"))
     data["note"] = ("명세(시연 영상 S1~S15) 지역 파일. demo16.json(시연 장소 16곳)에 카페 거리 보문호반길(가상 시연 장소)을 "
@@ -116,6 +120,8 @@ def build() -> dict:
     data["demo_dwell_min"] = DWELL_MIN
     data["demo_wait_min"] = WAIT_MIN
     data["demo_rain"] = RAIN
+    # 216곳 전체 시연 ①: 장소 검색·검색으로 고른 곳 담기만 216곳 전체에서(추천 후보·숫자는 이 파일 그대로)
+    data["search_catalog"] = SEARCH_CATALOG
     data["source"] = data["source"] + " + 명세 시연 값(scripts/make_demo16_spec.py)"
     return data
 

@@ -322,10 +322,14 @@ def test_server_flow_drafts_a_course_in_gyeongju(monkeypatch):
 
 
 def test_places216_is_not_read_by_default():
-    """시연 서버는 places216.json을 기본으로 읽지 않는다. 환경 변수로 고를 때만 쓴다."""
+    """시연 서버는 places216.json을 기본으로 읽지 않는다. 환경 변수로 고를 때만 쓴다(TRAVEL_FIXTURE, 또는 216곳 시연 모드
+    TRAVEL_DEMO_SCENARIO=places216: app/scenario.py의 프로필. 프로필은 변수를 줄 때만 채우고 기본 프로필은 없다)."""
+    from app import scenario
+
     assert fixture.DEFAULT_FIXTURE != PLACES216
+    assert scenario.name({}) is None and scenario.apply({}) is None
     app_dir = Path(__file__).resolve().parents[1] / "app"
-    assert not any("places216" in f.read_text(encoding="utf-8") for f in app_dir.glob("*.py"))
+    assert not any("places216" in f.read_text(encoding="utf-8") for f in app_dir.glob("*.py") if f.name != "scenario.py")
 
 
 # ---- 사진 ---------------------------------------------------------------------------------------

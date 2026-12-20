@@ -7,6 +7,12 @@ TRAVEL_LEGS_FALLBACK=estimate 또는 지역 파일 최상위 "legs_fallback": "e
 (직선거리 × 1.3 ÷ 평균 40km/h, scripts/build_places64.py estimate_leg)과 같은 식으로 채운다. 파일에 있는 구간은 그대로 쓴다.
 TRAVEL_LEGS_FALLBACK=off는 파일 표시가 있어도 끈다. 시연 프로필 spec은 이 스위치를 끈다(app/scenario.py).
 
+검색 전용 보조 카탈로그(216곳 전체 시연 ①): 지역 파일 최상위 "search_catalog": "places216.json"이면 그 파일의 장소를
+장소 검색과 검색으로 고른 곳 담기(include_place_ids)에서만 쓴다. 추천 후보 풀(search_places)·찜·목적지는 본 파일 그대로다.
+- 본 파일과 이름이 같은 곳은 본 파일의 것만 쓴다(대본 장소와 기록된 구간을 쓰게).
+- 보조 카탈로그의 목적지(지역 이름)도 본 파일에 없는 이름만 더한다(검색 카드 [담기]가 그 지역을 목적지로 정할 수 있게).
+- 보조 장소·보조 목적지가 낀 구간만 추정식으로 채운다(본 파일끼리의 구간은 legs_fallback 스위치를 그대로 따른다).
+
 장애 주입: fail={"search": "timeout", "route": "quota", "weather": "network"} 처럼 종류를 지정하면
 해당 호출이 ProviderError를 올린다.
 """
@@ -92,6 +98,45 @@ def legs_fallback(data: dict, name: str = "") -> bool:
     return flag == LEGS_ESTIMATE
 
 
+def search_catalog(data: dict, name: str = "") -> str | None:
+    """검색 전용 보조 카탈로그 파일 이름(지역 파일의 search_catalog). 없으면 None."""
+    catalog = data.get("search_catalog")
+    if catalog is None:
+        return None
+    if not isinstance(catalog, str) or catalog == name:
+        raise FixtureError("지역 파일 {}의 search_catalog에는 다른 지역 파일 이름을 씁니다: {!r}".format(name, catalog))
+    return catalog
+
+
+def catalog_extra(name: str, main_places: list[PlaceInfo]) -> tuple[dict[str, PlaceInfo], date | None]:
+    """보조 카탈로그에서 본 파일에 없는 장소(place_id·이름 모두 겹치지 않는 것)와 그 파일의 날(영업시간이 적힌 날)."""
+    return _catalog(name, main_places)[:2]
+
+
+def catalog_destinations(data: dict, destinations: dict, points: dict) -> tuple[dict[str, str], dict[str, GeoPoint]]:
+    """보조 카탈로그의 목적지 중 본 파일에 없는 이름(키도 겹치지 않는 것)과 그 좌표."""
+    names, keys = {}, {}
+    for name, key in data["destinations"].items():
+        if name in destinations or key in points or key not in data["points"]:
+            continue
+        names[name], keys[key] = key, GeoPoint(**data["points"][key])
+    return names, keys
+
+
+def _catalog(name: str, main_places: list[PlaceInfo]) -> tuple[dict[str, PlaceInfo], date | None, dict]:
+    data = load_fixture(name)
+    if data.get("search_catalog"):
+        raise FixtureError("보조 카탈로그 {}에는 search_catalog를 둘 수 없습니다".format(name))
+    ids = {p.place_id for p in main_places}
+    names = {p.name for p in main_places if p.name}
+    try:
+        extra = {p.place_id: p for p in (PlaceInfo(**raw) for raw in data["places"])
+                 if p.place_id not in ids and p.name not in names}
+    except (TypeError, ValueError) as exc:
+        raise FixtureError("보조 카탈로그 {}의 값이 잘못됐습니다: {}".format(name, exc)) from exc
+    return extra, date.fromisoformat(data["day"]), data
+
+
 def estimate_leg(a: GeoPoint, b: GeoPoint) -> dict:
     """지역 파일을 만든 추정식과 같다(scripts/build_places64.py estimate_leg): 직선거리 × 1.3, 평균 40km/h.
     방향과 상관없이 같은 값이다(a→b == b→a)."""
@@ -105,15 +150,18 @@ class Legs(Mapping):
     """구간표. 파일에 있는 구간은 그대로, 없는 구간은 estimate가 켜져 있을 때만 처음 찾을 때 추정해 담아 둔다.
     구간을 읽는 곳은 모두 이 표 하나를 본다(경로표·도로 좌표선·GPS 위치 찾기)."""
 
-    def __init__(self, recorded: dict, locate=None):
+    def __init__(self, recorded: dict, locate=None, only=None):
         self._recorded = recorded
         self._locate = locate            # 키 → GeoPoint | None. None이면 추정하지 않는다
+        self._only = only                # (a, b) → bool. 있으면 참인 구간만 추정한다(보조 장소가 낀 구간)
         self._estimated: dict[str, dict] = {}
 
     def _estimate(self, key: str) -> dict | None:
         if self._locate is None or not isinstance(key, str) or key.count(">") != 1:
             return None
         a, b = key.split(">")
+        if self._only is not None and not self._only(a, b):
+            return None
         pa, pb = (self._locate(a), self._locate(b)) if a != b else (None, None)
         if pa is None or pb is None:
             return None
@@ -155,10 +203,25 @@ class FixtureProviders:
             raise FixtureError("지역 파일 {}의 값이 잘못됐습니다: {}".format(name, exc)) from exc
         self.day = date.fromisoformat(data["day"])
         self.home: str = data["home"]
-        self.destinations: dict[str, str] = data["destinations"]
         self.saved: list[str] = data["saved"]
         self.legs_fallback = legs_fallback(data, name)
-        self._legs = Legs(data["legs"], self._loc if self.legs_fallback else None)
+        catalog = search_catalog(data, name)
+        self.catalog = catalog
+        # 검색 전용 보조 장소(place_id → PlaceInfo)와 그 파일의 날. 추천 후보 풀에는 넣지 않는다
+        self.extra, self.extra_day, catalog_data = _catalog(catalog, self.places) if catalog else ({}, None, None)
+        self.destinations: dict[str, str] = dict(data["destinations"])
+        extra_keys = set(self.extra)
+        if catalog_data is not None:
+            names, keys = catalog_destinations(catalog_data, self.destinations, self.points)
+            self.destinations.update(names)
+            self.points.update(keys)
+            extra_keys |= set(keys)
+        if self.legs_fallback:
+            self._legs = Legs(data["legs"], self._loc)
+        elif extra_keys:
+            self._legs = Legs(data["legs"], self._loc, only=lambda a, b: a in extra_keys or b in extra_keys)
+        else:
+            self._legs = Legs(data["legs"], None)
         self._fail = fail or {}
         self._enroute: dict[tuple[float, float], tuple[str, str, float]] = {}
         # 도로 좌표선: 녹화본에 roads가 있으면 실제 도로(record_roads로 녹화), 없으면 구간 거리·시간에 맞춘 합성 좌표선
@@ -173,7 +236,7 @@ class FixtureProviders:
     def _loc(self, key: str) -> GeoPoint | None:
         if key in self.points:
             return self.points[key]
-        place = next((p for p in self.places if p.place_id == key), None)
+        place = next((p for p in self.places if p.place_id == key), None) or self.extra.get(key)
         return place.location if place else None
 
     def path(self, key: str) -> tuple[RoadPath, list[float]] | None:
@@ -310,7 +373,7 @@ class FixtureProviders:
             raise ProviderError(self._fail[call])
 
     def place(self, place_id: str) -> PlaceInfo:
-        return next(p for p in self.places if p.place_id == place_id)
+        return next(p for p in [*self.places, *self.extra.values()] if p.place_id == place_id)
 
     # ---- 인터페이스 -----------------------------------------------------------
     def search_places(self, query: str, area: Area) -> list[PlaceHit]:
@@ -359,7 +422,8 @@ class FixtureProviders:
         for name, p in self.points.items():
             if p == point:
                 return name
-        place = next((p for p in self.places if p.location == point), None)
+        place = (next((p for p in self.places if p.location == point), None)
+                 or next((p for p in self.extra.values() if p.location == point), None))
         return place.place_id if place else self._on_road(point)
 
 
