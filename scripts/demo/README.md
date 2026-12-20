@@ -28,6 +28,7 @@
 | `start-demo-places216.bat` | places216 | 포트 8001. 장소 216곳 시연(TRAVEL_DEMO_SCENARIO=places216, STUB_MODE=m3,m7, tts/pregen_texts_places216.txt). 화면은 `?api=http://127.0.0.1:8001` 로 열려요 |
 | `start-demo-both.bat` | both | 위 둘을 함께(8000 + 8001). 키 한 번 |
 | `start-demo-unified.bat` | unified (시도) | 서버 하나(8000). 216곳은 기본 경로, spec은 `/spec` 아래. 탭 2개: `travel.html`(216곳), `travel.html?scenario=spec&api=http://127.0.0.1:8000/spec`(spec). 발표 운영 주입은 `--api http://127.0.0.1:8000/spec`. 병합 전 시도라 발표는 both를 쓴다 |
+| `start-demo-llm-unified.bat` | llm-unified | unified와 같은 서버 하나(8000)·탭 2개에 LLM을 켠다(`LLM_ENABLED=true`, `LLM_MODEL=claude-haiku-5-5`, `LLM_OUTPUT_MODE=plain`, `LLM_DAILY_BUDGET_USD=5`, `LLM_KEEPWARM=true`, `STT_ENGINE=openai`). 키 둘(OpenAI·Anthropic)을 입력 칸에 직접 붙여 넣는다(화면·파일에 남지 않음). 서버 창 시작 로그에 `LLM 켜짐, claude-haiku-5-5, 출력 plain`이 보이면 켜진 것. 끄려면 `stop-demo.bat` 뒤 `start-demo-unified.bat`으로 다시 켠다. LLM 리허설은 spec만 해 봤고 216곳 장면은 아직 안 해 봤다 |
 | `start-demo-llm.bat` | llm | 포트 8000. spec + LLM 켜기(리허설 키트 값). 키 2개(OpenAI, Anthropic) 필요. STT_ENGINE=openai 는 이 프로필에서만 켜져요 |
 
 모든 프로필은 `TTS_TIMEOUT_REST=off` 로 켜요. 새 안내 소리가 3.5초를 넘기는 일이 이어져도 서버가 30초 쉬지 않아서, 다음 안내는 다시 OpenAI 목소리를 시도해요.
