@@ -2296,3 +2296,79 @@ test("화면 다듬기 1: 남은 거리 문구, 구간 열쇠, 차 이동 조건
   assert.match(code, /mapToDraw\.model\.car = \{ leg: l\.index, t: ratio \}/);
   assert.match(code, /    syncDrive\(\);\n/.test(code) ? /syncDrive/ : /syncDrive\(\)/);
 });
+
+// --- 화면 다듬기 5: 녹음 미리 열기(laptop-bridge) -------------------------------------------
+function fakeMic() {
+  const log = { opened: 0, stopped: 0, closedCtx: 0, nodes: [] };
+  const track = { stop() { log.stopped++; } };
+  const mediaDevices = { getUserMedia() { log.opened++; return Promise.resolve({ getTracks: () => [track] }); } };
+  class AudioContext {
+    constructor() { this.sampleRate = 16000; this.destination = {}; }
+    createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+    createScriptProcessor() { const node = { connect() {}, disconnect() {}, onaudioprocess: null }; log.nodes.push(node); return node; }
+    close() { log.closedCtx++; }
+  }
+  return { log, mediaDevices, AudioContext };
+}
+const micTick = () => new Promise((r) => setTimeout(r, 5));
+
+test("화면 다듬기 5: prepareListening은 마이크 장치만 열고(듣는 중 표시·녹음 없음), startListening이 그 장치로 바로 담기를 시작한다", async () => {
+  const B = require("./laptop-bridge.js");
+  const target = new EventTarget();
+  const seen = [];
+  target.addEventListener("mate:laptop", (e) => seen.push(e.detail.listening));
+  const mic = fakeMic();
+  const made = B.createLaptopBridge({ target, now: () => 1000, mediaDevices: mic.mediaDevices, AudioContext: mic.AudioContext, fetch: () => Promise.reject(new Error("x")) });
+  made.bridge.prepareListening({ stt_url: "http://x/stt" });
+  await micTick();
+  assert.strictEqual(mic.log.opened, 1);
+  assert.deepStrictEqual(seen, []); // 아직 듣는 중이 아니다
+  assert.strictEqual(made.controls.isListening(), false);
+  made.bridge.prepareListening({ stt_url: "http://x/stt" }); // 두 번 열지 않는다
+  assert.strictEqual(mic.log.opened, 1);
+  made.bridge.startListening({ stt_url: "http://x/stt" });
+  await micTick();
+  assert.strictEqual(mic.log.opened, 1); // 미리 연 장치를 그대로 쓴다
+  assert.deepStrictEqual(seen, [true]); // 듣는 중은 담기가 실제로 시작된 때
+  assert.strictEqual(made.controls.isListening(), true);
+  made.bridge.stopListening();
+  mic.log.nodes[0].onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(4096) } });
+  await micTick();
+  assert.strictEqual(mic.log.stopped, 1); // 끝나면 바로 놓는다
+  assert.strictEqual(made.controls.isListening(), false);
+});
+
+test("화면 다듬기 5: releaseListening은 미리 연 마이크를 바로 놓고, 미리 열지 않아도 startListening은 예전처럼 된다", async () => {
+  const B = require("./laptop-bridge.js");
+  const target = new EventTarget();
+  const mic = fakeMic();
+  const made = B.createLaptopBridge({ target, now: () => 1000, mediaDevices: mic.mediaDevices, AudioContext: mic.AudioContext });
+  made.bridge.prepareListening({ stt_url: "http://x/stt" });
+  made.bridge.releaseListening();
+  await micTick();
+  assert.strictEqual(mic.log.stopped, 1);
+  assert.strictEqual(mic.log.closedCtx, 1);
+  made.bridge.releaseListening(); // 두 번 놓아도 안전
+  made.bridge.prepareListening({}); // stt_url이 없으면 열지 않는다(브라우저 인식은 미리 못 연다)
+  assert.strictEqual(mic.log.opened, 1);
+  made.bridge.startListening({ stt_url: "http://x/stt" });
+  await micTick();
+  assert.strictEqual(mic.log.opened, 2);
+  made.bridge.stopListening();
+  mic.log.nodes[1].onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(4096) } });
+  await micTick();
+  assert.strictEqual(mic.log.stopped, 2);
+});
+
+test("화면 다듬기 5: 마이크가 막히면 MIC_DENIED를 한 번만 알린다", async () => {
+  const B = require("./laptop-bridge.js");
+  const target = new EventTarget();
+  const errors = [];
+  target.addEventListener("mate:bridge", (e) => { if (e.detail.name === "error") errors.push(e.detail.error_code); });
+  const made = B.createLaptopBridge({ target, now: () => 1, mediaDevices: { getUserMedia: () => Promise.reject(new Error("denied")) }, AudioContext: fakeMic().AudioContext });
+  made.bridge.prepareListening({ stt_url: "http://x/stt" });
+  await micTick();
+  made.bridge.startListening({ stt_url: "http://x/stt" });
+  await micTick();
+  assert.deepStrictEqual(errors, ["MIC_DENIED", "MIC_DENIED"]); // 미리 열기 실패 1번 + 다시 열려다 실패 1번(미리 연 장치가 없으므로)
+});

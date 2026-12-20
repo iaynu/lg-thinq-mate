@@ -333,35 +333,72 @@
       try { r.start(); } catch (error) { finishListening(session); emit({ name: "error", error_code: "STT_UNAVAILABLE" }); }
     }
 
-    function serverRecording(sttUrl) {
-      var media = root.navigator && root.navigator.mediaDevices;
-      if (!media || !media.getUserMedia) { emit({ name: "error", error_code: "MIC_DENIED" }); return; }
-      var session = { kind: "server", stopped: false, stop: function () { session.stopped = true; } };
-      listening = session;
-      listenState(true);
-      media.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }).then(function (stream) {
-        if (session.stopped) { stream.getTracks().forEach(function (t) { t.stop(); }); finishListening(session); return; }
-        var Context = root.AudioContext || root.webkitAudioContext;
+    function micDevices() { return env.mediaDevices || (root.navigator && root.navigator.mediaDevices); }
+
+    /** 마이크를 열어 마이크 소리를 받는 장치(스크립트 처리기)까지 만든다. onBlock이 정해지면 그때부터 받은 소리를 넘긴다. */
+    function openMic() {
+      var media = micDevices();
+      if (!media || !media.getUserMedia) return Promise.reject(new Error("no mic"));
+      return media.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }).then(function (stream) {
+        var Context = env.AudioContext || root.AudioContext || root.webkitAudioContext;
         var context = new Context();
         var source = context.createMediaStreamSource(stream);
         var node = context.createScriptProcessor(4096, 1, 1);
+        var mic = { stream: stream, context: context, source: source, node: node, onBlock: null };
+        node.onaudioprocess = function (event) { if (mic.onBlock) mic.onBlock(event.inputBuffer.getChannelData(0)); };
+        source.connect(node);
+        node.connect(context.destination);
+        return mic;
+      });
+    }
+    function closeMic(mic) {
+      try { mic.node.disconnect(); mic.source.disconnect(); } catch (e) { /* 이미 닫힘 */ }
+      mic.stream.getTracks().forEach(function (t) { t.stop(); });
+      try { mic.context.close(); } catch (e) { /* 이미 닫힘 */ }
+    }
+
+    // 녹음 미리 열기: 질문을 읽는 동안 마이크 장치만 열어 두고(소리는 모으지 않는다), startListening 때 바로 담기 시작한다.
+    // 읽기 시작부터 듣기 끝까지만 열어 두고, 끝나거나 취소되면 releaseListening으로 바로 놓는다.
+    var prepared = null;
+    function prepareListening(options) {
+      if (listening || prepared || !options || !options.stt_url) return;
+      var p = { reported: false };
+      p.opening = openMic();
+      p.opening.catch(function () {
+        if (prepared === p) prepared = null;
+        p.reported = true;
+        emit({ name: "error", error_code: "MIC_DENIED" });
+      });
+      prepared = p;
+    }
+    function releaseListening() {
+      if (!prepared) return;
+      var p = prepared;
+      prepared = null;
+      p.opening.then(closeMic, function () { /* 열지 못했다 */ });
+    }
+
+    function serverRecording(sttUrl) {
+      var media = micDevices();
+      if (!media || !media.getUserMedia) { emit({ name: "error", error_code: "MIC_DENIED" }); return; }
+      var session = { kind: "server", stopped: false, stop: function () { session.stopped = true; } };
+      listening = session;
+      var pre = prepared;
+      prepared = null;
+      (pre ? pre.opening : openMic()).then(function (mic) {
+        if (session.stopped) { closeMic(mic); finishListening(session); return; }
+        listenState(true); // 듣는 중 표시는 담기가 실제로 시작된 때
         var chunks = [], startedAt = now(), ends = endpointer();
-        node.onaudioprocess = function (event) {
+        mic.onBlock = function (block) {
           if (session.closed) return;
-          var block = event.inputBuffer.getChannelData(0);
           chunks.push(Float32Array.from(block));
           if (session.stopped || ends.feed(rms(block), now() - startedAt) === "stop") close();
         };
-        source.connect(node);
-        node.connect(context.destination);
         function close() {
           session.closed = true;
           var tEnd = now();
-          node.disconnect();
-          source.disconnect();
-          stream.getTracks().forEach(function (t) { t.stop(); });
-          var rate = context.sampleRate;
-          context.close();
+          var rate = mic.context.sampleRate;
+          closeMic(mic);
           finishListening(session);
           if (!ends.heard()) { emit({ name: "error", error_code: "STT_EMPTY", say: "다시 말씀해 주세요." }); return; }
           var total = chunks.reduce(function (n, c) { return n + c.length; }, 0);
@@ -369,10 +406,9 @@
           chunks.forEach(function (c) { all.set(c, at); at += c.length; });
           upload(sttUrl, encodeWav(downsample(all, rate, RATE), RATE), tEnd);
         }
-        session.stop = function () { session.stopped = true; };
       }, function () {
         finishListening(session);
-        emit({ name: "error", error_code: "MIC_DENIED" });
+        if (!(pre && pre.reported)) emit({ name: "error", error_code: "MIC_DENIED" });
       });
     }
 
@@ -410,6 +446,8 @@
     return {
       bridge: {
         startListening: startListening,
+        prepareListening: prepareListening,
+        releaseListening: releaseListening,
         stopListening: stopListening,
         speak: speak,
         cancelSpeech: cancelSpeech,
