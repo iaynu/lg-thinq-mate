@@ -38,3 +38,6 @@ web/demo/assets/places/*
 !web/demo/assets/places/tour-*.jpg
 # 장소 64곳(places64.json)의 사진 P<번호>.jpg. 라이선스(CC)가 분명한 것만, 화면용으로 줄인 판만 올린다(server/tests/test_places64_fixture.py가 검사)
 !web/demo/assets/places/P[0-9][0-9][0-9].jpg
+
+# 시연 스크립트가 만드는 PID 기록(키 없음, 시연 때만 생김)
+scripts/demo/.demo-pids.json
