@@ -2127,7 +2127,91 @@ test("장소 검색: 받아 둔 후보를 이름·분류·주제·위치로 걸�
 test("장소 검색: 칸은 입력 때 목록만 다시 채우고 탭을 누르면 검색어를 지운다", () => {
   const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
   assert.match(code, /function searchField\(onChange\)/);
-  assert.match(code, /oninput: function \(\) \{ ui\.query = input\.value; onChange\(\); \}/);
-  assert.match(code, /ui\.tab = t\[0\]; ui\.query = ""; render\(\);/);
+  assert.match(code, /oninput: function \(\) \{ ui\.query = input\.value; onChange\(\); scheduleSearch\(onChange\); \}/);
+  assert.match(code, /ui\.tab = t\[0\]; ui\.query = ""; ui\.search = null; render\(\);/);
   assert.match(code, /F\.searchCandidates\(list, q\)/);
+});
+
+// --- 서버 장소 검색 연결(순수 함수) ---------------------------------------------------------
+const HIT = (id, extra) => Object.assign({ place_id: id, place: { name: "장소" + id, data_source: "team", category: "카페" }, photo: null, saved: false, addable: true }, extra || {});
+const LIST = { candidates: [{ id: "candidate-P1", place_id: "P1" }, { id: "candidate-P2", place_id: "P2" }] };
+
+test("서버 검색: 검색어는 앞뒤 공백을 떼고 40자까지, 비면 부르지 않는다", () => {
+  assert.strictEqual(F.searchQuery("  경주 "), "경주");
+  assert.strictEqual(F.searchQuery("   "), null);
+  assert.strictEqual(F.searchQuery(null), null);
+  assert.strictEqual(F.searchQuery("가".repeat(50)).length, 40);
+  assert.strictEqual(F.SEARCH_DELAY_MS, 300);
+});
+
+test("서버 검색: 지역 이름은 region, 없으면 주소의 시·군에서 뽑고 못 뽑으면 null", () => {
+  assert.strictEqual(F.regionOf({ region: "양평" }), "양평");
+  assert.strictEqual(F.regionOf({ address: "경상북도 경주시 포석로 1" }), "경주");
+  assert.strictEqual(F.regionOf({ address: "강원특별자치도 양양군 현남면" }), "양양");
+  assert.strictEqual(F.regionOf({ address: "서울 어딘가" }), null);
+  assert.strictEqual(F.regionOf({ address: "서울특별시 종로구 세종로 1" }), null);
+  assert.strictEqual(F.regionOf({ address: "부산광역시 해운대구 1" }), null);
+  assert.strictEqual(F.regionOf({}), null);
+  assert.strictEqual(F.regionOf(null), null);
+});
+
+test("서버 검색: 결과 카드 모델(사진·분류·지역·영상 힌트·담음·막는 이유)", () => {
+  const hit = HIT("P1", { photo: "P1.jpg", saved: true, place: { name: "월정교", category: "문화유적", address: "경상북도 경주시 교동" } });
+  const card = F.searchCard(hit, LIST, [], 4, []);
+  assert.deepStrictEqual([card.name, card.category, card.region, card.photo, card.saved, card.picked, card.blocked], ["월정교", "문화유적", "경주", "P1.jpg", true, false, null]);
+  assert.strictEqual(card.candidateId, "candidate-P1");
+  assert.strictEqual(F.searchCard(hit, LIST, ["candidate-P1"], 4, []).picked, true);
+  assert.strictEqual(F.searchCard(hit, LIST, ["candidate-P1"], 1, []).blocked, null); // 담은 곳은 한도와 상관없이 취소할 수 있다
+  assert.match(F.searchCard(HIT("P9", { addable: false }), LIST, [], 4, []).blocked, /위치 정보가 없어/);
+  assert.match(F.searchCard(HIT("P9"), LIST, ["a", "b"], 2, []).blocked, /2곳까지/);
+  assert.match(F.searchCard(HIT("P9"), LIST, [], 4, ["a", "b", "c", "d"]).blocked, /4곳까지/);
+  assert.strictEqual(F.searchCard(HIT("P9"), LIST, [], 4, ["P9", "b", "c", "d"]).blocked, null); // 이미 보낸 곳은 다시 담을 수 있다
+  assert.strictEqual(F.searchCard(HIT("P9"), LIST, [], 4, []).candidateId, null);
+});
+
+test("서버 검색: 무엇을 보일지(local/loading/hits)", () => {
+  assert.strictEqual(F.searchMode("", null), "local");
+  assert.strictEqual(F.searchMode("  ", { q: "x", status: "ok" }), "local");
+  assert.strictEqual(F.searchMode("경주", null), "loading");
+  assert.strictEqual(F.searchMode("경주", { q: "경", status: "ok" }), "loading"); // 옛 검색어의 결과는 쓰지 않는다
+  assert.strictEqual(F.searchMode("경주", { q: "경주", status: "ok" }), "hits");
+  assert.strictEqual(F.searchMode(" 경주 ", { q: "경주", status: "ok" }), "hits");
+  assert.strictEqual(F.searchMode("경주", { q: "경주", status: "failed" }), "local");
+});
+
+test("서버 검색: 담기 단계 계산(여행 없음/지역 같음/지역 없음)", () => {
+  assert.deepStrictEqual(F.searchSteps({ hasTrip: true, region: "경주", lastRegion: null }), ["destination", "recommend"]);
+  assert.deepStrictEqual(F.searchSteps({ hasTrip: true, region: "경주", lastRegion: "경주" }), ["recommend"]);
+  assert.deepStrictEqual(F.searchSteps({ hasTrip: true, region: null, lastRegion: null }), ["recommend"]);
+  assert.deepStrictEqual(F.searchSteps({ hasTrip: false, region: "양평", lastRegion: null }), ["trip", "destination", "recommend"]);
+});
+
+test("서버 검색: 여행 시작 본문은 start를 새 여행·지역 있음·spec 아님일 때만 보낸다", () => {
+  assert.deepStrictEqual(F.tripBody("s1", "양평", false), { session_id: "s1", start: "양평" });
+  assert.deepStrictEqual(F.tripBody("s1", "양평", true), { session_id: "s1" });
+  assert.deepStrictEqual(F.tripBody("s1", null, false), { session_id: "s1" });
+  assert.deepStrictEqual(F.tripBody("s1", undefined, false), { session_id: "s1" });
+});
+
+test("서버 검색: 새 추천 목록에서 담을 후보(남은 선택 + 검색으로 고른 곳, 한도·중복·없는 곳)", () => {
+  const r = F.selectAfterSearch(["candidate-P1", "candidate-GONE"], LIST, ["P2", "P1", "P7"], 4);
+  assert.deepStrictEqual(r.selected, ["candidate-P1", "candidate-P2"]);
+  assert.deepStrictEqual(r.missing, ["P7"]);
+  assert.deepStrictEqual(F.selectAfterSearch([], LIST, ["P1", "P2"], 1).selected, ["candidate-P1"]);
+  assert.deepStrictEqual(F.selectAfterSearch([], null, ["P1"], 4), { selected: [], missing: ["P1"] });
+});
+
+test("서버 검색: Candidate.notice 줄과 화면 연결(입력이 있을 때만 서버를 부른다)", () => {
+  assert.strictEqual(F.noticeOf({ notice: "이동이 길어 귀가가 늦어질 수 있어요." }), "이동이 길어 귀가가 늦어질 수 있어요.");
+  assert.strictEqual(F.noticeOf({}), "");
+  assert.strictEqual(F.noticeOf(null), "");
+  const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  assert.match(code, /http\("GET", "\/v1\/places\/search\?q=" \+ encodeURIComponent\(q\) \+ "&limit=20"\)/);
+  assert.match(code, /if \(!q\) \{ ui\.search = null; searchSeq\+\+; return; \}/);
+  assert.match(code, /include_place_ids: ids/);
+  assert.match(code, /tripPath\("\/destination"\)/);
+  assert.match(code, /F\.tripBody\(sessionId, start, SPEC\)/);
+  assert.match(code, /oninput: function \(\) \{ ui\.query = input\.value; onChange\(\); scheduleSearch\(onChange\); \}/);
+  // 기본 추천(recommend)은 include_place_ids를 보내지 않는다: 정상 경로 불변
+  assert.match(code, /mutate\("POST", tripPath\("\/recommend"\), \{ base_version: state\.ledger\.version \}, function/);
 });
