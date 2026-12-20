@@ -398,6 +398,64 @@
     return question && QUESTION_KINDS.indexOf(question.kind) >= 0 ? question : null;
   }
 
+  // --- 화면 QA 반영: 오류 배너 자동 해제, 재연결 간격, 눌러도 반응 없던 곳의 안내 ------------------------------------
+
+  var NOTICE_MS = 8000;           // 배너가 저절로 사라지는 시간
+  var RECONNECT_FIRST_MS = 1000;  // 재연결 첫 간격. 실패할 때마다 두 배로 늘어난다
+  var RECONNECT_MAX_MS = 5000;    // 재연결 간격의 상한(서버를 다시 띄운 뒤 오래 기다리지 않게 예전과 같은 5초)
+  var NOTICE_NEEDS_SERVER = "서버에 연결되면 쓸 수 있어요.";
+  var NOTICE_NOT_READY = "아직 준비 중이에요.";
+  var PLACEHOLDER_TEXT = "글로 말하기 (예: 혼자 가요)";
+  var PLACEHOLDER_BUTTONS_ONLY = "버튼으로만 사용 중";
+
+  /** 다음 재연결까지 기다릴 ms. failures는 이어서 실패한 횟수(0부터): 1→2→4→5초(상한). 연결되면 0으로 돌린다. */
+  function reconnectDelay(failures) {
+    var n = failures > 0 ? Math.min(failures, 30) : 0;
+    return Math.min(RECONNECT_FIRST_MS * Math.pow(2, n), RECONNECT_MAX_MS);
+  }
+
+  /**
+   * 오류 배너 제어: show(text)는 글을 띄우고 NOTICE_MS 뒤에 지운다. 같은 글이 또 오면(같은 오류가 이어짐) 다시 띄우고
+   * 시간을 새로 센다. hide()는 닫기 버튼과 성공 때 쓴다. 타이머는 밖에서 받는다(시험은 가짜 타이머를 넣는다).
+   */
+  function createNotice(onChange, timers, ms) {
+    var timer = null;
+    var text = "";
+    var wait = ms || NOTICE_MS;
+    function stop() { if (timer !== null) { timers.clear(timer); timer = null; } }
+    function hide() { stop(); text = ""; onChange(""); }
+    function show(next) {
+      stop();
+      if (!next) { hide(); return; }
+      text = next;
+      onChange(text);
+      timer = timers.set(function () { timer = null; hide(); }, wait);
+    }
+    return { show: show, hide: hide, text: function () { return text; } };
+  }
+
+  /** 서버가 있어야 하는 버튼: 연결이 안 됐으면 이유(없으면 null: 그대로 진행). */
+  function serverNeededNotice(conn) {
+    return conn === "open" ? null : NOTICE_NEEDS_SERVER;
+  }
+
+  /** 아직 화면이 없는 곳(저장 장소·쉬어가기 같은 메뉴, 모의 버튼)을 눌렀을 때 말. */
+  function notReadyNotice() { return NOTICE_NOT_READY; }
+
+  /**
+   * 왼쪽 메뉴를 눌렀는데 갈 곳이 없을 때 말(F.railChoice가 null일 때). 지도는 확정 코스가 있어야 보인다:
+   * 진행 중 여행이 있으면 "코스를 확정하면…", 여행이 없으면 시작부터 알린다. 그 밖의 메뉴는 준비 중이다.
+   */
+  function railNotice(rail, tripActive) {
+    if (rail === "map") return tripActive ? "코스를 확정하면 볼 수 있어요." : "여행을 시작하고 코스를 확정하면 볼 수 있어요.";
+    return notReadyNotice();
+  }
+
+  /** 글 입력칸 안내 문구: 말·글을 보낼 수 없으면(동의 안 함·고르기 전) "버튼으로만 사용 중". */
+  function wordsPlaceholder(consent) {
+    return canSendWords(consent) ? PLACEHOLDER_TEXT : PLACEHOLDER_BUTTONS_ONLY;
+  }
+
   var api = {
     CONSENT_TEXT: CONSENT_TEXT, canSendWords: canSendWords, canSendDestination: canSendDestination,
     hasRecord: hasRecord, freshRecord: freshRecord, endTrips: endTrips,
@@ -413,6 +471,9 @@
     applyProposal: applyProposal, applyItinerary: applyItinerary, applyEvent: applyEvent,
     applyDecisionScreen: applyDecisionScreen, needsSessionSync: needsSessionSync, tripChange: tripChange, knownQuestion: knownQuestion,
     noteItineraryVersion: noteItineraryVersion, frontProposal: frontProposal, closeProposal: close,
+    NOTICE_MS: NOTICE_MS, RECONNECT_FIRST_MS: RECONNECT_FIRST_MS, RECONNECT_MAX_MS: RECONNECT_MAX_MS,
+    reconnectDelay: reconnectDelay, createNotice: createNotice, serverNeededNotice: serverNeededNotice,
+    notReadyNotice: notReadyNotice, railNotice: railNotice, wordsPlaceholder: wordsPlaceholder,
   };
 
   if (typeof module !== "undefined" && module.exports) module.exports = api;
