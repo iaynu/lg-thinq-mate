@@ -125,6 +125,11 @@ LIMIT_ENVS = {  # 이름: (최소, 최대)
     "LLM_CALL_TIMEOUT_S": (0.2, 3.95),
 }
 LATENCY_WINDOW = 50        # metrics.llm의 지연 통계: 최근 턴 호출 이만큼
+# 리허설 기준(llm-rehearsal-kit): 최근 30번의 중앙값 1200ms 이하, 시간 초과 1번 이하. 집계 줄·status가 이 창으로 센다.
+JUDGE_WINDOW = 30
+JUDGE_MEDIAN_MS = 1200
+JUDGE_MAX_TIMEOUTS = 1
+SUMMARY_EVERY = 10         # 턴 호출이 이만큼 쌓일 때마다 집계 한 줄(숫자만, 글·키 없음)
 LAG_PROBE_S = 0.05         # 호출 중 이벤트 루프가 막혔는지 이 간격의 타이머가 늦는 정도로 잰다
 LOG_LEVELS = {"info": logging.INFO, "warning": logging.WARNING}
 TIMEOUT_HEADERS = ("x-stainless-timeout", "x-stainless-read-timeout")  # SDK가 제한 시간을 API에 알리는 머리
@@ -338,6 +343,12 @@ class LlmState:
     call_limit_s: Optional[float] = None  # None: SDK 제한 + CALL_MARGIN_S
     # 계측: 최근 턴 호출의 걸린 시간(ms, 실패 포함, 취소 제외)과 직전 성공 호출의 캐시 읽은 토큰
     latencies: Deque[int] = field(default_factory=lambda: deque(maxlen=LATENCY_WINDOW))
+    # 같은 턴 호출들의 결과(실패 이름, 성공이면 None). latencies와 같은 길이로 쌓는다(시간 초과 수·집계용)
+    outcomes: Deque[Optional[str]] = field(default_factory=lambda: deque(maxlen=LATENCY_WINDOW))
+    turn_calls_total: int = 0
+    timeouts_total: int = 0
+    failures_total: int = 0               # 호출이 안 된 실패(_CALL_FAILURES) 누적
+    pauses_total: int = 0                 # 연속 실패·요청 한도로 쉰 횟수
     last_cache_read: Optional[int] = None
     # 실험 스위치 LLM_TIMEOUT_HEADERS=omit(기본 보냄): SDK가 요청 머리에 싣는 제한 시간(x-stainless-timeout·
     # x-stainless-read-timeout)을 빼고 보낸다. 서버(1.5)와 평가(10)의 요청이 다른 곳은 이 머리뿐이라 A/B로 본다
@@ -509,11 +520,46 @@ def status() -> Dict[str, Any]:
         "latency_recent": len(st.latencies),
         "latency_median_ms": int(statistics.median(st.latencies)) if st.latencies else None,
         "latency_max_ms": max(st.latencies) if st.latencies else None,
+        # 집계: 누적 턴 호출·시간 초과·호출 실패·쉰 횟수, 리허설 기준 창(최근 JUDGE_WINDOW번)의 중앙값·시간 초과 수와 통과 여부
+        "turn_calls_total": st.turn_calls_total,
+        "timeouts_total": st.timeouts_total,
+        "failures_total": st.failures_total,
+        "pauses_total": st.pauses_total,
+        **judge(st),
         # 지금 쓰는 시간 제한(환경 변수로 바꾼 값. M2 한도에 맞춰 줄이기 전)
         "sdk_timeout_s": st.sdk_limit_s,
         "connect_timeout_s": st.connect_limit_s,
         "call_timeout_s": st.call_limit_s if st.call_limit_s is not None else st.sdk_limit_s + CALL_MARGIN_S,
     }
+
+
+def judge(st: LlmState) -> Dict[str, Any]:
+    """최근 JUDGE_WINDOW번 턴 호출의 중앙값(ms)·시간 초과 수와 리허설 기준 통과 여부. 호출이 아직 없으면 모두 None."""
+    lat = list(st.latencies)[-JUDGE_WINDOW:]
+    out = list(st.outcomes)[-JUDGE_WINDOW:]
+    if not lat:
+        return {"judge_calls": 0, "judge_median_ms": None, "judge_timeouts": None, "judge_ok": None}
+    median = int(statistics.median(lat))
+    timeouts = sum(1 for o in out if o == "llm_timeout")
+    return {"judge_calls": len(lat), "judge_median_ms": median, "judge_timeouts": timeouts,
+            "judge_ok": median <= JUDGE_MEDIAN_MS and timeouts <= JUDGE_MAX_TIMEOUTS}
+
+
+def _note_turn(st: LlmState, took_ms: int, failure: Optional[str]) -> None:
+    """턴 호출 한 번을 집계에 넣는다(취소는 부르지 않는다). SUMMARY_EVERY번마다 집계 한 줄: 숫자뿐, 글·키 없음."""
+    st.latencies.append(took_ms)
+    st.outcomes.append(failure)
+    st.turn_calls_total += 1
+    if failure == "llm_timeout":
+        st.timeouts_total += 1
+    if failure in _CALL_FAILURES:
+        st.failures_total += 1
+    if st.turn_calls_total % SUMMARY_EVERY == 0:
+        j = judge(st)
+        log.info("LLM 집계: 누적 %d번, 최근 %d번 중앙값 %d ms·시간 초과 %d번(기준 %d ms·%d번 이하, %s), 누적 시간 초과 %d·호출 실패 %d·쉼 %d",
+                 st.turn_calls_total, j["judge_calls"], j["judge_median_ms"], j["judge_timeouts"], JUDGE_MEDIAN_MS,
+                 JUDGE_MAX_TIMEOUTS, "통과" if j["judge_ok"] else "미달", st.timeouts_total, st.failures_total,
+                 st.pauses_total)
 
 
 def _unknown() -> LlmIntent:
@@ -590,11 +636,15 @@ def _after_call(st: LlmState, failure: Optional[str], warm_up: bool = False) -> 
         st.bad_requests_in_row = 0
     if failure == "llm_rate_limited":
         st.paused_until = st.monotonic() + PAUSE_S
+        st.pauses_total += 1
+        log.warning("LLM 요청 한도(429): %d초 쉰다", int(PAUSE_S))
     if failure in _CALL_FAILURES:
         st.failures_in_row += 1
         if st.failures_in_row >= PAUSE_AFTER_FAILURES:
             st.paused_until = st.monotonic() + PAUSE_S
             st.failures_in_row = 0
+            st.pauses_total += 1
+            log.warning("LLM 호출 실패가 연속 %d번: %d초 쉰다(그동안 규칙 결과·되묻기로 간다)", PAUSE_AFTER_FAILURES, int(PAUSE_S))
     elif failure is None or failure not in ("llm_auth",):
         st.failures_in_row = 0
 
@@ -689,13 +739,13 @@ async def understand_llm(text: str, ctx: UnderstandContext,
         log.warning("LLM 호출 실패: %s (%s), %s%s", failure, type(error).__name__,
                     "끊은 제한 %s, " % cut if cut else "", _call_text(st, record, started, sizes, limits))
         _spend(st, guess)
-        st.latencies.append(round((st.monotonic() - started) * 1000))
+        _note_turn(st, round((st.monotonic() - started) * 1000), failure)
         if not _switch_to_plain(st, error, mode):  # 바꾼 400은 연속 400에 세지 않는다(그 턴은 되묻는다)
             _after_call(st, failure)
         return _failed(st, started, failure, mode, cost_usd=guess)
     tokens, cost = _read_usage(st, response)
     _spend(st, cost)
-    st.latencies.append(round((st.monotonic() - started) * 1000))
+    took_ms = round((st.monotonic() - started) * 1000)
     stop = getattr(response, "stop_reason", None)
     failure: Optional[str] = None
     intent: LlmIntent = _unknown()
@@ -718,6 +768,7 @@ async def understand_llm(text: str, ctx: UnderstandContext,
                 failure = error.reason
             else:
                 failure = "llm_invalid_json"
+    _note_turn(st, took_ms, failure)
     _after_call(st, failure)
     log.info("LLM 호출 성공%s: %s", "(해석 실패 %s)" % failure if failure else "",
              _call_text(st, record, started, sizes, limits, tokens))

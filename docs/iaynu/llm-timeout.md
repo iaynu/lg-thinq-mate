@@ -156,3 +156,15 @@
 5. 끝나면 셸의 값을 지운다(PowerShell은 창을 닫거나 `Remove-Item Env:M2_TIMEOUT_S` 등). 이 값들은 `.env`에 남기지 않는다(시연 기본값 유지).
 
 평가 스크립트로 비교할 때: `python -m scripts.eval_llm --mode llm --limit 30 --runs 1 --demo-timeout`(시연 제한)과 `--timeout-s 10`의 시간 초과율·지연을 견준다. `--demo-timeout`도 같은 SDK 제한 머리(1.5)를 보낸다.
+
+## 8. 집계(중앙값·시간 초과 수)와 집계 줄
+
+`server/nlu/llm.py`의 `_note_turn`·`judge`. 시험: `server/tests/test_llm_stability.py`(가짜 클라이언트·가짜 시계, 실제 호출·키 없음).
+
+- **확인한 것**: 시간 초과·연결·5xx·529는 모두 실패로 끝나 의도 UNKNOWN(되묻기)로 돌아가고 예외를 밖으로 내지 않는다(`understand_llm`의 except). 연속 5번이면 30초 쉬고(6절), 쉬는 동안은 부르지 않으며 LLM 꺼짐 때의 동작은 그대로다.
+- **더한 것**
+  - 턴 호출마다 걸린 시간과 결과(성공 None, 실패 이름)를 `latencies`·`outcomes`에 같은 길이로 쌓는다(최근 50번, 취소 제외). 누적 `turn_calls_total`·`timeouts_total`·`failures_total`(호출이 안 된 실패)·`pauses_total`(쉰 횟수).
+  - `status()`(→ `/v1/metrics/summary`의 `metrics.llm`)에 위 누적 값과 리허설 기준 창(최근 30번)의 `judge_calls`·`judge_median_ms`·`judge_timeouts`·`judge_ok`를 더했다. `judge_ok`는 중앙값 1200 ms 이하이고 시간 초과 1번 이하일 때 참, 호출이 아직 없으면 None.
+  - 턴 호출 10번마다 로그 한 줄 `LLM 집계: 누적 …번, 최근 …번 중앙값 … ms·시간 초과 …번(기준 …, 통과|미달), 누적 시간 초과·호출 실패·쉼`. 숫자만 있고 발화 글·키·장소는 없다.
+  - 쉬기를 시작할 때 `LLM 호출 실패가 연속 5번: 30초 쉰다…`, 429로 쉴 때 `LLM 요청 한도(429): 30초 쉰다` 경고 한 줄(전에는 로그가 없었다).
+- 기존 호출 줄(`LLM 호출 성공|실패: …`, 4절)은 그대로다. 기준(중앙값 1200 ms, 30번 중 시간 초과 1번 이하)은 리허설 키트의 판정표와 같다.
