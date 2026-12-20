@@ -102,6 +102,11 @@ def test_profiles_ports_pages_and_values():
     assert "TRAVEL_FIXTURE" not in servers[("places216", 8001)] and "LLM_ENABLED" not in servers[("places216", 8001)]
     assert out.count("-m http.server 5500 --bind") == 1 and spec_page in out and p216_page in out
 
+    # 시연 프로필은 모두 시간 초과 쉼을 끈다(경로 안내 소리 수정 (a): 늦은 소리가 이어져도 다음 안내는 다시 OpenAI를 시도)
+    for prof in ("both", "places216", "spec", "llm", "unified"):
+        for values in _servers(dry(prof)).values():
+            assert values.get("TTS_TIMEOUT_REST") == "off"
+
     out = dry("places216")
     assert set(_servers(out)) == {("places216", 8001)} and p216_page in out and "?scenario=spec" not in out
     out = dry("spec")
