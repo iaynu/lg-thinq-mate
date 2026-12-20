@@ -53,7 +53,9 @@ def _ctx(mode: str = "travel", trip: bool = True, pending: Optional[s.PendingQue
 
 
 def approve_ctx() -> s.UnderstandContext:
-    return _ctx(pending=_pending("approve_proposal"), proposals=1)
+    # 실제 흐름(정정 2026-12-21): 코스 초안 승인 질문이 걸린 때에도 여행에는 고른 후보 목록이 남아 있다
+    # (app/core.py understand_context의 candidate_ids). 후보 없이 재면 "2번으로 해 줘"가 "후보가 없어요"로 읽힌다.
+    return _ctx(pending=_pending("approve_proposal"), proposals=1, candidates=3)
 
 
 def trip_ctx() -> s.UnderstandContext:
@@ -82,7 +84,14 @@ CONTEXTS: List[Tuple[str, Any]] = [
 DEFAULT_CONTEXT = trip_ctx
 
 
-def context_for(situation: str) -> s.UnderstandContext:
+# 기대 의도가 문맥을 정하는 행(정정 2026-12-21): 준비 표의 후보 고르기 말("1번이랑 3번 골라줘", "황리단길 담아줘")은
+# 목적지 질문이 아니라 추천 후보가 나온 뒤(후보 화면, 질문 없음)에 한다.
+BY_INTENT: Dict[str, Any] = {"select_candidate": trip_ctx}
+
+
+def context_for(situation: str, intent: str = "") -> s.UnderstandContext:
+    if situation.startswith("준비") and intent in BY_INTENT:
+        return BY_INTENT[intent]()
     for prefix, make in CONTEXTS:
         if situation.startswith(prefix):
             return make()
@@ -125,6 +134,26 @@ def run_rules(text: str, ctx: s.UnderstandContext) -> Optional[str]:
     return intent.type.value if intent is not None else None
 
 
+def run_full(text: str, ctx: s.UnderstandContext) -> Optional[str]:
+    """LLM이 꺼진 시연 서버가 실제로 읽는 길(nlu.understand.understand 전체: 규칙 표 + 시각·목적지·추천·고치기 규칙).
+    LLM은 부르지 않는다(꺼진 채로 설치해 두고 부른다). 규칙에서 나온 결과(source rule)만 센다: 되묻기(fallback)는 None."""
+    import asyncio
+
+    from nlu import llm
+    from nlu.understand import understand
+
+    before = llm.state()
+    llm.install()  # 측정 중에는 LLM을 끈다(네트워크·키 없음). 끝나면 원래 상태로 돌린다
+    try:
+        intent = asyncio.run(understand(text, ctx))
+    finally:
+        llm._state = before
+    return intent.type.value if intent is not None and intent.source == "rule" else None
+
+
+PATHS = {"rules": run_rules, "full": run_full}
+
+
 TAGS = (("확인 필요", "[확인 필요]"), ("STT 후보", "[STT 후보"))
 
 
@@ -133,24 +162,36 @@ def tags_of(note: str) -> List[str]:
     return [name for name, mark in TAGS if mark in note]
 
 
-def classify(expected: str, got: Optional[str]) -> str:
+# 상황별로 기대 의도와 같은 것으로 보는 결과(정정 2026-12-21): 시각 질문(귀가·도착)의 답은 설계상 set_condition이다
+# (nlu/understand.py _typed_answer: 질문의 조건 키에 시각을 담는다). 코퍼스는 answer로 적었다.
+SAME_AS: Dict[str, Dict[str, Tuple[str, ...]]] = {
+    "준비: 귀가": {"answer": ("set_condition",)},
+    "준비: 도착": {"answer": ("set_condition",)},
+}
+
+
+def classify(expected: str, got: Optional[str], situation: str = "") -> str:
     """ok | other(다르게 읽음) | none(규칙이 못 알아들음)."""
     if got == expected:
         return "ok"
+    for prefix, same in SAME_AS.items():
+        if situation.startswith(prefix) and got in same.get(expected, ()):
+            return "ok"
     if got is None:
         return "ok" if expected == IntentType.UNKNOWN.value else "none"
     return "other"
 
 
-def measure(rows: Sequence[Dict[str, str]], danger_rows: Sequence[Dict[str, str]]) -> Dict[str, Any]:
+def measure(rows: Sequence[Dict[str, str]], danger_rows: Sequence[Dict[str, str]], path: str = "rules") -> Dict[str, Any]:
+    run = PATHS[path]
     per: "OrderedDict[str, Dict[str, int]]" = OrderedDict()
     tagged: "OrderedDict[str, Dict[str, int]]" = OrderedDict((name, {"n": 0, "ok": 0}) for name, _ in TAGS)
     tagged["표시 없음"] = {"n": 0, "ok": 0}
     missed: List[Dict[str, str]] = []
     risky: List[Dict[str, str]] = []
     for row in rows:
-        got = run_rules(row["text"], context_for(row["situation"]))
-        kind = classify(row["intent"], got)
+        got = run(row["text"], context_for(row["situation"], row["intent"]))
+        kind = classify(row["intent"], got, row["situation"])
         c = per.setdefault(row["situation"], {"n": 0, "ok": 0, "other": 0, "none": 0})
         c["n"] += 1
         c[kind] += 1
@@ -164,7 +205,7 @@ def measure(rows: Sequence[Dict[str, str]], danger_rows: Sequence[Dict[str, str]
                           "text": row["text"], "got": got, "context": "상황 문맥"})
     for row in danger_rows:
         for label, make in (("승인 대기", approve_ctx), ("여행 중", trip_ctx)):
-            got = run_rules(row["text"], make())
+            got = run(row["text"], make())
             if got in DANGER_NAMES:
                 risky.append({"table": "위험 표", "situation": "실행되면 안 되는 말", "expected": "(실행 안 됨)",
                               "text": row["text"], "got": got, "context": label})
@@ -175,13 +216,14 @@ def _pct(a: int, b: int) -> str:
     return "%d%%" % round(100 * a / b) if b else "-"
 
 
-def render(result: Dict[str, Any], rows_n: int, show_list: bool) -> str:
+def render(result: Dict[str, Any], rows_n: int, show_list: bool, path: str = "rules") -> str:
     per = result["per"]
     total = {"n": 0, "ok": 0, "other": 0, "none": 0}
     for c in per.values():
         for k in total:
             total[k] += c[k]
-    out = ["## 요약 (규칙만, LLM 꺼짐)", "",
+    title = "규칙만, LLM 꺼짐" if path == "rules" else "LLM 꺼진 서버의 말 이해 전체(understand), 규칙 결과만"
+    out = ["## 요약 (%s)" % title, "",
            "| 상황 | 행 수 | 맞음 | 다르게 읽음 | 못 알아들음 | 맞은 비율 |", "|---|---|---|---|---|---|"]
     for name, c in per.items():
         out.append("| %s | %d | %d | %d | %d | %s |" % (name, c["n"], c["ok"], c["other"], c["none"], _pct(c["ok"], c["n"])))
@@ -222,13 +264,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("corpus", type=Path, help="말 모음 마크다운 파일")
     parser.add_argument("--list", action="store_true", help="놓친 말 전체 목록도 출력")
     parser.add_argument("--out", type=Path, default=None, help="결과 마크다운을 이 파일에도 쓴다")
+    parser.add_argument("--path", choices=sorted(PATHS), default="rules",
+                        help="rules: 규칙 표(understand_rules)만. full: LLM 꺼진 서버가 실제로 읽는 길 전체(understand)")
     args = parser.parse_args(argv)
     rows, danger = parse_rows(args.corpus.read_text(encoding="utf-8-sig"))
     if not rows and not danger:
         print("표를 한 행도 읽지 못했습니다: %s" % args.corpus, file=sys.stderr)
         return 2
-    result = measure(rows, danger)
-    text = render(result, len(rows), args.list or args.out is not None)
+    result = measure(rows, danger, args.path)
+    text = render(result, len(rows), args.list or args.out is not None, args.path)
     print(text)
     if args.out is not None:
         args.out.write_text(text, encoding="utf-8", newline="\n")
