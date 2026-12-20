@@ -28,6 +28,9 @@ from schemas import Intent, IntentType, PendingQuestion, UnderstandContext
 MAX_RULE_TEXT_LEN = 100  # 닫힌 문구의 가장 긴 것보다 훨씬 길다
 
 
+LIKELY_PREFIX = "likely:"  # LLM likely 추측의 확인 질문 ID 접두사(app/likely.py). 응 → yes, 아니 → no
+
+
 def _rule(type_: IntentType, slots: Optional[Dict[str, Any]] = None, **extra: Any) -> Intent:
     return Intent(type=type_, slots=slots or {}, confidence=1.0, source="rule", **extra)
 
@@ -68,6 +71,9 @@ def _answer(kind: Optional[str], pending: Optional[PendingQuestion], open_propos
     if pending.kind == "other" and pending.question_id.startswith(spec_phrases.DIRECT_PREFIX) and kind != "hold":
         # 직행 확인 "바로 돌아갈까요?"(명세 S12): 응 → direct, 아니 → cancel. 둘 다 아무것도 바꾸지 않는다
         return _rule(IntentType.ANSWER, {"value": "direct" if kind == "yes" else "cancel"})
+    if pending.kind == "other" and pending.question_id.startswith(LIKELY_PREFIX) and kind != "hold":
+        # likely 추측의 확인 질문 "~할까요?"(말 이해 ④): 응 → yes(추측한 의도 실행), 아니 → no(아무것도 안 함)
+        return _rule(IntentType.ANSWER, {"value": kind})
     if pending.kind == "rating" and kind == "hold" and "skip" in [c.value for c in pending.choices]:
         return _rule(IntentType.ANSWER, {"value": "skip"})  # 회고 "나중에 할게요"(명세 S13 보기 [나중에 할게요])
     return _clarify("clarify.unsupported_answer")  # 그 질문에 대한 이 답은 규칙표에 없다

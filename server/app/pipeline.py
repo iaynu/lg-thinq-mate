@@ -48,7 +48,7 @@ from app.core import (
 from app.course_speech import spoken_place_name
 from nlu.understand import goes_with_this_course
 from app.drive import DRIVE_TEMPLATE_IDS, plan as drive_plan
-from app import rest
+from app import likely, rest
 from app.rest import REST_TEMPLATE_IDS
 from nlu.spec_phrases import says_this_way
 from app.screen import SCREEN_TEMPLATE_IDS, plan as screen_plan
@@ -187,6 +187,7 @@ TEMPLATE_IDS = (CLARIFY_UNKNOWN, NEED_TRIP, NOT_READY, SORRY_RETRY, CLARIFY_REPE
                 ASK_MODE_SWITCH, ACK_TRIP_KEPT,
                 *RESUME_IDS, *LEAVE_ASK.values(), *LEAVE_KEPT.values(), ASK_END_AGAIN, CLARIFY_UNSUPPORTED,
                 QUESTION_GONE, *TIME_TEMPLATE_IDS, *DRIVE_TEMPLATE_IDS, *SCREEN_TEMPLATE_IDS, *REST_TEMPLATE_IDS,
+                *likely.TEMPLATE_IDS,
                 *importlib.import_module("app.prep").TEMPLATE_IDS)  # 파이프라인이 쓰는 모든 템플릿 ID
 
 # 규칙이 아닌 출처(LLM·폴백)의 의도가 고를 수 있는 되묻기 문장. 이 밖의 ID(ack.end_trip 등)는 clarify.unknown으로 바꾼다
@@ -338,6 +339,8 @@ def route(intent: Intent, ctx: TurnContext) -> Plan:
     if intent.type in DECISION_INTENTS:
         return _decision(intent, ctx)
     if intent.confidence < min_confidence(intent.type) and not _end_to_confirm(intent):
+        if likely.revivable(intent, ctx, min_confidence(intent.type)):  # 말 이해 ④: 그럴듯한 추측은 확인 질문으로
+            return likely.ask(intent, ctx)
         if intent.type in READ_INTENTS:
             return Plan(CLARIFY_REPEAT, pending_question=KEEP, outcome="clarified")
         return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
@@ -480,6 +483,8 @@ def _answer(intent: Intent, ctx: TurnContext) -> Plan:
         return rest.answer_direct(ctx, seen, value)
     if question.kind == "rating" and question.question_id.startswith(RATING_PREFIX):  # 회고(명세 S13)
         return rest.answer_rating(seen, value)
+    if question.kind == "other" and question.question_id.startswith(likely.LIKELY_PREFIX):  # 말 이해 ④ 확인 질문
+        return likely.answer(question, value, ctx)
     return Plan(NOT_READY, pending_question=KEEP)  # 다른 종류의 답은 서버 ③
 
 
