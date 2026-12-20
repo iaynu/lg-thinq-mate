@@ -35,7 +35,7 @@ FACE_PHOTOS = {"P122": "방송 출연자 3명", "P123": "방송 출연자 3명",
 BLURRED_PHOTOS = {"P465"}       # 간판 전화번호를 흐리게 처리한 판만 올림
 UNVERIFIED_SET = "places216-unverified"
 NOTE_BASE = "권리 확인 전 시연용. 공개 저장소에 올라가 있음. 시연 뒤 확인·정리"
-# 사진 안에 블로그 이름이 찍힌 사진(눈으로 읽은 것), 그 밖의 이름·기관·업체 표시 사진, 영업용 전화번호가 읽히는 사진
+# 사진 안에 블로그 이름이 찍힌 사진(눈으로 읽은 것), 그 밖의 이름·기관·업체 표시 사진, 간판·광고에 적힌 휴대전화 번호가 읽히는 사진
 BLOG_MARKED = {"P305", "P306", "P337", "P367", "P371", "P378", "P383", "P384", "P390", "P425", "P452", "P461", "P462", "P465"}
 OTHER_MARKED = {"P308", "P319", "P322", "P340", "P375", "P379", "P389", "P393", "P444", "P449"}
 PHONE_VISIBLE = {"P342", "P449"}
@@ -484,6 +484,8 @@ def test_marked_photos_are_noted_for_the_cleanup_after_the_demo():
         assert "사진에 출처 표시 있음(" in rows[pid]["note"] and "시연 뒤 확인 시 우선" in rows[pid]["note"], pid
     for pid in PHONE_VISIBLE:
         assert "읽힘(흐리지 않음), 시연 뒤 확인 시 우선" in rows[pid]["note"], pid
+    assert "사진에 트럭 옆면 광고에 적힌 휴대전화 번호가 읽힘" in rows["P342"]["note"]
+    assert "사진에 가게 간판 두 곳의 휴대전화 번호가 읽힘" in rows["P449"]["note"]
     # P342는 주인 결정으로 흐리지 않았다(흐린 사진은 P465뿐). 시험이 이를 고정한다.
     assert {k for k, v in rows.items() if "blurred" in v} == BLURRED_PHOTOS == {"P465"}
     by_id = {p["place_id"]: p["provenance"]["photo"] for p in places()}
@@ -492,5 +494,12 @@ def test_marked_photos_are_noted_for_the_cleanup_after_the_demo():
     text = (PLACES_DIR / "README.md").read_text(encoding="utf-8")
     for pid in sorted(BLOG_MARKED | OTHER_MARKED | PHONE_VISIBLE | {"P131"}):
         assert pid in text, pid
-    assert "P342(트럭 옆면 광고 전화번호" in text and "번호 있어도 그냥 진행해" in text
+    assert "P342(트럭 옆면 광고에 적힌 휴대전화 번호" in text and "번호 있어도 그냥 진행해" in text
+    assert "P449(가게 간판 두 곳의 휴대전화 번호" in text and "주인이 P449를 직접 보고 정한 것은 아니다" in text
+    assert "영업용인지 개인 번호인지는 사진으로 가릴 수 없다" in text and "같은 종류인 P465는 먼저 흐려 두었다" in text
+    # 번호 표현을 하나로 통일했다(옛 표현이 남아 있지 않다)
+    docs = (Path(__file__).resolve().parents[2] / "docs" / "iaynu" / "places-216.md").read_text(encoding="utf-8")
+    notes = " ".join(v.get("note", "") for v in credits().values())
+    for old in ("영업용 전화번호", "작은 전화번호", "개인으로 보이는", "개인 번호로 보이는", "개인 휴대전화 번호"):
+        assert old not in text and old not in docs and old not in notes, old
     assert "요청이 오면 먼저 뺄 사진" in text and "P131" in text
