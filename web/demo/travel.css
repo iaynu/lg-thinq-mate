@@ -696,8 +696,8 @@ body{margin:0;background:light-dark(#fff,#131213)}
 #lg-mate-gyeongju .tm-say input{flex:1;min-width:0;min-height:40px;padding:0 14px;border-radius:12px;border:1px solid light-dark(#d9dde3,#2b2f36);background:transparent;color:inherit;font:inherit;font-size:14px}
 #lg-mate-gyeongju .tm-say .ltm-btn{min-height:40px}
 #lg-mate-gyeongju .tm-suggest{display:flex;gap:8px;flex-wrap:wrap}
-#lg-mate-gyeongju .tm-log{grid-column:1/-1;list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px;max-height:84px;overflow:auto;color:light-dark(#4b5160,#a7adb8)}
-#lg-mate-gyeongju .tm-log li{padding:3px 10px;border-radius:99px;background:light-dark(#f1f2f4,#1f1d26)}
+#lg-mate-gyeongju .tm-log{grid-column:1/-1;list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px 10px;max-height:84px;overflow:auto;color:light-dark(#4b5160,#a7adb8)}
+#lg-mate-gyeongju .tm-log li{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 10px;border-radius:99px;background:light-dark(#f1f2f4,#1f1d26)}
 #lg-mate-gyeongju .tm-log li[data-who=me]{color:light-dark(#6230cf,#cdb6ff)}
 #lg-mate-gyeongju .tm-log li[data-who=system]{background:none}
 /* 메이트 말풍선: 말하는 동안 캐릭터 옆에 */
@@ -705,6 +705,8 @@ body{margin:0;background:light-dark(#fff,#131213)}
 #lg-mate-gyeongju .gm-bubble p{margin:2px 0 0}
 #lg-mate-gyeongju[data-view=home] .gm-bubble{right:auto;left:calc(100% - 30px);bottom:auto;top:62%}
 #lg-mate-gyeongju[data-view=course] .ltm-mate{right:32px;bottom:34px}
+/* 말풍선이 지도 아래 통계 카드(방문·첫 도착·귀가)를 가리지 않게: 코스 확인·장소 단계도 캐릭터 바로 위(오른쪽 맞춤)에 둔다 */
+#lg-mate-gyeongju:is([data-view=review],[data-view=places]) .gm-bubble{right:0;left:auto;bottom:calc(100% + 8px);max-width:min(320px,40vw)}
 #lg-mate-gyeongju[data-view=course] .gm-bubble{right:0;left:auto;bottom:calc(100% + 8px);max-width:min(320px,40vw)}
 #lg-mate-gyeongju[data-view=finish] .ltm-mate{right:60px;bottom:96px}
 /* 사진이 없는 장소: 자리 표시 */
@@ -909,6 +911,8 @@ body{margin:0;background:light-dark(#fff,#131213)}
 #lg-mate-gyeongju .dm-video small{font-size:14px;color:var(--ltm-muted)}
 #lg-mate-gyeongju .dm-video:not(:disabled){border-color:var(--ltm-accent-line)}
 #lg-mate-gyeongju .gm-tag--tv{background:var(--ltm-inverse-bg);color:var(--ltm-inverse-text)}
+#lg-mate-gyeongju .dm-video:not(:disabled){cursor:pointer}
+#lg-mate-gyeongju .dm-video:not(:disabled):not([aria-pressed=true]):hover{background:var(--ltm-accent-soft)}
 #lg-mate-gyeongju .dm-video[aria-pressed=true]{background:var(--ltm-accent-soft);box-shadow:var(--ltm-accent-ring)}
 #lg-mate-gyeongju .dm-consent{display:flex;align-items:center;gap:8px;margin-top:auto;padding-top:14px}
 #lg-mate-gyeongju .dm-consent svg{width:18px;height:18px;color:var(--ltm-ok-text)}

@@ -120,7 +120,10 @@
     arrivedAt: typeof saved.arrivedAt === "number" ? saved.arrivedAt : null, // 대본 08: [도착]을 누른 구간(화면 상태만, 서버에 보내지 않는다)
     departTurns: Array.isArray(saved.departTurns) ? saved.departTurns : [], // 말로 한 출발(ack.depart)로 이미 센 turn_id
   };
-  var consent = null; // null | "agreed" | "declined" (저장하지 않는다: 새로 고치면 다시 묻는다)
+  // null | "agreed" | "declined". 이번 탭 동안만 기억한다(sessionStorage, L.readConsent): 새로 고쳐도 다시 묻지 않고, 탭을 닫으면 다시 묻는다.
+  // 저장소를 못 쓰면(사생활 보호 모드 등) 예전처럼 매번 묻는다. 동의 전에는 말·글을 서버로 보내지 않는 규칙은 canSendWords가 그대로 지킨다.
+  function consentStorage() { try { return window.sessionStorage; } catch (error) { return null; } }
+  var consent = L.readConsent(consentStorage());
   var talk;
   var leaving = false;
 
@@ -790,7 +793,7 @@
 
   function viewTv() {
     var m = F.tvView(ui.tvStep, state.list, ui.tvPick);
-    var videos = h("ul", { class: "dm-list" }, m.videos.map(function (v, i) {
+    var videos = h("ul", { class: "dm-list", "aria-label": m.hint }, m.videos.map(function (v, i) {
       return h("li", {}, h("button", { type: "button", class: "dm-video cursor-interaction", disabled: !v.enabled,
         "aria-pressed": String(v.pressed), onclick: v.enabled ? function () { ui.tvPick = i; ui.tvStep = 1; render(); } : null },
       h("span", {}, photo(v.place_id, v.name), icon("play")), h("b", {}, v.title), h("small", {}, v.watched)));
@@ -912,9 +915,17 @@
   }
 
   /** 서버 라벨로 그리는 질문의 제목: 메이트가 방금 한 말(질문 문장). */
+  function lastMateEntry() { return log.filter(function (m) { return m.who === "mate"; }).slice(-1)[0] || null; }
+
   function lastMateText() {
-    var last = log.filter(function (m) { return m.who === "mate"; }).slice(-1)[0];
+    var last = lastMateEntry();
     return last ? last.text : "";
+  }
+
+  /** 지금 화면이 보이는 코스: 앞에 띄운 변경안의 안이 있으면 그것, 없으면 확정 코스. */
+  function currentPlan() {
+    var p = L.frontProposal(state);
+    return (p && p.proposed) || state.itinerary || null;
   }
 
   /** 보기 버튼: 터치 턴(choice + observed.question_id). PATCH로 보내면 다음 질문·추천이 이어지지 않는다(1.5.3). */
@@ -1574,7 +1585,7 @@
         h("div", { class: "ltm-sheet__body gm-scroll" }, visits.length ? h("ol", { class: "gm-stops" }, visits.map(function (v, i) {
           var name = stopName(v);
           return h("li", { class: "gm-stop gm-stop--plain" }, h("span", { class: "ltm-timeline__node ltm-timeline__node--stop" }, i + 1), photo(v.place_id, name),
-            h("div", { class: "gm-stop__text" }, h("b", {}, name), shown.times ? h("small", {}, L.clockText(v.arrive) + " 도착") : null));
+            h("div", { class: "gm-stop__text" }, h("b", {}, name), shown.times ? h("small", {}, "도착 예정 " + L.clockText(v.arrive)) : null));
         })) : h("p", { class: "gm-empty" }, "방문 기록이 없어요.")),
         // 시연 마지막 장면(S15 엔딩)으로 가는 버튼. 조작 키 E(글 입력 중이 아닐 때)로도 간다.
         // [마치기] = S14 ThinQ 제안(명세 순서 S13 → S14 → S15). 조작 키 E는 바로 엔딩.
@@ -1656,7 +1667,10 @@
     var face = { listening: "listen", thinking: "listen", speaking: "speak" }[now] || "idle";
     var name = face + (active() ? "1" : "0");
     mate.querySelectorAll(".gm-bot-art img").forEach(function (img) { img.classList.toggle("gm-on", img.dataset.pose === name); });
-    var last = lastMateText();
+    var entry = lastMateEntry();
+    var sig = F.returnSig(currentPlan());
+    if (entry && entry.sig === undefined) entry.sig = sig; // 이 문장을 처음 그릴 때의 코스 귀가 시각(경유지를 바꾸면 낡은 시각 문구를 지운다)
+    var last = F.bubbleText(entry, sig);
     var bubble = $("bubble");
     bubble.hidden = !F.bubbleShown(ui.view, now === "speaking", last, ui.listening);
     bubble.querySelector("p").textContent = last;
@@ -1687,7 +1701,7 @@
   }
 
   function renderLog() {
-    var lines = log.slice(-12).map(function (m) { return h("li", { "data-who": m.who }, m.text); });
+    var lines = F.logTail(log).map(function (m) { return h("li", { "data-who": m.who }, m.text); });
     if (ui.partial) lines.push(h("li", { "data-who": "me" }, ui.partial + " …"));
     $("log").replaceChildren.apply($("log"), lines);
   }
@@ -2104,8 +2118,9 @@
     function list(path) {
       return fetch(path, { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }).then(F.photoFiles, function () { return []; });
     }
-    list("assets/places/index.json").then(function (files) {
-      return files.length ? files : list("assets/places/");
+    // 폴더 목록을 먼저 읽는다(없는 index.json을 먼저 부르면 404가 콘솔에 남았다). 목록을 못 읽을 때만 index.json을 쓴다.
+    list("assets/places/").then(function (files) {
+      return files.length ? files : list("assets/places/index.json");
     }).then(function (files) {
       ui.photos = files;
       render();
@@ -2198,9 +2213,10 @@
     L.CONSENT_TEXT.details.forEach(function (item) { $("consentDetails").append(h("dt", {}, item[0]), h("dd", {}, item[1])); });
     $("agree").textContent = L.CONSENT_TEXT.agree;
     $("decline").textContent = L.CONSENT_TEXT.decline;
-    $("agree").onclick = function () { consent = "agreed"; render(); };
+    $("agree").onclick = function () { consent = "agreed"; L.writeConsent(consentStorage(), consent); render(); };
     $("decline").onclick = function () {
       consent = "declined";
+      L.writeConsent(consentStorage(), consent);
       if (ui.listening) bridge.stopListening();
       ui.listening = false;
       render();
