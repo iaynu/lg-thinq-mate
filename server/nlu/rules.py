@@ -178,6 +178,24 @@ CONTROLS = _table({
        for verb in ("끝내자", "끝낼래", "끝내", "끝낼게", "끝내줘", "종료하자", "종료해", "종료해줘", "종료할게", "종료할래",
                     "마치자", "마칠게", "마칠래", "그만하자", "그만할래", "그만할게")},
 })
+# request_rest(쉬기·커피, 규칙 놓침 4단계 2026-12-21). CONTROLS와 달리 걸린 질문의 답을 먼저 보고 나서 본다
+# (nlu/understand.py _rest. 준비 질문 "어떤 분위기?"의 "쉬고 싶어"는 relaxed다). app/rest.py가 확정 코스가 있고 열린 변경안이
+# 없을 때만 카페 변경안을 계산해 승인 질문으로 묻는다(그 밖에는 "지금은 할 수 없어요"). 바로 바뀌는 것은 없다.
+# 화장실·식당·"카페에 들르자"(열린 카페 안의 재확인, nlu/spec_phrases.py VISIT)는 넣지 않는다: 이 흐름은 카페만 찾는다
+REST = _table({
+    **{f"{head}{verb}": (IntentType.REQUEST_REST, {})
+       for head in ("", "좀 ", "잠깐 ", "잠깐 좀 ", "우리 좀 ", "우리 잠깐 ")
+       for verb in ("쉬고 싶어", "쉬고 싶다", "쉬었다 가자", "쉬었다 갈래", "쉬어 가자", "쉬어 갈래", "쉬자", "쉬고 가자",
+                    "휴식 할래", "휴식하자", "휴식 좀 할래", "휴식 좀 하자")},
+    "쉬는 시간 좀 줘": (IntentType.REQUEST_REST, {}),
+    "쉬는 시간 줘": (IntentType.REQUEST_REST, {}),
+    "다리 아파 좀 앉자": (IntentType.REQUEST_REST, {}),
+    "다리 아파 좀 쉬자": (IntentType.REQUEST_REST, {}),
+    **{phrase: (IntentType.REQUEST_REST, {"place": "카페"}) for phrase in (
+        "커피 마시고 싶어", "커피 마시고 싶다", "커피 한 잔 하고 싶어", "커피 한잔 하고 싶어", "커피 한 잔 마시고 싶어",
+        "커피 한 잔 하자", "커피 한잔 하자", "커피 마시자", "커피 마시러 가자", "근처 카페 찾아줘", "카페 찾아줘",
+        "가까운 카페 찾아줘", "쉬면서 커피 마실 곳 하나", "커피 마실 데 찾아줘", "커피 마실 곳 찾아줘")},
+})
 for _phrase, _rule in mode_phrases.PHRASES.items():  # 서버 ⑤: 모드 전환 닫힌 문구(기존 항목이 먼저)
     CONTROLS.setdefault(_phrase, _rule)
 for _phrase, _rule in common_rules.PHRASES.items():  # 흔한 문장의 닫힌 규칙(rules-more)

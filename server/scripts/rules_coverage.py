@@ -173,6 +173,9 @@ def tags_of(note: str) -> List[str]:
 SAME_AS: Dict[str, Dict[str, Tuple[str, ...]]] = {
     "준비: 귀가": {"answer": ("set_condition",)},
     "준비: 도착": {"answer": ("set_condition",)},
+    # 쉬려고 카페에 들르자는 말은 설계상 request_rest다(명세 "커피 한 잔 하고 싶은데 …" → request_rest place=카페, nlu/llm_prompt.py
+    # "쉬려고 들르는 곳에 들르자는 말도 request_rest"). 말 모음은 edit_plan으로 적었다. 정정 2026-12-21
+    "끼어들기: 카페": {"edit_plan": ("request_rest",)},
 }
 
 

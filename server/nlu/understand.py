@@ -240,8 +240,17 @@ def _understand_rules(text: str, ctx: UnderstandContext, norms) -> Optional[Inte
                 return _rule(IntentType.ANSWER, {"value": "keep"})
             if n in rules.MODE_SWITCH_END:
                 return _rule(IntentType.ANSWER, {"value": "end"})
-    return (_typed_answer(norms, text, pending) or _answer(_fixed_reply(text, norms), pending, ctx.open_proposals)
-            or _select(norms, ctx))
+    return (_typed_answer(norms, text, pending) or _rest(norms)
+            or _answer(_fixed_reply(text, norms), pending, ctx.open_proposals) or _select(norms, ctx))
+
+
+def _rest(norms) -> Optional[Intent]:
+    """쉬기·커피 닫힌 말(nlu/rules.py REST). 걸린 질문의 답을 본 뒤에 본다."""
+    for n in norms:
+        if n in rules.REST:
+            type_, slots = rules.REST[n]
+            return _rule(type_, dict(slots))
+    return None
 
 
 def _combined_reply(text: str, ctx: UnderstandContext) -> Optional[str]:
