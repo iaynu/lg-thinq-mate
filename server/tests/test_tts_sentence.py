@@ -128,7 +128,8 @@ def test_fixed_sentences_keep_placeholder_free_pieces_of_placeholder_templates()
     # + 방문지 빼기 3개("코스에서 뺄 곳을 찾지 못했어요.", "코스에 있는 장소 이름으로 다시 말씀해 주세요.",
     #   "남은 방문지가 한 곳이라 뺄 수 없어요.", app/revise.py remove_stop 2026-12-21)
     # + 휴게소 없음 안내 2개("현재 경로에서 확인된 휴게소가 없어요.", "안전한 곳에서 쉬어 가세요.")
-    assert len(texts) == len(set(texts)) == 118
+    # + 말 이해 ④ likely 확인 질문 4개(app/likely.py; "알겠어요. 다시 말씀해 주세요."는 이미 있는 두 조각)
+    assert len(texts) == len(set(texts)) == 122
 
 
 # --- 2. MP3 이어 붙이기 ---------------------------------------------------------------------------
