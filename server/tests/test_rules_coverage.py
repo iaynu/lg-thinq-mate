@@ -109,3 +109,44 @@ def test_note_tags_are_counted_separately():
     assert result["tagged"]["표시 없음"]["n"] == 4
     text = rc.render(result, len(rows), True)
     assert "### 경유지 추가" in text and "확인 필요 STT 후보" in text
+
+
+# --- 측정 정정(2026-12-21, Opus): 실제 흐름에 맞춘 문맥, 시각 답, LLM 꺼진 서버 전체 길 ---------------------------
+
+
+def test_approve_context_keeps_the_picked_candidates():
+    """코스 승인 질문이 걸린 때에도 여행에는 고른 후보가 남아 있다(app/core.py understand_context)."""
+    assert rc.approve_ctx().candidate_ids
+
+
+def test_candidate_picks_in_prep_tables_use_the_candidate_stage():
+    ctx = rc.context_for("준비: 목적지 있음", "select_candidate")
+    assert ctx.pending_question is None and ctx.candidate_ids
+    assert rc.context_for("준비: 목적지 있음", "set_destination").pending_question.kind == "destination"
+
+
+def test_time_answers_count_as_answers():
+    assert rc.classify("answer", "set_condition", "준비: 귀가 시각") == "ok"
+    assert rc.classify("answer", "set_condition", "준비: 도착 시각") == "ok"
+    assert rc.classify("answer", "set_condition", "준비: 동행") == "other"
+    assert rc.classify("answer", "set_condition") == "other"
+
+
+def test_full_path_reads_what_the_llm_off_server_reads():
+    """규칙 표 밖의 규칙(시각 답·목적지 답)은 full 길에서만 잡힌다. LLM은 부르지 않고, 상태는 원래대로 돌린다."""
+    from nlu import llm
+
+    before = llm.state()
+    ctx = rc.context_for("준비: 귀가 시각")
+    assert rc.run_rules("오후 여섯 시요", ctx) == "set_condition"
+    dest = rc.context_for("준비: 목적지 있음", "set_destination")
+    assert rc.run_rules("두물머리로 가자", dest) is None and rc.run_full("두물머리로 가자", dest) == "set_destination"
+    assert rc.run_full("도무지 알 수 없는 말입니다 쿠쿠", rc.trip_ctx()) is None  # 되묻기는 처리 안 함으로 센다
+    assert llm.state() is before
+
+
+def test_main_full_path(tmp_path, capsys):
+    corpus = tmp_path / "c.md"
+    corpus.write_text(SAMPLE, encoding="utf-8")
+    assert rc.main([str(corpus), "--path", "full"]) == 0
+    assert "LLM 꺼진 서버의 말 이해 전체" in capsys.readouterr().out
