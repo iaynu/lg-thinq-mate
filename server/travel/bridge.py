@@ -228,7 +228,21 @@ def _summary(place: e.PlaceInfo) -> s.PlaceSummary:
              if f.fetched_at]
     source = "video" if place.source_kind == "video_analysis" else s.place_id_provider(place.place_id) or "team"
     # 기준일은 가장 오래된 정보의 날짜. 실제보다 새것으로 보이지 않게 한다.
-    return s.PlaceSummary(name=place.name, data_source=source, category=place.category, as_of=min(dates, default=None))
+    return s.PlaceSummary(name=place.name, data_source=source, category=place.category, as_of=min(dates, default=None),
+                          address=place.address or None, region=place.region or _region_from_address(place.address))
+
+
+_CITY = re.compile(r"^(.{1,6})(시|군)$")
+_METRO = ("특별시", "광역시", "특별자치시")
+
+
+def _region_from_address(address: Optional[str]) -> Optional[str]:
+    """주소에서 시·군 이름 하나를 뽑는다(\"경상북도 경주시 …\" → \"경주\"). 뽑기 어려우면 None."""
+    for word in (address or "").split():
+        m = None if word.endswith(_METRO) else _CITY.match(word)  # 서울특별시·부산광역시 같은 광역 이름은 시·군 이름이 아니다
+        if m:
+            return m.group(1)
+    return None
 
 
 def to_candidate(c: e.Candidate, place: e.PlaceInfo, detour_known: bool, mood: Any = None,

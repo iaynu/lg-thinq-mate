@@ -181,7 +181,7 @@
     if (!words.length) return all;
     return all.filter(function (c) {
       var place = c.place || {};
-      var hay = [place.name, place.category, c.theme, AREA_LABEL[c.area], isSaved(c) ? "영상 힌트" : ""].join(" ").toLowerCase();
+      var hay = [place.name, place.category, c.theme, AREA_LABEL[c.area], place.address, place.region, isSaved(c) ? "영상 힌트" : ""].join(" ").toLowerCase();
       return words.every(function (w) { return hay.indexOf(w) >= 0; });
     });
   }

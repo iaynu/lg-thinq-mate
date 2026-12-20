@@ -1,5 +1,5 @@
 // 자동 생성: server/ 에서 `python -m scripts.export_contracts`. 손으로 고치지 않는다.
-// contract_version: 1.6.7-draft
+// contract_version: 1.6.8-draft
 
 /** 변경안에 덧붙이는 안내(1.6). 위반(violations)이 아니고, 일정을 바꾸지 않는다. 문장은 서버가 만든다
  * (화면은 text를 그대로 보여 주고 숫자를 더하거나 빼지 않는다). 화면 규칙: 모르는 kind는 무시한다. */
@@ -241,6 +241,10 @@ export interface PlaceSummary {
   /** 정보 기준일(날짜, "YYYY-MM-DD"). */
   as_of?: string | null;
   category?: string | null;
+  /** (1.6.8, 선택) 주소. 장소 파일에 있을 때만 채운다. 화면 장소 검색이 지역 이름으로 찾는 데 쓴다. */
+  address?: string | null;
+  /** (1.6.8, 선택) 지역 이름(예: "경주"). 장소 파일의 지역 이름이 있으면 그 값, 없으면 주소에서 시·군 이름 하나를 뽑고, 뽑기 어려우면 비운다. */
+  region?: string | null;
 }
 
 export interface ProposalOpenData {

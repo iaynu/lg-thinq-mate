@@ -86,7 +86,7 @@ def test_candidates_match_contract():
 
     bakery, cafe = by_place(found)["fx-bakery"], by_place(found)["fx-cafe"]
     assert (bakery.origin, bakery.area, bakery.travel_min) == ("saved_exact", None, 50)
-    assert bakery.place.model_dump() == {"name": "가상 소금빵 빵집", "data_source": "video", "category": "빵집",
+    assert bakery.place.model_dump(exclude_none=True) == {"name": "가상 소금빵 빵집", "data_source": "video", "category": "빵집",
                                          "as_of": date(2026, 12, 8)}
     assert (cafe.origin, cafe.area, cafe.travel_min) == ("destination_area", "near_destination", 54)  # 3200초 올림
     assert (cafe.place.data_source, cafe.detour_min) == ("team", 2)  # 100초 올림

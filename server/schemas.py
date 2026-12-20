@@ -1,4 +1,4 @@
-"""Travel 모드 스키마 원본 (contract v1.6.7 초안).
+"""Travel 모드 스키마 원본 (contract v1.6.8 초안).
 
 - 이 파일이 팀 전체 데이터 계약의 유일한 원본이다. openapi.json과 types.ts / events.ts는
   여기서 자동 생성한다. 손으로 고치지 않는다.
@@ -17,7 +17,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "1.6.7-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
+CONTRACT_VERSION = "1.6.8-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
 
 ID = str
 
@@ -228,6 +228,10 @@ class PlaceSummary(Contract):
         description="정보 출처. video=영상 분석, team=팀이 미리 등록, kto=한국관광공사, kakao=카카오 장소 검색.")
     as_of: Optional[date] = Field(default=None, description="정보 기준일(날짜, \"YYYY-MM-DD\").")
     category: Optional[str] = None
+    address: Optional[str] = Field(default=None, description=(
+        "(1.6.8, 선택) 주소. 장소 파일에 있을 때만 채운다. 화면 장소 검색이 지역 이름으로 찾는 데 쓴다."))
+    region: Optional[str] = Field(default=None, description=(
+        "(1.6.8, 선택) 지역 이름(예: \"경주\"). 장소 파일의 지역 이름이 있으면 그 값, 없으면 주소에서 시·군 이름 하나를 뽑고, 뽑기 어려우면 비운다."))
 
 
 class PlaceSearchHit(Contract):
