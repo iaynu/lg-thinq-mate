@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Travel Mate Core API",
-    "version": "1.6.6-draft"
+    "version": "1.6.7-draft"
   },
   "paths": {
     "/v1/contents": {
@@ -256,6 +256,110 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/v1/places/search": {
+      "get": {
+        "summary": "Search Places",
+        "description": "장소 검색(1.6.7, 읽기만): 지금 지역 파일 안에서 지역 이름·장소 이름·업종·주소로 찾는다(travel/place_search.py).",
+        "operationId": "search_places_v1_places_search_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40,
+              "title": "Q"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaceSearchResult"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           }
         }
       }
@@ -5328,6 +5432,72 @@
         "title": "PlaceList",
         "description": "GET /v1/places 응답. TBD(0일차): 4-4 표에 없는 API. 찜 목록 화면(SCR-03)에 필요, B·UI-2 확인."
       },
+      "PlaceSearchHit": {
+        "properties": {
+          "place_id": {
+            "type": "string",
+            "title": "Place Id"
+          },
+          "place": {
+            "$ref": "#/components/schemas/PlaceSummary"
+          },
+          "photo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photo",
+            "description": "올린 사진 파일 이름(web/demo/assets/places 아래, 예: \"P433.jpg\"). 지역 파일에 올렸다고 적힌 것만. 없으면 비움."
+          },
+          "saved": {
+            "type": "boolean",
+            "title": "Saved",
+            "description": "지역 파일의 찜인가."
+          },
+          "addable": {
+            "type": "boolean",
+            "title": "Addable",
+            "description": "위치가 있어 코스에 넣을 수 있는가(담기 버튼을 켤지)."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "place_id",
+          "place",
+          "saved",
+          "addable"
+        ],
+        "title": "PlaceSearchHit",
+        "description": "장소 검색 카드 한 장(1.6.7). 장소 요약은 추천 후보와 같은 PlaceSummary다."
+      },
+      "PlaceSearchResult": {
+        "properties": {
+          "query": {
+            "type": "string",
+            "title": "Query"
+          },
+          "hits": {
+            "items": {
+              "$ref": "#/components/schemas/PlaceSearchHit"
+            },
+            "type": "array",
+            "title": "Hits"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "query",
+          "hits"
+        ],
+        "title": "PlaceSearchResult",
+        "description": "GET /v1/places/search 응답(1.6.7, 읽기만). 지금 서버가 읽는 지역 파일 안에서만 찾는다(외부 API 없음).\nq가 지역 이름과 같으면 그 지역 장소 전부(찜 먼저), 아니면 이름·업종·주소·지역에 q가 든 곳. 없으면 hits는 빈 목록."
+      },
       "PlaceSummary": {
         "properties": {
           "name": {
@@ -5535,6 +5705,22 @@
           "base_version": {
             "type": "integer",
             "title": "Base Version"
+          },
+          "include_place_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "maxItems": 4
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Include Place Ids",
+            "description": "같은 여행에서 장소 검색(GET /v1/places/search)으로 고른 곳(1.6.7, 선택). 찜처럼 추천에 넣고 목적지 목록에서는 앞에 둔다. 코스 만들기·승인은 그대로다(고른 뒤 이 목록의 후보 ID로 POST /v1/itineraries). 지역 파일에 없는 ID는 무시한다. 4곳 이하."
           }
         },
         "additionalProperties": false,

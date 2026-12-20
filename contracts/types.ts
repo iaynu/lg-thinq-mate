@@ -1,5 +1,5 @@
 // 자동 생성: server/ 에서 `python -m scripts.export_contracts`. 손으로 고치지 않는다.
-// contract_version: 1.6.6-draft
+// contract_version: 1.6.7-draft
 
 /** 변경안에 덧붙이는 안내(1.6). 위반(violations)이 아니고, 일정을 바꾸지 않는다. 문장은 서버가 만든다
  * (화면은 text를 그대로 보여 주고 숫자를 더하거나 빼지 않는다). 화면 규칙: 모르는 kind는 무시한다. */
@@ -431,6 +431,25 @@ export interface PlaceList {
   places: ExtractedPlace[];
 }
 
+/** 장소 검색 카드 한 장(1.6.7). 장소 요약은 추천 후보와 같은 PlaceSummary다. */
+export interface PlaceSearchHit {
+  place_id: string;
+  place: PlaceSummary;
+  /** 올린 사진 파일 이름(web/demo/assets/places 아래, 예: "P433.jpg"). 지역 파일에 올렸다고 적힌 것만. 없으면 비움. */
+  photo?: string | null;
+  /** 지역 파일의 찜인가. */
+  saved: boolean;
+  /** 위치가 있어 코스에 넣을 수 있는가(담기 버튼을 켤지). */
+  addable: boolean;
+}
+
+/** GET /v1/places/search 응답(1.6.7, 읽기만). 지금 서버가 읽는 지역 파일 안에서만 찾는다(외부 API 없음).
+ * q가 지역 이름과 같으면 그 지역 장소 전부(찜 먼저), 아니면 이름·업종·주소·지역에 q가 든 곳. 없으면 hits는 빈 목록. */
+export interface PlaceSearchResult {
+  query: string;
+  hits: PlaceSearchHit[];
+}
+
 /** 후보 카드에 보일 장소 요약. 정보가 어디서 왔는지(data_source)와 기준일(as_of)을 카드에 보인다.
  * 문장에서는 제공처·기준일을 말하지 않는다. 영상에서 온 곳(video)이 아니면 "영상에서 찾은 곳"이라고 하지 않는다. */
 export interface PlaceSummary {
@@ -489,6 +508,8 @@ export interface QuestionChoice {
 export interface RecommendRequest {
   request_id: string;
   base_version: number;
+  /** 같은 여행에서 장소 검색(GET /v1/places/search)으로 고른 곳(1.6.7, 선택). 찜처럼 추천에 넣고 목적지 목록에서는 앞에 둔다. 코스 만들기·승인은 그대로다(고른 뒤 이 목록의 후보 ID로 POST /v1/itineraries). 지역 파일에 없는 ID는 무시한다. 4곳 이하. */
+  include_place_ids?: string[] | null;
 }
 
 export interface RecommendResponse {

@@ -29,7 +29,8 @@ log = logging.getLogger(__name__)
 
 
 def recommend(
-    snapshot: ConditionLedger, saved: List[ExtractedPlace], prefs: List[MemoryItem]
+    snapshot: ConditionLedger, saved: List[ExtractedPlace], prefs: List[MemoryItem], *,
+    include_place_ids: Sequence[str] = ()
 ) -> List[Candidate]:
     """목적지가 있으면 최대 5곳(주제 없음), 없으면 둘러보기 주제 4개 × 최대 4곳(theme). list_version은 M6가 매긴다.
 
@@ -40,13 +41,17 @@ def recommend(
         raise ApiError(ErrorCode.NOT_FOUND, "목적지의 위치를 찾을 수 없습니다")
     # 지역 우선(places216 3단계, 지역 파일에 region_first가 있을 때만): 고른 지역의 찜만 넣고 목적지 목록은 그 지역을 앞으로
     region = region_first.chosen(call.destination, call.ctx.home)
+    # 1.6.7: 같은 여행에서 검색으로 고른 곳(지역 파일에 있는 것만)을 찜처럼 맨 앞에 넣는다. 지역으로 거르지 않는다
+    picked = [call.places[i] for i in dict.fromkeys(include_place_ids) if i in call.places]
+    chosen_saved = region_first.saved_in(saved_places(call, saved), region)
+    pool_saved = picked + [p for p in chosen_saved if p.place_id not in {x.place_id for x in picked}]
     with call.errors():
         found, pool, warnings = call.engine.recommend_for(
-            call.snapshot, call.ctx.position, call.ctx.home, region_first.saved_in(saved_places(call, saved), region),
+            call.snapshot, call.ctx.position, call.ctx.home, pool_saved,
             call.prefs, destination=call.destination, area=region_first.area_for(call.area, call.destination),
             mood=call.mood)
     if call.destination is not None:  # 둘러보기(주제 묶음)는 묶음 순서를 지키려고 옮기지 않는다
-        found = region_first.region_first(found, region)
+        found = region_first.region_first(found, region, [p.place_id for p in picked])
     if warnings:
         log.warning("추천 %s: 일부 후보가 빠졌습니다 %s", snapshot.trip_id, warnings)
     places = {item.place.place_id: item.place for item in pool}

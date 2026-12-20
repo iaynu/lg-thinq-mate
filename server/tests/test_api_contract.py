@@ -33,6 +33,7 @@ CASES = [
     ("POST", "/v1/contents", {"files": {"file": ("a.mp4", b"x")}, "data": REQ}, 200, s.SavedContent),
     ("GET", "/v1/contents/{content_id}", {}, 200, s.SavedContent),
     ("GET", "/v1/places", {}, 200, s.PlaceList),
+    ("GET", "/v1/places/search", {"params": {"q": "경주"}}, 200, s.PlaceSearchResult),
     ("POST", "/v1/places/{place_id}/confirm", {"json": {**REQ, "decision": "confirm"}}, 200, s.ExtractedPlace),
     ("DELETE", "/v1/places/{place_id}", {}, 204, None),
     ("POST", "/v1/trips", {"json": {**REQ, "session_id": "s-new"}}, 200, s.Trip),
