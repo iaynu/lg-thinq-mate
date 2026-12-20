@@ -564,7 +564,7 @@ def build(source, places_dir, with_photos=True):
         "places": places,
         "legs": legs,
         "legs_source": "estimate",
-        "legs_note": "직선거리 × 1.3 ÷ 평균 40km/h 추정. 지역 안(지역 점 + 6곳) 모든 방향, 집 ↔ 지역 점·모든 장소만 넣었다. "
+        "legs_note": "직선거리 × 1.3, 도로 거리 앞 30km는 40km/h·그 뒤는 80km/h 추정. 지역 안(지역 점 + 6곳) 모든 방향, 집 ↔ 지역 점·모든 장소만 넣었다. "
                      "지역 사이 구간은 없다(없으면 엔진은 녹화되지 않은 구간으로 본다)",
         # 지역 사이 구간은 서버가 같은 추정식으로 채운다(travel/providers/fixture.py Legs). TRAVEL_LEGS_FALLBACK=off로 끈다
         "legs_fallback": "estimate",

@@ -1,19 +1,22 @@
 ﻿<#
 .SYNOPSIS
-  시연 서버(8000)와 화면 서버(5500)를 한 번에 켭니다.
+  시연 서버와 화면 서버(5500)를 한 번에 켭니다. spec·llm은 8000, places216은 8001, both는 둘 다(8000 + 8001).
 .DESCRIPTION
-  사용법: .\start-demo.ps1 [-Profile spec|places216|llm] [-DryRun]
+  사용법: .\start-demo.ps1 [-Profile spec|places216|llm|both] [-DryRun]
+  both: 키를 한 번만 묻고 spec 서버(8000)와 216곳 서버(8001)를 함께 켭니다. 화면 서버는 하나이고,
+  브라우저 탭 두 개(spec: travel.html?scenario=spec, 216곳: travel.html?api=http://127.0.0.1:8001)를 엽니다.
   -DryRun 은 아무것도 켜지 않고 단계만 보여 줍니다(키는 가짜 값으로 대신하고 화면에 내지 않습니다).
   키(OpenAI, llm이면 Anthropic도)는 Read-Host -AsSecureString 으로만 받아 이 창의 환경 변수에만 넣습니다.
   파일·로그·명령 기록·화면에 키를 남기지 않습니다.
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('spec', 'places216', 'llm')][string]$Profile = 'spec',
+    [ValidateSet('spec', 'places216', 'llm', 'both')][string]$Profile = 'spec',
     [switch]$DryRun,
     [switch]$NoBrowser,
     [switch]$SkipPull,
     [int]$ApiPort = 8000,
+    [int]$Places216Port = 8001,
     [int]$WebPort = 5500
 )
 
@@ -24,36 +27,51 @@ $RepoRoot = (Resolve-Path (Join-Path $ScriptDir '..\..')).Path
 $ServerDir = Join-Path $RepoRoot 'server'
 $WebDir = Join-Path $RepoRoot 'web\demo'
 $VenvPython = Join-Path $ServerDir '.venv\Scripts\python.exe'
-$PidFile = Join-Path $ScriptDir '.demo-pids.json'
-$ApiUrl = "http://127.0.0.1:$ApiPort"
-$PageUrl = "http://127.0.0.1:$WebPort/travel.html"
+$PageBase = "http://127.0.0.1:$WebPort/travel.html"
+
+# 켤 서버 목록. 프로필마다 포트와 화면 주소가 정해져 있다(216곳은 8001, 화면은 ?api=로 붙는다).
+$Servers = @()
+if ($Profile -in @('spec', 'both')) { $Servers += [pscustomobject]@{ Profile = 'spec'; Port = $ApiPort; Page = "${PageBase}?scenario=spec" } }
+if ($Profile -eq 'llm') { $Servers += [pscustomobject]@{ Profile = 'llm'; Port = $ApiPort; Page = "${PageBase}?scenario=spec" } }
+if ($Profile -in @('places216', 'both')) { $Servers += [pscustomobject]@{ Profile = 'places216'; Port = $Places216Port; Page = ("${PageBase}?api=http://127.0.0.1:" + $Places216Port) } }
+
+# 포트마다 PID 파일 하나(.demo-pids-<포트>.json). 창 번호·포트·시작 시각만 적는다(키·설정 값은 적지 않는다).
+function Save-PidRecord([int]$port, [string]$role, $windowPid, [string]$profileName) {
+    $PidFile = Join-Path $ScriptDir ('.demo-pids-' + $port + '.json')
+    $record = [ordered]@{ started = (Get-Date).ToString('s'); role = $role; port = $port; pid = $windowPid; profile = $profileName }
+    ($record | ConvertTo-Json) | Set-Content -LiteralPath $PidFile -Encoding UTF8
+}
 
 function Write-Step([string]$text) { Write-Host ("[시연] " + $text) -ForegroundColor Cyan }
 function Write-Dry([string]$text) { Write-Host ("  (건조 실행) " + $text) -ForegroundColor DarkYellow }
 function Stop-WithMessage([string]$text) { Write-Host ("[멈춤] " + $text) -ForegroundColor Red; exit 1 }
+if ($ApiPort -eq $Places216Port) { Stop-WithMessage '-ApiPort 와 -Places216Port 가 같아요. 다른 번호를 주세요.' }
 
 # 바뀌지 않게 지워 두는 환경 변수. 앞에서 다른 값을 넣어 두었어도 이 시연은 아래 프로필 값만 씁니다.
 $ClearVars = @(
-    'TRAVEL_FIXTURE', 'TRAVEL_DEMO_SCENARIO', 'TRAVEL_DEMO_FLOW', 'STUB_MODE',
+    'PORT', 'TRAVEL_FIXTURE', 'TRAVEL_DEMO_SCENARIO', 'TRAVEL_DEMO_FLOW', 'STUB_MODE',
     'TTS_ENGINE', 'TTS_PREGEN_DIR', 'TTS_PREGEN_TEXTS', 'TTS_CACHE_MB', 'STT_ENGINE',
     'LLM_ENABLED', 'LLM_MODEL', 'LLM_OUTPUT_MODE', 'LLM_DAILY_BUDGET_USD', 'LLM_KEEPWARM',
     'LLM_THINKING', 'LLM_SDK_TIMEOUT_S', 'LLM_CONNECT_TIMEOUT_S', 'LLM_CALL_TIMEOUT_S', 'M2_TIMEOUT_S',
     'NLU_PROVIDER', 'ANTHROPIC_LOG', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY'
 )
+$KeyNames = @('OPENAI_API_KEY', 'ANTHROPIC_API_KEY')
 
 function Set-ProfileEnv([string]$name) {
-    $voice = @{
-        TTS_ENGINE = 'openai'; TTS_PREGEN_DIR = 'tts_pregen'
-        TTS_PREGEN_TEXTS = 'tts/pregen_texts_spec.txt'; TTS_CACHE_MB = '128'
-    }
+    # 앞 서버의 값이 남지 않게 시연 이름을 먼저 비운다(키는 비우지 않는다)
+    foreach ($key in $ClearVars) { if ($KeyNames -notcontains $key) { Remove-Item -Path ("Env:" + $key) -ErrorAction SilentlyContinue } }
     $values = [ordered]@{}
     if ($name -eq 'places216') {
-        $values['TRAVEL_FIXTURE'] = 'places216.json'
+        $values['TRAVEL_DEMO_SCENARIO'] = 'places216'
+        $values['TTS_PREGEN_TEXTS'] = 'tts/pregen_texts_places216.txt'
     } else {
         $values['TRAVEL_DEMO_SCENARIO'] = 'spec'
-        $values['STUB_MODE'] = 'm3,m7'
+        $values['TTS_PREGEN_TEXTS'] = 'tts/pregen_texts_spec.txt'
     }
-    foreach ($key in $voice.Keys) { $values[$key] = $voice[$key] }
+    $values['STUB_MODE'] = 'm3,m7'
+    $values['TTS_ENGINE'] = 'openai'
+    $values['TTS_PREGEN_DIR'] = 'tts_pregen'
+    $values['TTS_CACHE_MB'] = '128'
     if ($name -eq 'llm') {
         # llm-rehearsal-kit-2026-12-21.md 1절의 값 그대로
         $values['STT_ENGINE'] = 'openai'
@@ -138,8 +156,8 @@ foreach ($name in $ClearVars) { Remove-Item -Path ("Env:" + $name) -ErrorAction 
 Write-Host ('    ' + ($ClearVars.Count) + '개 이름을 비웠어요(키 포함).')
 
 # 5) 프로필 설정
-Write-Step ('5/9 프로필 설정: ' + $Profile)
-Set-ProfileEnv $Profile
+Write-Step ('5/9 프로필 확인: ' + $Profile)
+foreach ($srv in $Servers) { Write-Host ('    ' + $srv.Profile + ' 서버: http://127.0.0.1:' + $srv.Port + ' / 화면: ' + $srv.Page) }
 
 # 6) 키 받기
 Write-Step '6/9 키 받기 (화면·파일·기록에 남기지 않아요)'
@@ -147,52 +165,67 @@ $env:OPENAI_API_KEY = Read-SecretKey 'OpenAI'
 if ($Profile -eq 'llm') { $env:ANTHROPIC_API_KEY = Read-SecretKey 'Anthropic' }
 if ($DryRun) { Write-Dry '키 입력은 건너뛰고 가짜 값으로 대신했어요. 값은 화면에 내지 않아요.' } else { Write-Host '    키를 받았어요(값은 보여 주지 않아요).' }
 
-# 7) 서버 창
-Write-Step ('7/9 서버 창 열기: python -m scripts.serve (' + $ApiUrl + ')')
-if (-not $DryRun -and (Test-PortBusy $ApiPort)) { Stop-WithMessage ("포트 $ApiPort 를 이미 쓰고 있어요. stop-demo 를 먼저 실행하거나 README의 '포트 사용 중' 항목을 봐 주세요.") }
+# 7) 서버 창(프로필마다 하나)
+Write-Step ('7/9 서버 창 열기: python -m scripts.serve (' + (($Servers | ForEach-Object { $_.Port }) -join ', ') + ')')
+foreach ($srv in $Servers) {
+    if (-not $DryRun -and (Test-PortBusy $srv.Port)) { Stop-WithMessage ('포트 ' + $srv.Port + " 를 이미 쓰고 있어요. stop-demo 를 먼저 실행하거나 README의 '포트 사용 중' 항목을 봐 주세요.") }
+}
 if (-not $DryRun -and (Test-PortBusy $WebPort)) { Stop-WithMessage ("포트 $WebPort 를 이미 쓰고 있어요. stop-demo 를 먼저 실행하거나 README의 '포트 사용 중' 항목을 봐 주세요.") }
-$serverCommand = "Set-Location -LiteralPath '" + $ServerDir + "'; & '" + $VenvPython + "' -m scripts.serve"
-$serverPid = $null
-if ($DryRun) {
-    Write-Dry ('새 PowerShell 창에서 실행: ' + $serverCommand)
-} else {
-    # 키는 명령줄에 싣지 않는다. 새 창은 이 창의 환경 변수를 이어받는다.
-    $serverProc = Start-Process -FilePath 'powershell.exe' -ArgumentList ('-NoExit -NoProfile -Command "' + $serverCommand + '"') -PassThru
-    $serverPid = $serverProc.Id
+$started = @()
+foreach ($srv in $Servers) {
+    Write-Host ('    [' + $srv.Profile + ' 서버, 포트 ' + $srv.Port + ']')
+    Set-ProfileEnv $srv.Profile
+    # 포트는 PORT 환경 변수로 준다(scripts/serve.py가 읽는다)
+    $env:PORT = [string]$srv.Port
+    Write-Host ('    PORT = ' + $srv.Port)
+    $serverCommand = "Set-Location -LiteralPath '" + $ServerDir + "'; & '" + $VenvPython + "' -m scripts.serve"
+    if ($DryRun) {
+        Write-Dry ('새 PowerShell 창에서 실행: ' + $serverCommand)
+    } else {
+        # 키는 명령줄에 싣지 않는다. 새 창은 이 창의 환경 변수를 이어받는다.
+        $serverProc = Start-Process -FilePath 'powershell.exe' -ArgumentList ('-NoExit -NoProfile -Command "' + $serverCommand + '"') -PassThru
+        Save-PidRecord $srv.Port 'server' $serverProc.Id $srv.Profile
+        $started += $srv
+    }
 }
 
 # 키를 이 창에서 지운다: 이어서 여는 화면 서버 창이 키를 이어받지 않게
-foreach ($name in @('OPENAI_API_KEY', 'ANTHROPIC_API_KEY')) { Remove-Item -Path ("Env:" + $name) -ErrorAction SilentlyContinue }
+foreach ($name in $KeyNames) { Remove-Item -Path ("Env:" + $name) -ErrorAction SilentlyContinue }
 
 # 8) 화면 서버 창
+Remove-Item -Path Env:PORT -ErrorAction SilentlyContinue
 Write-Step ('8/9 화면 서버 창 열기: python -m http.server ' + $WebPort + ' (127.0.0.1만)')
 $webCommand = "Set-Location -LiteralPath '" + $RepoRoot + "'; & '" + $VenvPython + "' -m http.server " + $WebPort + " --bind 127.0.0.1 --directory web\demo"
-$webPid = $null
 if ($DryRun) {
     Write-Dry ('새 PowerShell 창에서 실행: ' + $webCommand)
 } else {
     $webProc = Start-Process -FilePath 'powershell.exe' -ArgumentList ('-NoExit -NoProfile -Command "' + $webCommand + '"') -PassThru
-    $webPid = $webProc.Id
-    # 끌 때 찾을 PID만 적는다(키·설정 값은 적지 않는다)
-    $record = [ordered]@{ started = (Get-Date).ToString('s'); server_pid = $serverPid; web_pid = $webPid; profile = $Profile }
-    ($record | ConvertTo-Json) | Set-Content -LiteralPath $PidFile -Encoding UTF8
+    Save-PidRecord $WebPort 'web' $webProc.Id $Profile
 }
 
-# 9) 서버가 뜰 때까지 기다린 뒤 브라우저 열기
-Write-Step ('9/9 서버가 뜰 때까지 기다린 뒤 브라우저 열기: ' + $PageUrl)
+# 9) 서버가 뜰 때까지 기다린 뒤 브라우저 열기(both면 216곳 탭을 먼저 열어 spec 탭이 앞에 오게)
+Write-Step ('9/9 서버가 뜰 때까지 기다린 뒤 브라우저 열기: ' + (($Servers | ForEach-Object { $_.Page }) -join ' , '))
 if ($DryRun) {
-    Write-Dry ($ApiUrl + ' 응답을 최대 60초 기다린 뒤 브라우저로 ' + $PageUrl + ' 을 열어요.')
+    foreach ($srv in $Servers) { Write-Dry ('http://127.0.0.1:' + $srv.Port + ' 응답을 최대 60초 기다린 뒤 브라우저로 ' + $srv.Page + ' 을 열어요.') }
     Write-Host ''
     Write-Host '건조 실행이 끝났어요. 실제로 켜지 않았고 파일도 만들지 않았어요.' -ForegroundColor Green
     exit 0
 }
-if (Wait-Api $ApiUrl 60) {
-    Write-Host '    서버가 응답해요.'
-} else {
-    Write-Host '서버가 60초 안에 응답하지 않았어요. 서버 창의 오류 글을 확인해 주세요(키가 틀렸거나 포트 문제일 수 있어요). 창은 그대로 둘게요.' -ForegroundColor Yellow
+foreach ($srv in $Servers) {
+    if (Wait-Api ('http://127.0.0.1:' + $srv.Port) 60) {
+        Write-Host ('    ' + $srv.Profile + ' 서버(' + $srv.Port + ')가 응답해요.')
+    } else {
+        Write-Host ($srv.Profile + ' 서버(' + $srv.Port + ')가 60초 안에 응답하지 않았어요. 서버 창의 오류 글을 확인해 주세요(키가 틀렸거나 포트 문제일 수 있어요). 창은 그대로 둘게요.') -ForegroundColor Yellow
+    }
 }
 if (-not $NoBrowser) {
-    try { Start-Process $PageUrl } catch { Write-Host ('브라우저를 열지 못했어요. 직접 열어 주세요: ' + $PageUrl) -ForegroundColor Yellow }
+    $pages = @($Servers | ForEach-Object { $_.Page })
+    [array]::Reverse($pages)
+    foreach ($page in $pages) {
+        try { Start-Process $page } catch { Write-Host ('브라우저를 열지 못했어요. 직접 열어 주세요: ' + $page) -ForegroundColor Yellow }
+        Start-Sleep -Milliseconds 800
+    }
 }
 Write-Host ''
-Write-Host ('시연이 켜졌어요. 화면: ' + $PageUrl + ' / 끄려면 stop-demo 를 실행하세요.') -ForegroundColor Green
+foreach ($srv in $Servers) { Write-Host ('시연 화면(' + $srv.Profile + '): ' + $srv.Page) -ForegroundColor Green }
+Write-Host '끄려면 stop-demo 를 실행하세요(켠 서버를 모두 꺼요).' -ForegroundColor Green

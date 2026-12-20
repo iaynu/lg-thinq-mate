@@ -201,12 +201,17 @@ def fact(value, source="team_survey"):
     return {"value": value, "source": source, "fetched_at": RECORDED_AT}
 
 
+NEAR_M, NEAR_KMH, FAR_KMH = 30_000, 40.0, 80.0   # 서버 추정식과 같다(travel/providers/fixture.py leg_seconds)
+
+
 def estimate_leg(a, b):
-    """demo16과 같은 추정식: 직선거리 × 1.3, 평균 40km/h. (a, b) = (lat, lng)."""
+    """직선거리 × 1.3, 도로 거리 앞 30km는 40km/h·넘는 부분은 80km/h(주인 결정 2026-12-21). 30km 이하는 demo16과
+    같은 식(평균 40km/h)이다. 서버의 구간 추정(estimate_leg)과 글자 그대로 같다. (a, b) = (lat, lng)."""
     lat1, lng1, lat2, lng2 = map(math.radians, (*a, *b))
     h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lng2 - lng1) / 2) ** 2
     m = round(2 * 6_371_000 * math.asin(math.sqrt(h)) * 1.3)
-    return {"s": round(m / (40.0 / 3.6)), "m": m}
+    near = min(m, NEAR_M)
+    return {"s": round(near / (NEAR_KMH / 3.6) + (m - near) / (FAR_KMH / 3.6)), "m": m}
 
 
 # ---- 사진 -----------------------------------------------------------------------------------
@@ -430,7 +435,7 @@ def build(xlsx, dry_run=False):
         "places": places,
         "legs": legs,
         "legs_source": "estimate",
-        "legs_note": "직선거리 × 1.3 ÷ 평균 40km/h 추정. 지역 안(지역 점 + 4곳) 모든 방향, 집 ↔ 지역 점·모든 장소만 넣었다. 지역 사이 구간은 없다(없으면 엔진은 녹화되지 않은 구간으로 본다)",
+        "legs_note": "직선거리 × 1.3, 도로 거리 앞 30km는 40km/h·그 뒤는 80km/h 추정. 지역 안(지역 점 + 4곳) 모든 방향, 집 ↔ 지역 점·모든 장소만 넣었다. 지역 사이 구간은 없다(없으면 엔진은 녹화되지 않은 구간으로 본다)",
         "weather": [],
         "preloaded": [],
         "source": "LG_Mate_64.xlsx(시트: 장소 DB, 사진 출처, 영상과 핀, 운영 정보, 시연 순서)",

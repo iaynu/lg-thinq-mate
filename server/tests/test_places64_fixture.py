@@ -144,7 +144,8 @@ def test_legs_are_estimates_from_straight_lines():
         lat1, lng1, lat2, lng2 = map(math.radians, (*a, *b))
         h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lng2 - lng1) / 2) ** 2
         m = round(2 * 6_371_000 * math.asin(math.sqrt(h)) * 1.3)
-        assert leg == {"s": round(m / (40.0 / 3.6)), "m": m}, key
+        near = min(m, 30_000)  # 도로 거리 앞 30km는 40km/h, 넘는 부분은 80km/h(주인 결정 2026-12-21)
+        assert leg == {"s": round(near / (40.0 / 3.6) + (m - near) / (80.0 / 3.6)), "m": m}, key
 
 
 def test_engine_recommends_the_four_places_of_a_region():

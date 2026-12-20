@@ -272,7 +272,8 @@ def test_legs_are_estimates_from_straight_lines():
         lat1, lng1, lat2, lng2 = map(math.radians, (*a, *b))
         h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lng2 - lng1) / 2) ** 2
         m = round(2 * 6_371_000 * math.asin(math.sqrt(h)) * 1.3)
-        assert leg == {"s": round(m / (40.0 / 3.6)), "m": m}, key
+        near = min(m, 30_000)  # 도로 거리 앞 30km는 40km/h, 넘는 부분은 80km/h(주인 결정 2026-12-21)
+        assert leg == {"s": round(near / (40.0 / 3.6) + (m - near) / (80.0 / 3.6)), "m": m}, key
     # 지역 사이 구간은 없다(없는 구간은 엔진이 녹화되지 않은 구간으로 본다)
     ps = {p["place_id"]: p["provenance"]["course_id"] for p in d["places"]}
     assert all(ps[a] == ps[b] for a, b in (k.split(">") for k in d["legs"] if k.split(">")[0] in ps and k.split(">")[1] in ps))
@@ -308,8 +309,11 @@ def test_server_flow_drafts_a_course_in_gyeongju(monkeypatch):
             "request_id": new_id("p216"), "base_version": demo.ledger()["version"], "query": "경주",
             "set": [{"key": "return_by", "value": "18:00", "scope": "trip", "source": "touch"}]}).json()
         assert said["status"] == "set"
-        listed = demo.post(url + "recommend", base_version=demo.ledger()["version"])
         gyeongju = {p["place_id"] for p in places() if p["provenance"]["region"] == "경주"}
+        # 경주 곳 두 개를 고른 곳으로 넣는다(include_place_ids). 속도 나눔(앞 30km 40km/h·그 뒤 80km/h) 뒤로는 다른 지역 곳도
+        # 18:00 안에 돌아와 목록 상한(5)을 나눠 가지므로, 경주 곳이 목록에 두 개 든다고 가정하지 않는다
+        listed = demo.post(url + "recommend", base_version=demo.ledger()["version"],
+                           include_place_ids=sorted(gyeongju)[:2])
         picks = [c["id"] for c in listed["candidates"] if c["place_id"] in gyeongju][:2]
         assert len(picks) == 2, listed["candidates"]
         proposal = demo.draft(picks, listed["list_version"])

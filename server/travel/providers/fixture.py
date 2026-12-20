@@ -4,7 +4,9 @@
 
 구간 추정 대체(places216 실사용 1단계): 지역 파일에 없는 구간(예: 지역 사이)은 녹화되지 않은 구간으로 보고 거절한다.
 TRAVEL_LEGS_FALLBACK=estimate 또는 지역 파일 최상위 "legs_fallback": "estimate"이면 없는 구간만 지역 파일을 만든 추정식
-(직선거리 × 1.3 ÷ 평균 40km/h, scripts/build_places64.py estimate_leg)과 같은 식으로 채운다. 파일에 있는 구간은 그대로 쓴다.
+(직선거리 × 1.3, 도로 거리 앞 30km는 40km/h·그 뒤는 80km/h, scripts/build_places64.py estimate_leg)과 같은 식으로 채운다.
+파일에 있는 구간은 그대로 쓴다. 속도 나눔은 주인 결정(2026-12-21): 모든 거리에 40km/h를 쓰면 울산 → 양양이 9시간으로 나와
+청중에게 이상하다. 30km 이하 구간은 예전 식과 글자 그대로 같다(demo16 계열은 이 식이 아니라 기록값이라 바뀌지 않는다).
 TRAVEL_LEGS_FALLBACK=off는 파일 표시가 있어도 끈다. 시연 프로필 spec은 이 스위치를 끈다(app/scenario.py).
 
 검색 전용 보조 카탈로그(216곳 전체 시연 ①): 지역 파일 최상위 "search_catalog": "places216.json"이면 그 파일의 장소를
@@ -48,7 +50,9 @@ REQUIRED_KEYS = ("recorded_at", "day", "home", "destinations", "saved", "points"
 LEGS_FALLBACK_ENV = "TRAVEL_LEGS_FALLBACK"
 LEGS_ESTIMATE = "estimate"
 ROAD_FACTOR = 1.3        # 직선거리 → 도로 거리(지역 파일을 만든 추정식과 같다)
-AVG_SPEED_KMH = 40.0     # 평균 주행 속도(같은 식)
+AVG_SPEED_KMH = 40.0     # 평균 주행 속도: 도로 거리 앞 NEAR_M까지(같은 식)
+NEAR_M = 30_000          # 이 도로 거리까지는 AVG_SPEED_KMH, 넘는 부분은 FAR_SPEED_KMH(고속도로·국도 장거리)
+FAR_SPEED_KMH = 80.0
 
 
 class FixtureError(ValueError):
@@ -145,12 +149,18 @@ def _catalog(name: str, main_places: list[PlaceInfo], same: frozenset = frozense
 
 
 def estimate_leg(a: GeoPoint, b: GeoPoint) -> dict:
-    """지역 파일을 만든 추정식과 같다(scripts/build_places64.py estimate_leg): 직선거리 × 1.3, 평균 40km/h.
-    방향과 상관없이 같은 값이다(a→b == b→a)."""
+    """지역 파일을 만든 추정식과 같다(scripts/build_places64.py estimate_leg): 직선거리 × 1.3, 도로 거리 앞 30km는
+    40km/h, 넘는 부분은 80km/h. 방향과 상관없이 같은 값이다(a→b == b→a)."""
     lat1, lng1, lat2, lng2 = map(radians, (a.lat, a.lng, b.lat, b.lng))
     h = sin((lat2 - lat1) / 2) ** 2 + cos(lat1) * cos(lat2) * sin((lng2 - lng1) / 2) ** 2
     m = round(2 * 6_371_000 * asin(sqrt(h)) * ROAD_FACTOR)
-    return {"s": round(m / (AVG_SPEED_KMH / 3.6)), "m": m}
+    return {"s": leg_seconds(m), "m": m}
+
+
+def leg_seconds(meters: float) -> int:
+    """도로 거리(m) → 추정 주행 초. 앞 NEAR_M은 AVG_SPEED_KMH, 넘는 부분은 FAR_SPEED_KMH."""
+    near = min(meters, NEAR_M)
+    return round(near / (AVG_SPEED_KMH / 3.6) + (meters - near) / (FAR_SPEED_KMH / 3.6))
 
 
 class Legs(Mapping):

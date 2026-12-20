@@ -139,13 +139,15 @@ def return_text(candidate):
 
 def test_destination_region_fills_the_list_with_that_region(server):
     """양양을 목적지로 주면(출발은 태화강역) 후보 5곳이 모두 양양이다(예전에는 다른 지역 찜 5곳). 멀어서 안내가 붙고,
-    귀가 판정 문장은 다음 날 시각을 날짜와 함께 쓴다."""
+    귀가 조건(18:00)을 넘긴다. 속도 나눔(앞 30km 40km/h·그 뒤 80km/h, 12/21) 뒤로 한 곳짜리 귀가는 당일 밤(23시대)이라
+    "다음 날" 문장은 두 곳 코스(test_long_course_violation_says_next_day)에서 본다."""
     _, listed = listing(server, destination="양양")
     cands = listed["candidates"]
     assert len(cands) == 5 and {REGION[c["place_id"]] for c in cands} == {"양양"}
     assert [c["rank"] for c in cands] == [1, 2, 3, 4, 5]
     assert all(c["notice"] == NOTICE for c in cands)
-    assert all(return_text(c).startswith("예상 귀가 다음 날 ") for c in cands)
+    assert all(return_text(c).startswith("예상 귀가 ") and "귀가 조건 18:00" in return_text(c) for c in cands)
+    assert all(c["state"] == "violated" for cand in cands for c in cand["checks"] if c["key"] == "return_by")
 
 
 def test_start_in_the_region_needs_no_notice(server):
@@ -168,14 +170,18 @@ def test_discover_from_a_start_region_keeps_only_its_saved(server):
 def test_far_destination_gets_notices_and_next_day_text(server):
     _, listed = listing(server, destination="대전")
     cands = listed["candidates"]
-    assert {REGION[c["place_id"]] for c in cands} == {"대전"} and all(c["notice"] == NOTICE for c in cands)
-    assert any(return_text(c).startswith("예상 귀가 다음 날 ") for c in cands)
+    assert {REGION[c["place_id"]] for c in cands} == {"대전"}
+    # 속도 나눔(12/21) 뒤로 대전은 한 곳짜리 귀가가 18시 언저리다. 안내는 귀가 조건을 넘기는 곳에만 붙고, 다음 날 문장은 없다
+    late = {cand["place_id"] for cand in cands for c in cand["checks"] if c["key"] == "return_by" and c["state"] == "violated"}
+    assert late and all((c.get("notice") == NOTICE) == (c["place_id"] in late) for c in cands)
+    assert not any("다음 날" in return_text(c) for c in cands)
 
 
 def test_long_course_violation_says_next_day(server):
-    """태화강역에서 출발해 양양 두 곳을 도는 코스의 귀가 위반 문장이 다음 날 시각을 날짜와 함께 쓴다."""
+    """태화강역에서 출발해 양양 세 곳을 도는 코스의 귀가 위반 문장이 다음 날 시각을 날짜와 함께 쓴다(속도 나눔 뒤로 두 곳은
+    23:33 당일이라 세 곳으로 늘렸다: 다음 날 00:53)."""
     trip_id, listed = listing(server, destination="양양")
-    ids = [c["id"] for c in listed["candidates"][:2]]
+    ids = [c["id"] for c in listed["candidates"][:3]]
     made = server.post("/v1/itineraries", json={"request_id": new_id("rf"), "trip_id": trip_id,
                                                 "candidate_ids": ids, "list_version": listed["list_version"]})
     assert made.status_code == 200, made.text
