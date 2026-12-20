@@ -201,3 +201,32 @@ def test_core_called_outside_a_loop_falls_back_to_the_cache(monkeypatch):
     main.core.change_mode(demo.session, ModeChange(request_id=new_id("m"), mode="daily"))
     [said] = [data["announce"] for kind, data in published if kind == "mode.changed"]
     assert said is not None and said.speech_id is None and called == []
+
+
+# --- 4. 소리 시작이 예외를 내도 버튼은 죽지 않는다(Fable 검토) -----------------------------------------------
+
+
+def _broken(text):
+    raise RuntimeError("소리 시작 실패")
+
+
+def test_a_failing_sound_start_keeps_the_course_preview_and_the_mode_button(http, monkeypatch):
+    monkeypatch.setattr(core_module, "speech_start", _broken)
+    demo, opened = course_preview(http)  # 코스 만들기가 500이 아니고 변경안이 열린다
+    assert opened.data.proposal.status == "open"
+    assert opened.data.announce is not None and opened.data.announce.speech_id is None
+    response = http.put("/v1/sessions/%s/mode" % demo.session, json={"request_id": new_id("m"), "mode": "daily"})
+    assert response.status_code == 200, response.text
+    [event] = events(demo, "mode.changed")[-1:]
+    assert event.data.announce is not None and event.data.announce.speech_id is None
+
+
+def test_a_failing_sound_start_keeps_the_later_button(http, monkeypatch):
+    demo, watch = confirmed_with_rain_reconfirm(http)
+    at_four(demo, watch)
+    p1 = cafe_offer(demo, watch)
+    monkeypatch.setattr(core_module, "speech_start", _broken)
+    response = later_button(http, p1)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["proposal"]["status"] == "rejected" and body["reply"]["text"] and body["reply"]["speech_id"] is None
