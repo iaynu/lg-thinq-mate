@@ -96,6 +96,9 @@
     replyAt: 0,
     tab: saved.tab || "pick",
     query: "",                           // 장소 검색어(화면 상태만)
+    search: null,                        // 서버 장소 검색 결과 {q, status: "ok"|"failed", hits}(검색어가 같을 때만 쓴다)
+    searchAdded: [],                     // 검색으로 담아 추천에 함께 보낸 place_id(RecommendRequest.include_place_ids, 4곳까지)
+    searchRegion: null,                  // 검색 담기로 마지막에 목적지로 정한 지역 이름
     page: saved.page || 0,
     plan: null,                          // 조건 수정 화면의 고른 값
     suggestions: [],
@@ -247,8 +250,8 @@
 
   /** 여행을 열고(이미 있으면 그대로) 첫 준비 질문(동행)을 건다. 음성으로 시작하면 질문을 읽은 뒤 듣는다. */
   /** 여행이 없으면 연다(이 세션에 진행 중 여행이 있으면 서버 것을 따른다). */
-  function ensureTrip() {
-    return active() ? Promise.resolve() : mutate("POST", "/v1/trips", { session_id: sessionId }).then(function (trip) {
+  function ensureTrip(start) {
+    return active() ? Promise.resolve() : mutate("POST", "/v1/trips", F.tripBody(sessionId, start, SPEC)).then(function (trip) {
       openTrip(trip.id, { trip_id: trip.id, version: trip.condition_version, conditions: [] });
       say("system", "여행을 시작했어요.");
     }, function (error) {
@@ -1022,7 +1025,8 @@
             h("b", { class: "ltm-place__name" }, place.name || L.UNKNOWN_NAME),
             SHOW_DRIVE && F.placeMeta(c) ? h("span", { class: "ltm-place__meta gm-place__drive" }, F.placeMeta(c)) : null,
             why.good ? h("span", { class: "ltm-place__meta" }, why.good) : null,
-            why.bad ? h("span", { class: "ltm-place__desc tm-bad" }, why.bad) : null)),
+            why.bad ? h("span", { class: "ltm-place__desc tm-bad" }, why.bad) : null,
+            F.noticeOf(c) ? h("span", { class: "ltm-place__desc tm-bad gm-notice" }, icon("triangle-alert"), F.noticeOf(c)) : null)),
         h("button", { type: "button", class: "gm-place__add ltm-btn cursor-interaction", "aria-pressed": String(picked),
           disabled: ui.busy || !current || (!picked && state.selected.length >= limit),
           "aria-label": (place.name || "") + (picked ? " 담기 취소" : " 코스에 담기"),
@@ -1036,11 +1040,89 @@
 
   /** 장소 검색 칸: 글자를 넣으면 받아 둔 후보 가운데 이름·분류·주제·위치가 맞는 카드만 보인다(서버 호출 없음).
    *  한글을 조합하는 중에 칸이 다시 그려지면 글자가 끊기므로, 입력 때는 카드 목록만 바꾸고 칸은 그대로 둔다. */
+  var searchTimer = null;
+  var searchSeq = 0;
+
+  /** 입력을 멈춘 지 약 300ms 뒤 서버 검색을 부른다(읽기만, 입력이 있을 때만). 연결이 없거나 실패하면 받아 둔 후보 걸러내기로 대신한다. */
+  function scheduleSearch(done) {
+    clearTimeout(searchTimer);
+    var q = F.searchQuery(ui.query);
+    if (!q) { ui.search = null; searchSeq++; return; }
+    searchTimer = setTimeout(function () {
+      var seq = ++searchSeq;
+      if (ui.conn !== "open") { ui.search = { q: q, status: "failed", hits: [] }; banner("서버에 연결되지 않아 받아 둔 후보에서 찾았어요."); done(); return; }
+      http("GET", "/v1/places/search?q=" + encodeURIComponent(q) + "&limit=20").then(function (result) {
+        if (seq !== searchSeq) return;
+        ui.search = { q: q, status: "ok", hits: (result && result.hits) || [] };
+        done();
+      }, function () {
+        if (seq !== searchSeq) return;
+        ui.search = { q: q, status: "failed", hits: [] };
+        banner("서버 검색이 안 돼서 받아 둔 후보에서 찾았어요.");
+        done();
+      });
+    }, F.SEARCH_DELAY_MS);
+  }
+
+  /** 검색 결과 카드의 [담기]: 그 장소의 지역을 목적지로 정하고(지역이 있고 방금 정한 곳과 다를 때) 고른 곳을 넣어 추천을 다시 받아 코스 후보로 담는다. */
+  function addFromSearch(m) {
+    if (needsServer()) return;
+    act(function () {
+      var steps = F.searchSteps({ hasTrip: active(), region: m.region, lastRegion: ui.searchRegion });
+      var chain = Promise.resolve();
+      if (steps.indexOf("trip") >= 0) chain = chain.then(function () { return ensureTrip(m.region); });
+      if (steps.indexOf("destination") >= 0) {
+        chain = chain.then(function () {
+          return mutate("POST", tripPath("/destination"), { base_version: state.ledger.version, query: m.region }).then(function (result) {
+            L.applyLedger(state, result.ledger);
+            if (result.status === "set") ui.searchRegion = m.region;
+            else banner("\"" + m.region + "\"을 목적지 하나로 정하지 못해, 고른 곳만 담았어요.");
+          });
+        });
+      }
+      return chain.then(function () {
+        var ids = ui.searchAdded.indexOf(m.placeId) >= 0 ? ui.searchAdded : ui.searchAdded.concat(m.placeId);
+        var sent;
+        return mutate("POST", tripPath("/recommend"), { base_version: state.ledger.version, include_place_ids: ids }, function (id) {
+          L.noteRequest(state, (sent = id));
+        }).then(function (list) {
+          L.applyCandidates(state, list, sent);
+          ui.searchAdded = ids;
+          var picked = F.selectAfterSearch(state.selected, state.list, ids, F.pickLimit(state.ledger.conditions));
+          state.selected = picked.selected;
+          banner(picked.missing.length ? "고른 곳 중 일부를 코스 후보에 넣지 못했어요." : m.name + "을(를) 담았어요. [코스 확인하기]를 눌러 주세요.");
+          go("places");
+        });
+      });
+    });
+  }
+
   function searchField(onChange) {
     var input = h("input", { type: "search", class: "gm-searchinput", placeholder: "장소 검색 (이름·분류·지역)", "aria-label": "장소 검색",
       value: ui.query || "", autocomplete: "off",
-      oninput: function () { ui.query = input.value; onChange(); } });
+      oninput: function () { ui.query = input.value; onChange(); scheduleSearch(onChange); } });
     return h("label", { class: "gm-searchfield" }, icon("search"), input);
+  }
+
+  /** 서버 검색 결과 카드(사진·이름·분류·지역·영상 힌트). 담기를 막는 이유는 한 줄로 보인다. */
+  function searchHitCard(m, current) {
+    var photoEl = m.photo
+      ? h("img", { src: "assets/places/" + encodeURIComponent(m.photo), alt: m.name, onerror: function () { this.replaceWith(photo(m.placeId, m.name)); } })
+      : photo(m.placeId, m.name);
+    var tags = [h("span", { class: "gm-tag" }, m.category || "장소")];
+    if (m.region) tags.push(h("span", { class: "gm-tag" }, icon("map-pin"), m.region));
+    if (m.saved) tags.unshift(h("span", { class: "gm-tag gm-tag--saved" }, icon("circle-play"), "영상 힌트"));
+    return h("li", { class: "gm-place", "data-search": m.placeId, "data-picked": m.picked ? "" : null },
+      h("div", { class: "gm-place__row" },
+        h("div", { class: "gm-place__main" }, photoEl,
+          h("span", { class: "gm-place__text" }, h("span", { class: "gm-tags" }, tags), h("b", { class: "ltm-place__name" }, m.name || L.UNKNOWN_NAME),
+            m.blocked ? h("span", { class: "ltm-place__desc tm-bad" }, m.blocked) : null)),
+        h("button", { type: "button", class: "gm-place__add ltm-btn cursor-interaction", "aria-pressed": String(m.picked),
+          disabled: ui.busy || !!m.blocked && !m.picked, "aria-label": m.name + (m.picked ? " 담기 취소" : " 코스에 담기"),
+          onclick: function () {
+            if (m.picked) { state.selected = state.selected.filter(function (id) { return id !== m.candidateId; }); banner(""); render(); return; }
+            addFromSearch(m);
+          } }, icon(m.picked ? "check" : "plus"), m.picked ? "담음" : "담기")));
   }
 
   function viewPlaces() {
@@ -1070,7 +1152,7 @@
     }
     var tabs = h("div", { class: "gm-tabs", role: "group", "aria-label": "장소 필터" }, [["all", "전체"], ["saved", "영상 힌트"], ["pick", "맞춤 추천"]].map(function (t) {
       return h("button", { type: "button", class: "cursor-interaction", "aria-pressed": String(ui.tab === t[0]),
-        onclick: function () { ui.tab = t[0]; ui.query = ""; render(); } }, t[0] === "saved" ? icon("circle-play") : null, t[1]);
+        onclick: function () { ui.tab = t[0]; ui.query = ""; ui.search = null; render(); } }, t[0] === "saved" ? icon("circle-play") : null, t[1]);
     }));
     var outdated = list && !current ? h("p", { class: "ltm-alert ltm-alert--warn", role: "status" },
       "조건이 바뀌어 이 목록은 옛 것이에요. 추천을 다시 받아 주세요.") : null;
@@ -1091,11 +1173,21 @@
     var body = h("div", { class: "ltm-sheet__body gm-scroll" });
     function fillBody() {
       var q = (ui.query || "").trim();
-      shown = currentShown();
+      var mode = F.searchMode(ui.query, ui.search);
+      shown = currentShown(); // 지도 핀용. 서버 결과 카드는 hits로 따로 그린다
       body.textContent = "";
-      body.appendChild(!list ? h("p", { class: "gm-empty" }, "아직 후보가 없어요.")
-        : shown.length ? h("ul", { class: "gm-cards" }, shown.map(function (c) { return placeCard(c, limit); }))
-          : h("p", { class: "gm-empty" }, q ? "\"" + q + "\"와 맞는 장소가 없어요. 다른 말로 찾아보세요." : list.candidates.length ? "여기에 맞는 장소가 아직 없어요." : "조건에 맞는 곳이 없어요. 조건을 바꿔 보세요."));
+      var content;
+      if (mode === "loading") content = h("p", { class: "gm-empty", role: "status" }, "찾는 중이에요…");
+      else if (mode === "hits") {
+        var cards = ui.search.hits.map(function (hit) { return F.searchCard(hit, state.list, state.selected, limit, ui.searchAdded); });
+        content = cards.length ? h("ul", { class: "gm-cards" }, cards.map(function (m) { return searchHitCard(m, current); }))
+          : h("p", { class: "gm-empty" }, "\"" + q + "\"와 맞는 장소가 없어요. 다른 말로 찾아보세요.");
+      } else {
+        content = !list ? h("p", { class: "gm-empty" }, "아직 후보가 없어요.")
+          : shown.length ? h("ul", { class: "gm-cards" }, shown.map(function (c) { return placeCard(c, limit); }))
+            : h("p", { class: "gm-empty" }, q ? "\"" + q + "\"와 맞는 장소가 없어요. 다른 말로 찾아보세요." : list.candidates.length ? "여기에 맞는 장소가 아직 없어요." : "조건에 맞는 곳이 없어요. 조건을 바꿔 보세요.");
+      }
+      body.appendChild(content);
     }
     fillBody();
     return h("section", { class: "ltm-main gm-main--split" },
