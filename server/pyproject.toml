@@ -29,7 +29,7 @@ py-modules = ["schemas", "recommend"]
 travel = ["fixtures/*.json"]
 tts = ["tts_defaults.json", "speak_rules.json", "pregen_texts_demo.txt", "pregen_texts_splice_sample.txt", "pregen_texts_script.txt",
        "pregen_texts_spec.txt", "pregen_texts_places216.txt",
-       "pregen_texts_unified.txt"]
+       "pregen_texts_unified.txt", "pregen_texts_enumerated.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
