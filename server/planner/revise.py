@@ -108,7 +108,10 @@ def via_options(itinerary: Itinerary, snapshot: ConditionLedger) -> List[Dict[st
             draft = call.engine.propose_insert(place, course, places, call.position, call.ctx.home, call.snapshot)
         if draft is None or any(c.key == "return_by" and c.state == "violated" for c in draft.itinerary.checks):
             continue  # 구간을 모르거나 귀가 시각을 넘기는 곳은 내지 않는다
-        options.append(ViaOption(place_id=place.place_id, name=place.name, extra_drive_min=minutes(candidate.detour_s),
+        # 이동 시간 추정이 삼각 부등식을 어기면(지역 파일의 손으로 넣은 구간) 우회가 음수로 나온다. 계약은 0 이상이라
+        # 0분으로 올린다(planner/demo_via.py·demo_rest.py와 같은 규칙). 정상 값은 그대로다.
+        options.append(ViaOption(place_id=place.place_id, name=place.name,
+                                 extra_drive_min=max(0, minutes(candidate.detour_s)),
                                  return_eta=draft.itinerary.return_eta).model_dump(mode="json", exclude_none=True))
         if len(options) == VIA_MAX:
             break
