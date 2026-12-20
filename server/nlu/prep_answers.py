@@ -30,7 +30,8 @@ _VALUES: Dict[str, Dict[str, tuple]] = {
         "view": ("풍경", "뷰", "경치", "풍경 좋은 곳", "뷰 좋은 곳", "경치 좋은 곳", "자연",
                  # 화면 보기 "바다와 자연", 결과 화면 이름 "풍경·산책"(web/demo explain.js)
                  "바다와 자연", "바다와 자연으로", "바다", "바다 보고 싶어", "바다 보러 가자", "자연으로", "자연 보고 싶어",
-                 "풍경 보고 싶어", "경치 보고 싶어", "풍경·산책", "풍경 산책"),
+                 "풍경 보고 싶어", "경치 보고 싶어", "풍경·산책", "풍경 산책",
+                 "경치 좋은 데", "풍경 좋은 데", "뷰 좋은 데", "바다랑 자연", "자연이랑 바다"),
     },
     "companions": {
         "solo": ("혼자", "혼자 가요", "혼자 갈래", "나 혼자", "나 혼자 가요", "혼자서", "혼자요", "혼자 갈게", "혼자서 갈래",
@@ -44,7 +45,8 @@ _VALUES: Dict[str, Dict[str, tuple]] = {
                     "연인이랑 가"),
         "family": ("가족", "가족이랑", "가족과", "가족이랑 같이", "가족이랑 가요", "가족끼리", "가족과 함께", "가족이랑 함께",
                    "가족이랑 갈래", "아이들이랑", "아이랑", "애들이랑", "아이들과", "부모님이랑", "부모님과", "엄마랑", "아빠랑",
-                   "아내랑", "남편이랑", "와이프랑", "아내와", "남편과"),
+                   "아내랑", "남편이랑", "와이프랑", "아내와", "남편과",
+                   "가족들이랑", "가족들과", "엄마 아빠랑", "엄마아빠랑", "가족 여행", "가족 여행이야"),
     },
 }
 _KEY_SKIP: Dict[str, tuple] = {"mood": ("즉흥", "즉흥 여행", "즉흥으로", "즉흥 여행으로", "발길 닿는 대로", "아무 데나",
@@ -56,6 +58,36 @@ _TABLE: Dict[str, Dict[str, str]] = {
     for key, values in _VALUES.items()}
 
 
+# 말 범위 측정(2026-12-21)에서 가장 많이 놓친 모양: 표의 답 앞뒤에 붙는 닫힌 앞말·끝말("나 혼자 갈래", "가족이랑 같이
+# 가요", "맛집 투어로 할래", "풍경 좋은 곳 위주로"). 앞말 하나와 끝말 하나만 떼고 남은 말이 표에 있을 때만 답이다
+# (부분 일치는 만들지 않는다). 부정·거절이 섞인 말("혼자 안 갈래", "맛집 말고")은 떼지 않는다.
+_PREFIXES = tuple(normalize(p) for p in ("그냥 나", "그냥", "나는", "나", "저는", "저", "우리는", "우린", "음"))
+_ENDINGS: Dict[str, tuple] = {
+    "companions": ("같이 가는 걸로 해 줘", "가는 걸로 해 줘", "같이 가는 걸로", "가는 걸로", "같이 갈래", "같이 갈게",
+                   "같이 가요", "같이 가 줘", "같이 가", "함께 갈래", "함께 가요", "함께 가", "같이", "함께",
+                   "다녀올게", "다녀올래", "다녀올게요", "다닐래", "갈래", "갈게", "가요", "가", "갈 거야", "가고 싶어",
+                   "이야", "야", "이에요", "예요"),
+    "mood": ("위주로 해 줘", "위주로 갈래", "위주로 할래", "위주로", "위주", "중심으로", "으로 해 줘", "로 해 줘",
+             "으로 할래", "로 할래", "으로 할게", "로 할게", "으로 가자", "로 가자", "으로 갈래", "로 갈래", "으로", "로",
+             "쪽이 좋아", "이 좋아", "가 좋아", "좋아", "할래", "할게", "가고 싶어", "갈래", "이면 돼", "면 돼",
+             "으로요", "로요"),
+}
+_ENDS = {key: tuple(sorted({normalize(e) for e in ends}, key=len, reverse=True)) for key, ends in _ENDINGS.items()}
+_REFUSAL = ("안", "않", "말고", "싫", "별로", "아니", "빼", "못", "없")
+_KEY_SKIP_NORM = {normalize(p) for ps in _KEY_SKIP.values() for p in ps}  # "즉흥으로 할게"는 분위기 보기 "즉흥"이다
+
+
+def _peeled(norm: str, key: str):
+    """앞말 하나·끝말 하나를 뗀 형태들(뗀 것이 없으면 내지 않는다)."""
+    heads = [norm] + [norm[len(p):] for p in _PREFIXES if norm.startswith(p) and len(norm) > len(p)]
+    for head in heads:
+        if head != norm:
+            yield head
+        for end in _ENDS.get(key, ()):
+            if head.endswith(end) and len(head) > len(end):
+                yield head[: -len(end)]
+
+
 def match(norms: list, condition_key: Optional[str]) -> Optional[str]:
     """걸린 질문의 조건 키에 맞는 답 값 또는 None."""
     table = _TABLE.get(condition_key or "")
@@ -64,4 +96,10 @@ def match(norms: list, condition_key: Optional[str]) -> Optional[str]:
     for n in norms:
         if n in table:
             return table[n]
+    for n in norms:
+        if any(word in n for word in _REFUSAL):
+            continue
+        for core in _peeled(n, condition_key or ""):
+            if core in table and (table[core] != "skip" or core in _KEY_SKIP_NORM):  # "다음"·"패스"는 말 전체만
+                return table[core]
     return None

@@ -238,10 +238,8 @@ UNCOVERED_RULE_TEXT = {
     "U-315": "새 모드(thinq) 전환 말('씽큐로 전환해줘'): 규칙의 모드 표에 없다. LLM 몫",
     # 준비 질문 분위기·동행의 풀어 쓴 답(기대값을 보기 값 answer로 고친 항목): 닫힌 목록(nlu/prep_answers)에 없어 LLM이 보기 순번으로 고른다
     "U-276": "동행 질문의 풀어 쓴 답('친구 둘이서'): 닫힌 목록에 없다. LLM이 보기(friends)를 고른다",
-    "U-277": "동행 질문의 풀어 쓴 답('부모님이랑 가요'): 닫힌 목록에 없다. LLM이 보기(family)를 고른다",
-    "U-278": "분위기 질문의 풀어 쓴 답('휴식 위주로요'): 닫힌 목록에 없다. LLM이 보기(relaxed)를 고른다",
-    "U-279": "분위기 질문의 풀어 쓴 답('맛집 투어로'): 닫힌 목록에 없다. LLM이 보기(food)를 고른다",
-    "U-280": "분위기 질문의 풀어 쓴 답('문화 산책이 좋아'): 닫힌 목록에 없다. LLM이 보기(culture)를 고른다",
+    # U-277~280("부모님이랑 가요", "휴식 위주로요", "맛집 투어로", "문화 산책이 좋아")은 규칙 놓침 2단계(2026-12-21)의
+    # 닫힌 앞말·끝말 떼기(nlu/prep_answers.py)로 규칙이 골든 기대값 그대로 처리한다.
 }
 
 
@@ -279,10 +277,13 @@ KNOWN_NON_RULE_HANDLED = [
 DAYPART_IDS = {"U-%d" % n for n in range(164, 172)}
 # U-229·U-281~283(v2): 시각 질문에 "오후 세 시"·"여섯 시까지요"·"밤 열 시까지요"·"오전 아홉 시까지요"로 답한 항목. 규칙이 값까지 기대와 같게 처리한다.
 V2_TIME_IDS = {"U-229", "U-281", "U-282", "U-283"}
+# U-230("네 시로 해줘", return_by): 규칙 놓침 2단계(2026-12-21)의 시각 답 끝말("로 해 줘") 떼기로 값까지 기대와 같게 처리한다.
+V2_TIME_IDS |= {"U-230"}
 # U-172~175: 때 말과 시가 어긋난 말(저녁 열두 시 등). 규칙은 처리하지 않는다(None 또는 되묻기).
 DAYPART_MISMATCH_IDS = {"U-%d" % n for n in range(172, 176)}
 TIME_RULE_IDS = {"U-103", "U-125", "U-126", "U-127"} | DAYPART_IDS | V2_TIME_IDS
 FREE_TIME_IDS = {"U-%d" % n for n in range(147, 155)}  # "상관없어" 계열(unlimited)
+FREE_TIME_IDS |= {"U-233"}  # "그냥 아무 때나"(arrive_by unlimited): 규칙 놓침 2단계(2026-12-21) TIME_FREE에 더했다
 
 
 def test_golden_time_answers_are_handled_by_rule_with_the_expected_key():
