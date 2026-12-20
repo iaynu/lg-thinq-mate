@@ -62,6 +62,8 @@
   // 노트북 음성 인식: 기본은 브라우저 인식(Chrome), ?stt=server면 녹음을 서버 STT로 올린다(계약 1.5.2).
   var nativeBridge = !window.laptopBridge && !!window.mateBridge;
   var STT_SERVER = params.get("stt") === "server";
+  // 주행 화면 질문 뒤 자동 듣기(기본 끔, ?autolisten=on). 승인 질문·되묻기·직행 확인·회고에만, 질문 하나에 한 번, 7초까지.
+  var AUTOLISTEN = params.get("autolisten") === "on";
   // 명세 시연(?scenario=spec, 서버 TRAVEL_DEMO_SCENARIO=spec과 같이 쓴다): 장소 카드에 서버의 운전 분(travel_min)을 보인다(결정 D9, area는 영문 구분 값이라 안 보인다).
   // 확정 대본(기본)은 시연 지시대로 숨긴다.
   var SPEC = params.get("scenario") === "spec";
@@ -105,6 +107,8 @@
     suggestions: [],
     partial: "",
     listening: false,
+    lastInput: null,                     // 마지막으로 보낸 입력 방식(voice/text/touch): 자동 듣기는 직전 입력이 말일 때만
+    quietClose: false,                   // 자동 듣기 7초 제한으로 닫는 중: 말이 없다는 안내를 띄우지 않는다
     autoListen: false,                   // 음성으로 시작했으면 질문을 읽은 뒤 듣기를 켠다
     busy: false,
     conn: "connecting",
@@ -1885,19 +1889,40 @@
 
   function sttUrl() { return API + "/v1/sessions/" + encodeURIComponent(sessionId) + "/stt"; }
 
-  function startListening() {
+  /** auto = 자동 듣기. 기기가 "듣기 시작"을 알릴 때(mate:laptop)부터 "듣는 중"을 보인다(직접 누를 때는 바로). */
+  function startListening(auto) {
     if (!canSendWords() || ui.listening) return;
-    if (ui.conn !== "open") { banner("서버와 연결이 끊겨 말을 보낼 수 없어요."); return; }
-    ui.listening = true;
+    if (ui.conn !== "open") { if (!auto) banner("서버와 연결이 끊겨 말을 보낼 수 없어요."); return; }
+    ui.quietClose = false;
     ui.partial = "";
+    var late = auto === true && !nativeBridge;
+    ui.autoPending = late;
+    if (!late) ui.listening = true;
     if (STT_SERVER) window.mateBridge.startListening({ stt_url: sttUrl() });
     else window.mateBridge.startListening();
-    render();
+    if (!late) render();
   }
   function toggleMic() {
+    autoListen.cancel(); // 직접 누르면 자동 듣기는 바로 닫는다
     if (ui.listening) { window.mateBridge.stopListening(); if (nativeBridge) { ui.listening = false; render(); } }
     else { ui.autoListen = false; startListening(); }
   }
+
+  /** 질문 뒤 자동 듣기(질문 읽는 동안 마이크 미리 열기 → tts_done 300ms 뒤 담기 시작). 규칙은 F.createAutoListen. */
+  var autoListen = F.createAutoListen({
+    setTimer: function (fn, ms) { return setTimeout(fn, ms); },
+    clearTimer: function (id) { clearTimeout(id); },
+    prepare: function () { if (STT_SERVER && window.mateBridge.prepareListening) window.mateBridge.prepareListening({ stt_url: sttUrl() }); },
+    release: function () { if (window.mateBridge.releaseListening) window.mateBridge.releaseListening(); },
+    start: function () { startListening(true); },
+    stop: function () {
+      if (!ui.listening && !ui.autoPending) return;
+      ui.quietClose = true;
+      window.mateBridge.stopListening();
+      if (nativeBridge) { ui.listening = false; render(); }
+    },
+    valid: function (key) { return !!ui.question && ui.question.question_id === key && canSendWords() && ui.conn === "open" && !ui.listening; },
+  });
 
   function sendText(text) {
     if (!canSendWords()) return;
@@ -1913,6 +1938,15 @@
     else if (action.action === "prev_recommendation") { ui.tab = "pick"; ui.page = F.turnPage(ui.page, count, -1); }
     else if (action.action === "show_all_places") ui.tab = "all";
     else if (action.action === "show_recommended") ui.tab = "pick";
+  }
+
+  /** 방금 받은 질문을 읽는 동안 자동 듣기를 준비한다: 음성으로 시작한 준비 질문(setup)이면 마이크도 미리 열고, 주행 화면 질문은 스위치·규칙을 만족할 때만(7초). */
+  function armAutoListen(q) {
+    if (!q || !canSendWords()) return;
+    if (ui.autoListen && ui.view === "setup" && F.questionView(q)) { autoListen.arm(q.question_id, { prepare: true }); return; }
+    if (F.autoListenAllowed({ enabled: AUTOLISTEN, lastInput: ui.lastInput, canSendWords: canSendWords() }) && F.autoListenWanted(q, ui.view)) {
+      autoListen.arm(q.question_id, { limitMs: F.AUTO_LISTEN_LIMIT_MS });
+    }
   }
 
   function makeTalk() {
@@ -1943,6 +1977,8 @@
         return http("POST", "/v1/turns/" + encodeURIComponent(turnId) + "/cancel", body);
       },
       onSent: function (text, inputMode) {
+        autoListen.cancel(); // 턴을 보내면(말·글·버튼) 자동 듣기는 닫는다
+        ui.lastInput = inputMode;
         ui.partial = "";
         ui.userAt = Date.now();
         ui.userTouch = inputMode === "touch"; // 보기 버튼 터치는 자막에 사용자 말로 띄우지 않는다(기록에는 남긴다)
@@ -1963,6 +1999,7 @@
           state.held = state.held.filter(function (id) { return id !== q.proposal_id; });
         }
         ui.view = F.viewForReply(ui.view, q);
+        armAutoListen(q);
         // S10~S12: 비교·카페 강조·남겨 둠·직행 확정은 서버 응답(template_id)으로 정한다(말·버튼 같은 길)
         var rest = F.restAfterReply(ui.rest, reply);
         if (rest !== ui.rest) { ui.rest = rest; if (active()) ui.view = "review"; }
@@ -2076,16 +2113,21 @@
     window.addEventListener("mate:bridge", function (e) {
       var event = e.detail;
       if (!canSendWords() && /^(stt_partial|stt_final|mate:wake)$/.test(event.name)) return;
+      if (event.name === "error" && event.error_code === "STT_EMPTY" && ui.quietClose) { // 자동 듣기 7초: 말이 없으면 조용히 닫는다
+        ui.quietClose = false; ui.autoPending = false; ui.listening = false; ui.partial = ""; autoListen.ended(); render(); return;
+      }
       if (event.name === "stt_partial") { ui.partial = event.text; renderChrome(); return; }
-      if (event.name === "stt_final") { ui.partial = ""; ui.listening = nativeBridge ? ui.listening : false; }
-      if (event.name === "error" && /^(MIC_DENIED|STT_)/.test(event.error_code)) { ui.listening = false; ui.partial = ""; }
+      if (event.name === "stt_final") { ui.partial = ""; ui.listening = nativeBridge ? ui.listening : false; autoListen.ended(); }
+      if (event.name === "error" && /^(MIC_DENIED|STT_)/.test(event.error_code)) { ui.listening = false; ui.autoPending = false; ui.partial = ""; autoListen.ended(); }
       talk.bridgeEvent(event);
-      // 음성으로 시작했으면 질문을 다 읽은 뒤 듣기를 켠다.
-      if (event.name === "tts_done" && ui.autoListen && ui.view === "setup" && F.questionView(ui.question)) startListening();
+      // 질문을 다 읽었으면(tts_done) 자동 듣기를 켠다: 음성으로 시작한 준비 질문, 또는 주행 화면 질문(스위치).
+      if (event.name === "tts_done") autoListen.ttsDone();
       renderChrome();
     });
     window.addEventListener("mate:laptop", function (e) {
-      if (ui.listening && !e.detail.listening) { ui.listening = false; render(); }
+      if (e.detail.listening && ui.autoPending) { ui.autoPending = false; ui.listening = true; render(); return; } // 자동 듣기: 담기가 실제로 시작된 때
+      if (!e.detail.listening) ui.autoPending = false;
+      if (ui.listening && !e.detail.listening) { ui.listening = false; autoListen.ended(); render(); }
     });
 
     // 시제품 틀의 아이콘(data-icon)과 차량 조작(온도·열선·음악은 화면 안에서만 바뀐다)

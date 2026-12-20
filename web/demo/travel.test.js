@@ -2372,3 +2372,164 @@ test("화면 다듬기 5: 마이크가 막히면 MIC_DENIED를 한 번만 알린
   await micTick();
   assert.deepStrictEqual(errors, ["MIC_DENIED", "MIC_DENIED"]); // 미리 열기 실패 1번 + 다시 열려다 실패 1번(미리 연 장치가 없으므로)
 });
+
+// --- 화면 다듬기 5·7: 질문 뒤 자동 듣기 ------------------------------------------------------
+function fakeClock() {
+  let now = 0, next = 1;
+  const timers = new Map();
+  return {
+    setTimer(fn, ms) { const id = next++; timers.set(id, { at: now + ms, fn }); return id; },
+    clearTimer(id) { timers.delete(id); },
+    advance(ms) {
+      const end = now + ms;
+      for (;;) {
+        const due = [...timers.entries()].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+        if (!due) break;
+        timers.delete(due[0]);
+        now = due[1].at;
+        due[1].fn();
+      }
+      now = end;
+    },
+    pending: () => timers.size,
+  };
+}
+function autoRig(valid) {
+  const clock = fakeClock();
+  const calls = [];
+  const auto = F.createAutoListen({
+    setTimer: clock.setTimer, clearTimer: clock.clearTimer,
+    prepare: () => calls.push("prepare"), release: () => calls.push("release"),
+    start: () => calls.push("start"), stop: () => calls.push("stop"),
+    valid: valid || (() => true),
+  });
+  return { clock, calls, auto };
+}
+
+test("자동 듣기: 읽는 동안 마이크를 미리 열고, tts_done 300ms 뒤에야 담기를 시작한다", () => {
+  const r = autoRig();
+  assert.strictEqual(r.auto.arm("q1", { prepare: true }), true);
+  assert.deepStrictEqual(r.calls, ["prepare"]);
+  r.clock.advance(5000); // 읽는 중에는 시작하지 않는다
+  assert.deepStrictEqual(r.calls, ["prepare"]);
+  assert.strictEqual(r.auto.ttsDone(), true);
+  r.clock.advance(299);
+  assert.deepStrictEqual(r.calls, ["prepare"]);
+  r.clock.advance(1);
+  assert.deepStrictEqual(r.calls, ["prepare", "start"]);
+  assert.strictEqual(F.AUTO_LISTEN_DELAY_MS, 300);
+});
+
+test("자동 듣기: 늦은 tts_done도 질문이 아직 화면에 있으면 시작하고, 질문이 바뀌었으면 시작하지 않고 마이크를 놓는다", () => {
+  let shown = "q1";
+  const r = autoRig((key) => key === shown);
+  r.auto.arm("q1", { prepare: true });
+  r.clock.advance(20000); // 20초 늦게 끝난 읽기(30초 안)
+  r.auto.ttsDone();
+  r.clock.advance(300);
+  assert.deepStrictEqual(r.calls, ["prepare", "start"]);
+  const late = autoRig((key) => key === "q2");
+  late.auto.arm("q1", { prepare: true });
+  late.auto.ttsDone();
+  late.clock.advance(300);
+  assert.deepStrictEqual(late.calls, ["prepare", "release"]); // 이미 다른 질문: 시작하지 않고 놓는다
+  const gone = autoRig();
+  gone.auto.arm("q1", { prepare: true });
+  gone.clock.advance(30001); // 읽기가 끝났다는 소식이 끝내 안 오면 마이크를 놓는다
+  assert.deepStrictEqual(gone.calls, ["prepare", "release"]);
+  assert.strictEqual(gone.auto.ttsDone(), false); // 그 뒤의 tts_done는 받지 않는다
+  gone.clock.advance(1000);
+  assert.deepStrictEqual(gone.calls, ["prepare", "release"]);
+});
+
+test("자동 듣기: 질문 하나에는 한 번만(다시 읽어도·다시 그려도 두 번 켜지 않는다)", () => {
+  const r = autoRig();
+  assert.strictEqual(r.auto.arm("q1", {}), true);
+  assert.strictEqual(r.auto.arm("q1", {}), false); // 같은 질문을 또 받아도
+  r.auto.ttsDone();
+  r.clock.advance(300);
+  assert.strictEqual(r.auto.ttsDone(), false); // tts_done가 또 와도
+  r.auto.ended();
+  assert.strictEqual(r.auto.arm("q1", {}), false); // 끝난 뒤 같은 질문이 다시 와도
+  assert.strictEqual(r.auto.arm("q2", {}), true); // 다른 질문은 새로
+  assert.strictEqual(r.calls.filter((c) => c === "start").length, 1);
+  assert.strictEqual(r.auto.arm("", {}), false);
+});
+
+test("자동 듣기: 7초 제한 뒤 조용히 닫고, 마이크 버튼(cancel)·끝남(ended)이면 제한 시간을 지운다", () => {
+  const r = autoRig();
+  r.auto.arm("q1", { limitMs: F.AUTO_LISTEN_LIMIT_MS });
+  r.auto.ttsDone();
+  r.clock.advance(300);
+  r.clock.advance(6999);
+  assert.deepStrictEqual(r.calls, ["start"]);
+  r.clock.advance(1);
+  assert.deepStrictEqual(r.calls, ["start", "stop"]);
+  assert.strictEqual(F.AUTO_LISTEN_LIMIT_MS, 7000);
+  const pressed = autoRig();
+  pressed.auto.arm("q1", { limitMs: 7000 });
+  pressed.auto.ttsDone();
+  pressed.clock.advance(300);
+  pressed.auto.cancel(); // 듣는 중 마이크 버튼: 화면이 직접 멈추고 제한 시간은 지운다
+  pressed.clock.advance(20000);
+  assert.deepStrictEqual(pressed.calls, ["start"]);
+  const spoke = autoRig();
+  spoke.auto.arm("q1", { limitMs: 7000 });
+  spoke.auto.ttsDone();
+  spoke.clock.advance(300);
+  spoke.auto.ended(); // 말을 끝냈다
+  spoke.clock.advance(20000);
+  assert.deepStrictEqual(spoke.calls, ["start"]);
+  assert.strictEqual(spoke.clock.pending(), 0);
+});
+
+test("자동 듣기: 시작 전에 마이크 버튼·글·버튼이 먼저면 시작하지 않고 미리 연 마이크를 놓는다", () => {
+  const r = autoRig();
+  r.auto.arm("q1", { prepare: true });
+  r.auto.ttsDone();
+  r.auto.cancel(); // 300ms 안에 사용자가 끼어듦
+  r.clock.advance(5000);
+  assert.deepStrictEqual(r.calls, ["prepare", "release"]);
+  assert.strictEqual(r.clock.pending(), 0);
+});
+
+test("자동 듣기(7): 주행 화면의 승인 질문·되묻기·회고만, 종료 재확인·질문 없는 안내·다른 화면은 아니다", () => {
+  const q = (kind) => ({ question_id: "x", kind });
+  ["approve_proposal", "destination_choice", "place_confirm", "condition_value", "rating"].forEach((kind) => {
+    assert.strictEqual(F.autoListenWanted(q(kind), "course"), true, kind);
+  });
+  assert.strictEqual(F.autoListenWanted(q("approve_proposal"), "review"), true);
+  assert.strictEqual(F.autoListenWanted(q("rating"), "finish"), true);
+  assert.strictEqual(F.autoListenWanted(q("mode_switch"), "course"), false); // 여행 종료 재확인
+  assert.strictEqual(F.autoListenWanted(q("other"), "course"), false);
+  assert.strictEqual(F.autoListenWanted(q("memory_scope"), "course"), false);
+  assert.strictEqual(F.autoListenWanted(null, "course"), false); // 질문 없는 안내
+  assert.strictEqual(F.autoListenWanted(q("approve_proposal"), "home"), false);
+  assert.strictEqual(F.autoListenWanted(q("approve_proposal"), "places"), false);
+  assert.strictEqual(F.autoListenAllowed({ enabled: true, lastInput: "voice", canSendWords: true }), true);
+  assert.strictEqual(F.autoListenAllowed({ enabled: false, lastInput: "voice", canSendWords: true }), false); // 스위치 기본 끔
+  assert.strictEqual(F.autoListenAllowed({ enabled: true, lastInput: "touch", canSendWords: true }), false); // 직전 입력이 말이 아님
+  assert.strictEqual(F.autoListenAllowed({ enabled: true, lastInput: "text", canSendWords: true }), false);
+  assert.strictEqual(F.autoListenAllowed({ enabled: true, lastInput: "voice", canSendWords: false }), false);
+});
+
+test("자동 듣기: 화면 연결(스위치 기본 끔·tts_done·한 번만·조용히 닫기·승인 게이트 불변)", () => {
+  const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  assert.match(code, /var AUTOLISTEN = params\.get\("autolisten"\) === "on";/);
+  assert.match(code, /if \(event\.name === "tts_done"\) autoListen\.ttsDone\(\);/);
+  assert.match(code, /autoListen\.arm\(q\.question_id, \{ limitMs: F\.AUTO_LISTEN_LIMIT_MS \}\)/);
+  assert.match(code, /autoListen\.arm\(q\.question_id, \{ prepare: true \}\)/);
+  assert.match(code, /ui\.lastInput = inputMode;/);
+  assert.match(code, /ui\.quietClose = true/);
+  assert.match(code, /autoListen\.cancel\(\); \/\/ 직접 누르면/);
+  // 자동 듣기는 승인·결정 API를 직접 부르지 않는다: 듣기 시작·멈춤만 한다
+  const block = code.slice(code.indexOf("var autoListen = F.createAutoListen"), code.indexOf("function sendText"));
+  assert.doesNotMatch(block, /decision|approve\(|"\/v1\/proposals|\/v1\/itineraries|http\(|mutate\(/);
+});
+
+test("자동 듣기: 설정(동의 안내) 문구에 '질문 뒤 잠깐 자동으로 듣는다' 한 줄이 있다", () => {
+  const row = L.CONSENT_TEXT.details.filter((d) => d[0] === "질문 뒤 자동 듣기")[0];
+  assert.ok(row);
+  assert.match(row[1], /질문 뒤 잠깐 자동으로 듣는다/);
+  assert.match(row[1], /기본 꺼짐/);
+});

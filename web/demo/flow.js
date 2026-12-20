@@ -298,6 +298,84 @@
   /** 구간이 바뀌었는지 알아보는 열쇠(여행 ID + 구간 번호). */
   function driveKey(tripId, leg) { return tripId + ":" + (leg ? leg.index : -1); }
 
+  // --- 질문 뒤 자동 듣기 ---------------------------------------------------------------------
+  // 질문을 읽는 동안(arm) 마이크를 열어 두고(prepare), 다 읽으면(ttsDone) AUTO_LISTEN_DELAY_MS 뒤 듣기를 시작한다.
+  // 질문 하나(key)에는 한 번만 켜고, 그 질문이 아직 화면에 있을 때(valid)만 시작한다. limitMs가 있으면 그 시간 뒤 조용히 닫는다.
+  // 마이크 버튼·글 입력·화면 이동은 cancel로 바로 닫는다. 시계·마이크는 받은 함수로만 만져 서버 없이 시험한다.
+  var AUTO_LISTEN_DELAY_MS = 300;   // tts_done 뒤 담기 시작까지(읽기 끝소리가 녹음에 들어가지 않게)
+  var AUTO_LISTEN_LIMIT_MS = 7000;  // 주행 화면 질문 뒤 듣기 제한
+  var AUTO_LISTEN_ARM_MS = 30000;   // 읽기가 끝났다는 소식이 안 오면 미리 연 마이크를 놓는 때
+  var AUTO_LISTEN_KINDS = ["approve_proposal", "destination_choice", "place_confirm", "condition_value", "rating", "more_candidates", "keep_attrs"];
+  var AUTO_LISTEN_SCREENS = ["course", "review", "finish"];
+
+  /** 주행 화면 자동 듣기를 켤 질문인가: 승인 질문·되묻기·직행 확인·회고만. 여행 종료 재확인(mode_switch)·질문 없는 안내는 아니다. */
+  function autoListenWanted(q, view) {
+    if (!q || AUTO_LISTEN_SCREENS.indexOf(view) < 0) return false;
+    return AUTO_LISTEN_KINDS.indexOf(q.kind) >= 0;
+  }
+
+  /** 켜도 되는 때: 스위치가 켜져 있고, 직전 입력이 말(voice)이었고, 말을 보낼 수 있다. */
+  function autoListenAllowed(o) {
+    return !!(o && o.enabled && o.lastInput === "voice" && o.canSendWords);
+  }
+
+  function createAutoListen(o) {
+    var armed = null, used = {}, startTimer = null, limitTimer = null, armTimer = null, listening = false;
+    var delay = o.delayMs === undefined ? AUTO_LISTEN_DELAY_MS : o.delayMs;
+    function clearAll() {
+      [startTimer, limitTimer, armTimer].forEach(function (t) { if (t !== null) o.clearTimer(t); });
+      startTimer = limitTimer = armTimer = null;
+    }
+    function disarm(release) {
+      var was = armed;
+      clearAll();
+      armed = null;
+      if (was && was.prepare && release && !listening && o.release) o.release();
+      listening = false;
+    }
+    return {
+      /** 질문을 읽기 시작할 때. 같은 key는 한 번만 받는다. */
+      arm: function (key, opts) {
+        if (!key || used[key] || (armed && armed.key === key)) return false;
+        disarm(true);
+        used[key] = true;
+        armed = { key: key, limitMs: (opts && opts.limitMs) || 0, prepare: !!(opts && opts.prepare), fired: false };
+        if (armed.prepare && o.prepare) o.prepare();
+        armTimer = o.setTimer(function () { armTimer = null; disarm(true); }, o.armMs || AUTO_LISTEN_ARM_MS);
+        return true;
+      },
+      /** 읽기가 끝났을 때(tts_done). 늦게 와도 그 질문이 아직 화면에 있으면 시작한다. */
+      ttsDone: function () {
+        if (!armed || armed.fired) return false;
+        var mine = armed;
+        mine.fired = true;
+        if (armTimer !== null) { o.clearTimer(armTimer); armTimer = null; }
+        startTimer = o.setTimer(function () {
+          startTimer = null;
+          if (armed !== mine) return;
+          if (!o.valid(mine.key)) { disarm(true); return; }
+          listening = true;
+          o.start();
+          if (mine.limitMs) {
+            limitTimer = o.setTimer(function () {
+              limitTimer = null;
+              if (armed !== mine) return;
+              listening = false;
+              armed = null;
+              o.stop(); // 말이 없으면 조용히 닫는다(안내 글을 띄우지 않는다)
+            }, mine.limitMs);
+          }
+        }, delay);
+        return true;
+      },
+      /** 사용자가 마이크 버튼·글·다른 화면으로 끼어들었을 때: 시작 전이면 취소, 듣는 중이면 이 쪽 시간 제한만 지운다. */
+      cancel: function () { disarm(true); },
+      /** 듣기가 (말·오류·사용자 멈춤으로) 끝났을 때. */
+      ended: function () { clearAll(); armed = null; listening = false; },
+      isArmed: function () { return !!armed; },
+    };
+  }
+
   /** 서버가 골라 둔 코스 후보 중 지금 목록에 있는 것(순서 그대로). */
   function coursePick(list) {
     if (!list || !list.course_pick) return [];
@@ -1208,7 +1286,7 @@
     arrivalCard: arrivalCard, newerProgress: newerProgress, voiceDepart: voiceDepart, courseVisits: courseVisits,
     questionView: questionView, conditionText: conditionText, planPatch: planPatch, planFromLedger: planFromLedger,
     pickLimit: pickLimit, togglePick: togglePick, themePages: themePages, turnPage: turnPage, isSaved: isSaved,
-    tabCandidates: tabCandidates, DRIVE_LEG_MS: DRIVE_LEG_MS, driveRatio: driveRatio, driveLabel: driveLabel, driveActive: driveActive, driveKey: driveKey, replayEntry: replayEntry, patchableView: patchableView, searchCandidates: searchCandidates, searchQuery: searchQuery, regionOf: regionOf, searchCard: searchCard, searchMode: searchMode,
+    tabCandidates: tabCandidates, createAutoListen: createAutoListen, autoListenWanted: autoListenWanted, autoListenAllowed: autoListenAllowed, AUTO_LISTEN_DELAY_MS: AUTO_LISTEN_DELAY_MS, AUTO_LISTEN_LIMIT_MS: AUTO_LISTEN_LIMIT_MS, DRIVE_LEG_MS: DRIVE_LEG_MS, driveRatio: driveRatio, driveLabel: driveLabel, driveActive: driveActive, driveKey: driveKey, replayEntry: replayEntry, patchableView: patchableView, searchCandidates: searchCandidates, searchQuery: searchQuery, regionOf: regionOf, searchCard: searchCard, searchMode: searchMode,
     searchSteps: searchSteps, tripBody: tripBody, selectAfterSearch: selectAfterSearch, noticeOf: noticeOf, SEARCH_DELAY_MS: SEARCH_DELAY_MS, SEARCH_ADD_MAX: SEARCH_ADD_MAX, coursePick: coursePick, photoFiles: photoFiles, photoFor: photoFor,
     CAN_REMOVE_STOP: CAN_REMOVE_STOP, stopCells: stopCells,
     uiActions: uiActions, viewForReply: viewForReply, viewForQuestion: viewForQuestion,
