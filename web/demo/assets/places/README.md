@@ -15,6 +15,10 @@
 
 `server/travel/fixtures/places64.json`(시연 장소 64곳, `docs/iaynu/places-64.md`)의 사진은 `P<번호>.jpg`(장소의 `place_id`와 같은 이름, 예: `P201.jpg`)다. **라이선스(CC BY·BY-SA)와 작가·원본 URL이 분명한 21장만** 올렸고, 긴 변 1000px 이하·장당 약 150KB·EXIF 없음으로 줄인 판이다. 나머지 43장(유튜브 썸네일 31, 출처 미확인 11, 병합 전에 뺀 P156 1)은 올리지 않았다. 사진마다 작가·라이선스는 `credits.json`의 같은 키(`set: "places64"`)에 있고, CC 표기(작가·라이선스·변경 표시)는 화면에 쓸 때 지켜야 한다. 시연 16곳 사진(`tour-*.jpg`)과 `credits.json`의 그 줄들은 바꾸지 않았다.
 
+## 장소 216곳 사진(places216)
+
+`server/travel/fixtures/places216.json`(시연 장소 216곳, `docs/iaynu/places-216.md`)에서 **새로 올린 사진은 없다.** `사진출처.csv`에서 라이선스가 CC로 분명한 사진 16장 중 15장은 장소 64곳 때(#136) 이미 올린 같은 파일(`P<번호>.jpg`)이라 그대로 쓰고(`credits.json`의 `set: "places64"` 줄 그대로), 1장(P156 강문해변)은 #136이 병합 전에 뺀 결정을 따라 올리지 않았다. 나머지 201장(재사용 조건 미확인 168 · 유튜브 썸네일 21 · 출처 불명 11 · P156 1)은 올리지 않았고 DB 번호와 이유는 `places-216.md` 8절에 있다. 사진 파일은 21장 그대로다.
+
 ## 파일 이름 규칙
 
 - `tour-<contentid>.jpg`: 장소의 `place_id`와 같은 이름이다(예: 불국사 `tour-126166` → `tour-126166.jpg`).
