@@ -172,6 +172,20 @@
     return own.candidates.filter(isSaved).concat(others, own.candidates.filter(function (c) { return !isSaved(c); }));
   }
 
+  /** 장소 검색: 받아 둔 후보를 이름·분류·주제·위치(가는 길/목적지 근처)로 거른다. 띄어 쓴 낱말은 모두 들어 있어야 한다. 서버를 부르지 않는다. */
+  var AREA_LABEL = { on_route: "가는 길", near_destination: "목적지 근처" };
+  function searchCandidates(list, query) {
+    if (!list) return [];
+    var words = String(query || "").toLowerCase().split(/\s+/).filter(Boolean);
+    var all = list.candidates || [];
+    if (!words.length) return all;
+    return all.filter(function (c) {
+      var place = c.place || {};
+      var hay = [place.name, place.category, c.theme, AREA_LABEL[c.area], isSaved(c) ? "영상 힌트" : ""].join(" ").toLowerCase();
+      return words.every(function (w) { return hay.indexOf(w) >= 0; });
+    });
+  }
+
   /** 서버가 골라 둔 코스 후보 중 지금 목록에 있는 것(순서 그대로). */
   function coursePick(list) {
     if (!list || !list.course_pick) return [];
@@ -1077,7 +1091,7 @@
     arrivalCard: arrivalCard, newerProgress: newerProgress, voiceDepart: voiceDepart, courseVisits: courseVisits,
     questionView: questionView, conditionText: conditionText, planPatch: planPatch, planFromLedger: planFromLedger,
     pickLimit: pickLimit, togglePick: togglePick, themePages: themePages, turnPage: turnPage, isSaved: isSaved,
-    tabCandidates: tabCandidates, coursePick: coursePick, photoFiles: photoFiles, photoFor: photoFor,
+    tabCandidates: tabCandidates, searchCandidates: searchCandidates, coursePick: coursePick, photoFiles: photoFiles, photoFor: photoFor,
     CAN_REMOVE_STOP: CAN_REMOVE_STOP, stopCells: stopCells,
     uiActions: uiActions, viewForReply: viewForReply, viewForQuestion: viewForQuestion,
     QUESTION_TTL_MS: QUESTION_TTL_MS, REPLY_GRACE_MS: REPLY_GRACE_MS, setupState: setupState,

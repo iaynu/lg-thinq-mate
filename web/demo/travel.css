@@ -284,7 +284,9 @@ body{margin:0;background:light-dark(#fff,#131213);color:light-dark(#242022,#f5ef
 #lg-mate-gyeongju .gm-tabs svg{width:17px;height:17px}
 #lg-mate-gyeongju .gm-tabs button[aria-pressed=true]{background:var(--ltm-inverse-bg);color:var(--ltm-inverse-text)}
 #lg-mate-gyeongju .gm-searchfield{display:flex;align-items:center;gap:10px;width:100%;min-height:56px;padding:0 18px;border-radius:var(--ltm-r-lg);background:var(--ltm-surface-2);border:1px solid var(--ltm-line-strong);color:var(--ltm-muted);font-size:16px;text-align:left}
-#lg-mate-gyeongju .gm-searchfield svg{width:20px;height:20px}
+#lg-mate-gyeongju .gm-searchfield svg{width:20px;height:20px;flex:none}
+#lg-mate-gyeongju .gm-searchinput{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--ltm-text,inherit);font:inherit}
+#lg-mate-gyeongju .gm-searchinput::placeholder{color:var(--ltm-muted)}
 #lg-mate-gyeongju .gm-cards{display:grid;gap:10px}
 #lg-mate-gyeongju .gm-place{border-radius:var(--ltm-r-xl);background:var(--ltm-surface-2);border:1px solid var(--ltm-line);overflow:hidden}
 #lg-mate-gyeongju .gm-place[data-open]{border-color:var(--ltm-accent-line);box-shadow:var(--ltm-accent-ring)}
