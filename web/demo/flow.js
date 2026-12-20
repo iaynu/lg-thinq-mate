@@ -204,7 +204,7 @@
     if (place.region) return String(place.region);
     var words = String(place.address || "").split(/\s+/);
     for (var i = 0; i < words.length; i++) {
-      var m = words[i].match(/^(.{1,6})(시|군)$/);
+      var m = /(특별시|광역시|특별자치시)$/.test(words[i]) ? null : words[i].match(/^(.{1,6})(시|군)$/); // 서울특별시 같은 광역 이름은 제외
       if (m) return m[1];
     }
     return null;

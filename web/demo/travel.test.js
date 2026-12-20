@@ -2149,6 +2149,8 @@ test("서버 검색: 지역 이름은 region, 없으면 주소의 시·군에서
   assert.strictEqual(F.regionOf({ address: "경상북도 경주시 포석로 1" }), "경주");
   assert.strictEqual(F.regionOf({ address: "강원특별자치도 양양군 현남면" }), "양양");
   assert.strictEqual(F.regionOf({ address: "서울 어딘가" }), null);
+  assert.strictEqual(F.regionOf({ address: "서울특별시 종로구 세종로 1" }), null);
+  assert.strictEqual(F.regionOf({ address: "부산광역시 해운대구 1" }), null);
   assert.strictEqual(F.regionOf({}), null);
   assert.strictEqual(F.regionOf(null), null);
 });
