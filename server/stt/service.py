@@ -239,8 +239,8 @@ class SttService:
         started = time.monotonic()
         try:
             if engine_name == "openai":
-                call.transcript = await engine.openai_transcribe(wav, hints, config.prompt(), key, config.timeout_s(),
-                                                                 config.model())
+                call.transcript = await engine.openai_transcribe(wav, hints, hint_rules.prompt_text(config.prompt(), hints),
+                                                                 key, config.timeout_s(), config.model())
             else:
                 call.transcript = await engine.fake_transcribe(config.timeout_s())
         except engine.SttEngineError as error:

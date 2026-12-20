@@ -1,0 +1,25 @@
+{
+  "_": "준비 질문에서 규칙 표(nlu/prep_answers.py 등)가 일부러 못 맞추게 만든 말 20개. 사람이 뜻한 보기 값(value)과 함께 적는다. tests/test_prep_llm_assist.py가 (1) 규칙만으로는 못 맞추고 (2) 목 LLM이 그 보기를 고르면 그 값으로 풀리는지 본다. 개발용 문장이다(holdout 아님).",
+  "cases": [
+    {"key": "mood", "text": "배 채우러 가 보자고", "value": "food"},
+    {"key": "mood", "text": "오늘은 먹는 게 남는 거지", "value": "food"},
+    {"key": "mood", "text": "유명한 국밥집 같은 데 들르고 싶네", "value": "food"},
+    {"key": "mood", "text": "아무것도 안 하고 늘어지고 싶어", "value": "relaxed"},
+    {"key": "mood", "text": "요즘 너무 지쳐서 좀 충전하고 싶어", "value": "relaxed"},
+    {"key": "mood", "text": "박물관이나 미술관 쪽이 좋겠어", "value": "culture"},
+    {"key": "mood", "text": "옛날 건물 구경하는 거 좋아해", "value": "culture"},
+    {"key": "mood", "text": "탁 트인 데서 바람 쐬고 싶어", "value": "view"},
+    {"key": "mood", "text": "산이든 강이든 초록초록한 곳", "value": "view"},
+    {"key": "companions", "text": "와이프랑 애 둘 데리고 가", "value": "family"},
+    {"key": "companions", "text": "장모님 모시고 가요", "value": "family"},
+    {"key": "companions", "text": "오늘은 나 혼자만의 시간이야", "value": "solo"},
+    {"key": "companions", "text": "아무도 없이 조용히 다녀올래", "value": "solo"},
+    {"key": "companions", "text": "대학 동기 셋이서 가", "value": "friends"},
+    {"key": "companions", "text": "썸 타는 사람이랑 가요", "value": "friends"},
+    {"key": "companions", "text": "그건 그냥 넘어가 줘", "value": "skip"},
+    {"key": "return_by", "text": "내일 들어가도 아무 문제 없어", "value": "unlimited"},
+    {"key": "return_by", "text": "돌아오는 건 내일로 미뤄도 돼", "value": "unlimited"},
+    {"key": "destination", "text": "딱히 정해 둔 데는 없네", "value": "none"},
+    {"key": "destination", "text": "목적지는 아직 생각 안 해 봤어", "value": "none"}
+  ]
+}
