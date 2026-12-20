@@ -2710,6 +2710,7 @@ test("자동 듣기(c): tts_done가 그 질문을 읽은 소리의 것일 때만
   assert.strictEqual(free.auto.ttsDone("anything"), true);
   const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
   assert.match(code, /var ttsId = source && \(source\.turnId \|\| source\.announceId\) \|\| null;/);
+});
 
 test("장소 검색: 주소·지역 이름(PlaceSummary.address/region)으로도 찾는다", () => {
   const list = { candidates: [
