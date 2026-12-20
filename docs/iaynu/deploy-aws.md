@@ -14,6 +14,7 @@ AWS를 처음 쓰는 사람이 화면을 보며 따라 하는 순서서다. 이 
 
 - **서버는 반드시 1대, 워커 1개.** 여행·변경안·승인 잠금이 프로세스 메모리에 있다. 인스턴스를 둘로 늘리거나 로드밸런서 뒤에 여럿 두지 않는다(`deploy.md` 첫 줄). 서버를 다시 켜면 진행 중인 여행이 모두 사라진다.
 - 열 포트는 **80·443만**. 8000은 도커 안쪽에서만 쓴다.
+- Vercel은 이름 연결(DNS)만 한다. 화면과 API는 Caddy가 내준다.
 - 화면(`web/demo`)은 서버(FastAPI)가 내주지 않는다(코드에 정적 파일 제공이 없다). **같은 Caddy가 화면 파일을 내주는 방법을 권장한다**: 화면과 API 주소가 같아 CORS 설정이 필요 없다.
 
 ## 1. 준비물과 비용
@@ -40,7 +41,37 @@ AWS를 처음 쓰는 사람이 화면을 보며 따라 하는 순서서다. 이 
 4. **방화벽:** 같은 **Networking** 탭 → **IPv4 Firewall**. 기본 규칙은 SSH(22)와 HTTP(80)다. **Add rule** → Application: **HTTPS**(443) 추가. 8000 같은 다른 포트는 추가하지 않는다. SSH(22)를 "내 IP만"으로 줄이려면 규칙의 **Restrict to IP address**를 쓴다(권장, 선택).
 5. **IPv6 방화벽**을 쓰는 화면이면 80·443을 같게 연다(화면은 **확인 못 함**).
 
-## 3. 도메인 연결 (DNS A 레코드)
+## 3. 도메인 연결 (Vercel에서 가입한 도메인 → DNS A 레코드)
+
+**역할 나누기:** 화면(`web/demo`)과 서버 API는 모두 2절의 Lightsail 서버(Caddy)가 내준다. **Vercel은 도메인 이름을 이 서버의 고정 IP에 연결해 주는 일(DNS)만 한다.** Vercel에 화면을 올리거나 Vercel 프로젝트를 만들 필요가 없다.
+
+순서(도메인 가입은 주인이 직접 한다):
+
+1. **도메인 가입:** Vercel 대시보드의 **Domains**(화면 이름은 **확인 못 함**)에서 도메인을 검색해 산다. 가격은 **가입 화면에서 확인**(여기서 값을 쓰지 않는다).
+2. **고정 IP 확인:** Lightsail 인스턴스 → **Networking** 탭의 고정 IP(2절 3번에서 메모한 값).
+3. **Vercel DNS에 A 레코드 추가:** Vercel에서 그 도메인을 열고 **DNS Records**(**확인 못 함**: 메뉴 이름) → 레코드 추가.
+
+| Type | Name | Value |
+|---|---|---|
+| A | `api` (그러면 주소는 `api.내도메인.com`). 루트 도메인을 쓰려면 `@` | 2절의 고정 IP |
+
+   - 이 문서의 나머지에서 `mate.example.com` 자리에는 이 이름(예: `api.내도메인.com`)을 쓴다. 이름 하나로 화면과 API를 모두 낸다.
+   - Vercel에서 산 도메인의 네임서버가 Vercel이 아니게 바뀌어 있지 않은지는 도메인 화면에서 본다(바뀌어 있으면 Vercel DNS의 레코드가 적용되지 않는다. 화면 표시는 **확인 못 함**).
+4. **전파 확인:** 내 노트북 PowerShell에서 `nslookup api.내도메인.com`. 결과의 주소가 고정 IP와 같을 때까지 기다린다(몇 분~몇 시간, 걸리는 시간은 **확인 못 함**).
+5. **Caddyfile에 도메인:** 6-2절 `Caddyfile` 첫 줄의 `mate.example.com`을 이 이름으로 바꾸고 `docker compose up -d --force-recreate caddy`.
+6. **인증서 확인:** `docker compose logs --tail 50 caddy`에 인증서를 받았다는 줄이 나오고(문구는 **확인 못 함**, `certificate obtained` 비슷한 줄), 브라우저에서 `https://api.내도메인.com/travel.html?api=https://api.내도메인.com`을 열었을 때 주소창에 자물쇠가 있으면 된다.
+
+Caddy가 인증서를 받으려면 80·443이 열려 있어야 하고 4번의 전파가 끝나 있어야 한다. 전파 전에 5번을 하면 발급이 실패한다(11절).
+
+### 도메인이 이미 다른 곳에서 관리될 때
+
+도메인을 산 곳(또는 Lightsail **Domains & DNS**)의 DNS 설정에서 같은 A 레코드를 만든다.
+
+| 종류 | 이름 | 값 |
+|---|---|---|
+| A | 쓸 주소(예: `mate`, 또는 루트 `@`) | 2절의 고정 IP |
+
+- 확인: `nslookup 도메인` 결과가 고정 IP와 같으면 된다.
 
 도메인을 산 곳(또는 Lightsail **Domains & DNS**)의 DNS 설정에서 레코드를 하나 만든다.
 
@@ -48,8 +79,7 @@ AWS를 처음 쓰는 사람이 화면을 보며 따라 하는 순서서다. 이 
 |---|---|---|
 | A | 쓸 주소(예: `mate`, 또는 루트 `@`) | 2절의 고정 IP |
 
-- 반영에 몇 분~몇 시간이 걸린다. 확인: 내 노트북 PowerShell에서 `nslookup 도메인` 결과가 고정 IP와 같으면 된다.
-- 이 값이 틀리면 4~6절의 HTTPS 인증서 발급이 실패한다(8절).
+- 이 값이 틀리면 6-2절의 HTTPS 인증서 발급이 실패한다(11절).
 
 ## 4. 서버 접속과 도커 설치
 
@@ -284,3 +314,40 @@ QR 생성 프로그램은 이 저장소에 없다. 주소 하나를 QR로 바꾸
 | 접속 인증 | `server/app` 검색 | **없음** |
 | Caddy WebSocket 전달, Let's Encrypt 자동 발급, Lightsail 화면 이름·가격·무료 혜택·리전 | 읽을 자료가 이 저장소에 없다 | **확인 못 함**(문서에 그렇게 표시) |
 | `deploy.md`와 어긋난 곳 | | `deploy.md`는 HTTPS를 "서버 앞단에서 처리"라고만 적는다. 이 문서가 그 앞단(Caddy)을 처음 정한다. 그 외 어긋난 곳은 못 찾았다 |
+
+## 13. 안드로이드 태블릿(APK)이 이 https 주소를 쓰게 만들기
+
+근거는 `android/README.md`와 `android/app/build.gradle`이다. 태블릿 기종은 아직 정해지지 않았다: **일반 안드로이드 태블릿**을 가정한다(Android 버전·화면 크기별 동작은 **확인 못 함**, 실기기에서 확인 필요).
+
+**서버 쪽 준비:** 위 1~8절이 끝나 `https://api.내도메인.com/travel.html?api=https://api.내도메인.com`이 브라우저에서 열려야 한다.
+
+**빌드(개발 PC, `android/`에서).** JDK 17과 Android SDK가 필요하다(`android/README.md` "빌드와 실행"):
+
+```bash
+export JAVA_HOME="C:/Program Files/Android/Android Studio/jbr"
+export ANDROID_HOME="C:/Users/user/AppData/Local/Android/Sdk"
+# 화면 주소(-PmateUrl)는 ?api= 로 같은 도메인을 가리키는 전체 주소로 준다
+./gradlew assembleRelease \
+  -PmateUrl='https://api.내도메인.com/travel.html?api=https://api.내도메인.com' \
+  -PmateApi=https://api.내도메인.com
+```
+
+- `-PmateUrl`: 앱이 여는 고정 화면 주소. 릴리스 빌드는 이 값만 쓰고, 실행 인텐트·저장값·`URL` 버튼은 모두 무시한다.
+- `-PmateApi`: 서버 STT·소리 주소가 이 출처(`https://api.내도메인.com`)와 같을 때만 받는다. 정하지 않으면 릴리스는 서버 STT·서버 소리를 모두 거절한다(`android/README.md`). 화면과 API가 같은 도메인이라 같은 값을 쓴다.
+- 명세 장면(/spec)은 같은 출처라 그대로 된다. 장면 선택은 `-PmateUrl`의 주소로 한다(위는 216곳 장면, 명세 장면은 `travel.html?scenario=spec&api=https://api.내도메인.com/spec`). 한 APK에 한 장면이다.
+- 브리지(마이크)는 `-PmateUrl`과 **같은 출처**의 페이지에서만 동작한다. 같은 도메인에서 내주므로 맞는다.
+- 따옴표 때문에 `?`·`&`가 셸에서 깨지지 않게 위처럼 작은따옴표로 감싼다. 값이 앱에 들어갔는지는 `BuildConfig`로 확인하고(방법은 **확인 못 함**), 결국 실기기에서 첫 화면이 뜨는지로 확인한다.
+
+**설치(adb).** 태블릿의 **설정 → 개발자 옵션 → USB 디버깅**을 켜고 USB로 연결한다(메뉴 이름은 기종마다 달라 **확인 못 함**). 개발 PC에서:
+
+```bash
+adb devices                                                        # 태블릿이 device 로 보이는지
+adb install -r app/build/outputs/apk/release/app-release-unsigned.apk
+adb shell am start -n com.lgmate.travel.shell/.MainActivity
+adb logcat -s MateShell                                            # 오류는 여기서 본다(릴리스는 화면 콘솔 로그를 넘기지 않는다)
+```
+
+- **막힐 곳 1(서명):** `assembleRelease`는 **서명 안 된 APK**를 만든다(`android/README.md` 마지막 줄). 서명 안 된 APK는 `adb install`이 거절될 수 있다(**확인 못 함**, 일반 안드로이드 동작). 서명 절차(키 만들기, `apksigner`)는 이 저장소에 없다 — 개발자에게 묻는다. 발표 전에 빨리 해 보고 싶으면 **디버그 빌드**가 서명되어 바로 설치된다: `./gradlew assembleDebug -PmateUrl='https://api.내도메인.com/travel.html?api=https://api.내도메인.com'`(결과 `app/build/outputs/apk/debug/app-debug.apk`, `adb install -r`). 디버그는 실행 인텐트·저장값이 화면 주소를 바꿀 수 있어 **공개 배포용이 아니다**(`android/README.md` 이유 절). 디버그 빌드는 서버 STT·소리 주소 제한이 없다.
+- **막힐 곳 2(http 차단):** 요청 문서에는 "릴리스는 http를 막는다"고 적혀 있었다. **그러나 `android/README.md`와 `AndroidManifest.xml`(`usesCleartextTraffic="true"`)은 http를 막지 않는다**(릴리스도 같다. "배포 빌드에서는 막을 것"이라고만 적힘). 즉 http 차단은 아직 없고, https를 쓰는 이유는 마이크 허용(브라우저·WebView 규칙)과 안전이다. 이 차이는 개발자에게 알린다.
+- **막힐 곳 3(마이크):** 태블릿에서 첫 실행 때 마이크 권한을 묻는다. 거부하면 말이 안 된다(권한 설정에서 허용). 실기기 마이크·스피커 반응은 **확인 못 함**(에뮬레이터는 마이크가 없다).
+- 되돌리기: `adb uninstall com.lgmate.travel.shell`.
