@@ -150,6 +150,12 @@ CONTROLS = _table({
     "아까 거로 되돌려줘": (IntentType.REVERT, {"which": "previous"}),
     "방금 전 일정으로 돌아가": (IntentType.REVERT, {"which": "previous"}),
     "이전 코스 다시 해줘": (IntentType.REVERT, {"which": "previous"}),
+    # 말 범위 측정(2026-12-21)에서 놓친 되돌리기 말(되돌리기도 새 안이라 승인이 다시 필요하다)
+    "아까 코스로 되돌려줘": (IntentType.REVERT, {"which": "previous"}),
+    "아까 코스로 돌려줘": (IntentType.REVERT, {"which": "previous"}),
+    "이전 코스로 되돌려줘": (IntentType.REVERT, {"which": "previous"}),
+    "그 전 코스로 되돌려줘": (IntentType.REVERT, {"which": "previous"}),
+    "전에 짠 거로 돌아가자": (IntentType.REVERT, {"which": "previous"}),
     "처음 짠 코스로 바꿔": (IntentType.REVERT, {"which": "first"}),
     "처음 코스로": (IntentType.REVERT, {"which": "first"}),
     # more_details

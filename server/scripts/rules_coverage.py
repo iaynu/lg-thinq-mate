@@ -75,7 +75,8 @@ CONTEXTS: List[Tuple[str, Any]] = [
     ("다시 고르기", approve_ctx),
     ("나중에", approve_ctx),
     ("승인 대기", approve_ctx),
-    ("경유지", trip_ctx),
+    # 경유지 고치기는 코스 초안에만 한다(app/revise.py _target: 초안이 없으면 "고칠 초안이 없어요"). 정정 2026-12-21
+    ("경유지", approve_ctx),
     ("끼어들기", trip_ctx),
     ("여행 끝내기", trip_ctx),
     ("도움 요청", trip_ctx),
