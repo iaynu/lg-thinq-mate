@@ -82,6 +82,9 @@ def test_spec_profile_turns_the_switch_off():
     assert LEGS_FALLBACK_ENV not in env
     with pytest.raises(scenario.ScenarioError):
         scenario.apply({scenario.ENV: "spec", LEGS_FALLBACK_ENV: "estimate"})
+    off = {scenario.ENV: "spec", LEGS_FALLBACK_ENV: "off"}   # 끄는 값은 받는다(시작 실패 아님)
+    scenario.apply(off)
+    assert LEGS_FALLBACK_ENV not in off
 
 
 # --- 구간표 ------------------------------------------------------------------------------

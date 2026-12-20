@@ -144,14 +144,14 @@ class TripContexts:
             self._trips[trip_id] = _fixture_context(trip_id, sim, self._starts.get(trip_id))
             return self._trips[trip_id]
 
-    def set_start(self, trip_id: str, key: str) -> None:
-        """여행의 출발·귀가 점을 정한다(문맥을 처음 만들 때 쓴다). 이미 문맥이 있으면 집·현재 위치도 옮긴다."""
+    def set_start(self, trip_id: str, key: str) -> bool:
+        """여행의 출발·귀가 점을 정한다(문맥을 처음 만들 때 쓴다). 이미 문맥이 있는 여행이면 아무것도 하지 않고 False:
+        여행 도중에 집·현재 위치가 승인 없이 바뀌지 않게 한다. 지금은 여행을 만들 때만(문맥이 아직 없을 때) 불린다."""
         with self._lock:
+            if trip_id in self._trips:
+                return False
             self._starts[trip_id] = key
-            ctx = self._trips.get(trip_id)
-            point = ctx.providers.points.get(key) if ctx is not None else None
-            if point is not None:
-                self._trips[trip_id] = replace(ctx, home=point, position=point)
+            return True
 
     def update(self, trip_id: str, **changes: Any) -> Optional[TripContext]:
         """일부 값만 바꾼다. 이미 시작한 계산은 바꾸기 전 값으로 끝난다."""

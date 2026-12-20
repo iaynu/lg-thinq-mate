@@ -66,7 +66,8 @@ def apply(environ: Optional[MutableMapping[str, str]] = None) -> Optional[str]:
     values = PROFILES[chosen]
     clashes = ["{}={!r}(프로필 {!r})".format(k, env[k], v) for k, v in values.items()
                if k in env and env[k].strip() != v]
-    clashes += ["{}={!r}(프로필은 끔)".format(k, env[k]) for k in OFF.get(chosen, ()) if env.get(k, "").strip()]
+    clashes += ["{}={!r}(프로필은 끔)".format(k, env[k]) for k in OFF.get(chosen, ())
+                if env.get(k, "").strip().lower() not in ("", "off")]   # 끄는 값(off)은 받는다
     if clashes:
         raise ScenarioError("{}={}와 다른 값이 이미 있습니다: {}. 그 변수를 지우거나 프로필을 빼 주세요".format(
             ENV, chosen, ", ".join(clashes)))

@@ -121,3 +121,15 @@ def test_discard_forgets_the_start():
     contexts.set_start("trip-start-gone", "C01")
     assert contexts.discard("trip-start-gone") is False      # 문맥은 없었다
     assert "trip-start-gone" not in contexts._starts
+
+
+def test_start_is_not_changed_once_the_trip_context_exists(server):
+    """여행 문맥이 생긴 뒤(첫 계산 뒤)에는 출발 지역을 바꾸지 않는다: 여행 도중 집·현재 위치가 승인 없이 옮겨지지 않는다."""
+    response, _, _ = start_trip(server, start="양양")
+    trip_id = response.json()["id"]
+    before = contexts.get(trip_id)
+    assert contexts.set_start(trip_id, raw()["destinations"]["춘천"]) is False
+    after = contexts.get(trip_id)
+    assert (after.home, after.position) == (before.home, before.position)
+    assert contexts._starts[trip_id] == raw()["destinations"]["양양"]
+    assert contexts.set_start("trip-start-new", "C01") is True and contexts.discard("trip-start-new") is False
