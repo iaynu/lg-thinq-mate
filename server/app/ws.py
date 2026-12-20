@@ -46,12 +46,25 @@ async def _live(websocket: WebSocket, session_id: str) -> None:
         bus.unsubscribe(session_id, queue)
 
 
+def _same_side(session_id: str) -> bool:
+    """통합 시연(app/scenario.py unified): 이 세션을 만든 쪽과 지금 접속한 경로의 쪽이 같은가(주인 기록이 없으면 참)."""
+    from app import main
+    from travel import demo_env
+
+    owner = getattr(main.state, "owner", None)
+    found = owner("session", session_id) if owner is not None else None
+    return found is None or found == demo_env.side()
+
+
 @router.websocket("/v1/ws")
 async def events(websocket: WebSocket) -> None:
     session_id = websocket.query_params.get("session_id")
     name = websocket.query_params.get("replay", "demo02")
     interval = websocket.query_params.get("interval_ms", "0")
     if not session_id or (name != LIVE and name not in recordings()) or not interval.isdecimal():
+        await websocket.close(code=1008)
+        return
+    if not _same_side(session_id):  # 통합 시연: 다른 쪽(기본/spec)이 만든 세션의 이벤트는 내주지 않는다
         await websocket.close(code=1008)
         return
     websocket.state.session_id = session_id

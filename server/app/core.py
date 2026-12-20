@@ -42,6 +42,7 @@ from app.metrics import MetricStore
 from app.store import Idempotent, SessionQuestion, SessionRecord, Store, TripRecord, TurnRecord
 from app.times import due_at, is_hhmm, ledger_order_violation
 from nlu import templates
+from travel import demo_env  # 통합 시연: 요청의 쪽(세션·여행 주인)
 from schemas import (MAX_CANDIDATES, MAX_CANDIDATES_PER_THEME, MAX_COURSE_PICK, MAX_THEMED_CANDIDATES, MOOD_VALUES,
                      TIME_CONDITION_KEYS, UI_ACTIONS)
 from schemas import (
@@ -299,6 +300,19 @@ def _stale(request_id: Optional[str], current: int, what: str) -> ApiError:
 # ---------------------------------------------------------------------------
 
 
+def _mine(store: Store, kind: str, key: str) -> bool:
+    """통합 시연: 이 요청의 쪽이 만든 것(또는 주인 기록이 없는 것)인가. 다른 쪽이 만든 것은 없는 것으로 본다(두 서버와 같다)."""
+    owner = getattr(store, "owner", None)
+    found = owner(kind, key) if owner is not None else None
+    return found is None or found == demo_env.side()
+
+
+def _claim(store: Store, kind: str, key: str) -> None:
+    claim = getattr(store, "claim", None)
+    if claim is not None:
+        claim(kind, key, demo_env.side())
+
+
 class Work:
     def __init__(self, store: Store) -> None:
         self.store = store
@@ -316,13 +330,15 @@ class Work:
         if trip_id in self._trips:
             return self._trips[trip_id].copy()
         record = self.store.get_trip(trip_id)
-        return record.copy() if record else None
+        return record.copy() if record and _mine(self.store, "trip", trip_id) else None
 
     def put_trip(self, record: TripRecord) -> None:
+        _claim(self.store, "trip", record.trip.id)
         self._trips[record.trip.id] = record.copy()
 
     def trips_for_session(self, session_id: str) -> List[TripRecord]:
-        merged = {r.trip.id: r.copy() for r in self.store.trips_for_session(session_id)}
+        merged = {r.trip.id: r.copy() for r in self.store.trips_for_session(session_id)
+                  if _mine(self.store, "trip", r.trip.id)}
         merged.update({k: r.copy() for k, r in self._trips.items() if r.trip.session_id == session_id})
         return list(merged.values())
 
@@ -330,23 +346,30 @@ class Work:
         """세션 상태. 처음 보는 세션이면 DEFAULT_MODE(daily)로 등록한다(이 Work를 반영할 때 저장된다)."""
         if session_id in self._sessions:
             return self._sessions[session_id].copy()
+        if not _mine(self.store, "session", session_id):  # 통합 시연: 다른 쪽이 만든 세션은 없는 것(404)
+            raise ApiError(ErrorCode.NOT_FOUND, "세션이 없습니다")
         record = self.store.get_session(session_id)
         if record is None:
             record = SessionRecord(session_id, DEFAULT_MODE, 1, clock.now())
+            _claim(self.store, "session", session_id)
             self._sessions[session_id] = record.copy()
         return record.copy()
 
     def put_session(self, record: SessionRecord) -> None:
+        _claim(self.store, "session", record.session_id)
         self._sessions[record.session_id] = record.copy()
 
     def proposal(self, proposal_id: str) -> Optional[ChangeProposal]:
-        return self._proposals.get(proposal_id) or self.store.get_proposal(proposal_id)
+        if proposal_id in self._proposals:
+            return self._proposals[proposal_id]
+        return self.store.get_proposal(proposal_id) if _mine(self.store, "proposal", proposal_id) else None
 
     def put_proposal(self, proposal: ChangeProposal) -> None:
+        _claim(self.store, "proposal", proposal.id)
         self._proposals[proposal.id] = proposal
 
     def proposals_for_trip(self, trip_id: str) -> List[ChangeProposal]:
-        merged = {p.id: p for p in self.store.proposals_for_trip(trip_id)}
+        merged = {p.id: p for p in self.store.proposals_for_trip(trip_id) if _mine(self.store, "proposal", p.id)}
         merged.update({k: p for k, p in self._proposals.items() if p.trip_id == trip_id})
         return list(merged.values())
 
@@ -354,13 +377,15 @@ class Work:
         if turn_id in self._turns:
             return self._turns[turn_id].copy()
         record = self.store.get_turn(turn_id)
-        return record.copy() if record else None
+        return record.copy() if record and _mine(self.store, "turn", turn_id) else None
 
     def put_turn(self, record: TurnRecord) -> None:
+        _claim(self.store, "turn", record.turn.id)
         self._turns[record.turn.id] = record.copy()
 
     def turns_for_session(self, session_id: str) -> List[TurnRecord]:
-        merged = {r.turn.id: r.copy() for r in self.store.turns_for_session(session_id)}
+        merged = {r.turn.id: r.copy() for r in self.store.turns_for_session(session_id)
+                  if _mine(self.store, "turn", r.turn.id)}
         merged.update({k: r.copy() for k, r in self._turns.items() if r.turn.session_id == session_id})
         return list(merged.values())
 
@@ -372,10 +397,11 @@ class Work:
             self._tombstones[turn_id] = reason
 
     def idempotent(self, key: str) -> Optional[Idempotent]:
+        key = demo_env.side() + key  # 통합 시연: 쪽마다 따로(기본 쪽과 다른 서버는 "" 그대로)
         return self._idempotent.get(key) or self.store.get_idempotent(key)
 
     def put_idempotent(self, key: str, record: Idempotent) -> None:
-        self._idempotent[key] = record
+        self._idempotent[demo_env.side() + key] = record
 
     def publish(self, session_id: str, type_: str, data: Any, request_id: Optional[str]) -> None:
         # 모양을 지금 검증한다. 반영 전에 실패해야 일부만 남지 않는다.

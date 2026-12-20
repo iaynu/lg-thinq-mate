@@ -9,7 +9,8 @@
 """
 
 import os
-from typing import Dict, MutableMapping, Optional
+from typing import Dict, MutableMapping, Optional, Tuple
+from travel import demo_env  # 통합 시연의 요청별 덧씌우기(travel/demo_env.py)
 
 ENV = "TRAVEL_DEMO_SCENARIO"
 
@@ -38,7 +39,17 @@ PLACES216 = {
     "TRAVEL_DEMO_VIA": "",
     "TRAVEL_DEMO_FLOW": "",
 }
-PROFILES: Dict[str, Dict[str, str]] = {"script": SCRIPT, "spec": SPEC, "places216": PLACES216}
+# 통합 시연(시도, feat/iaynu/unify-spec-216): 서버 하나. 기본(경로 그대로)은 216곳 시연(PLACES216)이고, 경로 앞에
+# UNIFIED_SPEC_PREFIX(/spec)를 붙인 요청은 그 요청 동안 명세 시연 값(SPEC)을 덧씌운다(travel/demo_env.py). 화면은
+# spec 탭을 ?scenario=spec&api=http://127.0.0.1:8000/spec 으로 연다. 두 서버 구성(②)은 그대로 둔다.
+UNIFIED = "unified"
+UNIFIED_SPEC_PREFIX = "/spec"
+PROFILES: Dict[str, Dict[str, str]] = {"script": SCRIPT, "spec": SPEC, "places216": PLACES216, UNIFIED: PLACES216}
+# 프로필별 덧씌우기: 경로 앞부분 → 그 요청에서 쓰는 값. spec의 OFF(구간 추정 환경 변수)는 빈 값으로 덧씌워 끈다
+OVERLAYS: Dict[str, Dict[str, Dict[str, str]]] = {
+    UNIFIED: {UNIFIED_SPEC_PREFIX: {**SPEC, "TRAVEL_LEGS_FALLBACK": ""}},
+}
+_active_overlays: Dict[str, Dict[str, str]] = {}
 # 프로필이 끄기만 하는 스위치(시작 로그 한 줄에는 넣지 않는다). spec은 구간 추정 대체(travel/providers/fixture.py)를 켜지 않는다:
 # demo16-spec은 구간이 모두 있어 결과는 같지만, 시연 설정에서 추정 구간이 생길 길을 막는다. 예외는 검색 전용 보조 카탈로그
 # (demo16-spec의 search_catalog, 216곳)의 장소가 낀 구간뿐이다: 보조 장소가 낀 구간만 추정하고 spec 곳끼리는 기록값 그대로다.
@@ -52,7 +63,7 @@ FLOW_SPEC = "spec"
 
 def spec_flow() -> bool:
     """명세 시연 흐름 스위치가 켜져 있는가(부를 때마다 읽는다: 테스트가 바꿀 수 있게)."""
-    return os.environ.get(FLOW_ENV, "").strip().lower() == FLOW_SPEC
+    return demo_env.get(FLOW_ENV).strip().lower() == FLOW_SPEC
 
 
 class ScenarioError(RuntimeError):
@@ -69,10 +80,15 @@ def apply(environ: Optional[MutableMapping[str, str]] = None) -> Optional[str]:
     부딪히는 값이 하나라도 있으면 아무것도 채우지 않고 ScenarioError."""
     env = os.environ if environ is None else environ
     chosen = name(env)
+    if environ is None:
+        _active_overlays.clear()  # 서버 시작마다 다시 정한다(앞 시작의 덧씌우기가 남지 않게)
+        from travel import demo_env
+
+        demo_env.watch_outside(False)
     if chosen is None:
         return None
     if chosen not in PROFILES:
-        raise ScenarioError("{}의 값을 알 수 없습니다: {} (script, spec 또는 places216)".format(ENV, env.get(ENV)))
+        raise ScenarioError("{}의 값을 알 수 없습니다: {} (script, spec 또는 places216, 통합 시도는 unified)".format(ENV, env.get(ENV)))
     values = PROFILES[chosen]
     clashes = ["{}={!r}(프로필 {!r})".format(k, env[k], v) for k, v in values.items()
                if k in env and env[k].strip() != v]
@@ -89,4 +105,25 @@ def apply(environ: Optional[MutableMapping[str, str]] = None) -> Optional[str]:
     for key in OFF.get(chosen, ()):
         env.pop(key, None)
     shown = ", ".join("{}={}".format(k, v or "(끔)") for k, v in values.items())
+    extra = OVERLAYS.get(chosen, {})
+    if environ is None:
+        _active_overlays.update(extra)
+        from travel import demo_env
+
+        demo_env.watch_outside(bool(extra))
+    for prefix, over in extra.items():
+        shown += "; {} 아래: {}".format(prefix, ", ".join("{}={}".format(k, v or "(끔)") for k, v in over.items()))
     return "시연 시나리오 {}: {}".format(chosen, shown)
+
+
+def unified_active() -> bool:
+    """이 서버가 통합 프로필로 시작했는가(덧씌우기가 하나라도 있다)."""
+    return bool(_active_overlays)
+
+
+def overlay_for(path: str) -> Optional[Tuple[str, Dict[str, str]]]:
+    """이 경로가 덧씌우기 앞부분(/spec)으로 시작하면 (앞부분, 값). 통합 프로필로 시작한 서버에서만 있다."""
+    for prefix, values in _active_overlays.items():
+        if path == prefix or path.startswith(prefix + "/"):
+            return prefix, values
+    return None

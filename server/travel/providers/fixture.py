@@ -36,6 +36,7 @@ from ..engine.conditions import haversine_m
 from ..engine.road import Congestion, RoadPath
 from ..engine.schemas import GeoPoint, PlaceInfo, WeatherSlot
 from .interface import Area, PlaceHit, PreloadedPlace, ProviderError, RouteCell, RouteMatrix
+from travel import demo_env  # 통합 시연의 요청별 덧씌우기(travel/demo_env.py)
 
 ON_ROAD_M = 15   # GPS 점을 도로 좌표선에 맞출 때 허용하는 거리
 
@@ -60,7 +61,7 @@ class FixtureError(ValueError):
 
 
 def fixture_name() -> str:
-    return os.environ.get(FIXTURE_ENV, "").strip() or DEFAULT_FIXTURE
+    return demo_env.get(FIXTURE_ENV).strip() or DEFAULT_FIXTURE
 
 
 def load_fixture(name: str) -> dict:
@@ -93,7 +94,7 @@ def load_fixture(name: str) -> dict:
 
 def legs_fallback(data: dict, name: str = "") -> bool:
     """없는 구간을 추정으로 채우는가. 환경 변수(estimate|off)가 있으면 그것을, 없으면 지역 파일의 legs_fallback 표시를 본다."""
-    value = os.environ.get(LEGS_FALLBACK_ENV, "").strip().lower()
+    value = demo_env.get(LEGS_FALLBACK_ENV).strip().lower()
     if value:
         if value not in (LEGS_ESTIMATE, "off"):
             raise FixtureError("{}에는 estimate 또는 off만 쓸 수 있습니다: {}".format(LEGS_FALLBACK_ENV, value))

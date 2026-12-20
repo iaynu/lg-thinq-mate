@@ -5,13 +5,15 @@
   사용법: .\start-demo.ps1 [-Profile spec|places216|llm|both] [-DryRun]
   both: 키를 한 번만 묻고 spec 서버(8000)와 216곳 서버(8001)를 함께 켭니다. 화면 서버는 하나이고,
   브라우저 탭 두 개(spec: travel.html?scenario=spec, 216곳: travel.html?api=http://127.0.0.1:8001)를 엽니다.
+  unified(시도): 서버 하나(8000). 216곳은 기본 경로, spec은 /spec 아래. 탭 두 개(216곳: travel.html,
+  spec: travel.html?scenario=spec&api=http://127.0.0.1:8000/spec).
   -DryRun 은 아무것도 켜지 않고 단계만 보여 줍니다(키는 가짜 값으로 대신하고 화면에 내지 않습니다).
   키(OpenAI, llm이면 Anthropic도)는 Read-Host -AsSecureString 으로만 받아 이 창의 환경 변수에만 넣습니다.
   파일·로그·명령 기록·화면에 키를 남기지 않습니다.
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('spec', 'places216', 'llm', 'both')][string]$Profile = 'spec',
+    [ValidateSet('spec', 'places216', 'llm', 'both', 'unified')][string]$Profile = 'spec',
     [switch]$DryRun,
     [switch]$NoBrowser,
     [switch]$SkipPull,
@@ -31,8 +33,13 @@ $PageBase = "http://127.0.0.1:$WebPort/travel.html"
 
 # 켤 서버 목록. 프로필마다 포트와 화면 주소가 정해져 있다(216곳은 8001, 화면은 ?api=로 붙는다).
 $Servers = @()
+$ExtraPages = @()   # 서버 하나가 화면 둘을 낼 때(unified: /spec 아래 spec 화면)
 if ($Profile -in @('spec', 'both')) { $Servers += [pscustomobject]@{ Profile = 'spec'; Port = $ApiPort; Page = "${PageBase}?scenario=spec" } }
 if ($Profile -eq 'llm') { $Servers += [pscustomobject]@{ Profile = 'llm'; Port = $ApiPort; Page = "${PageBase}?scenario=spec" } }
+if ($Profile -eq 'unified') {
+    $Servers += [pscustomobject]@{ Profile = 'unified'; Port = $ApiPort; Page = "${PageBase}" }
+    $ExtraPages += ("${PageBase}?scenario=spec&api=http://127.0.0.1:" + $ApiPort + "/spec")
+}
 if ($Profile -in @('places216', 'both')) { $Servers += [pscustomobject]@{ Profile = 'places216'; Port = $Places216Port; Page = ("${PageBase}?api=http://127.0.0.1:" + $Places216Port) } }
 
 # 포트마다 PID 파일 하나(.demo-pids-<포트>.json). 창 번호·포트·시작 시각만 적는다(키·설정 값은 적지 않는다).
@@ -64,6 +71,9 @@ function Set-ProfileEnv([string]$name) {
     if ($name -eq 'places216') {
         $values['TRAVEL_DEMO_SCENARIO'] = 'places216'
         $values['TTS_PREGEN_TEXTS'] = 'tts/pregen_texts_places216.txt'
+    } elseif ($name -eq 'unified') {
+        $values['TRAVEL_DEMO_SCENARIO'] = 'unified'
+        $values['TTS_PREGEN_TEXTS'] = 'tts/pregen_texts_unified.txt'
     } else {
         $values['TRAVEL_DEMO_SCENARIO'] = 'spec'
         $values['TTS_PREGEN_TEXTS'] = 'tts/pregen_texts_spec.txt'
@@ -158,6 +168,7 @@ Write-Host ('    ' + ($ClearVars.Count) + '개 이름을 비웠어요(키 포함
 # 5) 프로필 설정
 Write-Step ('5/9 프로필 확인: ' + $Profile)
 foreach ($srv in $Servers) { Write-Host ('    ' + $srv.Profile + ' 서버: http://127.0.0.1:' + $srv.Port + ' / 화면: ' + $srv.Page) }
+foreach ($page in $ExtraPages) { Write-Host ('    같은 서버의 화면: ' + $page) }
 
 # 6) 키 받기
 Write-Step '6/9 키 받기 (화면·파일·기록에 남기지 않아요)'
@@ -204,9 +215,10 @@ if ($DryRun) {
 }
 
 # 9) 서버가 뜰 때까지 기다린 뒤 브라우저 열기(both면 216곳 탭을 먼저 열어 spec 탭이 앞에 오게)
-Write-Step ('9/9 서버가 뜰 때까지 기다린 뒤 브라우저 열기: ' + (($Servers | ForEach-Object { $_.Page }) -join ' , '))
+Write-Step ('9/9 서버가 뜰 때까지 기다린 뒤 브라우저 열기: ' + ((@($Servers | ForEach-Object { $_.Page }) + $ExtraPages) -join ' , '))
 if ($DryRun) {
     foreach ($srv in $Servers) { Write-Dry ('http://127.0.0.1:' + $srv.Port + ' 응답을 최대 60초 기다린 뒤 브라우저로 ' + $srv.Page + ' 을 열어요.') }
+    foreach ($page in $ExtraPages) { Write-Dry ('같은 서버의 화면도 열어요: ' + $page) }
     Write-Host ''
     Write-Host '건조 실행이 끝났어요. 실제로 켜지 않았고 파일도 만들지 않았어요.' -ForegroundColor Green
     exit 0
@@ -219,7 +231,7 @@ foreach ($srv in $Servers) {
     }
 }
 if (-not $NoBrowser) {
-    $pages = @($Servers | ForEach-Object { $_.Page })
+    $pages = @($Servers | ForEach-Object { $_.Page }) + $ExtraPages
     [array]::Reverse($pages)
     foreach ($page in $pages) {
         try { Start-Process $page } catch { Write-Host ('브라우저를 열지 못했어요. 직접 열어 주세요: ' + $page) -ForegroundColor Yellow }
@@ -228,4 +240,5 @@ if (-not $NoBrowser) {
 }
 Write-Host ''
 foreach ($srv in $Servers) { Write-Host ('시연 화면(' + $srv.Profile + '): ' + $srv.Page) -ForegroundColor Green }
+foreach ($page in $ExtraPages) { Write-Host ('시연 화면(같은 서버): ' + $page) -ForegroundColor Green }
 Write-Host '끄려면 stop-demo 를 실행하세요(켠 서버를 모두 꺼요).' -ForegroundColor Green

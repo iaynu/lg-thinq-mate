@@ -114,11 +114,21 @@ async def lifespan(_app: FastAPI):
     if {"m4", "m5", "m7"} - stubs.stubbed():  # 실제 엔진을 쓸 때만. 지역 파일(TRAVEL_FIXTURE)이 잘못됐으면 시작에 실패한다
         from travel.providers import check_fixture
 
-        check_fixture()
-        if "m5" not in stubs.stubbed():  # 지역 파일의 시연 선택 칸(머무는 분·대기 분·비 시간대)도 읽어 본다
-            from planner import region_extra
+        from travel import demo_env as _startup_env
 
-            region_extra.check()
+        with _startup_env.request_side(""):  # 서버 시작 점검은 요청 밖 읽기가 아니다(기본 쪽)
+            check_fixture()
+            if "m5" not in stubs.stubbed():  # 지역 파일의 시연 선택 칸(머무는 분·대기 분·비 시간대)도 읽어 본다
+                from planner import region_extra
+
+                region_extra.check()
+        from travel import demo_env  # 통합 시연: 덧씌우는 시나리오의 지역 파일도 시작 때 읽어 본다
+
+        for prefix, values in scenario._active_overlays.items():
+            with demo_env.request_side(prefix, values):
+                check_fixture()
+                if "m5" not in stubs.stubbed():
+                    region_extra.check()
     # LLM(nlu.llm): LLM_ENABLED이고 ANTHROPIC_API_KEY가 있을 때만 클라이언트를 하나 만든다. 로그는 "LLM 꺼짐"/"LLM 켜짐, 모델, 출력 설정"(LLM_OUTPUT_MODE).
     # 켜졌으면 뒤에서 예열 호출을 한 번 한다(시작을 막지 않는다. 실패해도 서버는 그대로 뜬다).
     # 클라이언트는 이것 하나를 꺼질 때까지 쓴다. LLM_KEEPWARM이 참이면 쉬는 동안 연결을 데운다(실패는 버린다).
@@ -145,6 +155,35 @@ app = FastAPI(
     responses={code: {"model": ErrorResponse} for code in (404, 409, 422, 429, 500, 503)},
 )
 app.add_middleware(ContractMiddleware)
+
+
+class ScenarioPrefixMiddleware:
+    """통합 시연(TRAVEL_DEMO_SCENARIO=unified): 경로가 /spec으로 시작하면 앞부분을 떼고, 그 요청(HTTP·WebSocket) 동안 명세
+    시연 값을 덧씌운다(app/scenario.py overlay_for, travel/demo_env.py). 다른 프로필에서는 아무것도 하지 않는다."""
+
+    def __init__(self, inner):
+        self.app = inner
+
+    async def __call__(self, scope, receive, send):
+        from app import scenario
+        from travel import demo_env
+
+        if scope["type"] not in ("http", "websocket") or not scenario.unified_active():
+            await self.app(scope, receive, send)
+            return
+        found = scenario.overlay_for(scope.get("path", ""))
+        if found is None:  # 기본 쪽(216곳): os.environ 그대로, 쪽만 정한다
+            with demo_env.request_side(""):
+                await self.app(scope, receive, send)
+            return
+        prefix, values = found
+        path = scope["path"][len(prefix):] or "/"
+        scope = {**scope, "path": path, "raw_path": path.encode("utf-8")}
+        with demo_env.request_side(prefix, values):
+            await self.app(scope, receive, send)
+
+
+app.add_middleware(ScenarioPrefixMiddleware)
 # 화면을 다른 포트의 개발 서버에서 띄워도 부를 수 있게 localhost 출처를 허용하고, 배포 화면 출처는 환경변수 CORS_ALLOW_ORIGINS로 더한다.
 # 마지막에 더해 가장 바깥에 둔다: 500 응답에도 CORS 헤더가 붙고, 사전 요청(OPTIONS)은 지표에 남지 않는다.
 app.add_middleware(

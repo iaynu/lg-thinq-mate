@@ -27,6 +27,7 @@
 | `start-demo.bat` | spec | 포트 8000. 규격 시나리오(TRAVEL_DEMO_SCENARIO=spec, STUB_MODE=m3,m7) + 음성은 미리 만든 파일(TTS openai, tts/pregen_texts_spec.txt) |
 | `start-demo-places216.bat` | places216 | 포트 8001. 장소 216곳 시연(TRAVEL_DEMO_SCENARIO=places216, STUB_MODE=m3,m7, tts/pregen_texts_places216.txt). 화면은 `?api=http://127.0.0.1:8001` 로 열려요 |
 | `start-demo-both.bat` | both | 위 둘을 함께(8000 + 8001). 키 한 번 |
+| `start-demo-unified.bat` | unified (시도) | 서버 하나(8000). 216곳은 기본 경로, spec은 `/spec` 아래. 탭 2개: `travel.html`(216곳), `travel.html?scenario=spec&api=http://127.0.0.1:8000/spec`(spec). 발표 운영 주입은 `--api http://127.0.0.1:8000/spec`. 병합 전 시도라 발표는 both를 쓴다 |
 | `start-demo-llm.bat` | llm | 포트 8000. spec + LLM 켜기(리허설 키트 값). 키 2개(OpenAI, Anthropic) 필요. STT_ENGINE=openai 는 이 프로필에서만 켜져요 |
 
 PowerShell에서 직접: `.\scripts\demo\start-demo.ps1 -Profile llm`
