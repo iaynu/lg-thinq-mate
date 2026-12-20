@@ -2,18 +2,19 @@
 .SYNOPSIS
   시연 서버와 화면 서버(5500)를 한 번에 켭니다. spec·llm은 8000, places216은 8001, both는 둘 다(8000 + 8001).
 .DESCRIPTION
-  사용법: .\start-demo.ps1 [-Profile spec|places216|llm|both] [-DryRun]
+  사용법: .\start-demo.ps1 [-Profile spec|places216|llm|both|unified|llm-unified] [-DryRun]
   both: 키를 한 번만 묻고 spec 서버(8000)와 216곳 서버(8001)를 함께 켭니다. 화면 서버는 하나이고,
   브라우저 탭 두 개(spec: travel.html?scenario=spec, 216곳: travel.html?api=http://127.0.0.1:8001)를 엽니다.
   unified(시도): 서버 하나(8000). 216곳은 기본 경로, spec은 /spec 아래. 탭 두 개(216곳: travel.html,
   spec: travel.html?scenario=spec&api=http://127.0.0.1:8000/spec).
+  llm-unified: unified와 같은 서버 하나(8000, 탭 둘)에 llm과 같은 LLM 값을 더해 켭니다(키 둘: OpenAI, Anthropic).
   -DryRun 은 아무것도 켜지 않고 단계만 보여 줍니다(키는 가짜 값으로 대신하고 화면에 내지 않습니다).
   키(OpenAI, llm이면 Anthropic도)는 Read-Host -AsSecureString 으로만 받아 이 창의 환경 변수에만 넣습니다.
   파일·로그·명령 기록·화면에 키를 남기지 않습니다.
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('spec', 'places216', 'llm', 'both', 'unified')][string]$Profile = 'spec',
+    [ValidateSet('spec', 'places216', 'llm', 'both', 'unified', 'llm-unified')][string]$Profile = 'spec',
     [switch]$DryRun,
     [switch]$NoBrowser,
     [switch]$SkipPull,
@@ -36,8 +37,8 @@ $Servers = @()
 $ExtraPages = @()   # 서버 하나가 화면 둘을 낼 때(unified: /spec 아래 spec 화면)
 if ($Profile -in @('spec', 'both')) { $Servers += [pscustomobject]@{ Profile = 'spec'; Port = $ApiPort; Page = "${PageBase}?scenario=spec" } }
 if ($Profile -eq 'llm') { $Servers += [pscustomobject]@{ Profile = 'llm'; Port = $ApiPort; Page = "${PageBase}?scenario=spec" } }
-if ($Profile -eq 'unified') {
-    $Servers += [pscustomobject]@{ Profile = 'unified'; Port = $ApiPort; Page = "${PageBase}" }
+if ($Profile -in @('unified', 'llm-unified')) {
+    $Servers += [pscustomobject]@{ Profile = $Profile; Port = $ApiPort; Page = "${PageBase}" }
     $ExtraPages += ("${PageBase}?scenario=spec&api=http://127.0.0.1:" + $ApiPort + "/spec")
 }
 if ($Profile -in @('places216', 'both')) { $Servers += [pscustomobject]@{ Profile = 'places216'; Port = $Places216Port; Page = ("${PageBase}?api=http://127.0.0.1:" + $Places216Port) } }
@@ -71,7 +72,7 @@ function Set-ProfileEnv([string]$name) {
     if ($name -eq 'places216') {
         $values['TRAVEL_DEMO_SCENARIO'] = 'places216'
         $values['TTS_PREGEN_TEXTS'] = 'tts/pregen_texts_places216.txt'
-    } elseif ($name -eq 'unified') {
+    } elseif ($name -in @('unified', 'llm-unified')) {
         $values['TRAVEL_DEMO_SCENARIO'] = 'unified'
         $values['TTS_PREGEN_TEXTS'] = 'tts/pregen_texts_unified.txt'
     } else {
@@ -84,7 +85,7 @@ function Set-ProfileEnv([string]$name) {
     $values['TTS_CACHE_MB'] = '128'
     # 시연: 소리 시간 초과가 이어져도 쉬지 않는다(쉬면 30초 동안 새 안내가 모두 브라우저 목소리가 된다)
     $values['TTS_TIMEOUT_REST'] = 'off'
-    if ($name -eq 'llm') {
+    if ($name -in @('llm', 'llm-unified')) {
         # llm-rehearsal-kit-2026-12-21.md 1절의 값 그대로
         $values['STT_ENGINE'] = 'openai'
         $values['LLM_ENABLED'] = 'true'
@@ -175,7 +176,7 @@ foreach ($page in $ExtraPages) { Write-Host ('    같은 서버의 화면: ' + $
 # 6) 키 받기
 Write-Step '6/9 키 받기 (화면·파일·기록에 남기지 않아요)'
 $env:OPENAI_API_KEY = Read-SecretKey 'OpenAI'
-if ($Profile -eq 'llm') { $env:ANTHROPIC_API_KEY = Read-SecretKey 'Anthropic' }
+if ($Profile -in @('llm', 'llm-unified')) { $env:ANTHROPIC_API_KEY = Read-SecretKey 'Anthropic' }
 if ($DryRun) { Write-Dry '키 입력은 건너뛰고 가짜 값으로 대신했어요. 값은 화면에 내지 않아요.' } else { Write-Host '    키를 받았어요(값은 보여 주지 않아요).' }
 
 # 7) 서버 창(프로필마다 하나)
