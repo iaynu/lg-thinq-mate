@@ -1,4 +1,4 @@
-"""Travel 모드 스키마 원본 (contract v1.6.3 초안).
+"""Travel 모드 스키마 원본 (contract v1.6.4 초안).
 
 - 이 파일이 팀 전체 데이터 계약의 유일한 원본이다. openapi.json과 types.ts / events.ts는
   여기서 자동 생성한다. 손으로 고치지 않는다.
@@ -17,7 +17,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "1.6.3-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
+CONTRACT_VERSION = "1.6.4-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
 
 ID = str
 
@@ -1420,6 +1420,30 @@ class SessionState(Contract):
         description=("지금 서버가 기다리는 질문(1.4). SessionState가 나가는 어디서나(GET 세션, PUT 모드 응답, "
                      "mode.changed의 session) 같은 값이다. 이벤트를 놓친 화면이 다시 붙었을 때 보기 버튼을 그리는 데도 "
                      "쓴다. 없거나 만료됐으면 null."))
+
+
+class SessionSnapshot(Contract):
+    """GET /v1/sessions/{id}/snapshot 응답(1.6.4, 읽기만). 새로고침·재접속한 화면이 지금 상태를 한 번에 받아 통째로 교체한다.
+
+    지난 이벤트를 다시 보내지 않는다(이벤트 재전달 없음). 화면은 이 값으로 그린 뒤 seq가 이 값 이하인 WS 이벤트를 버린다.
+    읽기는 아무것도 바꾸지 않는다: 질문을 다시 걸거나 유효 시간(60초)을 늘리지 않고, 확정 일정·변경안·후보도 그대로다.
+    처음 보는 세션은 GET /v1/sessions/{id}처럼 daily로 등록한다."""
+
+    session: SessionState = Field(description=(
+        "GET /v1/sessions/{id}와 같은 값. pending_question은 지금 유효한 질문만 싣는다(60초 규칙 그대로). "
+        "화면은 이 질문의 보기 버튼을 다시 그리되 문장을 다시 읽어 주지 않는다."))
+    trip: Optional[Trip] = Field(default=None, description=(
+        "진행 중 여행(session.active_trip_id). 없으면 null. 진행 상태(progress)와 버전(condition·list·itinerary)을 여기서 읽는다."))
+    ledger: Optional[ConditionLedger] = Field(default=None, description="진행 중 여행의 조건 원장. 여행이 없으면 null.")
+    itinerary: Optional[Itinerary] = Field(default=None, description=(
+        "진행 중 여행의 확정 일정(trip.itinerary_version 버전, 방문 기록 Stop.visited 포함). 확정본이 없으면 null."))
+    open_proposals: List[ChangeProposal] = Field(default_factory=list, description=(
+        "진행 중 여행의 열린 변경안(status open). 승인·거절은 지금처럼 각 변경안 ID와 base_version으로 보낸다."))
+    candidates: List[Candidate] = Field(default_factory=list, description=(
+        "최신 후보 목록(trip.list_version 버전). 추천 전이면 빈 목록."))
+    clock: DemoClock = Field(description="GET /v1/demo/clock과 같은 값(판단 기준 시각, 읽기만).")
+    seq: int = Field(ge=0, description=(
+        "이 상태까지 반영된 이 세션의 마지막 WS 이벤트 seq(아직 없으면 0). 화면은 seq가 이 값 이하인 이벤트를 버린다."))
 
 
 class ModeChange(Contract):

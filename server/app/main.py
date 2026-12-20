@@ -79,6 +79,7 @@ from schemas import (
     RecommendResponse,
     RevertRequest,
     SavedContent,
+    SessionSnapshot,
     SessionState,
     SttResult,
     Trip,
@@ -292,6 +293,13 @@ async def recommend(trip_id: str, body: RecommendRequest):
 @app.get("/v1/sessions/{session_id}", response_model=SessionState)
 async def get_session(session_id: str):
     return core.get_session(session_id)
+
+
+@app.get("/v1/sessions/{session_id}/snapshot", response_model=SessionSnapshot)
+async def get_session_snapshot(session_id: str):
+    """새로고침 복구(1.6.4): 세션·진행 중 여행·조건 원장·확정 일정·열린 변경안·후보·시계·seq를 한 번에 돌려준다.
+    읽기만 한다(질문을 다시 걸거나 유효 시간을 늘리지 않는다). 지난 이벤트는 다시 보내지 않는다."""
+    return core.session_snapshot(session_id)
 
 
 # 서버 STT(1.5.2, docs/iaynu/stt-server-design.md). 흐름과 제한은 server/stt/에 있다.
