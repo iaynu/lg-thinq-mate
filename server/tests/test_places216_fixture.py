@@ -27,8 +27,12 @@ THEMES = ("근교 나들이", "자연과 힐링", "바다와 드라이브", "실
 KST = timezone(timedelta(hours=9))
 # 영업시간 값이 원문에 적힌 시각과 글자로 안 맞는 두 곳(기존 64곳과 같은 원문·같은 값, #136에서 확인한 값)
 HOURS_NOT_IN_TEXT = {"P122", "P019"}
-# 사진출처.csv가 CC로 적었고 이미 올라가 있는 사진(#136). 216곳에서 다시 올리지 않는다. P156은 병합 전에 뺀 사진이라 여기 없다.
+# 사진출처.csv가 CC로 적었고 이미 올라가 있는 사진(#136). 216곳에서 다시 올리지 않는다. P156은 병합 전에 뺀 사진이라 여기 없다(사진 PR에서 권리 확인 전 줄로 올림).
 REUSED_PHOTOS = {"P018", "P057", "P213", "P217", "P218", "P219", "P221", "P222", "P225", "P226", "P227", "P229", "P230", "P231", "P237"}
+# 얼굴이 크게 나왔거나 개인 전화번호가 읽혀서 주인 확인 전까지 올리지 않는 8장(스크립트 FACE_HOLD, 눈으로 확인).
+HELD_BACK = {"P122", "P123", "P125", "P152", "P224", "P228", "P232", "P465"}
+UNVERIFIED_SET = "places216-unverified"
+UNVERIFIED_LICENSES = ("재사용 조건 미확인", "미확인", "유튜브 썸네일 · 별도 허락 미확인", "CC BY 2.0 kr")   # CSV 값 그대로(P156만 CC 표기)
 KNOWN_TAGS = {"실내", "전시", "산책", "대숲", "숲", "강변 전망", "역사", "유적", "문화재", "바다", "해변", "해안"}
 
 
@@ -314,6 +318,8 @@ def test_places216_is_not_read_by_default():
 
 
 # ---- 사진 ---------------------------------------------------------------------------------------
+# 주인 결정(2026-12-20): 재사용 조건 미확인 사진도 시연용으로 올린다. credits.json 줄은 사실 그대로(확인된 것처럼 쓰지 않음)이고
+# set 이름은 places216-unverified로 구분한다. 이 PR의 사진은 한 커밋에 모아 두어 나중에 되돌릴 수 있다.
 
 def credits():
     return json.loads((PLACES_DIR / "credits.json").read_text(encoding="utf-8"))["photos"]
@@ -323,44 +329,77 @@ def photo_files():
     return {p.name for p in PLACES_DIR.iterdir() if re.fullmatch(r"P\d{3}\.jpg", p.name)}
 
 
-def test_only_cc_photos_already_in_the_repo_are_used():
-    """216곳 중 사진이 있는 곳은 #136이 올린 CC 사진 15장뿐이다(새로 올린 사진 0장). 같은 파일이라 다시 올리지 않았다."""
+def uploaded_unverified():
+    return {p["place_id"] for p in places() if p["provenance"]["photo"].get("unverified")}
+
+
+def test_every_place_has_a_photo_except_the_held_back_ones():
+    """216곳 중 사진이 있는 곳: #136이 올린 CC 15장 + 권리 확인 전 193장. 얼굴·전화번호 때문에 보류한 8장은 없다."""
     ps = places()
     used = {p["place_id"] for p in ps if p["provenance"]["photo_file"]}
-    assert used == REUSED_PHOTOS
-    old64 = {p["place_id"]: p for p in places64()["places"]}
+    assert len(used) == 208 and used == {p["place_id"] for p in ps} - HELD_BACK
+    assert REUSED_PHOTOS <= used and uploaded_unverified() == used - REUSED_PHOTOS and len(uploaded_unverified()) == 193
     rows = credits()
+    old64 = {p["place_id"]: p for p in places64()["places"]}
     for p in ps:
-        photo = p["provenance"]["photo"]
-        pid = p["place_id"]
-        if pid in used:
-            assert p["provenance"]["photo_file"] == pid + ".jpg" == photo["file"], p["name"]
-            assert photo["status"].startswith("올림") and photo["reason"] is None
-            assert pid + ".jpg" in photo_files(), pid
-            # #136이 올린 같은 줄(set places64)이 있고, 사진 출처 값이 같다. 새 줄을 더하지 않았다.
+        photo, pid = p["provenance"]["photo"], p["place_id"]
+        if pid in REUSED_PHOTOS:
+            # #136이 올린 같은 줄(set places64)이 있고 출처 값이 같다. 다시 올리거나 줄을 더하지 않았다.
+            assert p["provenance"]["photo_file"] == pid + ".jpg" == photo["file"] and photo["status"].startswith("올림") and photo["reason"] is None
             assert rows[pid]["set"] == "places64" and rows[pid]["file"] == pid + ".jpg", pid
             for k in ("author", "license", "source_url"):
                 assert rows[pid][k] == photo[k] == old64[pid]["provenance"]["photo"][k], (pid, k)
             assert CC_RE.match(photo["license"]), pid
+        elif pid in HELD_BACK:
+            assert photo["file"] is None and p["provenance"]["photo_file"] is None and photo["status"] == "올리지 않음", pid
+            assert "주인 확인 전 보류" in photo["reason"], pid
+            assert pid not in photo_files() and pid not in rows, pid           # 파일도 credits 줄도 없다
         else:
-            assert photo["file"] is None and photo["status"] == "올리지 않음" and photo["reason"], p["name"]
-            assert pid not in photo_files() and pid not in rows, p["name"]    # 파일도 credits 줄도 없다
-    assert not any(v.get("set") == "places216" for v in rows.values())
+            assert p["provenance"]["photo_file"] == pid + ".jpg" == photo["file"], pid
+            assert photo["status"] == "올림(권리 확인 전, 시연용)" and photo["unverified"] is True and photo["reason"], pid
+            assert pid + ".jpg" in photo_files(), pid
 
 
-def test_photos_not_used_have_the_reason_of_the_sheet():
-    """올리지 않은 201장: 재사용 조건 미확인 168(신규, 한국관광공사 열린관광)·유튜브 썸네일 21·출처 불명 11·병합 전에 뺀 P156 1."""
-    reasons = Counter(re.sub(r"\(.*", "", p["provenance"]["photo"]["reason"]) for p in places() if not p["provenance"]["photo_file"])
+def test_unverified_credits_rows_state_the_sheet_values_as_they_are():
+    """권리 확인 전 줄은 CSV 값 그대로다. 라이선스가 있는 것처럼 쓰지 않는다(P156만 CSV가 CC로 적었고 그대로 적되 확인 전으로 둔다)."""
+    rows = {k: v for k, v in credits().items() if v.get("set") == UNVERIFIED_SET}
+    assert set(rows) == uploaded_unverified() and len(rows) == 193
+    ps = {p["place_id"]: p for p in places()}
+    for pid, row in rows.items():
+        photo = ps[pid]["provenance"]["photo"]
+        assert row["file"] == pid + ".jpg" and row["name"] == ps[pid]["name"] and row["db_no"] == pid
+        assert (row["author"], row["license"]) == (photo["author"], photo["license"]) and row["author"], pid
+        assert row["license"] in UNVERIFIED_LICENSES, pid
+        assert row["source_url"] == (photo["source_url"] or ""), pid
+        assert row["verified"] is False and row["usage_terms"] and row["retrieved"], pid
+        assert "권리 확인 전" in row["note"] and "주인 결정 2026-12-20" in row["note"], pid
+        assert row["modified"], pid
+        if row["license"] != "CC BY 2.0 kr":
+            assert not CC_RE.match(row["license"]), pid
+    # 재사용 조건 미확인 168장(P301~P468, 신규 168곳)은 이용 조건 칸이 CSV 문장 그대로다
+    open_tour = {k for k, v in rows.items() if v["license"] == "재사용 조건 미확인"}
+    assert open_tour == {"P%d" % i for i in range(301, 469)} - {"P465"}     # P465는 전화번호 때문에 보류
+    assert {rows[k]["usage_terms"] for k in open_tour} == {"공개 서비스 적용 전 사진별 이용 조건과 권리자 확인"}
+    assert Counter(v["license"] for v in rows.values()) == {"재사용 조건 미확인": 167, "유튜브 썸네일 · 별도 허락 미확인": 14, "미확인": 11, "CC BY 2.0 kr": 1}
+    assert "병합 전에 뺀" in rows["P156"]["note"]
+    sets = Counter(v.get("set", "tour") for v in credits().values())
+    assert sets == {"tour": 16, "places64": 21, UNVERIFIED_SET: 193}
+
+
+def test_photo_reasons_keep_the_sheet_values():
+    """올린 201장(보류 8장 포함)의 이유 칸이 시트 값을 그대로 가진다: 재사용 조건 미확인 168·유튜브 썸네일 21·출처 불명 11·사진 제외(P156) 1."""
+    reasons = Counter(re.sub(r"[(;].*", "", p["provenance"]["photo"]["reason"]).strip() for p in places() if p["provenance"]["photo"]["reason"])
     assert reasons == {"재사용 조건 미확인": 168, "유튜브 썸네일, 별도 허락 미확인": 21, "출처 불명": 11, "사진 제외": 1}
     assert {p["place_id"] for p in places() if p["provenance"]["photo"]["license"] == "재사용 조건 미확인"} == {"P%d" % i for i in range(301, 469)}
-    hold = next(p for p in places() if p["place_id"] == "P156")
-    assert hold["provenance"]["photo"]["license"] == "CC BY 2.0 kr" and hold["provenance"]["photo_file"] is None
+    assert next(p for p in places() if p["place_id"] == "P156")["provenance"]["photo"]["license"] == "CC BY 2.0 kr"
 
 
 def test_photo_files_stay_small_jpegs_without_metadata():
-    """사진 폴더의 P<번호>.jpg 전부(64곳 몫 포함)가 작은 JPEG이고 메타데이터가 없다. 이번에 늘지 않았다(21장)."""
+    """사진 폴더의 P<번호>.jpg 전부(64곳 몫 포함)가 화면용 JPEG이고 메타데이터가 없다. 시연 16곳 줄·사진은 그대로다."""
     files = sorted(PLACES_DIR / n for n in photo_files())
-    assert len(files) == 21
+    used = {p["place_id"] for p in places() if p["provenance"]["photo_file"]}
+    p64_only = {p["place_id"] for p in places64()["places"] if p["provenance"]["photo_file"]} - {p["place_id"] for p in places()}
+    assert {f.stem for f in files} == used | p64_only and len(files) == 214
     for f in files:
         raw = f.read_bytes()
         assert len(raw) <= 150 * 1024 + 1024, f.name
@@ -368,6 +407,12 @@ def test_photo_files_stay_small_jpegs_without_metadata():
         markers = _jpeg_header_markers(raw)
         assert "APP1" not in markers and "APP2" not in markers, f.name
         assert max(_jpeg_size(raw)) <= 1000, f.name
-    # 시연 16곳 줄은 그대로
-    old = {k: v for k, v in credits().items() if v.get("set") not in ("places64", "places216")}
-    assert len(old) == 16 and all(k.startswith("tour-") for k in old)
+    old = {k: v for k, v in credits().items() if k.startswith("tour-")}
+    assert len(old) == 16 and all("set" not in v for v in old.values())
+    assert len(list(PLACES_DIR.glob("tour-*.jpg"))) == 16
+
+
+def test_readme_says_the_unverified_photos_are_demo_only():
+    text = (PLACES_DIR / "README.md").read_text(encoding="utf-8")
+    assert "places216-unverified" in text
+    assert "권리 확인 전 시연용, 공개 서비스 전 확인 필요 — 주인 결정 2026-12-20" in text

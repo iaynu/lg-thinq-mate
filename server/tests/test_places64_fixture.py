@@ -170,19 +170,24 @@ def photo_files():
 
 
 def test_photos_exist_for_every_uploaded_place_and_nothing_else():
+    """places64의 사진 21장은 그대로다. 사진 폴더에는 places216-unverified 사진(P<번호>.jpg)이 더 있을 수 있다(그쪽은 test_places216_fixture.py가 본다)."""
     ps = places()
     uploaded = {p["place_id"] for p in ps if p["provenance"]["photo_file"]}
-    assert {f.name for f in photo_files()} == {pid + ".jpg" for pid in uploaded}
+    credits = json.loads((PLACES_DIR / "credits.json").read_text(encoding="utf-8"))["photos"]
+    assert {f.name for f in photo_files()} >= {pid + ".jpg" for pid in uploaded}
     assert len(uploaded) == 21
+    assert {pid for pid, v in credits.items() if v.get("set") == "places64"} == uploaded
     for p in ps:
         photo = p["provenance"]["photo"]
         if p["provenance"]["photo_file"]:
             assert p["provenance"]["photo_file"] == p["place_id"] + ".jpg" == photo["file"], p["name"]
             assert photo["status"] == "올림" and photo["reason"] is None
         else:
-            # 라이선스·작가·원본 URL이 분명하지 않은 사진은 올리지 않고 이유를 남긴다
+            # 라이선스·작가·원본 URL이 분명하지 않은 사진은 places64에서 올리지 않고 이유를 남긴다.
+            # (같은 번호의 사진이 있다면 places216 사진 PR이 권리 확인 전 줄로 올린 것이다.)
             assert photo["file"] is None and photo["status"] == "올리지 않음" and photo["reason"], p["name"]
-            assert not (PLACES_DIR / (p["place_id"] + ".jpg")).exists(), p["name"]
+            if (PLACES_DIR / (p["place_id"] + ".jpg")).exists():
+                assert credits[p["place_id"]]["set"] == "places216-unverified", p["name"]
 
 
 def test_uploaded_photos_are_small_jpegs_without_metadata():
@@ -195,7 +200,7 @@ def test_uploaded_photos_are_small_jpegs_without_metadata():
         markers = _jpeg_header_markers(raw)
         assert "APP1" not in markers and "APP2" not in markers, f.name   # EXIF·XMP(GPS)·색 프로필 없음
         assert max(_jpeg_size(raw)) <= 1000, f.name
-    assert total <= 21 * 160 * 1024
+    assert total <= len(photo_files()) * 160 * 1024
 
 
 def _jpeg_size(raw):
@@ -226,6 +231,7 @@ def test_credits_match_the_uploaded_photos():
         assert "작가 미상" not in row["author"] and "채널" not in row["author"], pid
         assert row["modified"], pid                             # CC BY(-SA) 변경 표시
         assert (p["provenance"]["photo"]["author"], p["provenance"]["photo"]["license"]) == (row["author"], row["license"])
-    # 시연 16곳 줄은 그대로(작가·라이선스·URL 모두 "확인 전" 또는 표의 값)
-    old = {k: v for k, v in credits.items() if v.get("set") != "places64"}
-    assert len(old) == 16 and all(k.startswith("tour-") for k in old)
+    # 시연 16곳 줄은 그대로(작가·라이선스·URL 모두 "확인 전" 또는 표의 값). 그 밖의 줄은 P<번호> 키뿐이다(places64·places216-unverified).
+    old = {k: v for k, v in credits.items() if not re.fullmatch(r"P\d{3}", k)}
+    assert len(old) == 16 and all(k.startswith("tour-") and "set" not in v for k, v in old.items())
+    assert all(v.get("set") in ("places64", "places216-unverified") for k, v in credits.items() if k not in old)

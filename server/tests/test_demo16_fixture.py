@@ -228,8 +228,9 @@ def test_photos_are_named_by_place_id_and_listed_in_credits():
     assert doc["status"] == "출처 확인 전, 시연용"
     credits = doc["photos"]
     places = data()["places"]
-    # places64(장소 64곳)의 새 사진 줄(set == "places64")은 test_places64_fixture.py가 본다. 시연 16곳 줄은 그대로 16개다.
-    assert {k for k, v in credits.items() if v.get("set") != "places64"} == {p["place_id"] for p in places}
+    # 장소 64곳·216곳의 사진 줄(키 P<번호>, set places64·places216-unverified)은 test_places64_fixture.py·test_places216_fixture.py가 본다.
+    # 시연 16곳 줄(tour-*)은 그대로 16개다.
+    assert {k for k in credits if not re.fullmatch(r"P\d{3}", k)} == {p["place_id"] for p in places}
     for p in places:
         assert p["provenance"]["photo_file"] == p["place_id"] + ".jpg", p["name"]
         row = credits[p["place_id"]]
