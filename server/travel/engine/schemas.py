@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal, Optional
 
-from pydantic import AwareDatetime, BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
 CheckState = Literal["met", "violated", "unknown", "not_applicable"]
 ClockKind = Literal["sim", "real"]
@@ -76,6 +76,19 @@ class PlaceInfo(BaseModel):
     crowd: Fact = Field(default_factory=Fact)     # value: "low" | "medium" | "high"
     tags: list[str] = Field(default_factory=list)  # 속성 태그(바다 전망, pet_ok, walking_heavy …)
     source_kind: Optional[Literal["video_analysis", "preloaded", "search"]] = None  # C-11 출처
+    address: Optional[str] = None  # 주소(장소 파일의 provenance.address). 화면 검색·카드용, 판정에는 쓰지 않는다
+    region: Optional[str] = None   # 지역 이름(장소 파일의 provenance.region, places216만)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_provenance(cls, data: Any) -> Any:
+        """장소 파일은 주소·지역을 provenance 안에 둔다. 칸이 따로 없으면 거기서 가져온다(다른 provenance 값은 읽지 않는다)."""
+        if isinstance(data, dict) and isinstance(data.get("provenance"), dict):
+            prov = data["provenance"]
+            extra = {k: prov[k] for k in ("address", "region") if k not in data and isinstance(prov.get(k), str) and prov[k].strip()}
+            if extra:
+                data = {**data, **extra}
+        return data
 
 
 class WeatherSlot(BaseModel):
