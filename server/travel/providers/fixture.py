@@ -2,6 +2,11 @@
 환경변수 TRAVEL_FIXTURE로 같은 폴더의 다른 지역 파일을 고른다(파일에 필요한 칸은 REQUIRED_KEYS).
  키 없이 M4·M5를 단독 테스트할 때 쓴다(실제 응답 녹화로 교체 예정).
 
+구간 추정 대체(places216 실사용 1단계): 지역 파일에 없는 구간(예: 지역 사이)은 녹화되지 않은 구간으로 보고 거절한다.
+TRAVEL_LEGS_FALLBACK=estimate 또는 지역 파일 최상위 "legs_fallback": "estimate"이면 없는 구간만 지역 파일을 만든 추정식
+(직선거리 × 1.3 ÷ 평균 40km/h, scripts/build_places64.py estimate_leg)과 같은 식으로 채운다. 파일에 있는 구간은 그대로 쓴다.
+TRAVEL_LEGS_FALLBACK=off는 파일 표시가 있어도 끈다. 시연 프로필 spec은 이 스위치를 끈다(app/scenario.py).
+
 장애 주입: fail={"search": "timeout", "route": "quota", "weather": "network"} 처럼 종류를 지정하면
 해당 호출이 ProviderError를 올린다.
 """
@@ -9,11 +14,12 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Mapping
 from math import ceil
 from datetime import date, datetime
 from pathlib import Path
 
-from math import cos, pi, radians, sin
+from math import asin, cos, pi, radians, sin, sqrt
 
 from ..engine import road
 from ..engine.conditions import haversine_m
@@ -29,6 +35,12 @@ DEFAULT_FIXTURE = "yangpyeong.json"
 # day: 영업시간·예보가 적힌 날, home: points의 키, destinations: 이름 → points의 키, saved: 찜한 place_id
 REQUIRED_KEYS = ("recorded_at", "day", "home", "destinations", "saved", "points", "places", "legs", "weather",
                  "preloaded")
+
+
+LEGS_FALLBACK_ENV = "TRAVEL_LEGS_FALLBACK"
+LEGS_ESTIMATE = "estimate"
+ROAD_FACTOR = 1.3        # 직선거리 → 도로 거리(지역 파일을 만든 추정식과 같다)
+AVG_SPEED_KMH = 40.0     # 평균 주행 속도(같은 식)
 
 
 class FixtureError(ValueError):
@@ -67,6 +79,64 @@ def load_fixture(name: str) -> dict:
     return data
 
 
+def legs_fallback(data: dict, name: str = "") -> bool:
+    """없는 구간을 추정으로 채우는가. 환경 변수(estimate|off)가 있으면 그것을, 없으면 지역 파일의 legs_fallback 표시를 본다."""
+    value = os.environ.get(LEGS_FALLBACK_ENV, "").strip().lower()
+    if value:
+        if value not in (LEGS_ESTIMATE, "off"):
+            raise FixtureError("{}에는 estimate 또는 off만 쓸 수 있습니다: {}".format(LEGS_FALLBACK_ENV, value))
+        return value == LEGS_ESTIMATE
+    flag = data.get("legs_fallback")
+    if flag not in (None, LEGS_ESTIMATE):
+        raise FixtureError("지역 파일 {}의 legs_fallback에는 estimate만 쓸 수 있습니다: {!r}".format(name, flag))
+    return flag == LEGS_ESTIMATE
+
+
+def estimate_leg(a: GeoPoint, b: GeoPoint) -> dict:
+    """지역 파일을 만든 추정식과 같다(scripts/build_places64.py estimate_leg): 직선거리 × 1.3, 평균 40km/h.
+    방향과 상관없이 같은 값이다(a→b == b→a)."""
+    lat1, lng1, lat2, lng2 = map(radians, (a.lat, a.lng, b.lat, b.lng))
+    h = sin((lat2 - lat1) / 2) ** 2 + cos(lat1) * cos(lat2) * sin((lng2 - lng1) / 2) ** 2
+    m = round(2 * 6_371_000 * asin(sqrt(h)) * ROAD_FACTOR)
+    return {"s": round(m / (AVG_SPEED_KMH / 3.6)), "m": m}
+
+
+class Legs(Mapping):
+    """구간표. 파일에 있는 구간은 그대로, 없는 구간은 estimate가 켜져 있을 때만 처음 찾을 때 추정해 담아 둔다.
+    구간을 읽는 곳은 모두 이 표 하나를 본다(경로표·도로 좌표선·GPS 위치 찾기)."""
+
+    def __init__(self, recorded: dict, locate=None):
+        self._recorded = recorded
+        self._locate = locate            # 키 → GeoPoint | None. None이면 추정하지 않는다
+        self._estimated: dict[str, dict] = {}
+
+    def _estimate(self, key: str) -> dict | None:
+        if self._locate is None or not isinstance(key, str) or key.count(">") != 1:
+            return None
+        a, b = key.split(">")
+        pa, pb = (self._locate(a), self._locate(b)) if a != b else (None, None)
+        if pa is None or pb is None:
+            return None
+        return self._estimated.setdefault(key, estimate_leg(pa, pb))
+
+    def __getitem__(self, key: str) -> dict:
+        leg = self._recorded.get(key) or self._estimated.get(key) or self._estimate(key)
+        if leg is None:
+            raise KeyError(key)
+        return leg
+
+    def __iter__(self):
+        # 여러 스레드가 함께 읽는다: 도는 동안 추정 구간이 늘어도 되게 복사본을 돈다
+        return iter([*self._recorded, *list(self._estimated)])
+
+    def __len__(self) -> int:
+        return len(self._recorded) + len(self._estimated)
+
+    def estimated(self, key: str) -> bool:
+        """파일에 없어 추정으로 채운 구간인가."""
+        return key not in self._recorded and key in self._estimated
+
+
 def check_fixture() -> None:
     """서버 시작 때 고른 지역 파일을 끝까지 읽어 본다. 못 쓰면 FixtureError."""
     FixtureProviders(fixture_name())
@@ -87,7 +157,8 @@ class FixtureProviders:
         self.home: str = data["home"]
         self.destinations: dict[str, str] = data["destinations"]
         self.saved: list[str] = data["saved"]
-        self._legs = data["legs"]
+        self.legs_fallback = legs_fallback(data, name)
+        self._legs = Legs(data["legs"], self._loc if self.legs_fallback else None)
         self._fail = fail or {}
         self._enroute: dict[tuple[float, float], tuple[str, str, float]] = {}
         # 도로 좌표선: 녹화본에 roads가 있으면 실제 도로(record_roads로 녹화), 없으면 구간 거리·시간에 맞춘 합성 좌표선

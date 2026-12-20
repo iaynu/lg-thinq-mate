@@ -292,7 +292,9 @@ def test_engine_browses_each_region_from_its_point(monkeypatch):
 
 
 def test_server_flow_drafts_a_course_in_gyeongju(monkeypatch):
-    """시연 서버를 이 파일로 켜면 목적지 '경주'(귀가 18:00)에서 후보가 나오고 2곳 코스 초안이 만들어진다(출발은 태화강역)."""
+    """시연 서버를 이 파일로 켜면 목적지 '경주'(귀가 18:00)에서 후보가 나오고 2곳 코스 초안이 만들어진다(출발은 태화강역).
+    구간 추정 대체를 끄면(TRAVEL_LEGS_FALLBACK=off) 예전처럼 지역 사이 코스를 거절한다. 켠 흐름은 test_legs_fallback.py."""
+    monkeypatch.setenv("TRAVEL_LEGS_FALLBACK", "off")
     monkeypatch.setenv("STUB_MODE", "m3,m7")
     monkeypatch.setenv("TRAVEL_FIXTURE", PLACES216)
     monkeypatch.setenv("TRAVEL_SIM_START", "2026-12-19T10:00+09:00")
@@ -310,7 +312,7 @@ def test_server_flow_drafts_a_course_in_gyeongju(monkeypatch):
         assert len(picks) == 2, listed["candidates"]
         proposal = demo.draft(picks, listed["list_version"])
         assert proposal["status"] == "open" and len(proposal["proposed"]["stops"]) == 2
-        # 지역 사이 구간은 파일에 없다: 경주 장소와 다른 지역 장소를 한 일정에 담으면 서버가 거절한다(503 PROVIDER_UNAVAILABLE)
+        # 지역 사이 구간은 파일에 없다: 추정 대체를 끄면 경주 장소와 다른 지역 장소를 한 일정에 담을 때 서버가 거절한다(503)
         other = next(c["id"] for c in listed["candidates"] if c["place_id"] not in gyeongju)
         mixed = http.post("/v1/itineraries", json={"request_id": new_id("p216"), "trip_id": demo.trip_id,
                                                    "candidate_ids": [picks[0], other], "list_version": listed["list_version"]})
