@@ -681,7 +681,7 @@
   /** 왼쪽 메뉴(F.railChoice): 진행 중 여행이면 [여행 모드]·[지도]도 Travel 카드와 같은 PUT mode=travel을 먼저 거친다. */
   function chooseRail(rail) {
     var choice = F.railChoice(rail, active(), !!state.itineraryVersion);
-    if (!choice) { notReady(); return; }
+    if (!choice) { banner(L.railNotice(rail, active())); return; }
     if (choice.mode && needsServer()) return;
     function then() {
       if (choice.then === "mates") go("mates");

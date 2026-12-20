@@ -2037,19 +2037,18 @@ test("오류 배너: 빈 글을 보내면(성공한 뒤 지우기) 배너와 타
   assert.strictEqual(timers.pending(), 0);
 });
 
-test("재연결 간격: 1→2→4→8→15초(상한)로 늘고, 연결되면(실패 0회) 처음부터", () => {
+test("재연결 간격: 1→2→4→5초(상한)로 늘고, 연결되면(실패 0회) 처음부터", () => {
   assert.deepStrictEqual([0, 1, 2, 3, 4, 5, 6, 50].map(L.reconnectDelay),
-    [1000, 2000, 4000, 8000, 15000, 15000, 15000, 15000]);
+    [1000, 2000, 4000, 5000, 5000, 5000, 5000, 5000]);
   assert.strictEqual(L.reconnectDelay(0), L.RECONNECT_FIRST_MS);
   assert.strictEqual(L.reconnectDelay(99), L.RECONNECT_MAX_MS);
+  assert.strictEqual(L.RECONNECT_MAX_MS, 5000); // 서버를 다시 띄운 뒤 최대 5초만 기다린다(예전 상한과 같다)
   assert.strictEqual(L.reconnectDelay(-3), 1000);
   assert.strictEqual(L.reconnectDelay(undefined), 1000);
 });
 
-test("재연결 간격: 연결이 안 된 채 10번 시도하는 동안 요청은 총 몇 번인가 (옛 5초 고정보다 적다)", () => {
-  let total = 0, count = 0;
-  for (let failures = 0; total < 60000; failures += 1) { total += L.reconnectDelay(failures); count += 1; }
-  assert.ok(count <= 8, "60초 동안 재시도 " + count + "번"); // 1+2+4+8+15+15+15 ≈ 60초
+test("재연결 간격: 서버를 다시 띄운 직후 기다리는 시간은 상한 5초 안이다", () => {
+  for (let failures = 0; failures < 40; failures += 1) assert.ok(L.reconnectDelay(failures) <= 5000);
 });
 
 test("서버가 있어야 하는 버튼: 연결이 안 됐으면 이유를 알리고, 연결됐으면 그대로 진행한다", () => {
@@ -2065,6 +2064,15 @@ test("아직 화면이 없는 메뉴: 준비 중이라고 알린다", () => {
   assert.notStrictEqual(F.railChoice("home", false, false), null); // 동작하던 메뉴는 그대로
   assert.notStrictEqual(F.railChoice("plan", false, false), null);
   assert.notStrictEqual(F.railChoice("map", true, true), null);
+});
+
+test("왼쪽 [지도] 메뉴: 확정 코스가 없으면 코스를 확정하라고 알리고, 그 밖의 빈 메뉴는 준비 중이다", () => {
+  assert.strictEqual(F.railChoice("map", true, false), null);
+  assert.strictEqual(L.railNotice("map", true), "코스를 확정하면 볼 수 있어요.");
+  assert.strictEqual(L.railNotice("map", false), "여행을 시작하고 코스를 확정하면 볼 수 있어요.");
+  for (const rail of ["saved", "care", "media", "settings"]) assert.strictEqual(L.railNotice(rail, true), "아직 준비 중이에요.");
+  assert.notStrictEqual(L.railNotice("map", true), L.serverNeededNotice("closed")); // 서버 필요 안내와 겹치지 않는다
+  assert.notStrictEqual(F.railChoice("map", true, true), null); // 확정 코스가 있으면 그대로 지도로 간다
 });
 
 test("글 입력칸: 말·글을 보낼 수 없으면 '버튼으로만 사용 중', 동의하면 예전 문구", () => {
@@ -2083,7 +2091,7 @@ test("화면 연결: 닫기 버튼·재연결 간격·준비 중 안내가 trave
   assert.match(code, /L\.createNotice\(/);
   assert.match(code, /\$\("bannerClose"\)\.onclick/);
   assert.match(code, /L\.wordsPlaceholder\(consent\)/);
-  assert.match(code, /if \(!choice\) \{ notReady\(\); return; \}/);
+  assert.match(code, /if \(!choice\) \{ banner\(L\.railNotice\(rail, active\(\)\)\); return; \}/);
   assert.match(code, /function startTravel\(byVoice\) \{\s+if \(needsServer\(\)\) return;/);
   assert.match(code, /function openPlan\(\) \{\s+if \(needsServer\(\)\) return;/);
   assert.doesNotMatch(code, /retryMs/); // 옛 고정 5초 상한이 남지 않았다
