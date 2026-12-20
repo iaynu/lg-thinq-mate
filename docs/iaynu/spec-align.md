@@ -24,13 +24,16 @@
 
 `app/scenario.py`. 서버 시작 때(`main.lifespan` 맨 앞) 한 번, 기존 환경 변수의 값을 채우는 일만 한다. 값을 읽는 코드(`fixture_name()`, `sim_from_env()`, `demo_via.enabled()`)는 그대로이고 프로필을 모른다.
 
-| 변수 | `script`(확정 대본) | `spec`(명세) |
-|---|---|---|
-| `TRAVEL_FIXTURE` | `demo16.json` | `demo16-spec.json` |
-| `TRAVEL_SIM_START` | `2026-12-19T10:30+09:00` | `2026-12-19T10:30+09:00` |
-| `TRAVEL_SIM_FREEZE` | `1` | `1` |
-| `TRAVEL_DEMO_VIA` | `saved_end` | (끔: 비어 있거나 없어야 한다) |
-| `TRAVEL_DEMO_FLOW` | (끔) | `spec`(2차: 카페·직행·회고 흐름, 8절) |
+| 변수 | `script`(확정 대본) | `spec`(명세) | `places216`(216곳 시연) |
+|---|---|---|---|
+| `TRAVEL_FIXTURE` | `demo16.json` | `demo16-spec.json` | `places216.json` |
+| `TRAVEL_SIM_START` | `2026-12-19T10:30+09:00` | `2026-12-19T10:30+09:00` | `2026-12-19T10:30+09:00` |
+| `TRAVEL_SIM_FREEZE` | `1` | `1` | `1` |
+| `TRAVEL_DEMO_VIA` | `saved_end` | (끔: 비어 있거나 없어야 한다) | (끔) |
+| `TRAVEL_DEMO_FLOW` | (끔) | `spec`(2차: 카페·직행·회고 흐름, 8절) | (끔) |
+
+- `spec`의 지역 파일 `demo16-spec.json`은 `"search_catalog": "places216.json"`으로 장소 검색과 검색으로 고른 곳 담기(`include_place_ids`)만 216곳 전체에서 한다. 추천 후보 풀·찜·구간(spec 곳끼리)은 그대로라 대본 숫자는 같다. 보조 장소가 낀 구간만 추정한다(`travel/providers/fixture.py`, `tests/test_search_catalog.py`).
+- `places216`은 지역 우선 추천·먼 곳 안내·시작 지역·구간 추정을 지역 파일 표시 그대로 쓴다(`tests/test_places216_profile.py`).
 
 - 변수가 없거나 비어 있으면 아무것도 하지 않는다(코드에 기본 프로필이 없다).
 - 프로필과 다른 값이 이미 있으면 서버 시작이 실패한다(`ScenarioError`, 반쪽 조합 방지). 같은 값이면 그대로 둔다.

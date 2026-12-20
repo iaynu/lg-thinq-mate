@@ -41,8 +41,10 @@ def recommend(
         raise ApiError(ErrorCode.NOT_FOUND, "목적지의 위치를 찾을 수 없습니다")
     # 지역 우선(places216 3단계, 지역 파일에 region_first가 있을 때만): 고른 지역의 찜만 넣고 목적지 목록은 그 지역을 앞으로
     region = region_first.chosen(call.destination, call.ctx.home)
-    # 1.6.7: 같은 여행에서 검색으로 고른 곳(지역 파일에 있는 것만)을 찜처럼 맨 앞에 넣는다. 지역으로 거르지 않는다
-    picked = [call.places[i] for i in dict.fromkeys(include_place_ids) if i in call.places]
+    # 1.6.7: 같은 여행에서 검색으로 고른 곳(지역 파일 또는 검색 전용 보조 카탈로그에 있는 것만)을 찜처럼 맨 앞에 넣는다.
+    # 지역으로 거르지 않는다. 보조 장소는 장소표에 없어 여기서 꺼낸다(추천 후보 풀에는 들어가지 않는다)
+    extra = getattr(call.ctx.providers, "extra", None) or {}
+    picked = [p for p in (call.places.get(i) or extra.get(i) for i in dict.fromkeys(include_place_ids)) if p is not None]
     chosen_saved = region_first.saved_in(saved_places(call, saved), region)
     pool_saved = picked + [p for p in chosen_saved if p.place_id not in {x.place_id for x in picked}]
     with call.errors():
@@ -51,15 +53,31 @@ def recommend(
             call.prefs, destination=call.destination, area=region_first.area_for(call.area, call.destination),
             mood=call.mood)
     if call.destination is not None:  # 둘러보기(주제 묶음)는 묶음 순서를 지키려고 옮기지 않는다
+        found = _keep_picked(call, found, pool, picked)
         found = region_first.region_first(found, region, [p.place_id for p in picked])
     if warnings:
         log.warning("추천 %s: 일부 후보가 빠졌습니다 %s", snapshot.trip_id, warnings)
     places = {item.place.place_id: item.place for item in pool}
     # 장소표에는 주입한 값을 덮어쓰지 않은 원래 정보를 넣는다(찜은 이미 장소표에 있다)
-    contexts.add_places(snapshot.trip_id, [p for i, p in call.providers.found.items() if i in places])
+    contexts.add_places(snapshot.trip_id, [p for i, p in call.providers.found.items() if i in places]
+                        + [p for p in picked if p.place_id not in call.places])  # 담은 보조 장소도 코스에 쓰게
     # 우회는 다음 지점이 목적지일 때만 목적지 도착이 늦어지는 분이다. 코스 초안을 만든 뒤에는 단정할 수 없다.
     detour_known = call.destination is not None and not call.ctx.course_drafted
     return [to_candidate(c, places[c.place_id], detour_known, call.mood, region) for c in found]
+
+
+def _keep_picked(call: Call, found: List[e.Candidate], pool: List[e.CandidateInput],
+                 picked: List[e.PlaceInfo]) -> List[e.Candidate]:
+    """검색으로 고른 곳이 목록 상한(policy.max_candidates)에서 밀려났으면(먼 곳이라 귀가 조건을 어기는 등) 되살린다.
+    고른 곳은 같은 엔진 규칙으로 후보를 만들고, 그만큼 원래 목록의 뒤쪽을 뺀다(고른 곳이 없으면 그대로)."""
+    shown = {c.place_id for c in found}
+    lost = [p.place_id for p in picked if p.place_id not in shown]
+    if not lost:
+        return found
+    policy = call.engine.policy
+    revived = e.recommend(call.snapshot, [c for c in pool if c.place.place_id in lost], call.prefs, policy=policy)
+    room = max(policy.max_candidates - len(revived), 0)
+    return revived + found[:room]
 
 
 def check(
