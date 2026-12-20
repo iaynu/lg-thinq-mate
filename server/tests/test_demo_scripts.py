@@ -17,7 +17,7 @@ def _read(name):
 
 
 def test_files_exist():
-    for n in PS_FILES + ["start-demo.bat", "stop-demo.bat", "README.md"]:
+    for n in PS_FILES + ["start-demo.bat", "start-demo-both.bat", "start-demo-places216.bat", "stop-demo.bat", "README.md"]:
         assert (DEMO / n).is_file(), n
 
 
@@ -38,11 +38,12 @@ def test_only_pid_file_is_written():
     s = _read("start-demo.ps1")
     writes = [l for l in s.splitlines() if "Set-Content" in l]
     assert len(writes) == 1 and "$PidFile" in writes[0]
+    assert "'.demo-pids-' + $port + '.json'" in s  # 포트마다 하나
     assert "key" not in writes[0].lower()
 
 
 def test_bat_bypass_only_for_that_run():
-    for n in ["start-demo.bat", "stop-demo.bat"]:
+    for n in ["start-demo.bat", "start-demo-both.bat", "start-demo-places216.bat", "stop-demo.bat"]:
         assert "-ExecutionPolicy Bypass" in _read(n)
 
 
@@ -54,7 +55,8 @@ def test_syntax_and_dry_runs(tmp_path):
         assert subprocess.run([PS, "-NoProfile", "-Command", cmd]).returncode == 0, n
     pid = DEMO / ".demo-pids.json"
     existed = pid.exists()
-    for prof in ["spec", "places216", "llm"]:
+    outs = {}
+    for prof in ["spec", "places216", "llm", "both"]:
         r = subprocess.run([PS, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(DEMO / "start-demo.ps1"),
                             "-Profile", prof, "-DryRun"], capture_output=True, timeout=60)
         out = (r.stdout + r.stderr).decode("utf-8", "replace")
@@ -62,7 +64,54 @@ def test_syntax_and_dry_runs(tmp_path):
         assert "dryrun-fake-value" not in out
         for i in range(1, 10):
             assert f"{i}/9" in out
+        outs[prof] = out
     r = subprocess.run([PS, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(DEMO / "stop-demo.ps1"), "-DryRun"],
                        capture_output=True, timeout=60)
     assert r.returncode == 0
     assert pid.exists() == existed
+
+
+def _servers(out):
+    """건조 실행 글에서 서버마다 (프로필, 포트, 값들)을 읽는다."""
+    blocks = re.split(r"\[(spec|places216|llm) \S+, \S+ (\d+)\]", out)
+    return {(blocks[i], int(blocks[i + 1])): dict(re.findall(r"^\s+([A-Z_]+) = (\S+)", blocks[i + 2], re.M))
+            for i in range(1, len(blocks) - 2, 3)}
+
+
+@pytest.mark.skipif(PS is None, reason="powershell 없음")
+def test_profiles_ports_pages_and_values():
+    """spec은 8000·?scenario=spec, 216곳은 8001·?api=, both는 둘 다(키 한 번, 화면 서버 하나)."""
+    def dry(prof):
+        r = subprocess.run([PS, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(DEMO / "start-demo.ps1"),
+                            "-Profile", prof, "-DryRun"], capture_output=True, timeout=60)
+        assert r.returncode == 0
+        return r.stdout.decode("utf-8", "replace")
+
+    spec_page = "http://127.0.0.1:5500/travel.html?scenario=spec"
+    p216_page = "http://127.0.0.1:5500/travel.html?api=http://127.0.0.1:8001"
+    p216 = {"TRAVEL_DEMO_SCENARIO": "places216", "STUB_MODE": "m3,m7",
+            "TTS_PREGEN_TEXTS": "tts/pregen_texts_places216.txt", "PORT": "8001"}
+    spec = {"TRAVEL_DEMO_SCENARIO": "spec", "STUB_MODE": "m3,m7", "TTS_PREGEN_TEXTS": "tts/pregen_texts_spec.txt",
+            "PORT": "8000"}
+
+    out = dry("both")
+    servers = _servers(out)
+    assert set(servers) == {("spec", 8000), ("places216", 8001)}
+    assert servers[("spec", 8000)].items() >= spec.items()
+    assert servers[("places216", 8001)].items() >= p216.items()
+    assert "TRAVEL_FIXTURE" not in servers[("places216", 8001)] and "LLM_ENABLED" not in servers[("places216", 8001)]
+    assert out.count("-m http.server 5500 --bind") == 1 and spec_page in out and p216_page in out
+
+    out = dry("places216")
+    assert set(_servers(out)) == {("places216", 8001)} and p216_page in out and "?scenario=spec" not in out
+    out = dry("spec")
+    assert set(_servers(out)) == {("spec", 8000)} and spec_page in out and "8001" not in out
+    out = dry("llm")
+    servers = _servers(out)
+    assert set(servers) == {("llm", 8000)} and servers[("llm", 8000)]["LLM_ENABLED"] == "true" and spec_page in out
+
+
+def test_stop_reads_every_port_record():
+    s = _read("stop-demo.ps1")
+    assert "'.demo-pids*.json'" in s and "server_pid" in s  # 새 이름(포트별)과 예전 이름 모두
+    assert "scripts/demo/.demo-pids*.json" in (DEMO.parents[1] / ".gitignore").read_text(encoding="utf-8")

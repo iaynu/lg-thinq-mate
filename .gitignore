@@ -40,4 +40,4 @@ web/demo/assets/places/*
 !web/demo/assets/places/P[0-9][0-9][0-9].jpg
 
 # 시연 스크립트가 만드는 PID 기록(키 없음, 시연 때만 생김)
-scripts/demo/.demo-pids.json
+scripts/demo/.demo-pids*.json

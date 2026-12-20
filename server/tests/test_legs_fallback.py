@@ -164,7 +164,9 @@ def test_server_drafts_a_course_across_two_regions(monkeypatch):
         url = "/v1/trips/%s/" % demo.trip_id
         said = http.post(url + "destination", json={
             "request_id": new_id("leg"), "base_version": demo.ledger()["version"], "query": "양양",
-            "set": [{"key": "return_by", "value": "22:00", "scope": "trip", "source": "touch"}]}).json()
+            # 18:00: 양양 곳은 모두 귀가 조건을 넘겨, 찜 두 곳이 넘기는 곳들 사이에서 목록에 든다(속도 나눔 뒤 22:00이면
+            # 양양 한 곳짜리는 21:23 귀가로 조건 안이라 춘천 찜이 목록 상한에서 밀린다)
+            "set": [{"key": "return_by", "value": "18:00", "scope": "trip", "source": "touch"}]}).json()
         assert said["status"] == "set"
         demo.post(url + "recommend", base_version=demo.ledger()["version"])   # 여행 문맥을 만든다
         contexts.update(demo.trip_id, saved_ids=(yy, cc))                     # 두 지역 찜(지역 우선 추천은 3단계)
@@ -178,3 +180,27 @@ def test_server_drafts_a_course_across_two_regions(monkeypatch):
         assert proposal["status"] == "open"
         assert {s["place_id"] for s in proposal["proposed"]["stops"]} == {yy, cc}
         assert any(v["key"] == "return_by" and v["state"] == "violated" for v in proposal["violations"])
+
+
+# --- 속도 나눔(주인 결정 2026-12-21) ------------------------------------------------------------
+
+
+def test_split_speed_keeps_short_legs_and_shortens_long_ones():
+    """도로 거리 30km까지는 예전 식(평균 40km/h)과 같고, 넘는 부분만 80km/h다. 울산 집 → 양양·제천·경주."""
+    from travel.providers.fixture import leg_seconds
+
+    for m in (0, 1, 4_857, 29_999, 30_000):
+        assert leg_seconds(m) == round(m / (40 / 3.6))
+    assert leg_seconds(30_000) == 2700 and leg_seconds(110_000) == 2700 + 3600
+    d = raw(PLACES216)
+    home = d["points"]["home"]
+    hours = {name: round(d["legs"]["home>" + d["destinations"][name]]["s"] / 3600, 1) for name in ("양양", "제천", "경주")}
+    assert hours == {"양양": 4.9, "제천": 3.6, "경주": 0.9}, (hours, home)
+
+
+def test_demo16_family_keeps_its_recorded_legs():
+    """demo16·demo16-spec은 이 식으로 다시 만들지 않는다(기록값 그대로): spec 숫자(14:52·17:20·17:55·18:15)가 그대로다."""
+    for name in ("demo16.json", "demo16-spec.json"):
+        fx = FixtureProviders(name)
+        for key, leg in raw(name)["legs"].items():
+            assert fx._legs[key] == leg
