@@ -27,7 +27,7 @@
 | `start-demo.bat` | spec | 포트 8000. 규격 시나리오(TRAVEL_DEMO_SCENARIO=spec, STUB_MODE=m3,m7) + 음성은 미리 만든 파일(TTS openai, tts/pregen_texts_spec.txt) |
 | `start-demo-places216.bat` | places216 | 포트 8001. 장소 216곳 시연(TRAVEL_DEMO_SCENARIO=places216, STUB_MODE=m3,m7, tts/pregen_texts_places216.txt). 화면은 `?api=http://127.0.0.1:8001` 로 열려요 |
 | `start-demo-both.bat` | both | 위 둘을 함께(8000 + 8001). 키 한 번 |
-| `start-demo-unified.bat` | unified (시도) | 서버 하나(8000). 216곳은 기본 경로, spec은 `/spec` 아래. 탭 2개: `travel.html`(216곳), `travel.html?scenario=spec&api=http://127.0.0.1:8000/spec`(spec). 발표 운영 주입은 `--api http://127.0.0.1:8000/spec`. 병합 전 시도라 발표는 both를 쓴다 |
+| `start-demo-unified.bat` | unified | 서버 하나(8000). 216곳은 기본 경로, spec은 `/spec` 아래(#160으로 병합됨). 탭 2개: `travel.html`(216곳), `travel.html?scenario=spec&api=http://127.0.0.1:8000/spec`(spec). 발표 운영 주입은 `--api http://127.0.0.1:8000/spec`. **LLM 값은 넣지 않는다**(아래 "LLM을 켠 채 216곳으로"). 발표 기본 구성은 리허설 문서대로 both |
 | `start-demo-llm.bat` | llm | 포트 8000. spec + LLM 켜기(리허설 키트 값). 키 2개(OpenAI, Anthropic) 필요. STT_ENGINE=openai 는 이 프로필에서만 켜져요 |
 
 PowerShell에서 직접: `.\scripts\demo\start-demo.ps1 -Profile llm`
@@ -47,3 +47,64 @@ PowerShell에서 직접: `.\scripts\demo\start-demo.ps1 -Profile llm`
 - **server\.venv 없음**: `server` 폴더에서 가상환경을 먼저 만들어야 해요(개발 담당에게 문의).
 - **브라우저가 안 열림**: 서버는 켜진 채예요. 주소를 직접 열면 돼요.
 - **보안 정책으로 .ps1 실행 불가**: `.bat` 파일로 실행하세요(이번 실행에만 정책을 우회해요).
+
+## LLM을 켠 채 216곳으로 시연하기
+
+**지금 스크립트로는 한 번에 안 됩니다.** 코드를 읽어 확인한 내용입니다(`start-demo.ps1`):
+
+| 프로필(bat) | 장면 | LLM |
+|---|---|---|
+| `start-demo-llm.bat` (`llm`) | spec만 (포트 8000, `TRAVEL_DEMO_SCENARIO=spec`) | 켬 (`LLM_ENABLED=true` 등 5개, Anthropic 키 물음) |
+| `start-demo-unified.bat` (`unified`) | 216곳 + `/spec` (포트 8000) | **안 켬** (`Set-ProfileEnv`의 LLM 값 묶음이 `$name -eq 'llm'`일 때만 들어가고, 키 물음도 `-Profile llm`일 때만) |
+| `start-demo-both.bat` (`both`) | spec(8000) + 216곳(8001) | 안 켬 |
+
+서버 쪽 `TRAVEL_DEMO_SCENARIO` 프로필은 LLM 환경 변수를 건드리지 않으므로(`server/app/scenario.py`), 서버 창에 LLM 값과 키가 들어 있으면 unified에서도 LLM이 켜집니다. LLM 상태는 서버 프로세스에 하나라 `/spec` 탭과 216곳 탭에 **함께** 적용됩니다.
+
+**고칠 곳(이번 범위 밖, 코드 수정은 하지 않았어요. 먼저 알립니다):** `start-demo.ps1`의 네 곳
+1. `ValidateSet`에 `'unified-llm'` 추가(16행)
+2. 서버 목록(39행 근처): `unified-llm`도 `unified`처럼 화면 둘을 연다
+3. `Set-ProfileEnv`: 시나리오·소리 목록은 `unified`와 같게, LLM 값 묶음은 `$name -in 'llm','unified-llm'`
+4. 키 받기(176행): `$Profile -in 'llm','unified-llm'`이면 Anthropic 키도 묻는다
+그리고 `start-demo-unified-llm.bat` 한 개. 아직 안 만들었습니다.
+
+**지금 쓸 수 있는 방법(코드 수정 없음): 서버 창을 직접 띄웁니다.** 키는 사람이 직접 입력합니다(문서·파일에 값을 쓰지 않아요).
+
+1. `stop-demo.bat`로 이미 켠 창을 닫는다.
+2. 새 PowerShell 창에서(저장소 폴더 기준):
+
+```powershell
+cd C:\Users\user\orca\lg-thinq-mate
+git pull --ff-only
+cd server
+.\.venv\Scripts\Activate.ps1
+$env:TRAVEL_DEMO_SCENARIO = 'unified'
+$env:STUB_MODE = 'm3,m7'
+$env:TTS_ENGINE = 'openai'
+$env:TTS_PREGEN_DIR = 'tts_pregen'
+$env:TTS_PREGEN_TEXTS = 'tts/pregen_texts_unified.txt'
+$env:TTS_CACHE_MB = '128'
+$env:STT_ENGINE = 'openai'
+$env:LLM_ENABLED = 'true'
+$env:LLM_MODEL = 'claude-haiku-5-5'
+$env:LLM_OUTPUT_MODE = 'plain'
+$env:LLM_DAILY_BUDGET_USD = '5'
+$env:LLM_KEEPWARM = 'true'
+'LLM_THINKING','LLM_SDK_TIMEOUT_S','LLM_CONNECT_TIMEOUT_S','LLM_CALL_TIMEOUT_S','M2_TIMEOUT_S','NLU_PROVIDER','ANTHROPIC_LOG' | ForEach-Object { Remove-Item "Env:$_" -ErrorAction SilentlyContinue }
+# 키 두 개: 입력해도 화면에 안 보이고 명령 기록에 남지 않는다
+$o = Read-Host 'OpenAI 키' -AsSecureString;    $env:OPENAI_API_KEY    = [System.Net.NetworkCredential]::new('', $o).Password
+$k = Read-Host 'Anthropic 키' -AsSecureString; $env:ANTHROPIC_API_KEY = [System.Net.NetworkCredential]::new('', $k).Password
+python -m scripts.serve
+```
+
+3. 두 번째 PowerShell 창에서 화면 서버: `cd C:\Users\user\orca\lg-thinq-mate` → `python -m http.server 5500 --bind 127.0.0.1 --directory web\demo`
+4. 브라우저 탭 두 개를 직접 연다: `http://127.0.0.1:5500/travel.html`(216곳), `http://127.0.0.1:5500/travel.html?scenario=spec&api=http://127.0.0.1:8000/spec`(spec).
+
+**켜졌는지 확인(서버 창 시작 로그):**
+- `시연 시나리오 unified: …; /spec 아래: …`
+- `LLM 켜짐, claude-haiku-5-5, 출력 plain`
+- `LLM 연결 유지 120초, 데우기 20초마다`
+- 하나라도 다르면 멈추고 다시 띄운다. `LLM 꺼짐`이 보이면 LLM 값·키가 서버 창에 안 들어간 것이다.
+
+**끄는 법:** 서버 창에서 Ctrl+C. LLM만 끄려면 위 명령에서 `LLM_*`·`STT_ENGINE` 줄과 Anthropic 키 두 줄만 빼고 다시 띄운다(이 창은 스크립트가 띄운 것이 아니라 `stop-demo.bat`로 안 닫힌다). 시작 로그에 `LLM 꺼짐`이 보이면 꺼진 것이다. 다시 띄우면 서버 메모리가 비어 세션·여행이 사라지니 **발표 시작 전에만** 하고, 탭을 새로 고친 뒤 같은 장면의 탭은 하나만 연다.
+
+**주의(검증 범위):** LLM 리허설 키트의 판정(중앙값·시간 초과·위험 실행 0건)은 **spec 서버**로만 했습니다. unified(216곳 장면)에서 LLM을 켠 채의 리허설은 아직 없고, 서버 코드는 같은 LLM 모듈을 쓰지만 216곳 장면의 말은 LLM 판정 대상이 아니었습니다. 발표에서 쓰려면 리허설 한 번이 필요합니다.
