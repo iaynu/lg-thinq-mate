@@ -2154,5 +2154,8 @@
    "prob": 80
   }
  ],
- "search_catalog": "places216.json"
+ "search_catalog": "places216.json",
+ "search_catalog_same": {
+  "P409": "tour-1492402"
+ }
 }

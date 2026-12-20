@@ -40,7 +40,8 @@ PLACES216 = {
 }
 PROFILES: Dict[str, Dict[str, str]] = {"script": SCRIPT, "spec": SPEC, "places216": PLACES216}
 # 프로필이 끄기만 하는 스위치(시작 로그 한 줄에는 넣지 않는다). spec은 구간 추정 대체(travel/providers/fixture.py)를 켜지 않는다:
-# demo16-spec은 구간이 모두 있어 결과는 같지만, 시연 설정에서 추정 구간이 생길 길을 막는다.
+# demo16-spec은 구간이 모두 있어 결과는 같지만, 시연 설정에서 추정 구간이 생길 길을 막는다. 예외는 검색 전용 보조 카탈로그
+# (demo16-spec의 search_catalog, 216곳)의 장소가 낀 구간뿐이다: 보조 장소가 낀 구간만 추정하고 spec 곳끼리는 기록값 그대로다.
 OFF: Dict[str, tuple] = {"spec": ("TRAVEL_LEGS_FALLBACK",)}
 
 # 명세 시연 흐름 스위치(명세 서버 2차): 카페 쉬어 가기 변경안(planner/demo_rest.py)과 여행 종료 뒤 회고 질문(core.rating_question).

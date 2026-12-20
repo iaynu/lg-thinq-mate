@@ -9,9 +9,11 @@ TRAVEL_LEGS_FALLBACK=off는 파일 표시가 있어도 끈다. 시연 프로필 
 
 검색 전용 보조 카탈로그(216곳 전체 시연 ①): 지역 파일 최상위 "search_catalog": "places216.json"이면 그 파일의 장소를
 장소 검색과 검색으로 고른 곳 담기(include_place_ids)에서만 쓴다. 추천 후보 풀(search_places)·찜·목적지는 본 파일 그대로다.
-- 본 파일과 이름이 같은 곳은 본 파일의 것만 쓴다(대본 장소와 기록된 구간을 쓰게).
-- 보조 카탈로그의 목적지(지역 이름)도 본 파일에 없는 이름만 더한다(검색 카드 [담기]가 그 지역을 목적지로 정할 수 있게).
-- 보조 장소·보조 목적지가 낀 구간만 추정식으로 채운다(본 파일끼리의 구간은 legs_fallback 스위치를 그대로 따른다).
+- 본 파일과 이름이 같은 곳은 본 파일의 것만 쓴다(대본 장소와 기록된 구간을 쓰게). 이름은 달라도 같은 곳은 본 파일의
+  "search_catalog_same"(보조 id → 본 파일 id)에 적어 같은 규칙으로 뺀다(예: P409 경주 대릉원 일원 = spec 대릉원).
+- 목적지·점 목록은 본 파일 그대로다(보조 카탈로그의 지역 이름을 더하지 않는다: 음성 목적지 답의 부분 일치가 넓어진다,
+  Fable 검토 #157). 그래서 spec에서 검색 카드 [담기]가 지역을 목적지로 정하지 못하면 고른 곳만 담는다.
+- 보조 장소가 낀 구간만 추정식으로 채운다(본 파일끼리의 구간은 legs_fallback 스위치를 그대로 따른다).
 
 장애 주입: fail={"search": "timeout", "route": "quota", "weather": "network"} 처럼 종류를 지정하면
 해당 호출이 ProviderError를 올린다.
@@ -110,20 +112,25 @@ def search_catalog(data: dict, name: str = "") -> str | None:
 
 def catalog_extra(name: str, main_places: list[PlaceInfo]) -> tuple[dict[str, PlaceInfo], date | None]:
     """보조 카탈로그에서 본 파일에 없는 장소(place_id·이름 모두 겹치지 않는 것)와 그 파일의 날(영업시간이 적힌 날)."""
-    return _catalog(name, main_places)[:2]
+    return _catalog(name, main_places)
 
 
-def catalog_destinations(data: dict, destinations: dict, points: dict) -> tuple[dict[str, str], dict[str, GeoPoint]]:
-    """보조 카탈로그의 목적지 중 본 파일에 없는 이름(키도 겹치지 않는 것)과 그 좌표."""
-    names, keys = {}, {}
-    for name, key in data["destinations"].items():
-        if name in destinations or key in points or key not in data["points"]:
-            continue
-        names[name], keys[key] = key, GeoPoint(**data["points"][key])
-    return names, keys
+def catalog_same(data: dict, name: str = "") -> frozenset:
+    """보조 카탈로그에서 본 파일의 곳과 같은 곳이라 뺄 보조 id(지역 파일의 search_catalog_same: 보조 id → 본 파일 id)."""
+    same = data.get("search_catalog_same") or {}
+    places = {p["place_id"] for p in data["places"]}
+    if not isinstance(same, dict) or any(not isinstance(k, str) or v not in places for k, v in same.items()):
+        raise FixtureError("지역 파일 {}의 search_catalog_same은 보조 id → 이 파일 place_id 표여야 합니다: {!r}".format(name, same))
+    return frozenset(same)
 
 
-def _catalog(name: str, main_places: list[PlaceInfo]) -> tuple[dict[str, PlaceInfo], date | None, dict]:
+def skips_catalog_place(place: PlaceInfo, ids: set, names: set, same: frozenset) -> bool:
+    """보조 장소를 뺄까: 본 파일과 place_id나 이름이 같거나, 같은 곳으로 적어 둔 것(검색·담기가 같은 규칙을 쓴다)."""
+    return place.place_id in ids or place.name in names or place.place_id in same
+
+
+def _catalog(name: str, main_places: list[PlaceInfo], same: frozenset = frozenset()
+             ) -> tuple[dict[str, PlaceInfo], date | None]:
     data = load_fixture(name)
     if data.get("search_catalog"):
         raise FixtureError("보조 카탈로그 {}에는 search_catalog를 둘 수 없습니다".format(name))
@@ -131,10 +138,10 @@ def _catalog(name: str, main_places: list[PlaceInfo]) -> tuple[dict[str, PlaceIn
     names = {p.name for p in main_places if p.name}
     try:
         extra = {p.place_id: p for p in (PlaceInfo(**raw) for raw in data["places"])
-                 if p.place_id not in ids and p.name not in names}
+                 if not skips_catalog_place(p, ids, names, same)}
     except (TypeError, ValueError) as exc:
         raise FixtureError("보조 카탈로그 {}의 값이 잘못됐습니다: {}".format(name, exc)) from exc
-    return extra, date.fromisoformat(data["day"]), data
+    return extra, date.fromisoformat(data["day"])
 
 
 def estimate_leg(a: GeoPoint, b: GeoPoint) -> dict:
@@ -208,18 +215,13 @@ class FixtureProviders:
         catalog = search_catalog(data, name)
         self.catalog = catalog
         # 검색 전용 보조 장소(place_id → PlaceInfo)와 그 파일의 날. 추천 후보 풀에는 넣지 않는다
-        self.extra, self.extra_day, catalog_data = _catalog(catalog, self.places) if catalog else ({}, None, None)
-        self.destinations: dict[str, str] = dict(data["destinations"])
-        extra_keys = set(self.extra)
-        if catalog_data is not None:
-            names, keys = catalog_destinations(catalog_data, self.destinations, self.points)
-            self.destinations.update(names)
-            self.points.update(keys)
-            extra_keys |= set(keys)
+        self.extra, self.extra_day = (_catalog(catalog, self.places, catalog_same(data, name)) if catalog
+                                      else ({}, None))
+        self.destinations: dict[str, str] = data["destinations"]
         if self.legs_fallback:
             self._legs = Legs(data["legs"], self._loc)
-        elif extra_keys:
-            self._legs = Legs(data["legs"], self._loc, only=lambda a, b: a in extra_keys or b in extra_keys)
+        elif self.extra:
+            self._legs = Legs(data["legs"], self._loc, only=lambda a, b: a in self.extra or b in self.extra)
         else:
             self._legs = Legs(data["legs"], None)
         self._fail = fail or {}

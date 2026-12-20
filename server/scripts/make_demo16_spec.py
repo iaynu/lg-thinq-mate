@@ -93,6 +93,9 @@ def estimate(a: GeoPoint, b: GeoPoint) -> dict:
 
 
 SEARCH_CATALOG = "places216.json"
+# 이름은 달라도 spec 장소와 같은 곳(보조 id → spec id). 검색·담기에서 빼고 spec 쪽만 낸다(담으면 추정 구간이라 대본 숫자가
+# 달라진다, Fable 검토 #157). P409 경주 대릉원 일원 = 대릉원(약 400m)
+SEARCH_CATALOG_SAME = {"P409": "tour-1492402"}
 
 
 def build() -> dict:
@@ -122,6 +125,7 @@ def build() -> dict:
     data["demo_rain"] = RAIN
     # 216곳 전체 시연 ①: 장소 검색·검색으로 고른 곳 담기만 216곳 전체에서(추천 후보·숫자는 이 파일 그대로)
     data["search_catalog"] = SEARCH_CATALOG
+    data["search_catalog_same"] = SEARCH_CATALOG_SAME
     data["source"] = data["source"] + " + 명세 시연 값(scripts/make_demo16_spec.py)"
     return data
 

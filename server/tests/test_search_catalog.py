@@ -68,7 +68,7 @@ def test_only_the_spec_file_has_a_search_catalog():
 def test_catalog_extra_drops_same_ids_and_names():
     spec = FixtureProviders(SPEC)
     assert len(spec.places) == 17
-    assert len(spec.extra) == 216 - len(SAME_NAME)
+    assert len(spec.extra) == 216 - len(SAME_NAME) - 1  # P409는 spec 대릉원과 같은 곳(search_catalog_same)
     assert not set(SAME_NAME) & set(spec.extra) and JECHEON_CABLE in spec.extra
     assert not {p.name for p in spec.places} & {p.name for p in spec.extra.values()}
     assert spec.extra_day.isoformat() == raw(PLACES216)["day"]
@@ -187,7 +187,7 @@ def test_a_same_name_pick_uses_the_spec_place(server):
     picked = server.post(url + "recommend", json={"request_id": new_id("sc"), "base_version": version,
                                                   "include_place_ids": ["P021", SAME_NAME["P021"]]}).json()
     ids = [c["place_id"] for c in picked["candidates"]]
-    assert ids[0] == SAME_NAME["P021"] and "P021" not in ids                # 216 id는 무시, spec 대릉원은 맨 앞
+    assert ids[0] == SAME_NAME["P021"] and "P021" not in ids                # 216 id는 무시, spec 월정교는 맨 앞
 
 
 def test_places216_far_pick_is_kept_even_past_the_list_cap(monkeypatch):
@@ -215,26 +215,48 @@ def test_places216_far_pick_is_kept_even_past_the_list_cap(monkeypatch):
     assert ids[1:] == [c["place_id"] for c in plain["candidates"]][: len(ids) - 1]
 
 
-def test_spec_adds_only_new_catalog_destination_names():
+def test_spec_destinations_and_points_are_the_base_file():
+    """보조 카탈로그의 지역 이름(35개)은 목적지로 더하지 않는다(음성 목적지 답의 부분 일치가 넓어진다, Fable 검토 #157)."""
     spec = FixtureProviders(SPEC)
-    main_dest = raw(SPEC)["destinations"]
-    assert {k: spec.destinations[k] for k in main_dest} == main_dest              # 경주는 spec 점 그대로
-    added = set(spec.destinations) - set(main_dest)
-    assert "제천" in added and "경주" not in added
-    assert added == set(raw(PLACES216)["destinations"]) - set(main_dest)
+    assert spec.destinations == raw(SPEC)["destinations"]
+    assert set(spec.points) == set(raw(SPEC)["points"])
 
 
-def test_spec_search_add_without_a_destination_sets_the_region_and_keeps_the_pick(server):
-    """화면의 검색 [담기] 순서(목적지를 그 장소의 지역으로 → include로 추천)를 spec에서: 제천으로 정해지고 케이블카가 맨 앞."""
-    trip_id = server.post("/v1/trips", json={"session_id": new_id("sc"), "request_id": new_id("sc")}).json()["id"]
-    url = "/v1/trips/%s/" % trip_id
-    version = server.get(url + "conditions").json()["version"]
+def test_spec_region_card_add_cannot_set_the_region(server):
+    """spec에서 검색 카드 [담기]가 지역(제천)을 목적지로 정하려 하면 정해지지 않는다(화면은 "목적지 하나로 정하지 못해,
+    고른 곳만 담았어요"). 목적지 경주가 있는 여행이면 고른 곳은 맨 앞에 담긴다(test_a_catalog_pick_goes_first...)."""
+    trip_id, url, version = new_trip(server)
     said = server.post(url + "destination", json={"request_id": new_id("sc"), "base_version": version,
                                                   "query": "제천"}).json()
-    assert said["status"] == "set" and said["destination"]["name"] == "제천"
-    picked = server.post(url + "recommend", json={"request_id": new_id("sc"), "base_version": said["ledger"]["version"],
+    assert said["status"] != "set"
+    ledger = server.get(url + "conditions").json()
+    assert next(c["value"] for c in ledger["conditions"] if c["key"] == "destination")["name"] == "경주"
+    picked = server.post(url + "recommend", json={"request_id": new_id("sc"), "base_version": ledger["version"],
                                                   "include_place_ids": [JECHEON_CABLE]}).json()
-    assert picked["candidates"][0]["place_id"] == JECHEON_CABLE and picked["candidates"][0]["travel_min"]
+    assert picked["candidates"][0]["place_id"] == JECHEON_CABLE
+
+
+def test_p409_is_the_spec_daereungwon():
+    """P409 경주 대릉원 일원은 spec 대릉원과 같은 곳이라 검색·담기에서 뺀다(담으면 추정 구간이라 대본 숫자가 달라진다)."""
+    assert raw(SPEC)["search_catalog_same"] == {"P409": "tour-1492402"}
+    assert "P409" not in FixtureProviders(SPEC).extra
+
+
+def test_p409_does_not_show_in_search_or_add(server):
+    names = [h["place_id"] for h in search(server, "대릉원", limit=50)]
+    assert names == ["tour-1492402"]
+    trip_id, url, version = new_trip(server)
+    picked = server.post(url + "recommend", json={"request_id": new_id("sc"), "base_version": version,
+                                                  "include_place_ids": ["P409"]}).json()
+    assert "P409" not in [c["place_id"] for c in picked["candidates"]]
+
+
+@pytest.mark.parametrize("same, message", [({"P409": "nope"}, "search_catalog_same"), (["P409"], "search_catalog_same")])
+def test_bad_same_table_fails(same, message):
+    from travel.providers.fixture import catalog_same
+
+    with pytest.raises(FixtureError, match=message):
+        catalog_same({**raw(SPEC), "search_catalog_same": same}, SPEC)
 
 
 def test_spec_gyeongju_still_resolves_to_the_spec_point(server):
