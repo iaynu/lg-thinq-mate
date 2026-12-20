@@ -75,6 +75,7 @@ from schemas import (
     RecommendRequest,
     RecommendResponse,
     RevertRequest,
+    SessionSnapshot,
     SessionState,
     Trip,
     TripCondition,
@@ -2057,6 +2058,33 @@ class Core:
         request_id 멱등: 재전송은 처음 결과를 replayed=true로."""
         return self._run(body.request_id, fingerprint("session.mode", body, session_id=session_id),
                          lambda w: _op_set_mode(w, session_id, body.mode, body.request_id, turnless=True))
+
+    def session_snapshot(self, session_id: str) -> SessionSnapshot:
+        """GET /v1/sessions/{id}/snapshot(1.6.4). 새로고침 복구용 지금 상태 한 벌. 읽기만 한다.
+
+        - 세션 상태는 get_session과 같은 _session_state다: 질문은 지금 유효할 때만 싣고, 다시 찍거나(asked_at·spoken_by)
+          유효 시간을 늘리지 않는다. 처음 보는 세션의 daily 등록 말고는 아무것도 쓰지 않는다(이벤트·지표 없음).
+        - seq는 같은 잠금 안에서 읽는다. 반영(_commit)은 이 잠금 안에서 이벤트를 내므로, 이 상태에 든 반영의 이벤트는
+          모두 seq 이하다.
+        - 시계는 demo_clock처럼 잠금 밖에서 읽는다(여행 문맥의 잠금과 겹치지 않게)."""
+        with self.store.transaction():
+            w = self._work()
+            state = _session_state(w, session_id)
+            record = _active_trip(w, session_id)
+            trip = ledger = itinerary = None
+            proposals: List[ChangeProposal] = []
+            candidates: List[Candidate] = []
+            if record is not None:
+                trip, ledger = record.trip, record.ledger
+                itinerary = record.itineraries.get(trip.itinerary_version) if trip.itinerary_version else None
+                proposals = [p for p in w.proposals_for_trip(trip.id) if p.status == "open"]  # 저장 순서(연 순서)
+                candidates = list(record.candidates)
+            self._commit(w)
+            seq = self.bus.last_seq(session_id)
+        now, basis, frozen = clock.trip_clock(trip.id if trip else None)
+        return SessionSnapshot(session=state, trip=trip, ledger=ledger, itinerary=itinerary, open_proposals=proposals,
+                               candidates=candidates, clock=DemoClock(now=now, basis_clock=basis, frozen=frozen),
+                               seq=seq)
 
     def demo_clock(self, session_id: str) -> DemoClock:
         """GET /v1/demo/clock(1.6). 세션의 진행 중 여행이 판단에 쓰는 시각. 읽기만 한다(세션·문맥을 만들지 않는다)."""
