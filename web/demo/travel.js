@@ -136,12 +136,25 @@
     render();
   }
 
-  function banner(text) {
-    ui.banner = text || "";
+  // 오류 배너: 닫기 버튼, 8초 뒤 자동 해제(L.createNotice). 같은 오류가 이어지면 다시 뜬다.
+  var notice = L.createNotice(function (text) {
+    ui.banner = text;
     var node = $("banner");
-    node.hidden = !ui.banner;
-    node.textContent = ui.banner;
+    node.hidden = !text;
+    $("bannerText").textContent = text;
+  }, { set: function (fn, ms) { return setTimeout(fn, ms); }, clear: function (id) { clearTimeout(id); } });
+
+  function banner(text) { notice.show(text || ""); }
+
+  /** 서버 없이는 못 하는 버튼: 연결이 안 됐으면 이유를 알리고 true(부르는 쪽은 그만둔다). */
+  function needsServer() {
+    var why = L.serverNeededNotice(ui.conn);
+    if (why) banner(why);
+    return !!why;
   }
+
+  /** 아직 화면이 없는 메뉴·버튼: 준비 중이라고 알린다. */
+  function notReady() { banner(L.notReadyNotice()); }
 
   // --- REST ---------------------------------------------------------------
 
@@ -245,10 +258,12 @@
 
   /** 홈의 [한 화면에서 조건 고르기]: 여행을 열고 조건 한 화면으로. */
   function openPlan() {
+    if (needsServer()) return;
     act(function () { return ensureTrip().then(function () { go("plan"); }); });
   }
 
   function startTravel(byVoice) {
+    if (needsServer()) return;
     ui.autoListen = !!byVoice && canSendWords();
     act(function () {
       return ensureTrip().then(function () {
@@ -504,8 +519,8 @@
     return btn(label, onclick, Object.assign({ cls: "gm-primary ltm-btn ltm-btn--primary ltm-btn--lg" }, opts || {}));
   }
   /** 시제품의 모양만 옮긴 버튼(서버 기능이 없다). 눌러도 아무 일도 하지 않는다. */
-  function shell(cls, children, aria) {
-    return h("button", { type: "button", class: cls + " cursor-interaction", "aria-label": aria || null, tabindex: "-1" }, children);
+  function shell(cls, children, aria, onclick) {
+    return h("button", { type: "button", class: cls + " cursor-interaction", "aria-label": aria || null, tabindex: onclick ? "0" : "-1", onclick: onclick || null }, children);
   }
 
   function steps(current) {
@@ -566,8 +581,8 @@
         startButton(false, "터치로 시작하기", "버튼으로 질문에 답해요", "route", function () { startTravel(false); })];
     var quicks = h("div", { class: "gm-quicks" },
       h("button", { type: "button", class: "gm-quick cursor-interaction", disabled: ui.busy, onclick: openPlan }, icon("sliders-horizontal"), "한 화면에서 조건 고르기"),
-      shell("gm-quick", [icon("bookmark"), "저장한 장소"]),
-      shell("gm-quick", [icon("heart-pulse"), "잠깐 쉬어가기"]));
+      shell("gm-quick", [icon("bookmark"), "저장한 장소"], null, notReady),
+      shell("gm-quick", [icon("heart-pulse"), "잠깐 쉬어가기"], null, notReady));
     var drive = going
       ? h("div", { class: "gm-drivecard ltm-glass" }, h("span", { class: "gm-drivecard__mark" }, icon("navigation")),
         h("div", {}, h("small", {}, "진행 중인 여행"), h("b", {}, state.itineraryVersion ? "확정 코스 v" + state.itineraryVersion : "코스를 고르는 중"),
@@ -666,7 +681,8 @@
   /** 왼쪽 메뉴(F.railChoice): 진행 중 여행이면 [여행 모드]·[지도]도 Travel 카드와 같은 PUT mode=travel을 먼저 거친다. */
   function chooseRail(rail) {
     var choice = F.railChoice(rail, active(), !!state.itineraryVersion);
-    if (!choice) return;
+    if (!choice) { notReady(); return; }
+    if (choice.mode && needsServer()) return;
     function then() {
       if (choice.then === "mates") go("mates");
       else if (choice.then === "plan") openPlan();
@@ -1563,6 +1579,7 @@
     $("mic").querySelector("span").textContent = ui.listening ? "듣고 있어요" : "메이트 부르기";
     $("mic").disabled = $("driveMic").disabled = !canSendWords();
     $("text").disabled = $("sendText").disabled = !canSendWords();
+    $("text").placeholder = L.wordsPlaceholder(consent);
     $("sound").setAttribute("aria-pressed", String(ui.sound));
     $("sound").textContent = ui.sound ? "음성 안내 켬" : "음성 안내 끔";
     $("drivePause").querySelector("span:last-child").textContent = ui.sound ? "안내 일시정지" : "안내 다시 켜기";
@@ -1798,7 +1815,7 @@
     });
   }
 
-  var socket = null, retryTimer = null, retryMs = 500;
+  var socket = null, retryTimer = null, failures = 0;
 
   function setConnection(value) {
     ui.conn = value;
@@ -1828,7 +1845,7 @@
     var ws = new WebSocket(API.replace(/^http/, "ws") + "/v1/ws?session_id=" + encodeURIComponent(sessionId) + "&replay=live");
     socket = ws;
     ws.onopen = function () {
-      retryMs = 500;
+      failures = 0;
       var wasDown = ui.conn === "closed";
       setConnection("open");
       if (wasDown) banner("");
@@ -1837,8 +1854,8 @@
     };
     ws.onclose = function () {
       setConnection("closed");
-      retryTimer = setTimeout(connect, retryMs);
-      retryMs = Math.min(retryMs * 2, 5000);
+      retryTimer = setTimeout(connect, L.reconnectDelay(failures)); // 1→2→4→8→15초(상한). 연결되면 처음부터
+      failures += 1;
     };
     ws.onmessage = function (message) {
       var event;
@@ -1942,6 +1959,7 @@
       go(F.backTarget(ui.view) || "mates");
     };
     $("restart").onclick = restart;
+    $("bannerClose").onclick = function () { notice.hide(); };
     // 시연 조작 키: 마무리·S14 화면에서 E = S15 엔딩(한글 입력 중이면 code "KeyE", 글 입력 칸에 쓰는 중에는 받지 않는다).
     document.addEventListener("keydown", function (e) {
       if (F.endingKey(e, ui.view)) showEnding();
@@ -1957,6 +1975,7 @@
     });
     $("say").onsubmit = function (e) {
       e.preventDefault();
+      if (!canSendWords()) return; // 버튼으로만 쓰는 중: 입력을 지우지도 않는다
       var text = $("text").value.trim();
       if (!text) return;
       $("text").value = "";

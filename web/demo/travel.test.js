@@ -1964,3 +1964,127 @@ test("안내 다시 켜기 단추는 중지와 다른 아이콘(play)이다", ()
   assert.ok(view.includes('ui.sound ? "안내 일시정지" : "안내 다시 켜기"'));
   assert.match(require("node:fs").readFileSync(require("node:path").join(__dirname, "icons.js"), "utf8"), /"play":\[/);
 });
+
+
+// --- 화면 QA 반영: 오류 배너 닫기·자동 해제, 재연결 간격, 눌러도 반응 없던 곳의 안내 ------------------------------------
+
+const L = require("./logic.js");
+const fs = require("node:fs");
+const path = require("node:path");
+
+/** 가짜 타이머: now를 직접 흘려 보낸다. */
+function fakeTimers() {
+  let now = 0, next = 1;
+  const jobs = new Map();
+  return {
+    set(fn, ms) { const id = next++; jobs.set(id, { at: now + ms, fn }); return id; },
+    clear(id) { jobs.delete(id); },
+    advance(ms) {
+      now += ms;
+      [...jobs.entries()].filter(([, j]) => j.at <= now).sort((a, b) => a[1].at - b[1].at)
+        .forEach(([id, j]) => { jobs.delete(id); j.fn(); });
+    },
+    pending: () => jobs.size,
+  };
+}
+
+test("오류 배너: 8초 뒤 저절로 사라진다", () => {
+  const timers = fakeTimers(), seen = [];
+  const notice = L.createNotice((text) => seen.push(text), timers);
+  notice.show("서버에 연결할 수 없어요.");
+  assert.deepStrictEqual(seen, ["서버에 연결할 수 없어요."]);
+  timers.advance(L.NOTICE_MS - 1);
+  assert.strictEqual(notice.text(), "서버에 연결할 수 없어요.");
+  timers.advance(1);
+  assert.strictEqual(notice.text(), "");
+  assert.deepStrictEqual(seen, ["서버에 연결할 수 없어요.", ""]);
+  assert.strictEqual(L.NOTICE_MS, 8000);
+});
+
+test("오류 배너: 닫기 버튼(hide)은 바로 지우고 타이머도 치운다", () => {
+  const timers = fakeTimers(), seen = [];
+  const notice = L.createNotice((text) => seen.push(text), timers);
+  notice.show("서버에 연결할 수 없어요.");
+  notice.hide();
+  assert.strictEqual(notice.text(), "");
+  assert.strictEqual(timers.pending(), 0);
+  timers.advance(60000);
+  assert.deepStrictEqual(seen, ["서버에 연결할 수 없어요.", ""]);
+});
+
+test("오류 배너: 닫은 뒤 같은 오류가 이어지면 다시 뜨고, 뜬 동안 같은 오류가 또 오면 시간을 새로 센다", () => {
+  const timers = fakeTimers(), seen = [];
+  const notice = L.createNotice((text) => seen.push(text), timers);
+  notice.show("서버에 연결할 수 없어요.");
+  notice.hide();
+  notice.show("서버에 연결할 수 없어요.");
+  assert.strictEqual(notice.text(), "서버에 연결할 수 없어요.");
+  timers.advance(5000);
+  notice.show("서버에 연결할 수 없어요."); // 같은 오류가 이어짐
+  timers.advance(5000);
+  assert.strictEqual(notice.text(), "서버에 연결할 수 없어요."); // 처음부터 8초를 다시 센다
+  timers.advance(3000);
+  assert.strictEqual(notice.text(), "");
+  assert.strictEqual(timers.pending(), 0);
+});
+
+test("오류 배너: 빈 글을 보내면(성공한 뒤 지우기) 배너와 타이머가 사라진다", () => {
+  const timers = fakeTimers();
+  const notice = L.createNotice(() => {}, timers);
+  notice.show("조건에 맞는 곳이 없어요.");
+  notice.show("");
+  assert.strictEqual(notice.text(), "");
+  assert.strictEqual(timers.pending(), 0);
+});
+
+test("재연결 간격: 1→2→4→8→15초(상한)로 늘고, 연결되면(실패 0회) 처음부터", () => {
+  assert.deepStrictEqual([0, 1, 2, 3, 4, 5, 6, 50].map(L.reconnectDelay),
+    [1000, 2000, 4000, 8000, 15000, 15000, 15000, 15000]);
+  assert.strictEqual(L.reconnectDelay(0), L.RECONNECT_FIRST_MS);
+  assert.strictEqual(L.reconnectDelay(99), L.RECONNECT_MAX_MS);
+  assert.strictEqual(L.reconnectDelay(-3), 1000);
+  assert.strictEqual(L.reconnectDelay(undefined), 1000);
+});
+
+test("재연결 간격: 연결이 안 된 채 10번 시도하는 동안 요청은 총 몇 번인가 (옛 5초 고정보다 적다)", () => {
+  let total = 0, count = 0;
+  for (let failures = 0; total < 60000; failures += 1) { total += L.reconnectDelay(failures); count += 1; }
+  assert.ok(count <= 8, "60초 동안 재시도 " + count + "번"); // 1+2+4+8+15+15+15 ≈ 60초
+});
+
+test("서버가 있어야 하는 버튼: 연결이 안 됐으면 이유를 알리고, 연결됐으면 그대로 진행한다", () => {
+  assert.strictEqual(L.serverNeededNotice("closed"), "서버에 연결되면 쓸 수 있어요.");
+  assert.strictEqual(L.serverNeededNotice("connecting"), "서버에 연결되면 쓸 수 있어요.");
+  assert.strictEqual(L.serverNeededNotice("open"), null);
+});
+
+test("아직 화면이 없는 메뉴: 준비 중이라고 알린다", () => {
+  assert.strictEqual(L.notReadyNotice(), "아직 준비 중이에요.");
+  for (const rail of ["saved", "care", "media", "settings"]) assert.strictEqual(F.railChoice(rail, true, true), null);
+  assert.strictEqual(F.railChoice("map", true, false), null);
+  assert.notStrictEqual(F.railChoice("home", false, false), null); // 동작하던 메뉴는 그대로
+  assert.notStrictEqual(F.railChoice("plan", false, false), null);
+  assert.notStrictEqual(F.railChoice("map", true, true), null);
+});
+
+test("글 입력칸: 말·글을 보낼 수 없으면 '버튼으로만 사용 중', 동의하면 예전 문구", () => {
+  assert.strictEqual(L.wordsPlaceholder("agreed"), "글로 말하기 (예: 혼자 가요)");
+  assert.strictEqual(L.wordsPlaceholder("declined"), "버튼으로만 사용 중");
+  assert.strictEqual(L.wordsPlaceholder(null), "버튼으로만 사용 중");
+});
+
+test("화면 연결: 닫기 버튼·재연결 간격·준비 중 안내가 travel.html/travel.js에 이어져 있다", () => {
+  const html = fs.readFileSync(path.join(__dirname, "travel.html"), "utf8");
+  const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  assert.match(html, /id="bannerClose"/);
+  assert.match(html, /id="bannerText"/);
+  assert.ok(html.indexOf('id="bannerClose"') > html.indexOf('id="banner"'));
+  assert.match(code, /L\.reconnectDelay\(failures\)/);
+  assert.match(code, /L\.createNotice\(/);
+  assert.match(code, /\$\("bannerClose"\)\.onclick/);
+  assert.match(code, /L\.wordsPlaceholder\(consent\)/);
+  assert.match(code, /if \(!choice\) \{ notReady\(\); return; \}/);
+  assert.match(code, /function startTravel\(byVoice\) \{\s+if \(needsServer\(\)\) return;/);
+  assert.match(code, /function openPlan\(\) \{\s+if \(needsServer\(\)\) return;/);
+  assert.doesNotMatch(code, /retryMs/); // 옛 고정 5초 상한이 남지 않았다
+});
