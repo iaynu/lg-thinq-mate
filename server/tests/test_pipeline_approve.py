@@ -289,11 +289,12 @@ def test_approval_confidence_boundary(confidence, approved):
         assert status(core, p) == "open" and itinerary_version(core, trip) == 0
 
 
-@pytest.mark.parametrize("confidence,rejected", [(0.69, False), (0.7, True)])
+@pytest.mark.parametrize("confidence,rejected", [(0.8, False), (0.89, False), (0.9, True)])
 def test_state_change_confidence_boundary_for_reject(confidence, rejected):
+    # 거절 기준은 0.9다(말 이해 ③, 주인 결정 2026-12-20): LLM clear(0.8)의 거절은 확인 없이 닫지 않는다.
     core, trip, [p] = world()
     question = ask(core, p.id)
-    reply = say(core, FixedM2(intent(I.REJECT, confidence, "llm", clarify_question_id="clarify.unknown")),
+    reply = say(core, FixedM2(intent(I.REJECT, confidence, "rule", clarify_question_id="clarify.unknown")),
                 observed=seen(p)).reply
     if rejected:
         assert reply.template_id == "ack.rejected" and status(core, p) == "rejected"

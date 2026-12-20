@@ -195,7 +195,10 @@ ALLOWED_CLARIFY_IDS = frozenset(t for t in TEMPLATE_IDS if t.startswith("clarify
 
 # 신뢰도 기준. 미달이면 되묻고 상태를 바꾸지 않는다. 규칙(source=rule)은 M2가 confidence 1.0으로 낸다.
 MIN_CONFIDENCE_APPROVE = 0.9  # 승인
-MIN_CONFIDENCE_CHANGE = 0.7   # 그 밖의 상태 변경(거절·보류, 조건, 번호 선택, 되돌리기, 종료 등)
+MIN_CONFIDENCE_CHANGE = 0.7   # 그 밖의 상태 변경(보류, 조건, 번호 선택, 되돌리기, 종료 등)
+# 거절. LLM clear(0.8)의 거절이 확인 없이 변경안을 닫지 않게 한다(주인 결정 2026-12-20, 말 이해 ③).
+# 규칙의 닫힌 말("아니", 1.0)은 지나가고, 미달이면 한 번 되묻는다(CLARIFY_DECISION, 질문은 그대로).
+MIN_CONFIDENCE_REJECT = 0.9
 MIN_CONFIDENCE_READ = 0.5     # 읽기(추천 요청, 자세히, 비슷한 곳, 쉬기)
 MIN_CONFIDENCE_END = 0.9      # 여행 종료(말로 하는 end_trip, mode_switch의 end). 되돌릴 수 없어 승인과 같은 기준
 # 말로 하는 end_trip을 종료 재확인 질문으로 받는 가장 낮은 확신도. 이보다 낮으면(LLM unsure 0.3) "잘 못 알아들었어요",
@@ -222,6 +225,8 @@ def min_confidence(intent_type: IntentType) -> float:
         return MIN_CONFIDENCE_APPROVE
     if intent_type == IntentType.DEPART:
         return MIN_CONFIDENCE_DEPART
+    if intent_type == IntentType.REJECT:
+        return MIN_CONFIDENCE_REJECT
     if intent_type in READ_INTENTS:
         return MIN_CONFIDENCE_READ
     return MIN_CONFIDENCE_CHANGE
