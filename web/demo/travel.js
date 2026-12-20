@@ -992,6 +992,31 @@
       mdl.missing ? h("p", { class: "tm-map-note ltm-glass", role: "status" }, "지도에 위치가 없는 곳 " + mdl.missing + "곳") : null,
       overlays || null, legend, h("span", { class: "gm-attribution" }, M.ATTRIBUTION));
   }
+  // 주행 화면 차 이동(시연 속도): 구간이 바뀌면 처음부터, 도착하면 멈춘다. 동작 줄이기면 정지(F.driveRatio).
+  var driveTimer = null;
+  function driveStep() {
+    var l = leg();
+    var route = mapToDraw && mapToDraw.model.route;
+    if (ui.view !== "course" || !F.driveActive(state.itinerary, l) || !route || !mapToDraw.canvas.isConnected) { stopDrive(); return false; }
+    var key = F.driveKey(state.trip && state.trip.id, l);
+    if (ui.driveKey !== key) { ui.driveKey = key; ui.driveAt = Date.now(); }
+    var ratio = F.driveRatio(Date.now() - ui.driveAt, F.DRIVE_LEG_MS, reducedMotion);
+    mapToDraw.model.car = { leg: l.index, t: ratio };
+    drawMap();
+    var small = document.querySelector(".gm-turn-road");
+    if (small) small.textContent = F.driveLabel(l.home ? "귀가" : "다음 목적지", M.legKm(route, l.index), ratio);
+    var bar = document.querySelector(".gm-progress");
+    if (bar) { bar.setAttribute("aria-valuenow", String(Math.round(ratio * 100))); bar.firstElementChild.style.width = ratio * 100 + "%"; }
+    return ratio < 1 && !reducedMotion;
+  }
+  function stopDrive() { if (driveTimer) { clearInterval(driveTimer); driveTimer = null; } }
+  function syncDrive() {
+    stopDrive();
+    var more = driveStep();
+    if (!more) { if (!mapToDraw || !mapToDraw.model.car) drawMap(); return; }
+    driveTimer = setInterval(function () { if (!driveStep()) stopDrive(); }, 100);
+  }
+
   function drawMap() {
     if (!mapToDraw || !mapToDraw.canvas.isConnected) return;
     M.draw(mapToDraw.canvas, mapData, mapToDraw.model, root);
@@ -1747,7 +1772,7 @@
     if (!patchSetup(content, next, F.patchableView(render.view, ui.view))) content.replaceChildren(next);
     render.view = ui.view;
     placeModal(departModal() || (F.ratingAllowed(ui.view) ? ratingModal() : null));
-    drawMap();
+    syncDrive();
     var nextScroll = document.querySelector(".gm-scroll");
     if (nextScroll && page === render.page) nextScroll.scrollTop = top;
     render.page = page;

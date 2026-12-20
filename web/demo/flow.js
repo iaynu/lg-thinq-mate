@@ -273,6 +273,31 @@
   /** 같은 화면 안에서 바뀐 칸만 갈아 끼울 수 있나(질문 화면 setup만: 단계가 바뀌어도 틀·단계 표시·아래 줄은 그대로 둔다). */
   function patchableView(prevView, nextView) { return prevView === nextView && nextView === "setup"; }
 
+  // --- 주행 화면 차 이동(시연 속도) ----------------------------------------------------------
+  // 시연 시계는 고정이라 실제 시간으로 못 움직인다. 구간 하나를 DRIVE_LEG_MS(수 초)에 지나가는 것으로 보이고,
+  // 거리는 지도 위 직선거리(시연)이며 서버 값이 아니다. 도착 판정은 서버도 화면도 하지 않는다([도착] 버튼은 그대로).
+  var DRIVE_LEG_MS = 9000;
+
+  /** 구간 진행 비율 0~1. 동작 줄이기(reduced-motion)면 늘 0(정지). */
+  function driveRatio(elapsedMs, legMs, reduced) {
+    if (reduced || !(legMs > 0)) return 0;
+    var r = Number(elapsedMs) / legMs;
+    return r > 0 ? Math.min(1, r) : 0;
+  }
+
+  /** 주행 카드 작은 줄: "다음 목적지 · 남은 약 3.2km"(거리를 모르면 base 그대로). */
+  function driveLabel(base, km, ratio) {
+    if (!(km > 0)) return base;
+    var left = Math.max(0, km * (1 - ratio));
+    return base + " · 남은 약 " + (left >= 10 ? Math.round(left) : left.toFixed(1)) + "km";
+  }
+
+  /** 차를 움직일 수 있나: 확정 코스가 있고 아직 도착하지 않은 구간. */
+  function driveActive(itinerary, leg) { return !!(itinerary && leg && !leg.arrived); }
+
+  /** 구간이 바뀌었는지 알아보는 열쇠(여행 ID + 구간 번호). */
+  function driveKey(tripId, leg) { return tripId + ":" + (leg ? leg.index : -1); }
+
   /** 서버가 골라 둔 코스 후보 중 지금 목록에 있는 것(순서 그대로). */
   function coursePick(list) {
     if (!list || !list.course_pick) return [];
@@ -1183,7 +1208,7 @@
     arrivalCard: arrivalCard, newerProgress: newerProgress, voiceDepart: voiceDepart, courseVisits: courseVisits,
     questionView: questionView, conditionText: conditionText, planPatch: planPatch, planFromLedger: planFromLedger,
     pickLimit: pickLimit, togglePick: togglePick, themePages: themePages, turnPage: turnPage, isSaved: isSaved,
-    tabCandidates: tabCandidates, replayEntry: replayEntry, patchableView: patchableView, searchCandidates: searchCandidates, searchQuery: searchQuery, regionOf: regionOf, searchCard: searchCard, searchMode: searchMode,
+    tabCandidates: tabCandidates, DRIVE_LEG_MS: DRIVE_LEG_MS, driveRatio: driveRatio, driveLabel: driveLabel, driveActive: driveActive, driveKey: driveKey, replayEntry: replayEntry, patchableView: patchableView, searchCandidates: searchCandidates, searchQuery: searchQuery, regionOf: regionOf, searchCard: searchCard, searchMode: searchMode,
     searchSteps: searchSteps, tripBody: tripBody, selectAfterSearch: selectAfterSearch, noticeOf: noticeOf, SEARCH_DELAY_MS: SEARCH_DELAY_MS, SEARCH_ADD_MAX: SEARCH_ADD_MAX, coursePick: coursePick, photoFiles: photoFiles, photoFor: photoFor,
     CAN_REMOVE_STOP: CAN_REMOVE_STOP, stopCells: stopCells,
     uiActions: uiActions, viewForReply: viewForReply, viewForQuestion: viewForQuestion,

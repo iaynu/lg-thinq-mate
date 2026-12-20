@@ -371,6 +371,20 @@
       ctx.strokeStyle = c.proposed; ctx.lineWidth = 4.2; ctx.setLineDash([10, 9]); ctx.stroke(); ctx.setLineDash([]);
     }
 
+    if (mdl.route && mdl.car) { // 주행 중인 차: 지금 구간의 경로선 위
+      var at = carAt(mdl.route, mdl.car.leg, mdl.car.t);
+      if (at) {
+        var from = project(mdl.route[mdl.car.leg]), to = project(mdl.route[mdl.car.leg + 1]);
+        var cx = from[0] + (to[0] - from[0]) * Math.max(0, Math.min(1, mdl.car.t)), cy = from[1] + (to[1] - from[1]) * Math.max(0, Math.min(1, mdl.car.t));
+        var ang = Math.atan2(to[1] - from[1], to[0] - from[0]);
+        ctx.save(); ctx.translate(cx, cy);
+        ctx.beginPath(); ctx.arc(0, 0, 13, 0, Math.PI * 2); ctx.fillStyle = c.pin; ctx.shadowColor = c.glow; ctx.shadowBlur = 10; ctx.fill();
+        ctx.shadowBlur = 0; ctx.lineWidth = 2.5; ctx.strokeStyle = c.route; ctx.stroke();
+        ctx.rotate(ang); ctx.beginPath(); ctx.moveTo(7, 0); ctx.lineTo(-5, -5.5); ctx.lineTo(-2.5, 0); ctx.lineTo(-5, 5.5); ctx.closePath();
+        ctx.fillStyle = c.route; ctx.fill(); ctx.restore();
+      }
+    }
+
     var used = [];
     function label(text, x, y, strong, plate) {
       if (!text || x < 15 || x > width - 15 || y < 15 || y > height - 20) return;
@@ -438,8 +452,25 @@
     });
   }
 
+  /** 경로(route, [경도,위도] 점 목록)의 leg번째 구간(route[leg] → route[leg+1]) 위 t(0~1) 지점과 가는 방향(라디안, 경도·위도 평면). 구간이 없으면 null. */
+  function carAt(route, leg, t) {
+    if (!route || leg < 0 || leg + 1 >= route.length) return null;
+    var a = route[leg], b = route[leg + 1];
+    var r = Math.max(0, Math.min(1, Number(t) || 0));
+    return { xy: [a[0] + (b[0] - a[0]) * r, a[1] + (b[1] - a[1]) * r], heading: Math.atan2(b[1] - a[1], b[0] - a[0]) };
+  }
+
+  /** 구간 직선거리(km, 하버사인). 시연 화면에서 남은 거리를 보이는 데만 쓴다(서버가 준 거리가 아니다). */
+  function legKm(route, leg) {
+    if (!route || leg < 0 || leg + 1 >= route.length) return 0;
+    var a = route[leg], b = route[leg + 1], rad = Math.PI / 180;
+    var dLat = (b[1] - a[1]) * rad, dLng = (b[0] - a[0]) * rad;
+    var h = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(a[1] * rad) * Math.cos(b[1] * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+  }
+
   var api = {
-    START: START, BOUNDS: BOUNDS, ATTRIBUTION: ATTRIBUTION, PLACES: PLACES,
+    carAt: carAt, legKm: legKm, START: START, BOUNDS: BOUNDS, ATTRIBUTION: ATTRIBUTION, PLACES: PLACES,
     placeXY: placeXY, inBounds: inBounds, mercator: mercator, fit: fit, spread: spread, model: model, placeNames: placeNames, draw: draw,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

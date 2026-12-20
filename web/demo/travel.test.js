@@ -2258,3 +2258,41 @@ test("화면 다듬기 3: TV 영상 3개 모두 선택·변경할 수 있고 선
   const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
   assert.match(code, /onclick: v\.enabled \? function \(\) \{ ui\.tvPick = i; ui\.tvStep = 1; render\(\); \} : null/);
 });
+
+test("화면 다듬기 1: 차는 구간 진행 비율만큼 경로선 위를 가고, 동작 줄이기면 멈춘다", () => {
+  const route = [[0, 0], [10, 0], [10, 10]];
+  assert.deepStrictEqual(MAP.carAt(route, 0, 0).xy, [0, 0]);
+  assert.deepStrictEqual(MAP.carAt(route, 0, 0.5).xy, [5, 0]);
+  assert.deepStrictEqual(MAP.carAt(route, 1, 1).xy, [10, 10]);
+  assert.strictEqual(MAP.carAt(route, 0, 0.5).heading, 0);
+  assert.ok(Math.abs(MAP.carAt(route, 1, 0.2).heading - Math.PI / 2) < 1e-9);
+  assert.deepStrictEqual(MAP.carAt(route, 0, 5).xy, [10, 0]); // 비율은 0~1로 막는다
+  assert.deepStrictEqual(MAP.carAt(route, 0, -1).xy, [0, 0]);
+  assert.strictEqual(MAP.carAt(route, 2, 0.5), null); // 마지막 점 뒤에는 구간이 없다
+  assert.strictEqual(MAP.carAt(null, 0, 0.5), null);
+  assert.strictEqual(F.driveRatio(0, 9000, false), 0);
+  assert.strictEqual(F.driveRatio(4500, 9000, false), 0.5);
+  assert.strictEqual(F.driveRatio(99999, 9000, false), 1);
+  assert.strictEqual(F.driveRatio(4500, 9000, true), 0); // reduced-motion: 정지
+  assert.strictEqual(F.driveRatio(-5, 9000, false), 0);
+  assert.ok(F.DRIVE_LEG_MS >= 3000 && F.DRIVE_LEG_MS <= 20000); // 구간당 수 초
+});
+
+test("화면 다듬기 1: 남은 거리 문구, 구간 열쇠, 차 이동 조건", () => {
+  const km = MAP.legKm([[129.35, 35.53], [129.35, 35.62]], 0); // 위도 0.09도 ≈ 10km
+  assert.ok(km > 9.5 && km < 10.5);
+  assert.strictEqual(MAP.legKm([[0, 0]], 0), 0);
+  assert.strictEqual(F.driveLabel("다음 목적지", 10, 0), "다음 목적지 · 남은 약 10km");
+  assert.strictEqual(F.driveLabel("다음 목적지", 3.2, 0.5), "다음 목적지 · 남은 약 1.6km");
+  assert.strictEqual(F.driveLabel("귀가", 3.2, 1), "귀가 · 남은 약 0.0km");
+  assert.strictEqual(F.driveLabel("다음 목적지", 0, 0.3), "다음 목적지"); // 거리를 모르면 숫자를 만들지 않는다
+  const it = { stops: [{}, {}] };
+  assert.strictEqual(F.driveActive(it, { index: 0, arrived: false }), true);
+  assert.strictEqual(F.driveActive(it, { index: 0, arrived: true }), false);
+  assert.strictEqual(F.driveActive(null, { index: 0, arrived: false }), false);
+  assert.notStrictEqual(F.driveKey("t1", { index: 0 }), F.driveKey("t1", { index: 1 })); // 다음 구간은 처음부터
+  const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  assert.match(code, /F\.driveRatio\(Date\.now\(\) - ui\.driveAt, F\.DRIVE_LEG_MS, reducedMotion\)/);
+  assert.match(code, /mapToDraw\.model\.car = \{ leg: l\.index, t: ratio \}/);
+  assert.match(code, /    syncDrive\(\);\n/.test(code) ? /syncDrive/ : /syncDrive\(\)/);
+});
