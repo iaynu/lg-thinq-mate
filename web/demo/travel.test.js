@@ -2215,3 +2215,18 @@ test("서버 검색: Candidate.notice 줄과 화면 연결(입력이 있을 때�
   // 기본 추천(recommend)은 include_place_ids를 보내지 않는다: 정상 경로 불변
   assert.match(code, /mutate\("POST", tripPath\("\/recommend"\), \{ base_version: state\.ledger\.version \}, function/);
 });
+
+test("장소 검색: 주소·지역 이름(PlaceSummary.address/region)으로도 찾는다", () => {
+  const list = { candidates: [
+    { id: "c1", rank: 1, place: { name: "월정교", category: "문화유적", address: "경상북도 경주시 교동 274", region: "경주" } },
+    { id: "c2", rank: 2, place: { name: "두물머리", category: "공원", address: "경기도 양평군 양서면 1", region: "양평" } },
+    { id: "c3", rank: 3, place: { name: "주소 없는 곳", category: "카페" } },
+  ] };
+  const ranks = (q) => F.searchCandidates(list, q).map((c) => c.rank);
+  assert.deepStrictEqual(ranks("경주"), [1]);
+  assert.deepStrictEqual(ranks("양평"), [2]);
+  assert.deepStrictEqual(ranks("경상북도"), [1]);
+  assert.deepStrictEqual(ranks("경기도 양서면"), [2]);
+  assert.deepStrictEqual(ranks("제주"), []); // 없는 지역은 빈 목록(화면이 안내 문장을 보인다)
+  assert.deepStrictEqual(ranks("카페"), [3]);
+});

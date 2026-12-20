@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Travel Mate Core API",
-    "version": "1.6.7-draft"
+    "version": "1.6.8-draft"
   },
   "paths": {
     "/v1/contents": {
@@ -5538,6 +5538,30 @@
               }
             ],
             "title": "Category"
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address",
+            "description": "(1.6.8, 선택) 주소. 장소 파일에 있을 때만 채운다. 화면 장소 검색이 지역 이름으로 찾는 데 쓴다."
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region",
+            "description": "(1.6.8, 선택) 지역 이름(예: \"경주\"). 장소 파일의 지역 이름이 있으면 그 값, 없으면 주소에서 시·군 이름 하나를 뽑고, 뽑기 어려우면 비운다."
           }
         },
         "additionalProperties": false,
