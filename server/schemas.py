@@ -1,4 +1,4 @@
-"""Travel 모드 스키마 원본 (contract v1.6.5 초안).
+"""Travel 모드 스키마 원본 (contract v1.6.6 초안).
 
 - 이 파일이 팀 전체 데이터 계약의 유일한 원본이다. openapi.json과 types.ts / events.ts는
   여기서 자동 생성한다. 손으로 고치지 않는다.
@@ -17,7 +17,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "1.6.5-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
+CONTRACT_VERSION = "1.6.6-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
 
 ID = str
 
@@ -264,6 +264,11 @@ class Candidate(Contract):
     theme: Optional[str] = Field(
         default=None, description=("둘러보기 추천 묶음 제목(1.5, 예: \"바다 보며 쉬기\"). RecommendResponse.themes 중 하나. "
                                    "묶음 회전은 화면이 받은 목록 안에서 한다. TBD: 묶음 이름은 개발 C 확인."))
+    notice: Optional[str] = Field(
+        default=None, max_length=80,
+        description=("카드에 작게 보일 쉬운 말 안내 한 줄(1.6.6, 선택). 지금은 먼 곳 안내 \"이동이 길어 귀가가 늦어질 수 있어요.\" "
+                     "하나다(고른 지역 밖이거나 귀가 판정이 늦음). 지역 우선 추천을 켠 지역 파일(places216)에서만 채운다. "
+                     "화면 규칙: 값이 있으면 카드에 그대로 보여 주고, 없으면 아무것도 그리지 않는다."))
 
 
 # ---------------------------------------------------------------------------

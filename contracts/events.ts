@@ -1,5 +1,5 @@
 // 자동 생성: server/ 에서 `python -m scripts.export_contracts`. 손으로 고치지 않는다.
-// contract_version: 1.6.5-draft
+// contract_version: 1.6.6-draft
 
 /** 변경안에 덧붙이는 안내(1.6). 위반(violations)이 아니고, 일정을 바꾸지 않는다. 문장은 서버가 만든다
  * (화면은 text를 그대로 보여 주고 숫자를 더하거나 빼지 않는다). 화면 규칙: 모르는 kind는 무시한다. */
@@ -41,6 +41,8 @@ export interface Candidate {
   area?: "on_route" | "near_destination" | null;
   /** 둘러보기 추천 묶음 제목(1.5, 예: "바다 보며 쉬기"). RecommendResponse.themes 중 하나. 묶음 회전은 화면이 받은 목록 안에서 한다. TBD: 묶음 이름은 개발 C 확인. */
   theme?: string | null;
+  /** 카드에 작게 보일 쉬운 말 안내 한 줄(1.6.6, 선택). 지금은 먼 곳 안내 "이동이 길어 귀가가 늦어질 수 있어요." 하나다(고른 지역 밖이거나 귀가 판정이 늦음). 지역 우선 추천을 켠 지역 파일(places216)에서만 채운다. 화면 규칙: 값이 있으면 카드에 그대로 보여 주고, 없으면 아무것도 그리지 않는다. */
+  notice?: string | null;
 }
 
 /** 음성 턴으로 만든 목록도 이 이벤트로 전달한다(list_version, condition_version 포함). */
