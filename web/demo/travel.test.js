@@ -2533,3 +2533,121 @@ test("자동 듣기: 설정(동의 안내) 문구에 '질문 뒤 잠깐 자동�
   assert.match(row[1], /질문 뒤 잠깐 자동으로 듣는다/);
   assert.match(row[1], /기본 꺼짐/);
 });
+
+// --- 화면 다듬기 6: 끊은 녹음이 턴 없이 끝난 뒤 다시 말하기(barge_in 넘기기) -----------------------
+function bargeSetup(extra) {
+  let clock = 1000;
+  const rig = talkSetup(Object.assign({ now: () => clock }, extra));
+  return Object.assign(rig, { at: (t) => { clock = t; } });
+}
+/** 읽는 중에 끼어든다: 질문 하나를 읽게 하고 발화 시작을 보낸다. */
+function interrupt(rig, id) {
+  rig.talk.announce({ text: "질문이에요", speech_id: null }, id || "ask-1");
+  assert.strictEqual(rig.talk.state.playing, true);
+  rig.talk.bridgeEvent({ name: "speech_start", t_speech_start: 1 });
+}
+
+test("끼어들기 넘기기(1): 끊은 녹음이 STT_EMPTY로 턴 없이 끝나면 다음 녹음 하나가 barge_in 턴이다", async () => {
+  const rig = bargeSetup();
+  interrupt(rig);
+  rig.talk.bridgeEvent({ name: "error", error_code: "STT_EMPTY", say: "다시 말씀해 주세요." });
+  rig.at(4000);
+  rig.talk.bridgeEvent({ name: "speech_start", t_speech_start: 2 }); // 읽는 중이 아니다
+  await rig.talk.bridgeEvent({ name: "stt_final", text: "혼자 가요", stt_id: "s1" });
+  assert.strictEqual(rig.turns.length, 1);
+  assert.strictEqual(rig.turns[0].barge_in, true);
+  // (2) 다음 말 턴 하나에만: 그 다음 녹음은 평범한 턴
+  rig.talk.bridgeEvent({ name: "speech_start", t_speech_start: 3 });
+  await rig.talk.bridgeEvent({ name: "stt_final", text: "네", stt_id: "s2" });
+  assert.strictEqual(rig.turns[1].barge_in, false);
+});
+
+test("끼어들기 넘기기(1): STT_FAILED도 넘기고, 그 밖의 오류·UNKNOWN은 넘기지 않는다", async () => {
+  const failed = bargeSetup();
+  interrupt(failed);
+  failed.talk.bridgeEvent({ name: "error", error_code: "STT_FAILED" });
+  failed.talk.bridgeEvent({ name: "speech_start", t_speech_start: 2 });
+  await failed.talk.bridgeEvent({ name: "stt_final", text: "응", stt_id: "s1" });
+  assert.strictEqual(failed.turns[0].barge_in, true);
+  for (const code of ["UNKNOWN", "STT_ERROR_network", "MIC_DENIED", "STT_UNAVAILABLE"]) {
+    const rig = bargeSetup();
+    interrupt(rig);
+    rig.talk.bridgeEvent({ name: "error", error_code: code });
+    rig.talk.bridgeEvent({ name: "speech_start", t_speech_start: 2 });
+    await rig.talk.bridgeEvent({ name: "stt_final", text: "응", stt_id: "s1" });
+    assert.strictEqual(rig.turns[0].barge_in, false, code);
+ }
+});
+
+test("끼어들기 넘기기(1): 턴이 한 번이라도 갔으면(결과를 몰라도) 다음 녹음으로 넘기지 않는다", async () => {
+  const sent = bargeSetup();
+  interrupt(sent);
+  await sent.talk.bridgeEvent({ name: "stt_final", text: "혼자", stt_id: "s1" });
+  assert.strictEqual(sent.turns[0].barge_in, true); // 끊은 녹음 자신의 턴
+  sent.talk.bridgeEvent({ name: "speech_start", t_speech_start: 2 });
+  await sent.talk.bridgeEvent({ name: "stt_final", text: "또", stt_id: "s2" });
+  assert.strictEqual(sent.turns[1].barge_in, false);
+  const unknown = bargeSetup({ postTurn: (body) => Promise.reject({ code: "TIMEOUT" }) }); // 서버가 받았는지 모른다
+  interrupt(unknown);
+  await unknown.talk.bridgeEvent({ name: "stt_final", text: "혼자", stt_id: "s1" });
+  unknown.talk.bridgeEvent({ name: "speech_start", t_speech_start: 2 });
+  await unknown.talk.bridgeEvent({ name: "stt_final", text: "또", stt_id: "s2" });
+  assert.strictEqual(unknown.talk.state.bargeIn, false);
+});
+
+test("끼어들기 넘기기(3): 끊은 때부터 15초까지만", async () => {
+  const within = bargeSetup();
+  interrupt(within); // t = 1000
+  within.talk.bridgeEvent({ name: "error", error_code: "STT_EMPTY" });
+  within.at(1000 + 15000);
+  within.talk.bridgeEvent({ name: "speech_start", t_speech_start: 2 });
+  await within.talk.bridgeEvent({ name: "stt_final", text: "응", stt_id: "s1" });
+  assert.strictEqual(within.turns[0].barge_in, true);
+  const late = bargeSetup();
+  interrupt(late);
+  late.talk.bridgeEvent({ name: "error", error_code: "STT_EMPTY" });
+  late.at(1000 + 15001);
+  late.talk.bridgeEvent({ name: "speech_start", t_speech_start: 2 });
+  await late.talk.bridgeEvent({ name: "stt_final", text: "응", stt_id: "s1" });
+  assert.strictEqual(late.turns[0].barge_in, false);
+  assert.strictEqual(require("./talk.js").BARGE_CARRY_MS, 15000);
+});
+
+test("끼어들기 넘기기(2): 글·버튼 입력과 다른 소리 재생 시작은 넘긴 끼어들기를 지운다", async () => {
+  const typed = bargeSetup();
+  interrupt(typed);
+  typed.talk.bridgeEvent({ name: "error", error_code: "STT_EMPTY" });
+  typed.talk.sendText("혼자 가요");
+  typed.talk.bridgeEvent({ name: "speech_start", t_speech_start: 2 });
+  await typed.talk.bridgeEvent({ name: "stt_final", text: "응", stt_id: "s1" });
+  assert.strictEqual(typed.turns[1].barge_in, false);
+  const touched = bargeSetup();
+  interrupt(touched);
+  touched.talk.bridgeEvent({ name: "error", error_code: "STT_EMPTY" });
+  touched.talk.sendChoice("solo", "혼자", "q1");
+  touched.talk.bridgeEvent({ name: "speech_start", t_speech_start: 2 });
+  await touched.talk.bridgeEvent({ name: "stt_final", text: "응", stt_id: "s1" });
+  assert.strictEqual(touched.turns[1].barge_in, false);
+  assert.strictEqual(touched.turns[0].barge_in, false); // 터치 턴은 늘 false
+  const played = bargeSetup();
+  interrupt(played);
+  played.talk.bridgeEvent({ name: "error", error_code: "STT_EMPTY" });
+  played.talk.announce({ text: "다른 안내", speech_id: null }, "ask-2"); // 다른 소리가 나오기 시작
+  played.talk.bridgeEvent({ name: "tts_done", turn_id: "ask-2" });
+  played.talk.bridgeEvent({ name: "speech_start", t_speech_start: 2 });
+  await played.talk.bridgeEvent({ name: "stt_final", text: "응", stt_id: "s1" });
+  assert.strictEqual(played.turns[0].barge_in, false);
+});
+
+test("끼어들기 넘기기: 처음부터 읽는 중이 아니었던 녹음은 예전처럼 barge_in false, talk.js는 승인·결정을 부르지 않는다", async () => {
+  const rig = bargeSetup();
+  rig.talk.bridgeEvent({ name: "speech_start", t_speech_start: 1 });
+  rig.talk.bridgeEvent({ name: "error", error_code: "STT_EMPTY" });
+  rig.talk.bridgeEvent({ name: "speech_start", t_speech_start: 2 });
+  await rig.talk.bridgeEvent({ name: "stt_final", text: "응", stt_id: "s1" });
+  assert.strictEqual(rig.turns[0].barge_in, false);
+  const src = fs.readFileSync(path.join(__dirname, "talk.js"), "utf8");
+  assert.doesNotMatch(src, /decision|approve|itineraries|proposals/); // 승인 게이트는 이 파일 밖(서버)에만 있다
+  const bridgeMd = fs.readFileSync(path.join(__dirname, "..", "..", "contracts", "BRIDGE.md"), "utf8");
+  assert.match(bridgeMd, /STT_EMPTY[^\n]*STT_FAILED[^\n]*15초/);
+});
