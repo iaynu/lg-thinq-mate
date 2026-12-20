@@ -160,6 +160,14 @@ CONTROLS = _table({
     "여행 끝내줘": (IntentType.END_TRIP, {}),
     "여행 끝낼게": (IntentType.END_TRIP, {}),
     "나들이 종료해": (IntentType.END_TRIP, {}),
+    # "여행 끝내줘"와 같은 뜻의 말투(주인 결정 12/21). "여행"·"나들이"를 꼭 붙인 닫힌 말만 받는다. 대상 없는 "끝내자"·"다 끝내자"·
+    # "이 얘기는 끝내자"·"비 오면 끝내자"는 무엇을 끝내는지 모르니 넣지 않는다(LLM이 종료로 읽어도 확신도 상한 0.8이라 종료 재확인 질문).
+    # 규칙 확신도는 1.0이라 "여행 끝내줘"와 같은 종료 절차(pipeline._end: 끼어들기면 재확인, 아니면 종료)를 탄다.
+    **{f"{prefix}{trip} {verb}": (IntentType.END_TRIP, {})
+       for prefix in ("", "이제 ")
+       for trip in ("여행", "나들이")
+       for verb in ("끝내자", "끝낼래", "끝내", "끝낼게", "끝내줘", "종료하자", "종료해", "종료해줘", "종료할게", "종료할래",
+                    "마치자", "마칠게", "마칠래", "그만하자", "그만할래", "그만할게")},
 })
 for _phrase, _rule in mode_phrases.PHRASES.items():  # 서버 ⑤: 모드 전환 닫힌 문구(기존 항목이 먼저)
     CONTROLS.setdefault(_phrase, _rule)

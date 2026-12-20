@@ -158,7 +158,7 @@ def test_with_llm_off_nothing_changes(http):
 # --- (c) 실행 명령은 LLM을 부르지 않고, LLM의 실행 의도는 실행하지 않는다 -------------------------------------
 
 
-@pytest.mark.parametrize("text", ["출발해", "여행 끝내줘", "이 코스로 확정해", "응", "아니"])
+@pytest.mark.parametrize("text", ["출발해", "여행 끝내줘", "여행 끝내자", "이 코스로 확정해", "응", "아니"])
 def test_commands_on_a_prep_question_do_not_call_the_llm(http, text):
     """규칙이 받는 실행 명령·짧은 답은 준비 질문이 걸려 있어도 LLM을 부르지 않는다."""
     client = FakeClient(ok(s.IntentType.ANSWER, {"value": "2"}))
@@ -169,11 +169,11 @@ def test_commands_on_a_prep_question_do_not_call_the_llm(http, text):
     assert client.calls == []  # 규칙이 받았다(LLM 단계까지 가지 않는다)
 
 
-@pytest.mark.parametrize("text", ["이제 그냥 다 해 버리자고", "출발하자", "여행 끝내자", "이 코스로 출발해"])
+@pytest.mark.parametrize("text", ["이제 그냥 다 해 버리자고", "출발하자", "다 끝내자", "이 코스로 출발해"])
 @pytest.mark.parametrize("intent", [s.IntentType.APPROVE, s.IntentType.REJECT, s.IntentType.DEPART,
                                     s.IntentType.END_TRIP])
 def test_an_execution_intent_from_the_llm_is_not_executed(http, intent, text):
-    """규칙이 받지 않는 말("출발하자"는 문맥마다 뜻이 달라 일부러 LLM 몫, "여행 끝내자"는 규칙 표에 없다)은 LLM까지
+    """규칙이 받지 않는 말("출발하자"는 문맥마다 뜻이 달라 일부러 LLM 몫, 대상 없는 "다 끝내자"는 무엇을 끝내는지 몰라 규칙 표에 없다)은 LLM까지
     가지만, LLM이 승인·거절·출발·종료를 내도 확신도 0.8 상한이 기준 0.9보다 낮아 실행하지 않는다."""
     client = FakeClient(ok(intent, {}))
     install_llm(client)
