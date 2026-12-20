@@ -6,6 +6,8 @@
   "use strict";
 
   var REPLY_TIMEOUT_MS = 10000; // 서버 턴 제한(6초)보다 길게
+  var BARGE_CARRY_MS = 15000;   // 끊은 녹음이 턴 없이 끝났을 때, 다음 녹음을 끼어들기로 치는 시간(끊은 때부터)
+  var BARGE_CARRY_ERRORS = ["STT_EMPTY", "STT_FAILED"]; // 턴이 가지 않은 끝남. 그 밖의 오류(UNKNOWN 포함)는 넘기지 않는다
 
   /**
    * options:
@@ -33,6 +35,9 @@
     var announceId = null;
     var timer = null;
     var timeoutMs = options.timeoutMs || REPLY_TIMEOUT_MS;
+    var now = options.now || Date.now;
+    // 끼어들기를 다음 녹음으로 넘기는 기록({at}). 끊은 녹음이 턴 없이 끝났을 때만 남고, 다음 말 턴 하나에만 쓴다.
+    var carry = null;
 
     function changed() { options.onChange(state); }
     function canSpeak() { return !options.canSpeak || options.canSpeak(); }
@@ -51,6 +56,7 @@
     /** 서버가 만든 소리(speech_id)가 있으면 그 주소를 넘긴다. 받지 못하면 셸이 기기 음성으로 text를 읽는다(1.5.2). */
     function read(reply, id) {
       var text = reply.text;
+      carry = null; // 다른 소리가 나오기 시작했다: 옛 끼어들기는 지운다
       state.playing = true;
       try {
         if (reply.speech_id && options.speechUrl) bridge.speak(text, id, { speech_url: options.speechUrl(reply.speech_id) });
@@ -72,6 +78,7 @@
         state.bargeIn = false;
         return null;
       }
+      carry = null; // 턴이 간다(결과를 몰라도 간 것이다): 끼어들기는 이 턴에서 끝난다
       var turnId = options.uuid();
       var previous = state.pendingTurnId;
       var body = {
@@ -116,7 +123,10 @@
 
     function bridgeEvent(event) {
       if (event.name === "speech_start") {
-        state.bargeIn = state.playing; // tts_stopped가 먼저 와도 playing은 그대로다
+        var wasPlaying = state.playing;
+        if (wasPlaying) carry = { at: now() };
+        else if (carry && now() - carry.at > BARGE_CARRY_MS) carry = null;
+        state.bargeIn = wasPlaying || !!carry; // tts_stopped가 먼저 와도 playing은 그대로다. 넘겨받은 끼어들기도 같다
         state.playing = false;
         announceId = null;
         if (state.currentTurnId) {
@@ -139,6 +149,9 @@
       } else if (event.name === "stt_final") {
         return send({ input_mode: "voice", text: event.text, stt_id: event.stt_id }, event.text);
       } else if (event.name === "error") {
+        // 끊은 녹음이 턴 없이 끝났을 때만 끼어들기를 다음 녹음으로 넘긴다(STT_EMPTY·STT_FAILED). 그 밖의 오류는 넘기지 않는다.
+        if (/^(STT_|MIC_)/.test(String(event.error_code))) state.bargeIn = false;
+        if (BARGE_CARRY_ERRORS.indexOf(event.error_code) < 0) carry = null;
         if (event.turn_id && (event.turn_id === state.currentTurnId || event.turn_id === announceId)) {
           state.playing = false;
           state.currentTurnId = announceId = null;
@@ -158,7 +171,7 @@
       if (turnId !== state.currentTurnId) return false; // 취소했거나 지난 턴의 늦은 결과는 버린다
       if (data.state === "speaking" && data.reply) {
         clearTimer();
-        options.onReply(data.reply);
+        options.onReply(data.reply, { turnId: turnId }); // 어느 턴의 응답인가(자동 듣기가 그 소리의 tts_done인지 알아보는 데 쓴다)
         if (data.reply.speak !== false && canSpeak()) read(data.reply, turnId);
         else state.currentTurnId = null;
       } else if (data.state !== "processing") {
@@ -178,19 +191,22 @@
       turnState: turnState,
       /** 글 입력. 읽는 소리만 멈춘다(서버 턴을 취소하면 직전 질문이 사라져 "응"을 받을 수 없다). */
       sendText: function (text) {
+        carry = null;
         silence();
         state.bargeIn = false;
         return send({ input_mode: "text", text: text }, text);
       },
       sendChoice: function (value, label, questionId) {
+        carry = null;
         silence();
         state.bargeIn = false;
         return send({ input_mode: "touch", text: null, choice: value, question_id: questionId }, label);
       },
       /** 사용자 턴 없이 읽어 주는 한 줄. 대화가 진행 중이면 읽지 않는다. */
       announce: function (reply, id) {
-        options.onReply(reply);
+        options.onReply(reply, { announceId: id });
         if (reply.speak === false || state.currentTurnId || state.playing || !canSpeak()) return;
+        carry = null;
         announceId = id;
         read(reply, id);
         changed();
@@ -206,7 +222,7 @@
     };
   }
 
-  var api = { createTalk: createTalk };
+  var api = { createTalk: createTalk, BARGE_CARRY_MS: BARGE_CARRY_MS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.MateTalk = api;
 })(this);

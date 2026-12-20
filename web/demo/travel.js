@@ -62,6 +62,8 @@
   // 노트북 음성 인식: 기본은 브라우저 인식(Chrome), ?stt=server면 녹음을 서버 STT로 올린다(계약 1.5.2).
   var nativeBridge = !window.laptopBridge && !!window.mateBridge;
   var STT_SERVER = params.get("stt") === "server";
+  // 주행 화면 질문 뒤 자동 듣기(기본 끔, ?autolisten=on). 승인 질문·되묻기·직행 확인·회고에만, 질문 하나에 한 번, 7초까지.
+  var AUTOLISTEN = params.get("autolisten") === "on";
   // 명세 시연(?scenario=spec, 서버 TRAVEL_DEMO_SCENARIO=spec과 같이 쓴다): 장소 카드에 서버의 운전 분(travel_min)을 보인다(결정 D9, area는 영문 구분 값이라 안 보인다).
   // 확정 대본(기본)은 시연 지시대로 숨긴다.
   var SPEC = params.get("scenario") === "spec";
@@ -81,6 +83,7 @@
     userAt: 0,                             // 사용자가 마지막으로 말을 마친 때(하단 자막에 잠깐 남긴다)
     userTouch: false,                      // 마지막 사용자 턴이 보기 버튼 터치였다(자막에 사용자 말로 띄우지 않는다)
     mateAt: 0,                             // 메이트 말을 받은 때(소리를 껐을 때 자막에 잠깐 남긴다)
+    tvPick: 0,                             // U3: 고른 영상(0~2, 화면 상태만)
     tvStep: 0,                             // U3: 0 = 영상 목록, 1 = 장면 칩·감지 장소 카드
     advisoryFor: null,                     // U6: 출발 전 확인 모달을 띄운 변경안 ID
     questionAsk: saved.questionAsk || "",  // U8: 지금 질문을 물은 메이트 문장(서버 reply.text, 회고 모달 제목). 새로 고쳐도 남긴다
@@ -104,6 +107,8 @@
     suggestions: [],
     partial: "",
     listening: false,
+    lastInput: null,                     // 마지막으로 보낸 입력 방식(voice/text/touch): 자동 듣기는 직전 입력이 말일 때만
+    quietClose: false,                   // 자동 듣기 7초 제한으로 닫는 중: 말이 없다는 안내를 띄우지 않는다
     autoListen: false,                   // 음성으로 시작했으면 질문을 읽은 뒤 듣기를 켠다
     busy: false,
     conn: "connecting",
@@ -200,6 +205,7 @@
   /** 버튼 하나의 동작: 겹쳐 누르기를 막고, 실패는 쉬운 말로 알린다. 422의 message는 서버가 쓴 안내 문장이다. */
   function act(work) {
     if (ui.busy) return;
+    ui.lastInput = "touch"; // 카드·화면 버튼을 눌렀다: 자동 듣기는 직전 입력이 말일 때만
     ui.busy = true;
     banner("");
     render();
@@ -770,22 +776,23 @@
   /** S2의 [TV에서 본 곳 보기]: U3 TV 시청 목록(S3)으로. 서버를 부르지 않는다. */
   function showTv() {
     ui.tvStep = 0;
+    ui.tvPick = 0;
     go("tv");
   }
 
   /** U3 [여행 후보에 넣기]: 찜 호출 없이(월정교는 이미 찜) F.tvAdd가 정한 곳으로. 여행이 없으면 기존 시작 경로. */
   function addFromTv() {
-    var next = F.tvAdd(active(), state.list, L.listIsCurrent(state));
+    var next = F.tvAdd(active(), state.list, L.listIsCurrent(state), F.tvView(ui.tvStep, state.list, ui.tvPick).videos[ui.tvPick || 0].place_id);
     if (next.go === "start") { startTravel(false); return; }
     if (next.go === "places") { ui.tab = next.tab; go("places"); return; }
     resume();
   }
 
   function viewTv() {
-    var m = F.tvView(ui.tvStep, state.list);
-    var videos = h("ul", { class: "dm-list" }, m.videos.map(function (v) {
+    var m = F.tvView(ui.tvStep, state.list, ui.tvPick);
+    var videos = h("ul", { class: "dm-list" }, m.videos.map(function (v, i) {
       return h("li", {}, h("button", { type: "button", class: "dm-video cursor-interaction", disabled: !v.enabled,
-        "aria-pressed": String(v.pressed), onclick: v.enabled ? function () { ui.tvStep = 1; render(); } : null },
+        "aria-pressed": String(v.pressed), onclick: v.enabled ? function () { ui.tvPick = i; ui.tvStep = 1; render(); } : null },
       h("span", {}, photo(v.place_id, v.name), icon("play")), h("b", {}, v.title), h("small", {}, v.watched)));
     }));
     var offer = m.offer
@@ -802,7 +809,7 @@
         h("h1", { class: "ltm-sheet__title" }, m.title), videos,
         h("p", { class: "gm-foot-note dm-consent" }, icon("shield-check"), m.note)),
       h("section", { class: "ltm-card dm-tv", "aria-label": "영상 플레이어(시연 예시)" },
-        photo(m.videos[0].place_id, m.videos[0].name, "dm-tv__img"),
+        photo(m.videos[m.pick].place_id, m.videos[m.pick].name, "dm-tv__img"),
         h("div", { class: "dm-tv__bar" }, h("i"), m.chip ? h("b", {}, icon("map-pin"), m.chip) : null),
         offer));
   }
@@ -990,6 +997,31 @@
       mdl.missing ? h("p", { class: "tm-map-note ltm-glass", role: "status" }, "지도에 위치가 없는 곳 " + mdl.missing + "곳") : null,
       overlays || null, legend, h("span", { class: "gm-attribution" }, M.ATTRIBUTION));
   }
+  // 주행 화면 차 이동(시연 속도): 구간이 바뀌면 처음부터, 도착하면 멈춘다. 동작 줄이기면 정지(F.driveRatio).
+  var driveTimer = null;
+  function driveStep() {
+    var l = leg();
+    var route = mapToDraw && mapToDraw.model.route;
+    if (ui.view !== "course" || !F.driveActive(state.itinerary, l) || !route || !mapToDraw.canvas.isConnected) { stopDrive(); return false; }
+    var key = F.driveKey(state.trip && state.trip.id, l);
+    if (ui.driveKey !== key) { ui.driveKey = key; ui.driveAt = Date.now(); }
+    var ratio = F.driveRatio(Date.now() - ui.driveAt, F.DRIVE_LEG_MS, reducedMotion);
+    mapToDraw.model.car = { leg: l.index, t: ratio };
+    drawMap();
+    var small = document.querySelector(".gm-turn-road");
+    if (small) small.textContent = F.driveLabel(l.home ? "귀가" : "다음 목적지", M.legKm(route, l.index), ratio);
+    var bar = document.querySelector(".gm-progress");
+    if (bar) { bar.setAttribute("aria-valuenow", String(Math.round(ratio * 100))); bar.firstElementChild.style.width = ratio * 100 + "%"; }
+    return ratio < 1 && !reducedMotion;
+  }
+  function stopDrive() { if (driveTimer) { clearInterval(driveTimer); driveTimer = null; } }
+  function syncDrive() {
+    stopDrive();
+    var more = driveStep();
+    if (!more) { if (!mapToDraw || !mapToDraw.model.car) drawMap(); return; }
+    driveTimer = setInterval(function () { if (!driveStep()) stopDrive(); }, 100);
+  }
+
   function drawMap() {
     if (!mapToDraw || !mapToDraw.canvas.isConnected) return;
     M.draw(mapToDraw.canvas, mapData, mapToDraw.model, root);
@@ -1602,7 +1634,7 @@
   }
 
   // 대화 상태·메이트 -------------------------------------------------------------
-  var CONVO_TEXT = { idle: "호출어 대기 · “하이 메이트”", listening: "듣는 중", thinking: "처리 중", speaking: "말하는 중",
+  var CONVO_TEXT = { idle: "마이크 버튼을 누르고 말씀하세요", listening: "듣는 중", thinking: "처리 중", speaking: "말하는 중",
     pending: "승인 대기 · 코스 초안", fail: "연결 끊김" };
   function convoState() {
     if (ui.conn === "closed") return "fail";
@@ -1710,6 +1742,23 @@
   var VIEWS = { mates: viewMates, hello: viewHello, tv: viewTv, ending: viewEnding, home: viewHome, setup: viewSetup, plan: viewPlan, places: viewPlaces, review: viewReview, course: viewCourse, finish: viewFinish,
     thinqOffer: viewThinqOffer, thinq: viewThinq };
 
+  /**
+   * 질문 화면에서 단계가 바뀔 때: 틀(.gm-setup)과 움직이지 않는 단계 표시·아래 줄은 그대로 두고 질문 부분만 바꾼다.
+   * 눌러서 쓰는 칸(보기 버튼)은 늘 새로 만든 것을 쓴다(옛 클릭 처리가 남지 않게).
+   */
+  function patchSetup(content, next, allowed) {
+    var old = allowed ? content.querySelector(":scope > .ltm-main .gm-setup") : null;
+    var fresh = next.querySelector(".gm-setup");
+    if (!old || !fresh || old.children.length !== fresh.children.length) return false;
+    Array.from(fresh.children).forEach(function (node, i) {
+      var was = old.children[i];
+      var still = node.classList.contains("ltm-steps") || node.classList.contains("ltm-sheet__foot");
+      if (still && was.outerHTML === node.outerHTML) return;
+      was.replaceWith(node);
+    });
+    return true;
+  }
+
   function render() {
     if (!talk) return;
     expireQuestion();
@@ -1722,11 +1771,15 @@
     mapToDraw = null;
     root.dataset.theme = root.dataset.ltmTheme = ui.theme; // 지도 색(CSS 변수)을 그리기 전에 테마부터
     root.dataset.view = ui.view;
-    $("content").replaceChildren((VIEWS[ui.view] || viewHome)());
+    var content = $("content");
+    var next = (VIEWS[ui.view] || viewHome)();
+    content.dataset.replay = F.replayEntry(render.view, ui.view) ? "on" : "off";
+    if (!patchSetup(content, next, F.patchableView(render.view, ui.view))) content.replaceChildren(next);
+    render.view = ui.view;
     placeModal(departModal() || (F.ratingAllowed(ui.view) ? ratingModal() : null));
-    drawMap();
-    var next = document.querySelector(".gm-scroll");
-    if (next && page === render.page) next.scrollTop = top;
+    syncDrive();
+    var nextScroll = document.querySelector(".gm-scroll");
+    if (nextScroll && page === render.page) nextScroll.scrollTop = top;
     render.page = page;
     renderChrome();
     save();
@@ -1837,19 +1890,40 @@
 
   function sttUrl() { return API + "/v1/sessions/" + encodeURIComponent(sessionId) + "/stt"; }
 
-  function startListening() {
+  /** auto = 자동 듣기. 기기가 "듣기 시작"을 알릴 때(mate:laptop)부터 "듣는 중"을 보인다(직접 누를 때는 바로). */
+  function startListening(auto) {
     if (!canSendWords() || ui.listening) return;
-    if (ui.conn !== "open") { banner("서버와 연결이 끊겨 말을 보낼 수 없어요."); return; }
-    ui.listening = true;
+    if (ui.conn !== "open") { if (!auto) banner("서버와 연결이 끊겨 말을 보낼 수 없어요."); return; }
+    ui.quietClose = false;
     ui.partial = "";
+    var late = auto === true && !nativeBridge;
+    ui.autoPending = late;
+    if (!late) ui.listening = true;
     if (STT_SERVER) window.mateBridge.startListening({ stt_url: sttUrl() });
     else window.mateBridge.startListening();
-    render();
+    if (!late) render();
   }
   function toggleMic() {
+    autoListen.cancel(); // 직접 누르면 자동 듣기는 바로 닫는다
     if (ui.listening) { window.mateBridge.stopListening(); if (nativeBridge) { ui.listening = false; render(); } }
     else { ui.autoListen = false; startListening(); }
   }
+
+  /** 질문 뒤 자동 듣기(질문 읽는 동안 마이크 미리 열기 → tts_done 300ms 뒤 담기 시작). 규칙은 F.createAutoListen. */
+  var autoListen = F.createAutoListen({
+    setTimer: function (fn, ms) { return setTimeout(fn, ms); },
+    clearTimer: function (id) { clearTimeout(id); },
+    prepare: function () { if (STT_SERVER && window.mateBridge.prepareListening) window.mateBridge.prepareListening({ stt_url: sttUrl() }); },
+    release: function () { if (window.mateBridge.releaseListening) window.mateBridge.releaseListening(); },
+    start: function () { startListening(true); },
+    stop: function () {
+      if (!ui.listening && !ui.autoPending) return;
+      ui.quietClose = true;
+      window.mateBridge.stopListening();
+      if (nativeBridge) { ui.listening = false; render(); }
+    },
+    valid: function (key) { return !!ui.question && F.questionKey(ui.question) === key && canSendWords() && ui.conn === "open" && !ui.listening; },
+  });
 
   function sendText(text) {
     if (!canSendWords()) return;
@@ -1865,6 +1939,19 @@
     else if (action.action === "prev_recommendation") { ui.tab = "pick"; ui.page = F.turnPage(ui.page, count, -1); }
     else if (action.action === "show_all_places") ui.tab = "all";
     else if (action.action === "show_recommended") ui.tab = "pick";
+  }
+
+  /** 방금 받은 질문을 읽는 동안 자동 듣기를 준비한다: 음성으로 시작한 준비 질문(setup)이면 마이크도 미리 열고, 주행 화면 질문은 스위치·규칙을 만족할 때만(7초). */
+  function armAutoListen(q, source) {
+    if (!q || !canSendWords()) return;
+    var key = F.questionKey(q);
+    var ttsId = source && (source.turnId || source.announceId) || null;
+    if (ui.autoListen && ui.view === "setup" && F.questionView(q)) { autoListen.arm(key, { prepare: true, ttsId: ttsId }); return; }
+    // 주행 화면: 말로 보낸 턴의 응답에 실린 질문에만(턴 없이 오는 안내·버튼으로 만든 변경안의 확정 질문은 아니다)
+    if (!(source && source.turnId)) return;
+    if (F.autoListenAllowed({ enabled: AUTOLISTEN, lastInput: ui.lastInput, canSendWords: canSendWords() }) && F.autoListenWanted(q, ui.view)) {
+      autoListen.arm(key, { limitMs: F.AUTO_LISTEN_LIMIT_MS, ttsId: ttsId });
+    }
   }
 
   function makeTalk() {
@@ -1895,13 +1982,15 @@
         return http("POST", "/v1/turns/" + encodeURIComponent(turnId) + "/cancel", body);
       },
       onSent: function (text, inputMode) {
+        autoListen.cancel(); // 턴을 보내면(말·글·버튼) 자동 듣기는 닫는다
+        ui.lastInput = inputMode;
         ui.partial = "";
         ui.userAt = Date.now();
         ui.userTouch = inputMode === "touch"; // 보기 버튼 터치는 자막에 사용자 말로 띄우지 않는다(기록에는 남긴다)
         if (ui.rating && !ui.rating.said) ui.rating.awaiting = true; // 회고 모달이 열린 동안 보낸 답(U8)
         say("me", text); // 자막을 플레이어로 되돌리는 때는 paintCaption이 정한다
       },
-      onReply: function (reply) {
+      onReply: function (reply, source) {
         var q = reply.pending_question;
         settleRating(reply); // 회고 질문에 답한 응답이면 저장 문구·닫기(U8)
         setQuestion(L.knownQuestion(q), reply.text);
@@ -1915,6 +2004,7 @@
           state.held = state.held.filter(function (id) { return id !== q.proposal_id; });
         }
         ui.view = F.viewForReply(ui.view, q);
+        armAutoListen(q, source);
         // S10~S12: 비교·카페 강조·남겨 둠·직행 확정은 서버 응답(template_id)으로 정한다(말·버튼 같은 길)
         var rest = F.restAfterReply(ui.rest, reply);
         if (rest !== ui.rest) { ui.rest = rest; if (active()) ui.view = "review"; }
@@ -2028,16 +2118,21 @@
     window.addEventListener("mate:bridge", function (e) {
       var event = e.detail;
       if (!canSendWords() && /^(stt_partial|stt_final|mate:wake)$/.test(event.name)) return;
+      if (event.name === "error" && event.error_code === "STT_EMPTY" && ui.quietClose) { // 자동 듣기 7초: 말이 없으면 조용히 닫는다
+        ui.quietClose = false; ui.autoPending = false; ui.listening = false; ui.partial = ""; autoListen.ended(); render(); return;
+      }
       if (event.name === "stt_partial") { ui.partial = event.text; renderChrome(); return; }
-      if (event.name === "stt_final") { ui.partial = ""; ui.listening = nativeBridge ? ui.listening : false; }
-      if (event.name === "error" && /^(MIC_DENIED|STT_)/.test(event.error_code)) { ui.listening = false; ui.partial = ""; }
+      if (event.name === "stt_final") { ui.partial = ""; ui.listening = nativeBridge ? ui.listening : false; autoListen.ended(); }
+      if (event.name === "error" && /^(MIC_DENIED|STT_)/.test(event.error_code)) { ui.listening = false; ui.autoPending = false; ui.partial = ""; autoListen.ended(); }
       talk.bridgeEvent(event);
-      // 음성으로 시작했으면 질문을 다 읽은 뒤 듣기를 켠다.
-      if (event.name === "tts_done" && ui.autoListen && ui.view === "setup" && F.questionView(ui.question)) startListening();
+      // 질문을 다 읽었으면(tts_done) 자동 듣기를 켠다: 음성으로 시작한 준비 질문, 또는 주행 화면 질문(스위치).
+      if (event.name === "tts_done") autoListen.ttsDone(event.turn_id);
       renderChrome();
     });
     window.addEventListener("mate:laptop", function (e) {
-      if (ui.listening && !e.detail.listening) { ui.listening = false; render(); }
+      if (e.detail.listening && ui.autoPending) { ui.autoPending = false; ui.listening = true; render(); return; } // 자동 듣기: 담기가 실제로 시작된 때
+      if (!e.detail.listening) ui.autoPending = false;
+      if (ui.listening && !e.detail.listening) { ui.listening = false; autoListen.ended(); render(); }
     });
 
     // 시제품 틀의 아이콘(data-icon)과 차량 조작(온도·열선·음악은 화면 안에서만 바뀐다)

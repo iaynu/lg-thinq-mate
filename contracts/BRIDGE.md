@@ -120,7 +120,7 @@ Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.
 ```
 
 턴 취소는 `speech_start`에서 한다. `tts_stopped`는 `cancelSpeech()`나 `speak()`로도 오므로 끼어들기 신호로 쓰지 않는다.
-`TurnCreate.barge_in`은 "발화 시작 때 재생 중이었는가"다. 서버는 `supersedes`가 빠지면 이전 턴을 취소하지 않는다.
+`TurnCreate.barge_in`은 "발화 시작 때 재생 중이었는가"다. 끊은 녹음이 턴 없이 끝났을 때(`STT_EMPTY`·`STT_FAILED`)는 끊은 때부터 15초 안의 다음 녹음 하나도 `barge_in: true`로 보낸다(턴이 한 번이라도 갔으면 — 결과를 모르는 `UNKNOWN` 포함 — 넘기지 않고, 턴 전송·버튼/글 입력·다른 소리 재생 시작 때 지운다). 서버는 `supersedes`가 빠지면 이전 턴을 취소하지 않는다.
 터치로 `cancelSpeech()`를 부를 때는 화면이 `playing`을 `false`로 바꾼다.
 
 ## 응답 문장 받기 (계약 1.1)

@@ -1101,7 +1101,7 @@ test("말풍선: 말하는 중에만, 듣는 중이나 질문 화면(setup)에�
 
 // --- U3 TV 시청 목록(S3) --------------------------------------------------------
 
-test("U3: 명세 문구·영상 3개(시연 예시), 첫 영상만 누를 수 있고 처음에는 칩·장소 카드가 없다", () => {
+test("U3: 명세 문구·영상 3개(시연 예시), 모두 누를 수 있고(처음 선택은 첫 영상) 처음에는 칩·장소 카드가 없다", () => {
   const m = F.tvView(0, null);
   assert.strictEqual(m.title, "어제 이 영상을 보셨어요");
   assert.strictEqual(m.source, "거실 TV · webOS 시청 목록");
@@ -1112,7 +1112,8 @@ test("U3: 명세 문구·영상 3개(시연 예시), 첫 영상만 누를 수 �
     ["동해 바다 드라이브", "어제 저녁 · 18분 시청"],
     ["밤에 더 예쁜 여행지", "어제 저녁 · 11분 시청"],
   ]);
-  assert.deepStrictEqual(m.videos.map((v) => v.enabled), [true, false, false]);
+  assert.deepStrictEqual(m.videos.map((v) => v.enabled), [true, true, true]); // 카드 3개 모두 고를 수 있다
+  assert.deepStrictEqual(m.videos.map((v) => v.pressed), [true, false, false]);
   assert.strictEqual(m.playing, "경주 하루 걷기 여행");
   assert.strictEqual(m.chip, null);
   assert.strictEqual(m.offer, null);
@@ -1122,7 +1123,7 @@ test("U3: 장소 찾기 뒤 장면 칩과 월정교 카드. 이름은 서버 목
   const m = F.tvView(1, null);
   assert.strictEqual(m.chip, "월정교가 나온 장면");
   assert.deepStrictEqual(m.offer, { place_id: "tour-2603509", name: "월정교", plain: "남천을 가로지르는 복원 목조 다리", distance: null });
-  assert.strictEqual(m.videos[0].pressed, true);
+  assert.strictEqual(m.videos[0].pressed, true); // 영상 선택은 화면 상태일 뿐 서버를 부르지 않는다
   const list = { candidates: [{ id: "c1", place_id: "tour-2603509", place: { name: "월정교(서버)" } }] };
   assert.strictEqual(F.tvView(1, list).offer.name, "월정교(서버)");
   assert.ok(!/\d+분|km/.test(JSON.stringify(F.tvView(1, list).offer)));
@@ -2214,6 +2215,501 @@ test("서버 검색: Candidate.notice 줄과 화면 연결(입력이 있을 때�
   assert.match(code, /oninput: function \(\) \{ ui\.query = input\.value; onChange\(\); scheduleSearch\(onChange\); \}/);
   // 기본 추천(recommend)은 include_place_ids를 보내지 않는다: 정상 경로 불변
   assert.match(code, /mutate\("POST", tripPath\("\/recommend"\), \{ base_version: state\.ledger\.version \}, function/);
+});
+
+test("화면 다듬기 4: 대기 문구는 마이크 버튼 안내, 호출어 문구는 없다", () => {
+  const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  const html = fs.readFileSync(path.join(__dirname, "travel.html"), "utf8");
+  assert.match(code, /idle: "마이크 버튼을 누르고 말씀하세요"/);
+  assert.match(html, />마이크 버튼을 누르고 말씀하세요</);
+  assert.doesNotMatch(code + html, /호출어 대기|하이 메이트/);
+});
+
+test("화면 다듬기 2: 같은 화면 다시 그리기는 등장 애니메이션을 끄고 질문 화면은 바뀐 칸만 갈아 끼운다", () => {
+  assert.strictEqual(F.replayEntry("home", "setup"), true);
+  assert.strictEqual(F.replayEntry("setup", "setup"), false);
+  assert.strictEqual(F.patchableView("setup", "setup"), true);
+  assert.strictEqual(F.patchableView("home", "setup"), false);
+  assert.strictEqual(F.patchableView("places", "places"), false);
+  const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  const css = fs.readFileSync(path.join(__dirname, "travel.css"), "utf8");
+  assert.match(code, /content\.dataset\.replay = F\.replayEntry\(render\.view, ui\.view\) \? "on" : "off"/);
+  assert.match(code, /if \(!patchSetup\(content, next, F\.patchableView\(render\.view, ui\.view\)\)\) content\.replaceChildren\(next\)/);
+  assert.match(css, /#content\[data-replay=off\] \.gm-ask[^{]*\{animation:none\}/);
+});
+
+test("화면 다듬기 3: TV 영상 3개 모두 선택·변경할 수 있고 선택한 영상의 장면 칩·장소 카드·찜 대상이 따라 바뀐다", () => {
+  const b = F.tvView(1, null, 1);
+  assert.deepStrictEqual(b.videos.map((v) => v.pressed), [false, true, false]);
+  assert.strictEqual(b.playing, "동해 바다 드라이브");
+  assert.strictEqual(b.chip, "양남 주상절리가 나온 장면");
+  assert.strictEqual(b.offer.place_id, "tour-2614515");
+  assert.strictEqual(b.offer.name, "양남 주상절리");
+  const c = F.tvView(1, null, 2);
+  assert.deepStrictEqual(c.videos.map((v) => v.pressed), [false, false, true]);
+  assert.strictEqual(c.offer.name, "동궁과 월지");
+  assert.ok(!/\d+분|km/.test(JSON.stringify(c.offer)));
+  assert.strictEqual(F.tvView(1, null, 9).pick, 0); // 범위 밖이면 첫 영상
+  assert.strictEqual(F.tvView(0, null, 2).chip, null);
+  const list = { candidates: [{ id: "c9", place_id: "tour-2614515", place: { name: "양남 주상절리(서버)" } }] };
+  assert.strictEqual(F.tvView(1, list, 1).offer.name, "양남 주상절리(서버)");
+  assert.deepStrictEqual(F.tvAdd(true, list, true, "tour-2614515"), { go: "places", tab: "saved" });
+  assert.deepStrictEqual(F.tvAdd(true, list, true, "tour-128526"), { go: "resume" });
+  const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  assert.match(code, /onclick: v\.enabled \? function \(\) \{ ui\.tvPick = i; ui\.tvStep = 1; render\(\); \} : null/);
+});
+
+test("화면 다듬기 1: 차는 구간 진행 비율만큼 경로선 위를 가고, 동작 줄이기면 멈춘다", () => {
+  const route = [[0, 0], [10, 0], [10, 10]];
+  assert.deepStrictEqual(MAP.carAt(route, 0, 0).xy, [0, 0]);
+  assert.deepStrictEqual(MAP.carAt(route, 0, 0.5).xy, [5, 0]);
+  assert.deepStrictEqual(MAP.carAt(route, 1, 1).xy, [10, 10]);
+  assert.strictEqual(MAP.carAt(route, 0, 0.5).heading, 0);
+  assert.ok(Math.abs(MAP.carAt(route, 1, 0.2).heading - Math.PI / 2) < 1e-9);
+  assert.deepStrictEqual(MAP.carAt(route, 0, 5).xy, [10, 0]); // 비율은 0~1로 막는다
+  assert.deepStrictEqual(MAP.carAt(route, 0, -1).xy, [0, 0]);
+  assert.strictEqual(MAP.carAt(route, 2, 0.5), null); // 마지막 점 뒤에는 구간이 없다
+  assert.strictEqual(MAP.carAt(null, 0, 0.5), null);
+  assert.strictEqual(F.driveRatio(0, 9000, false), 0);
+  assert.strictEqual(F.driveRatio(4500, 9000, false), 0.5);
+  assert.strictEqual(F.driveRatio(99999, 9000, false), 1);
+  assert.strictEqual(F.driveRatio(4500, 9000, true), 0); // reduced-motion: 정지
+  assert.strictEqual(F.driveRatio(-5, 9000, false), 0);
+  assert.ok(F.DRIVE_LEG_MS >= 3000 && F.DRIVE_LEG_MS <= 20000); // 구간당 수 초
+});
+
+test("화면 다듬기 1: 남은 거리 문구, 구간 열쇠, 차 이동 조건", () => {
+  const km = MAP.legKm([[129.35, 35.53], [129.35, 35.62]], 0); // 위도 0.09도 ≈ 10km
+  assert.ok(km > 9.5 && km < 10.5);
+  assert.strictEqual(MAP.legKm([[0, 0]], 0), 0);
+  assert.strictEqual(F.driveLabel("다음 목적지", 10, 0), "다음 목적지 · 남은 약 10km");
+  assert.strictEqual(F.driveLabel("다음 목적지", 3.2, 0.5), "다음 목적지 · 남은 약 1.6km");
+  assert.strictEqual(F.driveLabel("귀가", 3.2, 1), "귀가 · 남은 약 0.0km");
+  assert.strictEqual(F.driveLabel("다음 목적지", 0, 0.3), "다음 목적지"); // 거리를 모르면 숫자를 만들지 않는다
+  const it = { stops: [{}, {}] };
+  assert.strictEqual(F.driveActive(it, { index: 0, arrived: false }), true);
+  assert.strictEqual(F.driveActive(it, { index: 0, arrived: true }), false);
+  assert.strictEqual(F.driveActive(null, { index: 0, arrived: false }), false);
+  assert.notStrictEqual(F.driveKey("t1", { index: 0 }), F.driveKey("t1", { index: 1 })); // 다음 구간은 처음부터
+  const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  assert.match(code, /F\.driveRatio\(Date\.now\(\) - ui\.driveAt, F\.DRIVE_LEG_MS, reducedMotion\)/);
+  assert.match(code, /mapToDraw\.model\.car = \{ leg: l\.index, t: ratio \}/);
+  assert.match(code, /    syncDrive\(\);\n/.test(code) ? /syncDrive/ : /syncDrive\(\)/);
+});
+
+// --- 화면 다듬기 5: 녹음 미리 열기(laptop-bridge) -------------------------------------------
+function fakeMic() {
+  const log = { opened: 0, stopped: 0, closedCtx: 0, nodes: [] };
+  const track = { stop() { log.stopped++; } };
+  const mediaDevices = { getUserMedia() { log.opened++; return Promise.resolve({ getTracks: () => [track] }); } };
+  class AudioContext {
+    constructor() { this.sampleRate = 16000; this.destination = {}; }
+    createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+    createScriptProcessor() { const node = { connect() {}, disconnect() {}, onaudioprocess: null }; log.nodes.push(node); return node; }
+    close() { log.closedCtx++; }
+  }
+  return { log, mediaDevices, AudioContext };
+}
+const micTick = () => new Promise((r) => setTimeout(r, 5));
+
+test("화면 다듬기 5: prepareListening은 마이크 장치만 열고(듣는 중 표시·녹음 없음), startListening이 그 장치로 바로 담기를 시작한다", async () => {
+  const B = require("./laptop-bridge.js");
+  const target = new EventTarget();
+  const seen = [];
+  target.addEventListener("mate:laptop", (e) => seen.push(e.detail.listening));
+  const mic = fakeMic();
+  const made = B.createLaptopBridge({ target, now: () => 1000, mediaDevices: mic.mediaDevices, AudioContext: mic.AudioContext, fetch: () => Promise.reject(new Error("x")) });
+  made.bridge.prepareListening({ stt_url: "http://x/stt" });
+  await micTick();
+  assert.strictEqual(mic.log.opened, 1);
+  assert.deepStrictEqual(seen, []); // 아직 듣는 중이 아니다
+  assert.strictEqual(made.controls.isListening(), false);
+  made.bridge.prepareListening({ stt_url: "http://x/stt" }); // 두 번 열지 않는다
+  assert.strictEqual(mic.log.opened, 1);
+  made.bridge.startListening({ stt_url: "http://x/stt" });
+  await micTick();
+  assert.strictEqual(mic.log.opened, 1); // 미리 연 장치를 그대로 쓴다
+  assert.deepStrictEqual(seen, [true]); // 듣는 중은 담기가 실제로 시작된 때
+  assert.strictEqual(made.controls.isListening(), true);
+  made.bridge.stopListening();
+  mic.log.nodes[0].onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(4096) } });
+  await micTick();
+  assert.strictEqual(mic.log.stopped, 1); // 끝나면 바로 놓는다
+  assert.strictEqual(made.controls.isListening(), false);
+});
+
+test("화면 다듬기 5: releaseListening은 미리 연 마이크를 바로 놓고, 미리 열지 않아도 startListening은 예전처럼 된다", async () => {
+  const B = require("./laptop-bridge.js");
+  const target = new EventTarget();
+  const mic = fakeMic();
+  const made = B.createLaptopBridge({ target, now: () => 1000, mediaDevices: mic.mediaDevices, AudioContext: mic.AudioContext });
+  made.bridge.prepareListening({ stt_url: "http://x/stt" });
+  made.bridge.releaseListening();
+  await micTick();
+  assert.strictEqual(mic.log.stopped, 1);
+  assert.strictEqual(mic.log.closedCtx, 1);
+  made.bridge.releaseListening(); // 두 번 놓아도 안전
+  made.bridge.prepareListening({}); // stt_url이 없으면 열지 않는다(브라우저 인식은 미리 못 연다)
+  assert.strictEqual(mic.log.opened, 1);
+  made.bridge.startListening({ stt_url: "http://x/stt" });
+  await micTick();
+  assert.strictEqual(mic.log.opened, 2);
+  made.bridge.stopListening();
+  mic.log.nodes[1].onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(4096) } });
+  await micTick();
+  assert.strictEqual(mic.log.stopped, 2);
+});
+
+test("화면 다듬기 5: 마이크가 막히면 MIC_DENIED를 한 번만 알린다", async () => {
+  const B = require("./laptop-bridge.js");
+  const target = new EventTarget();
+  const errors = [];
+  target.addEventListener("mate:bridge", (e) => { if (e.detail.name === "error") errors.push(e.detail.error_code); });
+  const made = B.createLaptopBridge({ target, now: () => 1, mediaDevices: { getUserMedia: () => Promise.reject(new Error("denied")) }, AudioContext: fakeMic().AudioContext });
+  made.bridge.prepareListening({ stt_url: "http://x/stt" });
+  await micTick();
+  made.bridge.startListening({ stt_url: "http://x/stt" });
+  await micTick();
+  assert.deepStrictEqual(errors, ["MIC_DENIED", "MIC_DENIED"]); // 미리 열기 실패 1번 + 다시 열려다 실패 1번(미리 연 장치가 없으므로)
+});
+
+// --- 화면 다듬기 5·7: 질문 뒤 자동 듣기 ------------------------------------------------------
+function fakeClock() {
+  let now = 0, next = 1;
+  const timers = new Map();
+  return {
+    setTimer(fn, ms) { const id = next++; timers.set(id, { at: now + ms, fn }); return id; },
+    clearTimer(id) { timers.delete(id); },
+    advance(ms) {
+      const end = now + ms;
+      for (;;) {
+        const due = [...timers.entries()].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+        if (!due) break;
+        timers.delete(due[0]);
+        now = due[1].at;
+        due[1].fn();
+      }
+      now = end;
+    },
+    pending: () => timers.size,
+  };
+}
+function autoRig(valid) {
+  const clock = fakeClock();
+  const calls = [];
+  const auto = F.createAutoListen({
+    setTimer: clock.setTimer, clearTimer: clock.clearTimer,
+    prepare: () => calls.push("prepare"), release: () => calls.push("release"),
+    start: () => calls.push("start"), stop: () => calls.push("stop"),
+    valid: valid || (() => true),
+  });
+  return { clock, calls, auto };
+}
+
+test("자동 듣기: 읽는 동안 마이크를 미리 열고, tts_done 300ms 뒤에야 담기를 시작한다", () => {
+  const r = autoRig();
+  assert.strictEqual(r.auto.arm("q1", { prepare: true }), true);
+  assert.deepStrictEqual(r.calls, ["prepare"]);
+  r.clock.advance(5000); // 읽는 중에는 시작하지 않는다
+  assert.deepStrictEqual(r.calls, ["prepare"]);
+  assert.strictEqual(r.auto.ttsDone(), true);
+  r.clock.advance(299);
+  assert.deepStrictEqual(r.calls, ["prepare"]);
+  r.clock.advance(1);
+  assert.deepStrictEqual(r.calls, ["prepare", "start"]);
+  assert.strictEqual(F.AUTO_LISTEN_DELAY_MS, 300);
+});
+
+test("자동 듣기: 늦은 tts_done도 질문이 아직 화면에 있으면 시작하고, 질문이 바뀌었으면 시작하지 않고 마이크를 놓는다", () => {
+  let shown = "q1";
+  const r = autoRig((key) => key === shown);
+  r.auto.arm("q1", { prepare: true });
+  r.clock.advance(20000); // 20초 늦게 끝난 읽기(30초 안)
+  r.auto.ttsDone();
+  r.clock.advance(300);
+  assert.deepStrictEqual(r.calls, ["prepare", "start"]);
+  const late = autoRig((key) => key === "q2");
+  late.auto.arm("q1", { prepare: true });
+  late.auto.ttsDone();
+  late.clock.advance(300);
+  assert.deepStrictEqual(late.calls, ["prepare", "release"]); // 이미 다른 질문: 시작하지 않고 놓는다
+  const gone = autoRig();
+  gone.auto.arm("q1", { prepare: true });
+  gone.clock.advance(30001); // 읽기가 끝났다는 소식이 끝내 안 오면 마이크를 놓는다
+  assert.deepStrictEqual(gone.calls, ["prepare", "release"]);
+  assert.strictEqual(gone.auto.ttsDone(), false); // 그 뒤의 tts_done는 받지 않는다
+  gone.clock.advance(1000);
+  assert.deepStrictEqual(gone.calls, ["prepare", "release"]);
+});
+
+test("자동 듣기: 질문 하나에는 한 번만(다시 읽어도·다시 그려도 두 번 켜지 않는다)", () => {
+  const r = autoRig();
+  assert.strictEqual(r.auto.arm("q1", {}), true);
+  assert.strictEqual(r.auto.arm("q1", {}), false); // 같은 질문을 또 받아도
+  r.auto.ttsDone();
+  r.clock.advance(300);
+  assert.strictEqual(r.auto.ttsDone(), false); // tts_done가 또 와도
+  r.auto.ended();
+  assert.strictEqual(r.auto.arm("q1", {}), false); // 끝난 뒤 같은 질문이 다시 와도
+  assert.strictEqual(r.auto.arm("q2", {}), true); // 다른 질문은 새로
+  assert.strictEqual(r.calls.filter((c) => c === "start").length, 1);
+  assert.strictEqual(r.auto.arm("", {}), false);
+});
+
+test("자동 듣기: 7초 제한 뒤 조용히 닫고, 마이크 버튼(cancel)·끝남(ended)이면 제한 시간을 지운다", () => {
+  const r = autoRig();
+  r.auto.arm("q1", { limitMs: F.AUTO_LISTEN_LIMIT_MS });
+  r.auto.ttsDone();
+  r.clock.advance(300);
+  r.clock.advance(6999);
+  assert.deepStrictEqual(r.calls, ["start"]);
+  r.clock.advance(1);
+  assert.deepStrictEqual(r.calls, ["start", "stop"]);
+  assert.strictEqual(F.AUTO_LISTEN_LIMIT_MS, 7000);
+  const pressed = autoRig();
+  pressed.auto.arm("q1", { limitMs: 7000 });
+  pressed.auto.ttsDone();
+  pressed.clock.advance(300);
+  pressed.auto.cancel(); // 듣는 중 마이크 버튼: 화면이 직접 멈추고 제한 시간은 지운다
+  pressed.clock.advance(20000);
+  assert.deepStrictEqual(pressed.calls, ["start"]);
+  const spoke = autoRig();
+  spoke.auto.arm("q1", { limitMs: 7000 });
+  spoke.auto.ttsDone();
+  spoke.clock.advance(300);
+  spoke.auto.ended(); // 말을 끝냈다
+  spoke.clock.advance(20000);
+  assert.deepStrictEqual(spoke.calls, ["start"]);
+  assert.strictEqual(spoke.clock.pending(), 0);
+});
+
+test("자동 듣기: 시작 전에 마이크 버튼·글·버튼이 먼저면 시작하지 않고 미리 연 마이크를 놓는다", () => {
+  const r = autoRig();
+  r.auto.arm("q1", { prepare: true });
+  r.auto.ttsDone();
+  r.auto.cancel(); // 300ms 안에 사용자가 끼어듦
+  r.clock.advance(5000);
+  assert.deepStrictEqual(r.calls, ["prepare", "release"]);
+  assert.strictEqual(r.clock.pending(), 0);
+});
+
+test("자동 듣기(7): 주행 화면의 승인 질문·되묻기·회고만, 종료 재확인·질문 없는 안내·다른 화면은 아니다", () => {
+  const q = (kind) => ({ question_id: "x", kind });
+  ["approve_proposal", "destination_choice", "place_confirm", "condition_value", "rating"].forEach((kind) => {
+    assert.strictEqual(F.autoListenWanted(q(kind), "course"), true, kind);
+  });
+  assert.strictEqual(F.autoListenWanted(q("approve_proposal"), "review"), true);
+  assert.strictEqual(F.autoListenWanted(q("rating"), "finish"), true);
+  assert.strictEqual(F.autoListenWanted(q("mode_switch"), "course"), false); // 여행 종료 재확인
+  assert.strictEqual(F.autoListenWanted(q("other"), "course"), false);
+  assert.strictEqual(F.autoListenWanted(q("memory_scope"), "course"), false);
+  assert.strictEqual(F.autoListenWanted(null, "course"), false); // 질문 없는 안내
+  assert.strictEqual(F.autoListenWanted(q("approve_proposal"), "home"), false);
+  assert.strictEqual(F.autoListenWanted(q("approve_proposal"), "places"), false);
+  assert.strictEqual(F.autoListenAllowed({ enabled: true, lastInput: "voice", canSendWords: true }), true);
+  assert.strictEqual(F.autoListenAllowed({ enabled: false, lastInput: "voice", canSendWords: true }), false); // 스위치 기본 끔
+  assert.strictEqual(F.autoListenAllowed({ enabled: true, lastInput: "touch", canSendWords: true }), false); // 직전 입력이 말이 아님
+  assert.strictEqual(F.autoListenAllowed({ enabled: true, lastInput: "text", canSendWords: true }), false);
+  assert.strictEqual(F.autoListenAllowed({ enabled: true, lastInput: "voice", canSendWords: false }), false);
+});
+
+test("자동 듣기: 화면 연결(스위치 기본 끔·tts_done·한 번만·조용히 닫기·승인 게이트 불변)", () => {
+  const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  assert.match(code, /var AUTOLISTEN = params\.get\("autolisten"\) === "on";/);
+  assert.match(code, /if \(event\.name === "tts_done"\) autoListen\.ttsDone\(event\.turn_id\);/);
+  assert.match(code, /autoListen\.arm\(key, \{ limitMs: F\.AUTO_LISTEN_LIMIT_MS, ttsId: ttsId \}\)/);
+  assert.match(code, /autoListen\.arm\(key, \{ prepare: true, ttsId: ttsId \}\)/);
+  assert.match(code, /ui\.lastInput = inputMode;/);
+  assert.match(code, /ui\.quietClose = true/);
+  assert.match(code, /autoListen\.cancel\(\); \/\/ 직접 누르면/);
+  // 자동 듣기는 승인·결정 API를 직접 부르지 않는다: 듣기 시작·멈춤만 한다
+  const block = code.slice(code.indexOf("var autoListen = F.createAutoListen"), code.indexOf("function sendText"));
+  assert.doesNotMatch(block, /decision|approve\(|"\/v1\/proposals|\/v1\/itineraries|http\(|mutate\(/);
+});
+
+test("자동 듣기: 설정(동의 안내) 문구에 '질문 뒤 잠깐 자동으로 듣는다' 한 줄이 있다", () => {
+  const row = L.CONSENT_TEXT.details.filter((d) => d[0] === "질문 뒤 자동 듣기")[0];
+  assert.ok(row);
+  assert.match(row[1], /질문 뒤 잠깐 자동으로 듣는다/);
+  assert.match(row[1], /기본 꺼짐/);
+});
+
+// --- 화면 다듬기 6: 끊은 녹음이 턴 없이 끝난 뒤 다시 말하기(barge_in 넘기기) -----------------------
+function bargeSetup(extra) {
+  let clock = 1000;
+  const rig = talkSetup(Object.assign({ now: () => clock }, extra));
+  return Object.assign(rig, { at: (t) => { clock = t; } });
+}
+/** 읽는 중에 끼어든다: 질문 하나를 읽게 하고 발화 시작을 보낸다. */
+function interrupt(rig, id) {
+  rig.talk.announce({ text: "질문이에요", speech_id: null }, id || "ask-1");
+  assert.strictEqual(rig.talk.state.playing, true);
+  rig.talk.bridgeEvent({ name: "speech_start", t_speech_start: 1 });
+}
+
+test("끼어들기 넘기기(1): 끊은 녹음이 STT_EMPTY로 턴 없이 끝나면 다음 녹음 하나가 barge_in 턴이다", async () => {
+  const rig = bargeSetup();
+  interrupt(rig);
+  rig.talk.bridgeEvent({ name: "error", error_code: "STT_EMPTY", say: "다시 말씀해 주세요." });
+  rig.at(4000);
+  rig.talk.bridgeEvent({ name: "speech_start", t_speech_start: 2 }); // 읽는 중이 아니다
+  await rig.talk.bridgeEvent({ name: "stt_final", text: "혼자 가요", stt_id: "s1" });
+  assert.strictEqual(rig.turns.length, 1);
+  assert.strictEqual(rig.turns[0].barge_in, true);
+  // (2) 다음 말 턴 하나에만: 그 다음 녹음은 평범한 턴
+  rig.talk.bridgeEvent({ name: "speech_start", t_speech_start: 3 });
+  await rig.talk.bridgeEvent({ name: "stt_final", text: "네", stt_id: "s2" });
+  assert.strictEqual(rig.turns[1].barge_in, false);
+});
+
+test("끼어들기 넘기기(1): STT_FAILED도 넘기고, 그 밖의 오류·UNKNOWN은 넘기지 않는다", async () => {
+  const failed = bargeSetup();
+  interrupt(failed);
+  failed.talk.bridgeEvent({ name: "error", error_code: "STT_FAILED" });
+  failed.talk.bridgeEvent({ name: "speech_start", t_speech_start: 2 });
+  await failed.talk.bridgeEvent({ name: "stt_final", text: "응", stt_id: "s1" });
+  assert.strictEqual(failed.turns[0].barge_in, true);
+  for (const code of ["UNKNOWN", "STT_ERROR_network", "MIC_DENIED", "STT_UNAVAILABLE"]) {
+    const rig = bargeSetup();
+    interrupt(rig);
+    rig.talk.bridgeEvent({ name: "error", error_code: code });
+    rig.talk.bridgeEvent({ name: "speech_start", t_speech_start: 2 });
+    await rig.talk.bridgeEvent({ name: "stt_final", text: "응", stt_id: "s1" });
+    assert.strictEqual(rig.turns[0].barge_in, false, code);
+ }
+});
+
+test("끼어들기 넘기기(1): 턴이 한 번이라도 갔으면(결과를 몰라도) 다음 녹음으로 넘기지 않는다", async () => {
+  const sent = bargeSetup();
+  interrupt(sent);
+  await sent.talk.bridgeEvent({ name: "stt_final", text: "혼자", stt_id: "s1" });
+  assert.strictEqual(sent.turns[0].barge_in, true); // 끊은 녹음 자신의 턴
+  sent.talk.bridgeEvent({ name: "speech_start", t_speech_start: 2 });
+  await sent.talk.bridgeEvent({ name: "stt_final", text: "또", stt_id: "s2" });
+  assert.strictEqual(sent.turns[1].barge_in, false);
+  const unknown = bargeSetup({ postTurn: (body) => Promise.reject({ code: "TIMEOUT" }) }); // 서버가 받았는지 모른다
+  interrupt(unknown);
+  await unknown.talk.bridgeEvent({ name: "stt_final", text: "혼자", stt_id: "s1" });
+  unknown.talk.bridgeEvent({ name: "speech_start", t_speech_start: 2 });
+  await unknown.talk.bridgeEvent({ name: "stt_final", text: "또", stt_id: "s2" });
+  assert.strictEqual(unknown.talk.state.bargeIn, false);
+});
+
+test("끼어들기 넘기기(3): 끊은 때부터 15초까지만", async () => {
+  const within = bargeSetup();
+  interrupt(within); // t = 1000
+  within.talk.bridgeEvent({ name: "error", error_code: "STT_EMPTY" });
+  within.at(1000 + 15000);
+  within.talk.bridgeEvent({ name: "speech_start", t_speech_start: 2 });
+  await within.talk.bridgeEvent({ name: "stt_final", text: "응", stt_id: "s1" });
+  assert.strictEqual(within.turns[0].barge_in, true);
+  const late = bargeSetup();
+  interrupt(late);
+  late.talk.bridgeEvent({ name: "error", error_code: "STT_EMPTY" });
+  late.at(1000 + 15001);
+  late.talk.bridgeEvent({ name: "speech_start", t_speech_start: 2 });
+  await late.talk.bridgeEvent({ name: "stt_final", text: "응", stt_id: "s1" });
+  assert.strictEqual(late.turns[0].barge_in, false);
+  assert.strictEqual(require("./talk.js").BARGE_CARRY_MS, 15000);
+});
+
+test("끼어들기 넘기기(2): 글·버튼 입력과 다른 소리 재생 시작은 넘긴 끼어들기를 지운다", async () => {
+  const typed = bargeSetup();
+  interrupt(typed);
+  typed.talk.bridgeEvent({ name: "error", error_code: "STT_EMPTY" });
+  typed.talk.sendText("혼자 가요");
+  typed.talk.bridgeEvent({ name: "speech_start", t_speech_start: 2 });
+  await typed.talk.bridgeEvent({ name: "stt_final", text: "응", stt_id: "s1" });
+  assert.strictEqual(typed.turns[1].barge_in, false);
+  const touched = bargeSetup();
+  interrupt(touched);
+  touched.talk.bridgeEvent({ name: "error", error_code: "STT_EMPTY" });
+  touched.talk.sendChoice("solo", "혼자", "q1");
+  touched.talk.bridgeEvent({ name: "speech_start", t_speech_start: 2 });
+  await touched.talk.bridgeEvent({ name: "stt_final", text: "응", stt_id: "s1" });
+  assert.strictEqual(touched.turns[1].barge_in, false);
+  assert.strictEqual(touched.turns[0].barge_in, false); // 터치 턴은 늘 false
+  const played = bargeSetup();
+  interrupt(played);
+  played.talk.bridgeEvent({ name: "error", error_code: "STT_EMPTY" });
+  played.talk.announce({ text: "다른 안내", speech_id: null }, "ask-2"); // 다른 소리가 나오기 시작
+  played.talk.bridgeEvent({ name: "tts_done", turn_id: "ask-2" });
+  played.talk.bridgeEvent({ name: "speech_start", t_speech_start: 2 });
+  await played.talk.bridgeEvent({ name: "stt_final", text: "응", stt_id: "s1" });
+  assert.strictEqual(played.turns[0].barge_in, false);
+});
+
+test("끼어들기 넘기기: 처음부터 읽는 중이 아니었던 녹음은 예전처럼 barge_in false, talk.js는 승인·결정을 부르지 않는다", async () => {
+  const rig = bargeSetup();
+  rig.talk.bridgeEvent({ name: "speech_start", t_speech_start: 1 });
+  rig.talk.bridgeEvent({ name: "error", error_code: "STT_EMPTY" });
+  rig.talk.bridgeEvent({ name: "speech_start", t_speech_start: 2 });
+  await rig.talk.bridgeEvent({ name: "stt_final", text: "응", stt_id: "s1" });
+  assert.strictEqual(rig.turns[0].barge_in, false);
+  const src = fs.readFileSync(path.join(__dirname, "talk.js"), "utf8");
+  assert.doesNotMatch(src, /decision|approve|itineraries|proposals/); // 승인 게이트는 이 파일 밖(서버)에만 있다
+  const bridgeMd = fs.readFileSync(path.join(__dirname, "..", "..", "contracts", "BRIDGE.md"), "utf8");
+  assert.match(bridgeMd, /STT_EMPTY[^\n]*STT_FAILED[^\n]*15초/);
+});
+
+// --- PR #155 검토 반영: 자동 듣기 a(질문 열쇠)·b(버튼이면 풀림, 턴 없는 안내 제외)·c(그 질문을 읽은 소리의 tts_done) ---
+test("자동 듣기(a): 질문 열쇠는 question_id + 변경안 ID(없으면 대상 ID)라 승인 질문마다 따로 켜진다", () => {
+  const approve = (pid) => ({ question_id: "ask.confirm_course", kind: "approve_proposal", proposal_id: pid });
+  assert.notStrictEqual(F.questionKey(approve("p1")), F.questionKey(approve("p2"))); // question_id가 같아도 변경안이 다르면 다른 질문
+  assert.strictEqual(F.questionKey(approve("p1")), F.questionKey(approve("p1")));
+  assert.notStrictEqual(F.questionKey({ question_id: "mode", kind: "rating", target_id: "t1" }), F.questionKey({ question_id: "mode", kind: "rating", target_id: "t2" }));
+  assert.strictEqual(F.questionKey({ question_id: "q" }), "q|");
+  assert.strictEqual(F.questionKey(null), null);
+  assert.strictEqual(F.questionKey({}), null);
+  const r = autoRig();
+  assert.strictEqual(r.auto.arm(F.questionKey(approve("p1")), {}), true);
+  r.auto.ttsDone();
+  r.clock.advance(300);
+  r.auto.ended();
+  assert.strictEqual(r.auto.arm(F.questionKey(approve("p1")), {}), false); // 같은 변경안 질문은 한 번만
+  assert.strictEqual(r.auto.arm(F.questionKey(approve("p2")), {}), true);  // 다음 변경안의 승인 질문은 다시 켜진다
+  const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  assert.match(code, /F\.questionKey\(ui\.question\) === key/); // 질문이 아직 화면에 있는지도 같은 열쇠로
+  assert.doesNotMatch(code, /ui\.question\.question_id === key/);
+});
+
+test("자동 듣기(b): 카드·화면 버튼을 누르면 직전 입력이 버튼으로 바뀌어 자동 듣기가 풀리고, 턴 없는 안내에는 걸지 않는다", () => {
+  const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  assert.match(code, /function act\(work\) \{\s+if \(ui\.busy\) return;\s+ui\.lastInput = "touch";/);
+  assert.match(code, /if \(!\(source && source\.turnId\)\) return;/); // 말로 보낸 턴의 응답(turnState)에 실린 질문에만
+  assert.match(code, /onReply: function \(reply, source\)/);
+  assert.match(code, /armAutoListen\(q, source\);/);
+  assert.strictEqual(F.autoListenAllowed({ enabled: true, lastInput: "touch", canSendWords: true }), false); // 버튼 뒤에는 꺼진다
+  // 보기 버튼(턴)은 onSent의 inputMode(touch)로 같은 값을 쓴다
+  assert.match(code, /ui\.lastInput = inputMode;/);
+});
+
+test("자동 듣기(b·c): talk가 응답 출처를 알려 준다(턴 응답은 turnId, 턴 없는 안내는 announceId)", () => {
+  const replies = [];
+  const { talk, turns } = talkSetup({ onReply: (reply, source) => replies.push(source) });
+  talk.sendText("혼자");
+  talk.turnState({ turn_id: turns[0].id, state: "speaking", reply: { text: "질문", speech_id: null } });
+  assert.deepStrictEqual(replies[0], { turnId: turns[0].id });
+  talk.stopSpeech();
+  talk.announce({ text: "안내", speech_id: null }, "ask-9");
+  assert.deepStrictEqual(replies[1], { announceId: "ask-9" });
+});
+
+test("자동 듣기(c): tts_done가 그 질문을 읽은 소리의 것일 때만 켠다(다른 소리의 tts_done는 무시)", () => {
+  const r = autoRig();
+  r.auto.arm("q1|p1", { limitMs: 7000, ttsId: "turn-7" });
+  assert.strictEqual(r.auto.ttsDone("turn-3"), false); // 다른 소리가 끝났다
+  assert.strictEqual(r.auto.ttsDone(undefined), false);
+  r.clock.advance(1000);
+  assert.deepStrictEqual(r.calls, []);
+  assert.strictEqual(r.auto.ttsDone("turn-7"), true); // 그 질문을 읽은 소리
+  r.clock.advance(300);
+  assert.deepStrictEqual(r.calls, ["start"]);
+  const free = autoRig(); // ttsId를 모르면 예전처럼 아무 tts_done
+  free.auto.arm("q2", {});
+  assert.strictEqual(free.auto.ttsDone("anything"), true);
+  const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  assert.match(code, /var ttsId = source && \(source\.turnId \|\| source\.announceId\) \|\| null;/);
 });
 
 test("장소 검색: 주소·지역 이름(PlaceSummary.address/region)으로도 찾는다", () => {

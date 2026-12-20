@@ -267,6 +267,122 @@
   function noticeOf(c) { return c && c.notice ? String(c.notice) : ""; }
 
 
+  /** 화면 그리기: 같은 화면을 다시 그릴 때는 등장 애니메이션을 다시 재생하지 않는다(첫 등장 한 번만). */
+  function replayEntry(prevView, nextView) { return prevView !== nextView; }
+
+  /** 같은 화면 안에서 바뀐 칸만 갈아 끼울 수 있나(질문 화면 setup만: 단계가 바뀌어도 틀·단계 표시·아래 줄은 그대로 둔다). */
+  function patchableView(prevView, nextView) { return prevView === nextView && nextView === "setup"; }
+
+  // --- 주행 화면 차 이동(시연 속도) ----------------------------------------------------------
+  // 시연 시계는 고정이라 실제 시간으로 못 움직인다. 구간 하나를 DRIVE_LEG_MS(수 초)에 지나가는 것으로 보이고,
+  // 거리는 지도 위 직선거리(시연)이며 서버 값이 아니다. 도착 판정은 서버도 화면도 하지 않는다([도착] 버튼은 그대로).
+  var DRIVE_LEG_MS = 9000;
+
+  /** 구간 진행 비율 0~1. 동작 줄이기(reduced-motion)면 늘 0(정지). */
+  function driveRatio(elapsedMs, legMs, reduced) {
+    if (reduced || !(legMs > 0)) return 0;
+    var r = Number(elapsedMs) / legMs;
+    return r > 0 ? Math.min(1, r) : 0;
+  }
+
+  /** 주행 카드 작은 줄: "다음 목적지 · 남은 약 3.2km"(거리를 모르면 base 그대로). */
+  function driveLabel(base, km, ratio) {
+    if (!(km > 0)) return base;
+    var left = Math.max(0, km * (1 - ratio));
+    return base + " · 남은 약 " + (left >= 10 ? Math.round(left) : left.toFixed(1)) + "km";
+  }
+
+  /** 차를 움직일 수 있나: 확정 코스가 있고 아직 도착하지 않은 구간. */
+  function driveActive(itinerary, leg) { return !!(itinerary && leg && !leg.arrived); }
+
+  /** 구간이 바뀌었는지 알아보는 열쇠(여행 ID + 구간 번호). */
+  function driveKey(tripId, leg) { return tripId + ":" + (leg ? leg.index : -1); }
+
+  // --- 질문 뒤 자동 듣기 ---------------------------------------------------------------------
+  // 질문을 읽는 동안(arm) 마이크를 열어 두고(prepare), 다 읽으면(ttsDone) AUTO_LISTEN_DELAY_MS 뒤 듣기를 시작한다.
+  // 질문 하나(key)에는 한 번만 켜고, 그 질문이 아직 화면에 있을 때(valid)만 시작한다. limitMs가 있으면 그 시간 뒤 조용히 닫는다.
+  // 마이크 버튼·글 입력·화면 이동은 cancel로 바로 닫는다. 시계·마이크는 받은 함수로만 만져 서버 없이 시험한다.
+  var AUTO_LISTEN_DELAY_MS = 300;   // tts_done 뒤 담기 시작까지(읽기 끝소리가 녹음에 들어가지 않게)
+  var AUTO_LISTEN_LIMIT_MS = 7000;  // 주행 화면 질문 뒤 듣기 제한
+  var AUTO_LISTEN_ARM_MS = 30000;   // 읽기가 끝났다는 소식이 안 오면 미리 연 마이크를 놓는 때
+  var AUTO_LISTEN_KINDS = ["approve_proposal", "destination_choice", "place_confirm", "condition_value", "rating", "more_candidates", "keep_attrs"];
+  var AUTO_LISTEN_SCREENS = ["course", "review", "finish"];
+
+  /** 질문 하나를 알아보는 열쇠: question_id + (변경안 ID, 없으면 대상 ID). 승인 질문의 question_id는 늘 같아도(ask.confirm_course) 변경안마다 다르다. */
+  function questionKey(q) {
+    if (!q || !q.question_id) return null;
+    return q.question_id + "|" + (q.proposal_id || q.target_id || "");
+  }
+
+  /** 주행 화면 자동 듣기를 켤 질문인가: 승인 질문·되묻기·직행 확인·회고만. 여행 종료 재확인(mode_switch)·질문 없는 안내는 아니다. */
+  function autoListenWanted(q, view) {
+    if (!q || AUTO_LISTEN_SCREENS.indexOf(view) < 0) return false;
+    return AUTO_LISTEN_KINDS.indexOf(q.kind) >= 0;
+  }
+
+  /** 켜도 되는 때: 스위치가 켜져 있고, 직전 입력이 말(voice)이었고, 말을 보낼 수 있다. */
+  function autoListenAllowed(o) {
+    return !!(o && o.enabled && o.lastInput === "voice" && o.canSendWords);
+  }
+
+  function createAutoListen(o) {
+    var armed = null, used = {}, startTimer = null, limitTimer = null, armTimer = null, listening = false;
+    var delay = o.delayMs === undefined ? AUTO_LISTEN_DELAY_MS : o.delayMs;
+    function clearAll() {
+      [startTimer, limitTimer, armTimer].forEach(function (t) { if (t !== null) o.clearTimer(t); });
+      startTimer = limitTimer = armTimer = null;
+    }
+    function disarm(release) {
+      var was = armed;
+      clearAll();
+      armed = null;
+      if (was && was.prepare && release && !listening && o.release) o.release();
+      listening = false;
+    }
+    return {
+      /** 질문을 읽기 시작할 때. 같은 key는 한 번만 받는다. */
+      arm: function (key, opts) {
+        if (!key || used[key] || (armed && armed.key === key)) return false;
+        disarm(true);
+        used[key] = true;
+        armed = { key: key, limitMs: (opts && opts.limitMs) || 0, prepare: !!(opts && opts.prepare), fired: false, ttsId: (opts && opts.ttsId) || null };
+        if (armed.prepare && o.prepare) o.prepare();
+        armTimer = o.setTimer(function () { armTimer = null; disarm(true); }, o.armMs || AUTO_LISTEN_ARM_MS);
+        return true;
+      },
+      /** 읽기가 끝났을 때(tts_done). 늦게 와도 그 질문이 아직 화면에 있으면 시작한다. */
+      ttsDone: function (ttsId) {
+        if (!armed || armed.fired) return false;
+        if (armed.ttsId && ttsId !== armed.ttsId) return false; // 그 질문을 읽은 소리가 아니다
+        var mine = armed;
+        mine.fired = true;
+        if (armTimer !== null) { o.clearTimer(armTimer); armTimer = null; }
+        startTimer = o.setTimer(function () {
+          startTimer = null;
+          if (armed !== mine) return;
+          if (!o.valid(mine.key)) { disarm(true); return; }
+          listening = true;
+          o.start();
+          if (mine.limitMs) {
+            limitTimer = o.setTimer(function () {
+              limitTimer = null;
+              if (armed !== mine) return;
+              listening = false;
+              armed = null;
+              o.stop(); // 말이 없으면 조용히 닫는다(안내 글을 띄우지 않는다)
+            }, mine.limitMs);
+          }
+        }, delay);
+        return true;
+      },
+      /** 사용자가 마이크 버튼·글·다른 화면으로 끼어들었을 때: 시작 전이면 취소, 듣는 중이면 이 쪽 시간 제한만 지운다. */
+      cancel: function () { disarm(true); },
+      /** 듣기가 (말·오류·사용자 멈춤으로) 끝났을 때. */
+      ended: function () { clearAll(); armed = null; listening = false; },
+      isArmed: function () { return !!armed; },
+    };
+  }
+
   /** 서버가 골라 둔 코스 후보 중 지금 목록에 있는 것(순서 그대로). */
   function coursePick(list) {
     if (!list || !list.course_pick) return [];
@@ -628,9 +744,12 @@
     title: "어제 이 영상을 보셨어요",
     note: "시청 기록 연동에 동의한 계정이에요. 목록은 시연 예시예요.",
     videos: [
-      { id: "bridge", title: "경주 하루 걷기 여행", watched: "어제 저녁 · 42분 시청", place_id: "tour-2603509", name: "월정교" },
-      { id: "jusangjeolli", title: "동해 바다 드라이브", watched: "어제 저녁 · 18분 시청", place_id: "tour-2614515", name: "양남 주상절리" },
-      { id: "donggung", title: "밤에 더 예쁜 여행지", watched: "어제 저녁 · 11분 시청", place_id: "tour-128526", name: "동궁과 월지" },
+      { id: "bridge", title: "경주 하루 걷기 여행", watched: "어제 저녁 · 42분 시청", place_id: "tour-2603509", name: "월정교",
+        scene: "월정교가 나온 장면", plain: "남천을 가로지르는 복원 목조 다리" },
+      { id: "jusangjeolli", title: "동해 바다 드라이브", watched: "어제 저녁 · 18분 시청", place_id: "tour-2614515", name: "양남 주상절리",
+        scene: "양남 주상절리가 나온 장면", plain: "바닷가에 기둥 모양 바위가 펼쳐진 곳" },
+      { id: "donggung", title: "밤에 더 예쁜 여행지", watched: "어제 저녁 · 11분 시청", place_id: "tour-128526", name: "동궁과 월지",
+        scene: "동궁과 월지가 나온 장면", plain: "연못에 밤 조명이 비치는 옛 궁궐 터" },
     ],
     scene: "월정교가 나온 장면",
     spot: { place_id: "tour-2603509", name: "월정교", plain: "남천을 가로지르는 복원 목조 다리" },
@@ -646,16 +765,18 @@
    * U3 화면 모델. step 0 = 영상 목록과 플레이어(제목·[영상 속 장소 찾기]), 1 = 장면 칩과 감지 장소 카드.
    * 첫 영상만 누를 수 있다(UI.html 장면 3). 카드 이름은 서버 목록 값 > 고정 데이터, 거리·시간은 없다(null).
    */
-  function tvView(step, list) {
+  function tvView(step, list, pick) {
     var found = step >= 1;
+    var at = pick >= 0 && pick < TV.videos.length ? pick : 0;
+    var chosen = TV.videos[at];
     return {
-      source: TV.source, title: TV.title, note: TV.note, demo: true,
+      source: TV.source, title: TV.title, note: TV.note, demo: true, pick: at,
       videos: TV.videos.map(function (v, i) {
-        return { id: v.id, title: v.title, watched: v.watched, place_id: v.place_id, name: v.name, enabled: i === 0, pressed: i === 0 && found };
+        return { id: v.id, title: v.title, watched: v.watched, place_id: v.place_id, name: v.name, enabled: true, pressed: i === at };
       }),
-      playing: TV.videos[0].title,
-      chip: found ? TV.scene : null,
-      offer: found ? { place_id: TV.spot.place_id, name: serverName(list, TV.spot.place_id) || TV.spot.name, plain: TV.spot.plain, distance: null } : null,
+      playing: chosen.title,
+      chip: found ? chosen.scene : null,
+      offer: found ? { place_id: chosen.place_id, name: serverName(list, chosen.place_id) || chosen.name, plain: chosen.plain, distance: null } : null,
     };
   }
 
@@ -663,9 +784,9 @@
    * U3 [여행 후보에 넣기]: 찜 호출 없이 다음 화면. 진행 중 여행의 지금 목록에 그 장소가 있으면 장소 화면(S4)의
    * '영상 힌트' 탭, 여행은 있지만 목록에 없으면 이어가기(resume), 여행이 없으면 기존 시작 경로(start = 여행 조건 고르기).
    */
-  function tvAdd(tripActive, list, listCurrent) {
+  function tvAdd(tripActive, list, listCurrent, placeId) {
     if (!tripActive) return { go: "start" };
-    if (listCurrent && serverName(list, TV.spot.place_id) !== null) return { go: "places", tab: "saved" };
+    if (listCurrent && serverName(list, placeId || TV.spot.place_id) !== null) return { go: "places", tab: "saved" };
     return { go: "resume" };
   }
 
@@ -1172,7 +1293,7 @@
     arrivalCard: arrivalCard, newerProgress: newerProgress, voiceDepart: voiceDepart, courseVisits: courseVisits,
     questionView: questionView, conditionText: conditionText, planPatch: planPatch, planFromLedger: planFromLedger,
     pickLimit: pickLimit, togglePick: togglePick, themePages: themePages, turnPage: turnPage, isSaved: isSaved,
-    tabCandidates: tabCandidates, searchCandidates: searchCandidates, searchQuery: searchQuery, regionOf: regionOf, searchCard: searchCard, searchMode: searchMode,
+    tabCandidates: tabCandidates, createAutoListen: createAutoListen, questionKey: questionKey, autoListenWanted: autoListenWanted, autoListenAllowed: autoListenAllowed, AUTO_LISTEN_DELAY_MS: AUTO_LISTEN_DELAY_MS, AUTO_LISTEN_LIMIT_MS: AUTO_LISTEN_LIMIT_MS, DRIVE_LEG_MS: DRIVE_LEG_MS, driveRatio: driveRatio, driveLabel: driveLabel, driveActive: driveActive, driveKey: driveKey, replayEntry: replayEntry, patchableView: patchableView, searchCandidates: searchCandidates, searchQuery: searchQuery, regionOf: regionOf, searchCard: searchCard, searchMode: searchMode,
     searchSteps: searchSteps, tripBody: tripBody, selectAfterSearch: selectAfterSearch, noticeOf: noticeOf, SEARCH_DELAY_MS: SEARCH_DELAY_MS, SEARCH_ADD_MAX: SEARCH_ADD_MAX, coursePick: coursePick, photoFiles: photoFiles, photoFor: photoFor,
     CAN_REMOVE_STOP: CAN_REMOVE_STOP, stopCells: stopCells,
     uiActions: uiActions, viewForReply: viewForReply, viewForQuestion: viewForQuestion,
