@@ -186,6 +186,87 @@
     });
   }
 
+  // --- 서버 장소 검색(GET /v1/places/search, 계약 1.6.7) -------------------------------------------
+  // 화면은 서버 값을 그대로 보인다. 아래는 서버 없이 시험하는 순수 함수다.
+  var SEARCH_DELAY_MS = 300;       // 입력을 멈춘 뒤 서버를 부르기까지
+  var SEARCH_ADD_MAX = 4;          // RecommendRequest.include_place_ids 상한
+  var SEARCH_MAX_LEN = 40;         // 서버 q 길이 상한
+
+  /** 서버에 보낼 검색어: 앞뒤 공백을 떼고 40자까지. 비면 null(부르지 않는다). */
+  function searchQuery(text) {
+    var q = String(text || "").trim().slice(0, SEARCH_MAX_LEN);
+    return q || null;
+  }
+
+  /** 장소의 지역 이름(목적지 질의·카드 줄). place.region이 있으면 그 값, 없으면 place.address에서 "…시/군" 하나를 뽑는다(경주시 → 경주). 못 뽑으면 null. */
+  function regionOf(place) {
+    place = place || {};
+    if (place.region) return String(place.region);
+    var words = String(place.address || "").split(/\s+/);
+    for (var i = 0; i < words.length; i++) {
+      var m = words[i].match(/^(.{1,6})(시|군)$/);
+      if (m) return m[1];
+    }
+    return null;
+  }
+
+  /** 검색 결과 한 칸 → 카드 모델. picked는 이미 코스에 담김, blocked는 담기를 막는 이유 한 줄(없으면 null). */
+  function searchCard(hit, list, selected, limit, added) {
+    var place = hit.place || {};
+    var cand = ((list && list.candidates) || []).filter(function (c) { return c.place_id === hit.place_id; })[0];
+    var picked = !!(cand && selected.indexOf(cand.id) >= 0);
+    var blocked = null;
+    if (!picked) {
+      if (!hit.addable) blocked = "위치 정보가 없어 코스에 넣을 수 없어요.";
+      else if (selected.length >= limit) blocked = "코스에는 " + limit + "곳까지 담을 수 있어요.";
+      else if (added.indexOf(hit.place_id) < 0 && added.length >= SEARCH_ADD_MAX) blocked = "검색으로는 " + SEARCH_ADD_MAX + "곳까지 담을 수 있어요.";
+    }
+    return { placeId: hit.place_id, candidateId: cand ? cand.id : null, name: place.name || "", category: place.category || "",
+      region: regionOf(place), photo: hit.photo || null, saved: !!hit.saved, addable: !!hit.addable, picked: picked, blocked: blocked };
+  }
+
+  /** 검색칸 아래에 무엇을 보일까. local=받아 둔 후보 걸러내기(입력 전후·서버 실패), loading=찾는 중, hits=서버 결과. */
+  function searchMode(query, search) {
+    if (!searchQuery(query)) return "local";
+    if (!search || search.q !== searchQuery(query)) return "loading";
+    if (search.status === "ok") return "hits";
+    if (search.status === "failed") return "local";
+    return "loading";
+  }
+
+  /** 담기 한 번의 단계(서버 호출 순서). trip=여행이 없을 때만(start에 지역), destination=지역이 있고 방금 정한 지역과 다를 때만, recommend=항상. */
+  function searchSteps(o) {
+    var steps = [];
+    if (!o.hasTrip) steps.push("trip");
+    if (o.region && o.region !== o.lastRegion) steps.push("destination");
+    steps.push("recommend");
+    return steps;
+  }
+
+  /** POST /v1/trips 본문. start는 새 여행이고 지역이 있고 명세 시연(spec)이 아닐 때만 보낸다. */
+  function tripBody(sessionId, start, spec) {
+    var body = { session_id: sessionId };
+    if (start && !spec) body.start = start;
+    return body;
+  }
+
+  /** 새 추천 목록에서 코스에 담을 후보 ID: 남아 있던 선택 + 검색으로 고른 곳(목록에 있는 것만), 중복 없이 limit까지. missing은 목록에 없던 place_id. */
+  function selectAfterSearch(prev, list, placeIds, limit) {
+    var cands = (list && list.candidates) || [];
+    var ids = prev.filter(function (id) { return cands.some(function (c) { return c.id === id; }); });
+    var missing = [];
+    placeIds.forEach(function (pid) {
+      var c = cands.filter(function (x) { return x.place_id === pid; })[0];
+      if (!c) missing.push(pid);
+      else if (ids.indexOf(c.id) < 0 && ids.length < limit) ids.push(c.id);
+    });
+    return { selected: ids, missing: missing };
+  }
+
+  /** 후보 카드에 작게 보일 서버 안내(Candidate.notice). */
+  function noticeOf(c) { return c && c.notice ? String(c.notice) : ""; }
+
+
   /** 서버가 골라 둔 코스 후보 중 지금 목록에 있는 것(순서 그대로). */
   function coursePick(list) {
     if (!list || !list.course_pick) return [];
@@ -1091,7 +1172,8 @@
     arrivalCard: arrivalCard, newerProgress: newerProgress, voiceDepart: voiceDepart, courseVisits: courseVisits,
     questionView: questionView, conditionText: conditionText, planPatch: planPatch, planFromLedger: planFromLedger,
     pickLimit: pickLimit, togglePick: togglePick, themePages: themePages, turnPage: turnPage, isSaved: isSaved,
-    tabCandidates: tabCandidates, searchCandidates: searchCandidates, coursePick: coursePick, photoFiles: photoFiles, photoFor: photoFor,
+    tabCandidates: tabCandidates, searchCandidates: searchCandidates, searchQuery: searchQuery, regionOf: regionOf, searchCard: searchCard, searchMode: searchMode,
+    searchSteps: searchSteps, tripBody: tripBody, selectAfterSearch: selectAfterSearch, noticeOf: noticeOf, SEARCH_DELAY_MS: SEARCH_DELAY_MS, SEARCH_ADD_MAX: SEARCH_ADD_MAX, coursePick: coursePick, photoFiles: photoFiles, photoFor: photoFor,
     CAN_REMOVE_STOP: CAN_REMOVE_STOP, stopCells: stopCells,
     uiActions: uiActions, viewForReply: viewForReply, viewForQuestion: viewForQuestion,
     QUESTION_TTL_MS: QUESTION_TTL_MS, REPLY_GRACE_MS: REPLY_GRACE_MS, setupState: setupState,
