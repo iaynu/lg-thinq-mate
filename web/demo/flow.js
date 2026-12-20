@@ -22,6 +22,10 @@
     ["nature", "바다와 자연", "waves", "탁 트인 풍경을 보고 싶어요", "view"],
     ["any", "즉흥 여행", "shuffle", "발길 닿는 대로 가고 싶어요", "skip"], // 명세 "축제 여행"은 서버 말 규칙(prep_answers "즉흥")과 계약 BRIDGE.md 1.5.3 때문에 두지 않는다
   ];
+  // 기분 카드 사진(UI 시제품 UI.html과 같은 사진). 파일이 없으면 화면이 그라데이션 그림으로 남는다.
+  function moodPhoto(id) {
+    return MOODS.some(function (r) { return r[0] === id; }) ? "assets/moods/" + id + ".jpg" : null;
+  }
   var RETURNS = [
     ["18", "오후 6시까지", "sunset", "해 지기 전에 돌아와요", "18:00"],
     ["21", "밤 9시까지", "moon", "저녁까지 여유 있게", "21:00"],
@@ -1068,7 +1072,7 @@
     mateChoice: mateChoice, greeting: greeting, ENDING: ENDING, guardView: guardView, backTarget: backTarget,
     CAPTION_USER_MS: CAPTION_USER_MS, CAPTION_MATE_MS: CAPTION_MATE_MS, caption: caption, bubbleShown: bubbleShown,
     TV: TV, tvView: tvView, tvAdd: tvAdd, departCheck: departCheck,
-    MAX_STOPS: MAX_STOPS, PARTY: PARTY, MOODS: MOODS, RETURNS: RETURNS,
+    MAX_STOPS: MAX_STOPS, PARTY: PARTY, MOODS: MOODS, moodPhoto: moodPhoto, RETURNS: RETURNS,
     toward: toward, homeTown: homeTown, driveLeg: driveLeg, legLabel: legLabel, stayMinutes: stayMinutes,
     arrivalCard: arrivalCard, newerProgress: newerProgress, voiceDepart: voiceDepart, courseVisits: courseVisits,
     questionView: questionView, conditionText: conditionText, planPatch: planPatch, planFromLedger: planFromLedger,

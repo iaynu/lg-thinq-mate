@@ -914,6 +914,7 @@
           : p.moods.filter(function (x) { return x !== "any"; }).concat(r[0]);
         render();
       } }, h("span", { class: "tm-mood-art", "aria-hidden": "true" }, icon(r[2], 40)),
+      h("img", { class: "tm-mood-photo", src: F.moodPhoto(r[0]), alt: "", loading: "lazy", onerror: function () { this.remove(); } }),
       h("span", { class: "gm-mood__tick", "aria-hidden": "true" }, icon("check")),
       h("span", { class: "gm-mood__text" }, h("b", {}, r[1]), h("small", {}, r[3])));
     });
@@ -1565,6 +1566,7 @@
     $("sound").setAttribute("aria-pressed", String(ui.sound));
     $("sound").textContent = ui.sound ? "음성 안내 켬" : "음성 안내 끔";
     $("drivePause").querySelector("span:last-child").textContent = ui.sound ? "안내 일시정지" : "안내 다시 켜기";
+    $("drivePause").querySelector("span:first-child").replaceChildren(icon(ui.sound ? "pause" : "play"));
     $("voice").hidden = !ui.listening;
     $("voiceTitle").textContent = ui.partial ? "듣고 있어요" : "말씀해 주세요";
     $("voiceSub").textContent = ui.partial ? "“" + ui.partial + "”" : (F.questionView(ui.question) || {}).hint || "예시처럼 말해 보세요.";
