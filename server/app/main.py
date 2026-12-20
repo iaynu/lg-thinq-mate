@@ -13,9 +13,9 @@ import os
 import time
 import uuid
 from contextlib import asynccontextmanager
-from typing import Annotated, Any, Dict, List, Optional, Set
+from typing import Annotated, Any, Dict, List, Optional, Sequence, Set
 
-from fastapi import FastAPI, Form, Request, Response, UploadFile
+from fastapi import FastAPI, Form, Query, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.exceptions import HTTPException
@@ -73,6 +73,7 @@ from schemas import (
     ModeChangeResult,
     PlaceConfirm,
     PlaceList,
+    PlaceSearchResult,
     ProposalDecision,
     ProposalResult,
     RecommendRequest,
@@ -244,6 +245,17 @@ async def list_places():
     return PlaceList(places=[load("place", ExtractedPlace)])
 
 
+@app.get("/v1/places/search", response_model=PlaceSearchResult)
+async def search_places(q: str = Query(min_length=1, max_length=40),
+                        limit: int = Query(default=20, ge=1, le=50)):
+    """장소 검색(1.6.7, 읽기만): 지금 지역 파일 안에서 지역 이름·장소 이름·업종·주소로 찾는다(travel/place_search.py)."""
+    from travel import place_search  # 실제 장소 파일을 읽는다(STUB_MODE와 상관없다)
+
+    if not q.strip():
+        raise ApiError(ErrorCode.VALIDATION_ERROR, "검색어가 비어 있습니다")
+    return place_search.search(q, limit)
+
+
 @app.post("/v1/places/{place_id}/confirm", response_model=ExtractedPlace)
 async def confirm_place(place_id: str, body: PlaceConfirm):
     overrides = {
@@ -282,7 +294,8 @@ async def patch_conditions(trip_id: str, body: ConditionPatch):
 @app.post("/v1/trips/{trip_id}/recommend", response_model=RecommendResponse)
 async def recommend(trip_id: str, body: RecommendRequest):
     # 상한(묶음 없는 목록 5곳, 둘러보기 묶음 4개×4곳)보다 적어도 오류가 아니라 shortage=true(R-16).
-    return await core.recommend(trip_id, body, fixed_recommend)
+    include = tuple(body.include_place_ids or ())  # 1.6.7: 검색으로 고른 곳을 찜처럼 넣는다
+    return await core.recommend(trip_id, body, (lambda snap: fixed_recommend(snap, include)) if include else fixed_recommend)
 
 
 # --- 세션 모드·목적지 (계약 1.4) ------------------------------------------------
@@ -413,7 +426,9 @@ async def depart(trip_id: str, body: DepartRequest):
 # 테스트가 이 이름을 가져다 쓰므로 그대로 둔다. M4의 saved·prefs 인자는 찜·기억 저장소가 생기면 넘긴다.
 
 
-def fixed_recommend(snapshot: ConditionLedger) -> List[Candidate]:
+def fixed_recommend(snapshot: ConditionLedger, include: Sequence[str] = ()) -> List[Candidate]:
+    if include:
+        return stubs.load("m4").recommend(snapshot, [], [], include_place_ids=include)
     return stubs.load("m4").recommend(snapshot, [], [])
 
 

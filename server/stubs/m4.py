@@ -1,6 +1,6 @@
 """M4 추천·조건 판정 stub (개발 C). 순수 함수이며 저장하지 않는다."""
 
-from typing import Any, Dict, List, Union
+from typing import Any, Dict, List, Sequence, Union
 
 from app.fixtures import load
 from schemas import (
@@ -19,9 +19,10 @@ def _candidates() -> List[Candidate]:
 
 
 def recommend(
-    snapshot: ConditionLedger, saved: List[ExtractedPlace], prefs: List[MemoryItem]
+    snapshot: ConditionLedger, saved: List[ExtractedPlace], prefs: List[MemoryItem], *,
+    include_place_ids: Sequence[str] = ()
 ) -> List[Candidate]:
-    """최대 5개. list_version은 M6가 매긴다."""
+    """최대 5개. list_version은 M6가 매긴다. include_place_ids(1.6.7, 검색으로 고른 곳)는 stub이 보지 않는다."""
     return _candidates()
 
 

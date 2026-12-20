@@ -93,12 +93,14 @@ def saved_in(saved: Sequence, region: Optional[str]) -> List:
     return [p for p in saved if table.place_region.get(p.place_id) == region]
 
 
-def region_first(candidates: Sequence, region: Optional[str]) -> List:
-    """고른 지역 장소를 앞으로(같은 쪽끼리는 원래 순서). rank는 1부터 다시 붙인다. 고른 지역이 없으면 그대로."""
+def region_first(candidates: Sequence, region: Optional[str], pinned: Sequence[str] = ()) -> List:
+    """검색으로 고른 곳(pinned, 1.6.7)을 맨 앞, 그다음 고른 지역 장소를 앞으로(같은 쪽끼리는 원래 순서). rank는 1부터 다시.
+    고른 곳이 없고 지역 우선이 꺼졌거나 고른 지역이 없으면 그대로."""
     table = regions()
-    if table is None or region is None:
+    if not pinned and (table is None or region is None):
         return list(candidates)
-    ordered = sorted(candidates, key=lambda c: table.place_region.get(c.place_id) != region)
+    inside = (lambda c: table.place_region.get(c.place_id) == region) if table is not None and region else (lambda c: True)
+    ordered = sorted(candidates, key=lambda c: (c.place_id not in pinned, not inside(c)))
     return [c.model_copy(update={"rank": i}) for i, c in enumerate(ordered, 1)]
 
 

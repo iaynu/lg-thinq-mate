@@ -52,7 +52,10 @@ def default_mode(monkeypatch):
 )
 def test_signature(module, name, params):
     function = getattr(stubs.load(module), name)
-    assert list(inspect.signature(function).parameters) == params
+    # 표의 인자(위치 인자) 순서를 본다. 기본값이 있는 키워드 전용 인자(예: 1.6.7 recommend의 include_place_ids)는 표 밖의 선택 인자다
+    shown = [n for n, p in inspect.signature(function).parameters.items()
+             if not (p.kind is p.KEYWORD_ONLY and p.default is not p.empty)]
+    assert shown == params
 
 
 def test_clock_signature():

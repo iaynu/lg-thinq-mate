@@ -1,4 +1,4 @@
-"""Travel 모드 스키마 원본 (contract v1.6.6 초안).
+"""Travel 모드 스키마 원본 (contract v1.6.7 초안).
 
 - 이 파일이 팀 전체 데이터 계약의 유일한 원본이다. openapi.json과 types.ts / events.ts는
   여기서 자동 생성한다. 손으로 고치지 않는다.
@@ -17,7 +17,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "1.6.6-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
+CONTRACT_VERSION = "1.6.7-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
 
 ID = str
 
@@ -228,6 +228,25 @@ class PlaceSummary(Contract):
         description="정보 출처. video=영상 분석, team=팀이 미리 등록, kto=한국관광공사, kakao=카카오 장소 검색.")
     as_of: Optional[date] = Field(default=None, description="정보 기준일(날짜, \"YYYY-MM-DD\").")
     category: Optional[str] = None
+
+
+class PlaceSearchHit(Contract):
+    """장소 검색 카드 한 장(1.6.7). 장소 요약은 추천 후보와 같은 PlaceSummary다."""
+
+    place_id: str
+    place: PlaceSummary
+    photo: Optional[str] = Field(default=None, description=(
+        "올린 사진 파일 이름(web/demo/assets/places 아래, 예: \"P433.jpg\"). 지역 파일에 올렸다고 적힌 것만. 없으면 비움."))
+    saved: bool = Field(description="지역 파일의 찜인가.")
+    addable: bool = Field(description="위치가 있어 코스에 넣을 수 있는가(담기 버튼을 켤지).")
+
+
+class PlaceSearchResult(Contract):
+    """GET /v1/places/search 응답(1.6.7, 읽기만). 지금 서버가 읽는 지역 파일 안에서만 찾는다(외부 API 없음).
+    q가 지역 이름과 같으면 그 지역 장소 전부(찜 먼저), 아니면 이름·업종·주소·지역에 q가 든 곳. 없으면 hits는 빈 목록."""
+
+    query: str
+    hits: List[PlaceSearchHit]
 
 
 class Candidate(Contract):
@@ -983,6 +1002,11 @@ class ConditionPatch(Contract):
 class RecommendRequest(Contract):
     request_id: ID
     base_version: int  # 조건 원장 버전
+    include_place_ids: Optional[List[str]] = Field(
+        default=None, max_length=4,
+        description=("같은 여행에서 장소 검색(GET /v1/places/search)으로 고른 곳(1.6.7, 선택). 찜처럼 추천에 넣고 목적지 목록에서는 "
+                     "앞에 둔다. 코스 만들기·승인은 그대로다(고른 뒤 이 목록의 후보 ID로 POST /v1/itineraries). "
+                     "지역 파일에 없는 ID는 무시한다. 4곳 이하."))
 
 
 MAX_CANDIDATES = 5
