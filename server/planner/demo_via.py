@@ -23,6 +23,7 @@ from travel.engine.schemas import Itinerary as EngineItinerary
 from app.errors import ApiError
 from travel.engine.schemas import PlanDiff, PlanStopInput
 from planner import region_extra
+from travel import demo_env  # 통합 시연의 요청별 덧씌우기(travel/demo_env.py)
 
 ENV = "TRAVEL_DEMO_VIA"
 SAVED_END = "saved_end"
@@ -31,7 +32,7 @@ REASON = "경유지 더하기"
 
 def enabled() -> bool:
     """환경 변수를 부를 때마다 읽는다(서버를 다시 켜지 않아도 테스트가 바꿀 수 있게)."""
-    return os.environ.get(ENV, "").strip().lower() == SAVED_END
+    return demo_env.get(ENV).strip().lower() == SAVED_END
 
 
 def _course_ids(course: EngineItinerary) -> set:

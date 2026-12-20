@@ -17,7 +17,7 @@ def _read(name):
 
 
 def test_files_exist():
-    for n in PS_FILES + ["start-demo.bat", "start-demo-both.bat", "start-demo-places216.bat", "stop-demo.bat", "README.md"]:
+    for n in PS_FILES + ["start-demo.bat", "start-demo-both.bat", "start-demo-places216.bat", "start-demo-unified.bat", "stop-demo.bat", "README.md"]:
         assert (DEMO / n).is_file(), n
 
 
@@ -56,7 +56,7 @@ def test_syntax_and_dry_runs(tmp_path):
     pid = DEMO / ".demo-pids.json"
     existed = pid.exists()
     outs = {}
-    for prof in ["spec", "places216", "llm", "both"]:
+    for prof in ["spec", "places216", "llm", "both", "unified"]:
         r = subprocess.run([PS, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(DEMO / "start-demo.ps1"),
                             "-Profile", prof, "-DryRun"], capture_output=True, timeout=60)
         out = (r.stdout + r.stderr).decode("utf-8", "replace")
@@ -73,7 +73,7 @@ def test_syntax_and_dry_runs(tmp_path):
 
 def _servers(out):
     """건조 실행 글에서 서버마다 (프로필, 포트, 값들)을 읽는다."""
-    blocks = re.split(r"\[(spec|places216|llm) \S+, \S+ (\d+)\]", out)
+    blocks = re.split(r"\[(spec|places216|llm|unified) \S+, \S+ (\d+)\]", out)
     return {(blocks[i], int(blocks[i + 1])): dict(re.findall(r"^\s+([A-Z_]+) = (\S+)", blocks[i + 2], re.M))
             for i in range(1, len(blocks) - 2, 3)}
 
@@ -115,3 +115,18 @@ def test_stop_reads_every_port_record():
     s = _read("stop-demo.ps1")
     assert "'.demo-pids*.json'" in s and "server_pid" in s  # 새 이름(포트별)과 예전 이름 모두
     assert "scripts/demo/.demo-pids*.json" in (DEMO.parents[1] / ".gitignore").read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(PS is None, reason="powershell 없음")
+def test_unified_is_one_server_with_two_pages():
+    """통합 시도(unified): 서버 하나(8000, TRAVEL_DEMO_SCENARIO=unified, 통합 소리 목록), 화면 둘(216곳 기본, spec은 /spec)."""
+    r = subprocess.run([PS, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(DEMO / "start-demo.ps1"),
+                        "-Profile", "unified", "-DryRun"], capture_output=True, timeout=60)
+    out = r.stdout.decode("utf-8", "replace")
+    assert r.returncode == 0
+    servers = _servers(out)
+    assert set(servers) == {("unified", 8000)}
+    assert servers[("unified", 8000)].items() >= {"TRAVEL_DEMO_SCENARIO": "unified", "STUB_MODE": "m3,m7",
+                                                  "TTS_PREGEN_TEXTS": "tts/pregen_texts_unified.txt"}.items()
+    assert "http://127.0.0.1:5500/travel.html?scenario=spec&api=http://127.0.0.1:8000/spec" in out
+    assert "8001" not in out and out.count("-m http.server 5500 --bind") == 1

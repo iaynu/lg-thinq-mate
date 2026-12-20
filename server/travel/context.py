@@ -19,6 +19,7 @@ from travel.engine import PlaceInfo, SimClock, TasteProfile
 from travel.engine.schemas import GeoPoint, OpenInterval, WeatherSlot
 from travel.providers import FixtureProviders, Providers, fixture_name
 from travel.providers.fixture import load_fixture
+from travel import demo_env  # 통합 시연의 요청별 덧씌우기(travel/demo_env.py)
 
 KST = timezone(timedelta(hours=9))  # Asia/Seoul. 서머타임이 없어 고정 오프셋과 같다
 
@@ -29,7 +30,7 @@ SIM_FREEZE_ENV = "TRAVEL_SIM_FREEZE"  # 시연 전용, 기본 꺼짐. "1"이면 
 
 def sim_frozen() -> bool:
     """TRAVEL_SIM_FREEZE가 "1"(앞뒤 공백 무시)인가. 그 밖의 값·비움은 꺼짐(시연 시계가 1배속으로 흐른다)."""
-    return os.environ.get(SIM_FREEZE_ENV, "").strip() == "1"
+    return demo_env.get(SIM_FREEZE_ENV).strip() == "1"
 
 
 def sim_from_env() -> Optional[SimClock]:
@@ -37,7 +38,7 @@ def sim_from_env() -> Optional[SimClock]:
     값이 잘못되면 실제 시각으로 넘어가지 않고 오류를 낸다.
     TRAVEL_SIM_FREEZE=1이면 만든 직후 멈춰(pause) 시연 시각이 TRAVEL_SIM_START 그대로다. 시연에서 코스를 만든 뒤 몇 초
     만에 귀가 예정(분 단위)이 바뀌는 것을 막는다. 시작 시각을 따로 정하지 않으므로 TRAVEL_SIM_START가 없으면 효과가 없다."""
-    value = os.environ.get(SIM_START_ENV, "").strip()
+    value = demo_env.get(SIM_START_ENV).strip()
     if not value:
         return None
     try:
