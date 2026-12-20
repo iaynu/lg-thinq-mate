@@ -30,6 +30,9 @@ SPEC = {
     "TRAVEL_DEMO_FLOW": "spec",
 }
 PROFILES: Dict[str, Dict[str, str]] = {"script": SCRIPT, "spec": SPEC}
+# 프로필이 끄기만 하는 스위치(시작 로그 한 줄에는 넣지 않는다). spec은 구간 추정 대체(travel/providers/fixture.py)를 켜지 않는다:
+# demo16-spec은 구간이 모두 있어 결과는 같지만, 시연 설정에서 추정 구간이 생길 길을 막는다.
+OFF: Dict[str, tuple] = {"spec": ("TRAVEL_LEGS_FALLBACK",)}
 
 # 명세 시연 흐름 스위치(명세 서버 2차): 카페 쉬어 가기 변경안(planner/demo_rest.py)과 여행 종료 뒤 회고 질문(core.rating_question).
 # spec 프로필이 채운다. 비어 있거나 없으면 예전과 같다(확정 대본 흐름).
@@ -63,6 +66,8 @@ def apply(environ: Optional[MutableMapping[str, str]] = None) -> Optional[str]:
     values = PROFILES[chosen]
     clashes = ["{}={!r}(프로필 {!r})".format(k, env[k], v) for k, v in values.items()
                if k in env and env[k].strip() != v]
+    clashes += ["{}={!r}(프로필은 끔)".format(k, env[k]) for k in OFF.get(chosen, ())
+                if env.get(k, "").strip().lower() not in ("", "off")]   # 끄는 값(off)은 받는다
     if clashes:
         raise ScenarioError("{}={}와 다른 값이 이미 있습니다: {}. 그 변수를 지우거나 프로필을 빼 주세요".format(
             ENV, chosen, ", ".join(clashes)))
@@ -71,5 +76,7 @@ def apply(environ: Optional[MutableMapping[str, str]] = None) -> Optional[str]:
             env[key] = value
         else:
             env.pop(key, None)  # 끄는 스위치: 비어 있거나 없는 것과 같다
+    for key in OFF.get(chosen, ()):
+        env.pop(key, None)
     shown = ", ".join("{}={}".format(k, v or "(끔)") for k, v in values.items())
     return "시연 시나리오 {}: {}".format(chosen, shown)

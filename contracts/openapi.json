@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Travel Mate Core API",
-    "version": "1.6.4-draft"
+    "version": "1.6.5-draft"
   },
   "paths": {
     "/v1/contents": {
@@ -6325,6 +6325,20 @@
           "request_id": {
             "type": "string",
             "title": "Request Id"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start",
+            "description": "출발·귀가 지역 이름(1.6.5, 선택). 지역 파일이 아는 목적지 이름(예: '양양')이면 그 지역 점에서 출발하고 그리로 돌아온다. 없으면 지금처럼 지역 파일의 집. 모르는 이름은 VALIDATION_ERROR."
           }
         },
         "additionalProperties": false,

@@ -1,4 +1,4 @@
-"""Travel 모드 스키마 원본 (contract v1.6.4 초안).
+"""Travel 모드 스키마 원본 (contract v1.6.5 초안).
 
 - 이 파일이 팀 전체 데이터 계약의 유일한 원본이다. openapi.json과 types.ts / events.ts는
   여기서 자동 생성한다. 손으로 고치지 않는다.
@@ -17,7 +17,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "1.6.4-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
+CONTRACT_VERSION = "1.6.5-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
 
 ID = str
 
@@ -941,6 +941,10 @@ class TurnCreate(Contract):
 class TripCreate(Contract):
     session_id: ID
     request_id: ID
+    start: Optional[str] = Field(
+        default=None, min_length=1, max_length=40,
+        description="출발·귀가 지역 이름(1.6.5, 선택). 지역 파일이 아는 목적지 이름(예: '양양')이면 그 지역 점에서 출발하고 "
+                    "그리로 돌아온다. 없으면 지금처럼 지역 파일의 집. 모르는 이름은 VALIDATION_ERROR.")
 
 
 class TripConditionInput(Contract):

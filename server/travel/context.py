@@ -18,6 +18,7 @@ from schemas import ErrorCode
 from travel.engine import PlaceInfo, SimClock, TasteProfile
 from travel.engine.schemas import GeoPoint, OpenInterval, WeatherSlot
 from travel.providers import FixtureProviders, Providers, fixture_name
+from travel.providers.fixture import load_fixture
 
 KST = timezone(timedelta(hours=9))  # Asia/Seoul. 서머타임이 없어 고정 오프셋과 같다
 
@@ -99,16 +100,22 @@ class TripContext:
         return place.model_copy(update={"hours": hours})
 
 
+def start_key(name: str) -> Optional[str]:
+    """출발 지역 이름(계약 1.6.5 TripCreate.start) → 지금 지역 파일의 점 키. 파일의 목적지 이름만 받는다. 모르면 None."""
+    return load_fixture(fixture_name())["destinations"].get(name.strip())
+
+
 class TripContexts:
     def __init__(self) -> None:
         self._lock = Lock()
         self._trips: Dict[str, TripContext] = {}
+        self._starts: Dict[str, str] = {}   # 여행 → 출발·귀가 점 키(여행을 시작할 때 고른 지역). 없으면 지역 파일의 집
 
     def get(self, trip_id: str) -> TripContext:
         """여행의 문맥. 처음 보는 여행이면 fixture 값으로 만든다."""
         with self._lock:
             if trip_id not in self._trips:
-                self._trips[trip_id] = _fixture_context(trip_id, sim_from_env())
+                self._trips[trip_id] = _fixture_context(trip_id, sim_from_env(), self._starts.get(trip_id))
             return self._trips[trip_id]
 
     def now(self, trip_id: Optional[str]) -> datetime:
@@ -134,8 +141,17 @@ class TripContexts:
     def start(self, trip_id: str, sim: Optional[SimClock] = None) -> TripContext:
         """문맥을 처음부터 다시 만든다. sim을 주면 그 시연 시각의 날짜가 여행 날짜가 된다(없으면 실제 시각)."""
         with self._lock:
-            self._trips[trip_id] = _fixture_context(trip_id, sim)
+            self._trips[trip_id] = _fixture_context(trip_id, sim, self._starts.get(trip_id))
             return self._trips[trip_id]
+
+    def set_start(self, trip_id: str, key: str) -> bool:
+        """여행의 출발·귀가 점을 정한다(문맥을 처음 만들 때 쓴다). 이미 문맥이 있는 여행이면 아무것도 하지 않고 False:
+        여행 도중에 집·현재 위치가 승인 없이 바뀌지 않게 한다. 지금은 여행을 만들 때만(문맥이 아직 없을 때) 불린다."""
+        with self._lock:
+            if trip_id in self._trips:
+                return False
+            self._starts[trip_id] = key
+            return True
 
     def update(self, trip_id: str, **changes: Any) -> Optional[TripContext]:
         """일부 값만 바꾼다. 이미 시작한 계산은 바꾸기 전 값으로 끝난다."""
@@ -159,16 +175,19 @@ class TripContexts:
     def discard(self, trip_id: str) -> bool:
         """여행이 끝나면 버린다. 없던 여행이면 False."""
         with self._lock:
+            self._starts.pop(trip_id, None)
             return self._trips.pop(trip_id, None) is not None
 
 
-def _fixture_context(trip_id: str, sim: Optional[SimClock]) -> TripContext:
+def _fixture_context(trip_id: str, sim: Optional[SimClock], start: Optional[str] = None) -> TripContext:
     now = sim.now().sim if sim is not None else clock.now()
     day = now.astimezone(KST).date()
     fixture = make_providers(day)
+    home = fixture.points.get(start) if start else None   # 고른 출발 지역. 없거나 이 파일에 없는 키면 파일의 집
+    home = home or fixture.points[fixture.home]
     return TripContext(
         trip_id=trip_id, trip_date=day, providers=fixture, sim=sim,
-        home=fixture.points[fixture.home], position=fixture.points[fixture.home],
+        home=home, position=home,
         places={p.place_id: p for p in fixture.places},
         destinations={name: fixture.points[key] for name, key in fixture.destinations.items()},
         saved_ids=tuple(fixture.saved),

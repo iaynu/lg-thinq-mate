@@ -9,6 +9,7 @@
 from typing import Any, Optional
 
 from schemas import Intent
+from travel import context as travel_context
 from travel.context import contexts
 
 ACK_DEPART = "ack.depart"  # "다음 목적지로 출발할게요."
@@ -21,6 +22,16 @@ def plan(intent: Intent, ctx: Any) -> Any:
     from app.pipeline import Plan  # 순환 가져오기를 피한다(pipeline이 이 파일을 가져온다)
 
     return Plan(ACK_DEPART, pending_question=None, apply=lambda ops, _computed: ops.depart())
+
+
+def start_key(name: str) -> Optional[str]:
+    """여행 시작 때 고른 출발 지역 이름(계약 1.6.5 TripCreate.start) → 지역 파일의 점 키. 모르는 이름이면 None."""
+    return travel_context.start_key(name)
+
+
+def set_start(trip_id: str, key: str) -> None:
+    """여행 문맥의 출발·귀가 점을 그 지역으로 정한다(core가 여행을 만든 뒤 부른다)."""
+    contexts.set_start(trip_id, key)
 
 
 def record_visit(trip_id: str, place_id: str) -> None:
