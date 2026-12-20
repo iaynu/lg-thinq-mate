@@ -34,6 +34,11 @@ FACE_PHOTOS = {"P122": "방송 출연자 3명", "P123": "방송 출연자 3명",
                "P224": "여성 2명", "P228": "남성 노인 1명", "P232": "방송 출연자 2명"}
 BLURRED_PHOTOS = {"P465"}       # 간판 전화번호를 흐리게 처리한 판만 올림
 UNVERIFIED_SET = "places216-unverified"
+NOTE_BASE = "권리 확인 전 시연용. 공개 저장소에 올라가 있음. 시연 뒤 확인·정리"
+# 사진 안에 블로그 이름이 찍힌 사진(눈으로 읽은 것), 그 밖의 이름·기관·업체 표시 사진, 영업용 전화번호가 읽히는 사진
+BLOG_MARKED = {"P305", "P306", "P337", "P367", "P371", "P378", "P383", "P384", "P390", "P425", "P452", "P461", "P462", "P465"}
+OTHER_MARKED = {"P308", "P319", "P322", "P340", "P375", "P379", "P389", "P393", "P444", "P449"}
+PHONE_VISIBLE = {"P342", "P449"}
 UNVERIFIED_LICENSES = ("재사용 조건 미확인", "미확인", "유튜브 썸네일 · 별도 허락 미확인", "CC BY 2.0 kr")   # CSV 값 그대로(P156만 CC 표기)
 KNOWN_TAGS = {"실내", "전시", "산책", "대숲", "숲", "강변 전망", "역사", "유적", "문화재", "바다", "해변", "해안"}
 
@@ -370,7 +375,8 @@ def test_unverified_credits_rows_state_the_sheet_values_as_they_are():
         assert row["license"] in UNVERIFIED_LICENSES, pid
         assert row["source_url"] == (photo["source_url"] or ""), pid
         assert row["verified"] is False and row["usage_terms"] and row["retrieved"], pid
-        assert "권리 확인 전" in row["note"] and "주인 결정 2026-12-20" in row["note"], pid
+        assert row["note"].startswith(NOTE_BASE), pid
+        assert "공개 서비스 전 사진별 이용 조건과 권리자 확인 필요" not in row["note"], pid
         assert row["modified"], pid
         if row["license"] != "CC BY 2.0 kr":
             assert not CC_RE.match(row["license"]), pid
@@ -464,3 +470,27 @@ def test_readme_and_credits_say_the_unverified_photos_are_demo_only_and_the_repo
     # 확인 안 된 법적 결론을 쓰지 않는다
     for bad in ("공정 이용", "비영리라 괜찮", "책임 없"):
         assert bad not in text and bad not in note
+
+
+def test_marked_photos_are_noted_for_the_cleanup_after_the_demo():
+    """블로그 이름·출처 표시·읽히는 전화번호가 있는 사진은 줄에 표시되고, README의 시연 뒤 확인 우선 목록과 같다."""
+    rows = credits()
+    assert {k for k, v in rows.items() if v.get("mark") == "블로그"} == BLOG_MARKED
+    assert {k for k, v in rows.items() if v.get("mark") not in (None, "블로그")} == OTHER_MARKED
+    assert {k for k, v in rows.items() if "phone_visible" in v} == PHONE_VISIBLE
+    for pid in BLOG_MARKED:
+        assert "사진에 블로그 이름 표시 있음, 시연 뒤 확인 시 우선" in rows[pid]["note"], pid
+    for pid in OTHER_MARKED:
+        assert "사진에 출처 표시 있음(" in rows[pid]["note"] and "시연 뒤 확인 시 우선" in rows[pid]["note"], pid
+    for pid in PHONE_VISIBLE:
+        assert "읽힘(흐리지 않음), 시연 뒤 확인 시 우선" in rows[pid]["note"], pid
+    # P342는 주인 결정으로 흐리지 않았다(흐린 사진은 P465뿐). 시험이 이를 고정한다.
+    assert {k for k, v in rows.items() if "blurred" in v} == BLURRED_PHOTOS == {"P465"}
+    by_id = {p["place_id"]: p["provenance"]["photo"] for p in places()}
+    assert {k for k, v in by_id.items() if v.get("mark") == "블로그"} == BLOG_MARKED
+    assert {k for k, v in by_id.items() if "phone_visible" in v} == PHONE_VISIBLE
+    text = (PLACES_DIR / "README.md").read_text(encoding="utf-8")
+    for pid in sorted(BLOG_MARKED | OTHER_MARKED | PHONE_VISIBLE | {"P131"}):
+        assert pid in text, pid
+    assert "P342(트럭 옆면 광고 전화번호" in text and "번호 있어도 그냥 진행해" in text
+    assert "요청이 오면 먼저 뺄 사진" in text and "P131" in text

@@ -43,7 +43,7 @@ THEMES = ("근교 나들이", "자연과 힐링", "바다와 드라이브", "실
 CC_RE = re.compile(r"^CC BY(-SA)? \d\.\d( kr)?$")
 PD_RE = re.compile(r"^(CC0 1\.0|퍼블릭 도메인|Public Domain)$", re.I)
 UNVERIFIED_SET = "places216-unverified"
-UNVERIFIED_NOTE = "권리 확인 전 시연용. 공개 서비스 전 사진별 이용 조건과 권리자 확인 필요 — 주인 결정 2026-12-20"
+UNVERIFIED_NOTE = "권리 확인 전 시연용. 공개 저장소에 올라가 있음. 시연 뒤 확인·정리"
 # 올리지 않을 사진(번호 -> 사유). 주인 결정(2026-12-20, "제외하지 말고 이대로 올려")으로 지금은 비어 있다. 다시 빼려면 여기에 적는다.
 FACE_HOLD = {}
 # 얼굴이 크게 나왔지만 주인 결정으로 그대로 올리는 사진(눈으로 확인한 목록). credits 줄 note에 사실대로 적는다.
@@ -56,6 +56,43 @@ FACES_NOTE = "얼굴이 보임(방송 출연자 등), 권리 확인 전 시연�
 PHOTO_BLUR = {
     "P465": {"boxes": [(0.114, 0.366, 0.293, 0.420)], "what": "간판 전화번호"},
 }
+# 사진 안에 찍힌 표시(눈으로 읽은 것만). 블로그 이름이 있으면 "blog", 그 밖의 이름·기관·업체 표시는 "other". 시연 뒤 확인할 때 먼저 본다.
+PHOTO_MARKS = {
+    "blog": ["P305", "P306", "P337", "P367", "P371", "P378", "P383", "P384", "P390", "P425", "P452", "P461", "P462", "P465"],
+    "other": {"P308": "업체 이름 표시", "P319": "인스타그램", "P322": "인천투어", "P340": "다님 기수 이름 표시", "P375": "트래블리더 기수 이름 표시",
+              "P379": "업체 이름 표시", "P389": "'출처: 업체 이름' 표시", "P393": "인천투어", "P444": "다님 기수 이름 표시",
+              "P449": "트래블리더 기수 이름 표시"},
+}
+# 사진에 영업용 전화번호가 읽히지만 흐리지 않고 올린 사진(주인 결정 2026-12-20 "번호 있어도 그냥 진행해"). 시연 뒤 확인 때 먼저 본다.
+PHONE_VISIBLE = {"P342": "트럭 옆면 광고 전화번호", "P449": "시장 가게 간판의 작은 전화번호"}
+
+
+def decorate_unverified_row(row, pid):
+    """권리 확인 전 줄의 note와 표시 칸을 규칙대로 (다시) 만든다. 같은 입력이면 같은 결과다."""
+    note = UNVERIFIED_NOTE
+    for k in ("people", "consent", "blurred", "mark", "phone_visible"):
+        row.pop(k, None)
+    if pid in FACES_SHOWN:
+        note += ". " + FACES_NOTE
+        row["people"] = FACES_SHOWN[pid] + " 얼굴 식별 가능"
+        row["consent"] = False
+    if pid in PHOTO_BLUR:
+        note += ". %s를 흐리게 처리한 판(흐린 뒤 번호가 읽히지 않는 것을 확인함)" % PHOTO_BLUR[pid]["what"]
+        row["blurred"] = PHOTO_BLUR[pid]["what"]
+    if pid in PHONE_VISIBLE:
+        note += ". 사진에 %s가 읽힘(흐리지 않음), 시연 뒤 확인 시 우선" % PHONE_VISIBLE[pid]
+        row["phone_visible"] = PHONE_VISIBLE[pid]
+    if pid in PHOTO_MARKS["blog"]:
+        note += ". 사진에 블로그 이름 표시 있음, 시연 뒤 확인 시 우선"
+        row["mark"] = "블로그"
+    elif pid in PHOTO_MARKS["other"]:
+        note += ". 사진에 출처 표시 있음(%s), 시연 뒤 확인 시 우선" % PHOTO_MARKS["other"][pid]
+        row["mark"] = PHOTO_MARKS["other"][pid]
+    if pid in b64.PHOTO_HOLD:
+        note += ". CSV의 라이선스 칸은 CC지만 #136이 병합 전에 뺀 사진이라 확인 완료로 보지 않는다"
+    row["note"] = note
+
+
 SAME_PHOTO_MAX_DIFF = 3.0               # 이미 올라간 사진과 같은 사진인지(24x24 회색 평균 차이, 0~255)
 
 # ---- 유형(contenttypeid)과 업종 ---------------------------------------------------------------
@@ -397,6 +434,12 @@ def build(source, places_dir, with_photos=True):
             photo["people"] = FACES_SHOWN[pid] + " 얼굴 식별 가능"
         if pid in PHOTO_BLUR:
             photo["blurred"] = PHOTO_BLUR[pid]["what"]
+        if pid in PHONE_VISIBLE:
+            photo["phone_visible"] = PHONE_VISIBLE[pid]
+        if pid in PHOTO_MARKS["blog"]:
+            photo["mark"] = "블로그"
+        elif pid in PHOTO_MARKS["other"]:
+            photo["mark"] = PHOTO_MARKS["other"][pid]
         photo_report.append({"db_no": pid, "name": r["장소명"], "ok": ok, "unverified": unverified, "face_hold": face, "reason": why, "author": ph["작가·기관·채널"],
                              "license": ph["라이선스"], "license_url": blank(ph["라이선스 URL"]), "source_url": blank(ph["사진 원본 URL"]),
                              "sheet_path": ph["사진 경로"]})
@@ -631,19 +674,21 @@ def main():
             if not verified[pid]:
                 # CSV 값을 그대로 적는다. 라이선스가 있는 것처럼 쓰지 않는다(license 칸은 "재사용 조건 미확인" 등 CSV 값).
                 row.update({"set": UNVERIFIED_SET, "image_url": ph["이미지 직접 URL"], "usage_terms": ph["이용 조건"],
-                            "retrieved": ph["조회일"], "verified": False, "note": UNVERIFIED_NOTE})
-                if pid in FACES_SHOWN:
-                    row["note"] += ". " + FACES_NOTE
-                    row["people"] = FACES_SHOWN[pid] + " 얼굴 식별 가능"
-                    row["consent"] = False
+                            "retrieved": ph["조회일"], "verified": False})
+                decorate_unverified_row(row, pid)
                 if pid in PHOTO_BLUR:
-                    row["note"] += ". %s를 흐리게 처리한 판(흐린 뒤 번호가 읽히지 않는 것을 확인함)" % PHOTO_BLUR[pid]["what"]
-                    row["blurred"] = PHOTO_BLUR[pid]["what"]
                     row["modified"] += "; %s를 흐리게 처리" % PHOTO_BLUR[pid]["what"]
-                if pid in b64.PHOTO_HOLD:
-                    row["note"] += ". CSV의 라이선스 칸은 CC지만 #136이 병합 전에 뺀 사진이라 확인 완료로 보지 않는다"
             credits["photos"][pid] = row
         credits_path.write_text(json.dumps(credits, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if credits_path.is_file():
+        # 이미 올라간 권리 확인 전 줄도 같은 규칙으로 note·표시 칸을 다시 맞춘다(규칙을 바꾼 뒤 다시 돌려도 같은 결과).
+        credits = json.loads(credits_path.read_text(encoding="utf-8"))
+        before = json.dumps(credits, ensure_ascii=False)
+        for pid, row in credits["photos"].items():
+            if row.get("set") == UNVERIFIED_SET:
+                decorate_unverified_row(row, pid)
+        if json.dumps(credits, ensure_ascii=False) != before:
+            credits_path.write_text(json.dumps(credits, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     FIXTURE.write_text(json.dumps(fixture, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print("썼다:", FIXTURE.relative_to(REPO), ", 새 사진", len(done), "장")
 
