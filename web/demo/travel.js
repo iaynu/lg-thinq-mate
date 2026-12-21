@@ -2097,6 +2097,13 @@
       pendingTurnId: saved.pendingTurnId,
       canSend: function () { return ui.conn === "open"; },
       canSendWords: canSendWords,
+      // 코스 비교 카드가 떠 있을 때 "C 코스로 할게요" 같은 말은 화면이 먼저 알아보고 [코스 확인]과 같은 길로 보낸다(카드가 없으면 가로채지 않는다)
+      intercept: function (text) {
+        if (ui.view !== "places") return false;
+        var names = Ride.courseCards();
+        var i = F.courseFromSpeech(text, names);
+        return i >= 0 && Ride.pickCourse(i);
+      },
       canSpeak: function () { return ui.sound && !(nativeBridge && document.hidden); },
       speechUrl: function (id) { return API + "/v1/speech/" + encodeURIComponent(id); },
       observed: function () {

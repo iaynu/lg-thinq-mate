@@ -102,7 +102,7 @@ window.Ride = (() => {
     clearTimeout(reactionTimer);reaction=lines[kind];motion();speak(reaction);
     reactionTimer=setTimeout(()=>{reaction="";motion();speak("");},4600);
   }
-  let selected=0,previousList,selectRoute,allRoutes=false;
+  let selected=0,previousList,selectRoute,allRoutes=false,shown=null;   // shown: 지금 떠 있는 코스 비교 카드(말로 고르기용)
   function compare(list,picks,choose,photo,mapCard,controls,manual,settings){
     const fit=list.candidates.filter(c=>c.place&&!c.checks.some(k=>k.state==="violated"));
     const favorite=picks.map(id=>fit.find(c=>c.id===id)).filter(Boolean);
@@ -149,6 +149,7 @@ window.Ride = (() => {
     const next=footer.lastChild;
     next.onclick=()=>choose(groups[selected].items.map(c=>c.id));
     if(!groups.length){menu.querySelector("h2").textContent="추천 가능한 코스가 없어요";next.hidden=true;}
+    shown={names:groups.map(g=>g.name),root,next,pick:i=>{if(!cards[i]||next.hidden)return false;selectRoute(i);next.onclick();return true;}};
     selectRoute=i=>{
       if(!cards[i])return;
       selected=i;cards.forEach((c,n)=>c.setAttribute("aria-pressed",String(n===i)));
@@ -512,7 +513,9 @@ window.Ride = (() => {
     catch{msg("상황 적용 불가 · 확정 코스, 시각과 대기 중인 제안을 확인하세요.");}
     finally{button.disabled=false;}
   });
-  return {compare,selectedIndex:()=>selected,reacting:()=>reaction,init,draw,progress,update,paintClock,park,running:()=>playing,
+  return {compare,selectedIndex:()=>selected,
+    courseCards:()=>shown&&shown.root.isConnected&&!shown.next.hidden?shown.names:[],pickCourse:i=>!!shown&&shown.root.isConnected&&shown.pick(i),
+    reacting:()=>reaction,init,draw,progress,update,paintClock,park,running:()=>playing,
     trip:()=>({...(origin==="울산 태화강역"?{}:{start:origin}),departure})};
 })();
 

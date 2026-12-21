@@ -38,6 +38,18 @@ function setup(extra) {
 
 const speaking = (turnId, text) => ({ turn_id: turnId, state: "speaking", reply: { text, speak: true } });
 
+test("[ux][voice] 화면이 먼저 알아본 말(intercept)은 서버로 턴을 보내지 않고, 못 알아본 말·버튼은 그대로 보낸다", () => {
+  const seen = [];
+  const { talk, turns } = setup({ intercept: (text) => { seen.push(text); return text === "C 코스로 할게요"; }, onSent: (t) => seen.push("sent:" + t) });
+  talk.sendText("C 코스로 할게요");
+  assert.strictEqual(turns.length, 0);
+  assert.deepStrictEqual(seen, ["C 코스로 할게요", "sent:C 코스로 할게요"]);
+  talk.sendText("혼자 가요");
+  assert.strictEqual(turns.length, 1);
+  talk.sendChoice("solo", "혼자", "q1"); // 버튼은 가로채지 않는다
+  assert.strictEqual(turns.length, 2);
+});
+
 test("끼어들기: 읽는 중 말하면 취소를 보내고 새 턴은 barge_in=true", async () => {
   const { talk, fake, turns, cancels } = setup();
   talk.sendText("추천");
