@@ -906,6 +906,11 @@
     return Math.min(90, Math.max(8, min * speed));
   }
   function advanceRatio(ratio, dtMs, legSec) { return Math.min(1, ratio + dtMs / (1000 * legSec)); }
+  /** 주행 시연 반응 문장을 지금 화면에서 말·기록할 수 있나. 코스 화면은 질문·듣는 중이 아닐 때, 변경안(재승인) 화면은 듣는 중이 아니면(두 번째 이후 재승인도 한 문장을 말한다). */
+  function rideSpeakOk(view, hasQuestion, listening, text) {
+    if (!text || listening) return false;
+    return view === "course" ? !hasQuestion : view === "review";
+  }
   var BUBBLE_CORNER_MS = 3000;
   function bubbleMs(view) { return CORNER_VIEWS.indexOf(view) >= 0 ? BUBBLE_CORNER_MS : BUBBLE_MAP_MS; }
   function bubbleCollapsed(view, shownAt, now) {
@@ -1555,7 +1560,7 @@
     USER_NAME: USER_NAME, userName: userName, MATES: MATES, mateForMode: mateForMode, mateFace: mateFace, floatFace: floatFace,
     mateChoice: mateChoice, greeting: greeting, ENDING: ENDING, guardView: guardView, backTarget: backTarget,
     askingKey: askingKey, planChoice: planChoice, DRIVE_HOME_NOTICE: DRIVE_HOME_NOTICE, END_TRIP_CONFIRM: END_TRIP_CONFIRM, BUTTON_ONLY_NOTICE: BUTTON_ONLY_NOTICE, SEARCH_NOT_READY: SEARCH_NOT_READY, addStopOffReason: addStopOffReason, TV_ADDED_NOTICE: TV_ADDED_NOTICE, ALWAYS_ON_NOTE: ALWAYS_ON_NOTE, shouldAskOnPlan: shouldAskOnPlan, backLabel: backLabel, restartWarning: restartWarning, mateHintShown: mateHintShown, MATE_HINT_MAX: MATE_HINT_MAX, stepNote: stepNote,
-    isMapView: isMapView, bubbleAutoCollapses: bubbleAutoCollapses, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, bubbleMs: bubbleMs, roadOutcome: roadOutcome, legSeconds: legSeconds, advanceRatio: advanceRatio, ONLY_ONE_PAGE: ONLY_ONE_PAGE, NOT_PLACES_VIEW: NOT_PLACES_VIEW, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
+    isMapView: isMapView, bubbleAutoCollapses: bubbleAutoCollapses, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, bubbleMs: bubbleMs, rideSpeakOk: rideSpeakOk, roadOutcome: roadOutcome, legSeconds: legSeconds, advanceRatio: advanceRatio, ONLY_ONE_PAGE: ONLY_ONE_PAGE, NOT_PLACES_VIEW: NOT_PLACES_VIEW, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
     showTvSource: showTvSource, DEMO_VALUE: DEMO_VALUE, regionPicked: regionPicked, regionKeepNote: regionKeepNote, sourceLabel: sourceLabel, PICKED_LABEL: PICKED_LABEL,
     CAPTION_USER_MS: CAPTION_USER_MS, CAPTION_MATE_MS: CAPTION_MATE_MS, caption: caption, bubbleShown: bubbleShown,
     TV: TV, tvView: tvView, tvAdd: tvAdd, departCheck: departCheck,

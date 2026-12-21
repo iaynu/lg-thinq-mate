@@ -3373,3 +3373,16 @@ test("[ux] 안내 문장은 같은 경로에서 한 번만(d), 정지 문구로 
   assert.ok(js.includes("if(!frame.lines?.[car.leg]){"));
   assert.ok(js.includes("frame.lines=frame.payload.paths=window.MateFlow.roadOutcome(m.route,null,m.missing).lines;"));
 });
+
+test("[ux] YJ5-2: 두 번째 이후 재승인(변경안 화면)에서도 보고 문장을 말하고 기록한다", () => {
+  assert.strictEqual(F.rideSpeakOk("course", false, false, "문장"), true);
+  assert.strictEqual(F.rideSpeakOk("course", true, false, "문장"), false);     // 코스 화면에서 질문이 열려 있으면 말하지 않는다(기존)
+  assert.strictEqual(F.rideSpeakOk("review", true, false, "문장"), true);      // 변경안 화면은 질문(이대로 갈까요?)이 열려 있어도 말한다
+  assert.strictEqual(F.rideSpeakOk("review", false, true, "문장"), false);     // 듣는 중이면 말하지 않는다
+  assert.strictEqual(F.rideSpeakOk("places", false, false, "문장"), false);
+  assert.strictEqual(F.rideSpeakOk("review", false, false, ""), false);
+  const fs = require("node:fs"), path = require("node:path");
+  const ride = fs.readFileSync(path.join(__dirname, "ride.js"), "utf8");
+  assert.ok(ride.includes('(view!=="course"&&!(text&&view==="review")))return;'));
+  assert.ok(fs.readFileSync(path.join(__dirname, "travel.js"), "utf8").includes("F.rideSpeakOk(ui.view, !!ui.question, !!ui.listening, text)"));
+});

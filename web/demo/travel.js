@@ -1056,7 +1056,7 @@
   var mapData = null;
   Ride.init(M, openPlan, (kind, params) =>
       mutate("POST", "/v1/demo/inject", {trip_id:state.trip.id,kind, params, simulated:true}).then(refreshRideClock),
-      text=>{ if(text && !ui.question && !ui.listening && ui.view==="course"){
+      text=>{ if(F.rideSpeakOk(ui.view, !!ui.question, !!ui.listening, text)){
         talk.stopSpeech();talk.announce({text,rideEvent:true,speech_url:F.screenVoiceUrl(text,window.MateScreenVoice)},"ride-"+uuid());
       } renderChrome(); });
   function refreshRideClock(result) { refreshClockForRide(); return result; }

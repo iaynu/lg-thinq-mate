@@ -114,7 +114,7 @@ window.Ride = (() => {
       rain:"비 예보가 있어요. 야외 일정에 영향이 있는지 살펴볼게요.",
       hours:"다음 방문지가 일찍 문을 닫아요. 방문 시간을 다시 확인할게요.",
       rest:"잠시 쉬어 갈 만한 곳을 찾아볼게요.",nearby:"찜한 장소에 들를 시간이 있는지 확인할게요."};
-    if(!lines[kind]||view!=="course")return;
+    if(!lines[kind]||(view!=="course"&&!(text&&view==="review")))return; // 변경안(재승인) 화면에서도 보고 문장(text)은 말한다
     const target=kind==="nearby"?visits[nearby]:visits[itinerary?.stops[legIndex]?.place_id];
     focusPoint=target&&(kind==="nearby"||kind==="hours"||(kind==="rain"&&target.indoor===false))?[target.point.lng,target.point.lat]:null;
     const said=text||(kind==="delay"&&minutes!==20?lines.delay.replace("20분",minutes+"분"):lines[kind]);
