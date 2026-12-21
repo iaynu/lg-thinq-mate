@@ -535,9 +535,9 @@ body{margin:0;background:light-dark(#fff,#131213);color:light-dark(#242022,#f5ef
 #lg-mate-gyeongju .gm-drivecard__mark{display:grid;place-items:center;width:56px;height:56px;border-radius:var(--ltm-r-md);background:var(--ltm-accent-grad);color:#fff}
 #lg-mate-gyeongju .gm-drivecard__mark svg{width:26px;height:26px}
 #lg-mate-gyeongju .gm-drivecard>div{flex:1;min-width:0}
-#lg-mate-gyeongju .gm-drivecard small{font-size:13px;font-weight:600;color:var(--ltm-text-accent)}
+#lg-mate-gyeongju .gm-drivecard small{font-size:15px;font-weight:600;color:var(--ltm-text-accent)}
 #lg-mate-gyeongju .gm-drivecard b{display:block;margin:2px 0;font-size:20px;letter-spacing:-.03em}
-#lg-mate-gyeongju .gm-drivecard div span{font-size:14px;color:var(--ltm-muted)}
+#lg-mate-gyeongju .gm-drivecard div span{font-size:16px;color:var(--ltm-muted)}
 #lg-mate-gyeongju .gm-drivecard .ltm-btn{min-height:56px;padding:0 20px;font-size:16px}
 #lg-mate-gyeongju .gm-home .gm-attribution{bottom:auto;top:16px;right:84px}
 #lg-mate-gyeongju .gm-home .gm-attribution{font-size:10px}

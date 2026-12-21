@@ -598,7 +598,7 @@
       shell("gm-quick", [icon("heart-pulse"), "잠깐 쉬어가기"], null, notReady));
     var drive = going
       ? h("div", { class: "gm-drivecard ltm-glass" }, h("span", { class: "gm-drivecard__mark" }, icon("navigation")),
-        h("div", {}, h("small", {}, "진행 중인 여행"), h("b", {}, state.itineraryVersion ? "확정 코스 v" + state.itineraryVersion : "코스를 고르는 중"),
+        h("div", {}, h("small", {}, "진행 중인 여행"), h("b", {}, state.itineraryVersion ? "확정 코스" : "코스를 고르는 중"),
           h("span", {}, PREP_KEYS.map(condition).filter(Boolean).map(F.conditionText).join(" · ") || "조건을 정하는 중")),
         btn("이어가기", resume, { cls: "gm-secondary ltm-btn" }))
       : h("div", { class: "gm-drivecard ltm-glass" }, h("span", { class: "gm-drivecard__mark" }, icon("sparkles")),
@@ -1548,7 +1548,7 @@
     var target = next ? stopName(next) : START_NAME;
     var eta = !it
       ? h("section", { class: "ltm-eta ltm-glass gm-nav-card" }, h("span", { class: "ltm-eta__label" }, "확정 코스"),
-        h("h1", {}, state.itineraryVersion ? "확정 코스 v" + state.itineraryVersion : "확정한 코스가 없어요."))
+        h("h1", {}, state.itineraryVersion ? "확정한 코스" : "확정한 코스가 없어요."))
       : l.arrived ? arrivalCard(l, it)
         : h("section", { class: "ltm-eta ltm-glass gm-nav-card", "aria-label": "다음 목적지" },
           h("span", { class: "ltm-eta__label" }, F.legLabel(l)),
