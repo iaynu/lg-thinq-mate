@@ -170,7 +170,8 @@ def test_every_route_is_covered_and_declares_its_model():
         for method in route.methods
     }
     assert routes == {**{(method, path): model for method, path, _, _, model in CASES},
-                      **{(method, path): None for method, path in NOT_YET}}
+                      **{(method, path): None for method, path in NOT_YET},
+                      ("POST", "/v1/demo/adjusted-course"): s.ProposalResult}
 
 
 def test_openapi_uses_error_response_for_errors():

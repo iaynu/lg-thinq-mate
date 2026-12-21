@@ -15,6 +15,7 @@ CLARIFY_UNKNOWN = "clarify.unknown"
 TEMPLATES = {
     CLARIFY_UNKNOWN: "잘 못 들었어요. 다시 말씀해 주세요.",
     "need_trip": "먼저 여행 모드를 시작해 주세요.",
+    "rest.service_area_unavailable": "현재 경로에서 확인된 휴게소가 없어요. 안전한 곳에서 쉬어 가세요.",
     "not_ready": "아직 그 요청은 처리할 수 없어요.",
     "sorry.retry": "죄송해요, 그사이 상황이 바뀌어서 처리하지 못했어요. 다시 말씀해 주세요.",
     "clarify.repeat": "다시 말씀해 주세요.",

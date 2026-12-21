@@ -1047,3 +1047,21 @@ body{margin:0;background:light-dark(#fff,#131213)}
 #lg-mate-gyeongju [data-asking]{outline:2px solid var(--ltm-accent);outline-offset:4px;border-radius:14px;animation:none;transform:none}
 /* 떠 있는 메이트가 지도 아래쪽 저작권 글씨(.gm-attribution)를 가리지 않게 지도 화면에서는 조금 위로 */
 #lg-mate-gyeongju:is([data-view=places],[data-view=review],[data-view=course]) .ltm-mate{bottom:50px}
+
+#lg-mate-gyeongju .gm-dialog.gm-adjustments {
+  width: min(760px, 90vw);
+  display: grid;
+  gap: 14px;
+}
+#lg-mate-gyeongju .gm-adjust-choice {
+  display: flex;
+  justify-content: space-between;
+  text-align: left;
+  white-space: normal;
+  min-height: 72px;
+  height: auto;
+  gap: 16px;
+  padding: 16px 22px;
+  font-size: 20px;
+}
+#lg-mate-gyeongju .gm-adjust-choice strong { white-space: nowrap; }

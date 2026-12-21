@@ -193,6 +193,10 @@ CONTROLS = _table({
 # 없을 때만 카페 변경안을 계산해 승인 질문으로 묻는다(그 밖에는 "지금은 할 수 없어요"). 바로 바뀌는 것은 없다.
 # 화장실·식당·"카페에 들르자"(열린 카페 안의 재확인, nlu/spec_phrases.py VISIT)는 넣지 않는다: 이 흐름은 카페만 찾는다
 REST = _table({
+    **{f"{prefix}휴게소{particle} {verb}": (IntentType.REQUEST_REST, {"place": "휴게소"})
+       for prefix in ("", "가는 길에 ", "근처 ")
+       for particle in ("", "에", " 좀")
+       for verb in ("들러 줘", "들러줘", "들러 주세요", "들르자", "들렀다 가자")},
     **{f"{head}{verb}": (IntentType.REQUEST_REST, {})
        for head in ("", "좀 ", "잠깐 ", "잠깐 좀 ", "우리 좀 ", "우리 잠깐 ")
        for verb in ("쉬고 싶어", "쉬고 싶다", "쉬었다 가자", "쉬었다 갈래", "쉬어 가자", "쉬어 갈래", "쉬자", "쉬고 가자",

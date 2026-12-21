@@ -348,15 +348,20 @@
     });
   }
 
-  function makeCourse(ids) {
+  function makeCourse(ids, adjustment) {
     if (!ids.length) {
       banner("조건에 맞는 곳이 없어 코스를 만들지 않았어요. 장소를 직접 담아 주세요.");
       return;
     }
     act(function () {
-      return mutate("POST", "/v1/itineraries", {
-        trip_id: state.trip.id, candidate_ids: ids, list_version: state.list.list_version,
-      }).then(function (result) {
+      var request = { trip_id: state.trip.id, candidate_ids: ids, list_version: state.list.list_version };
+      var endpoint = "/v1/itineraries";
+      if (adjustment && adjustment.expected_return) {
+        endpoint = "/v1/demo/adjusted-course";
+        request.trim = adjustment.trim;
+        request.expected_return = adjustment.expected_return;
+      }
+      return mutate("POST", endpoint, request).then(function (result) {
         L.applyProposal(state, result.proposal);
         state.frontId = result.proposal.id;
         go("review");
@@ -1264,7 +1269,7 @@
   function viewPlaces() {
       if(state.list && L.listIsCurrent(state) && ui.tab==="pick" && !ui.manualList && !L.frontProposal(state)){
         return Ride.compare(state.list,F.coursePick(state.list),makeCourse,photo,mapCard,mapControls,groups=>http("POST",tripPath("/preview"),groups),
-          ()=>{ui.manualList=true;ui.tab="all";render();},()=>go("plan"));
+          ()=>{ui.manualList=true;ui.tab="all";render();},()=>go("plan"),askConfirm,speakScreen,banner);
       }
     var list = state.list;
     var limit = F.pickLimit(state.ledger ? state.ledger.conditions : []);
@@ -1497,6 +1502,19 @@
     var a = ui.confirmAsk;
     if (!a) return null;
     function close() { ui.confirmAsk = null; render(); }
+    if (a.choices) {
+      return h("div", { class: "gm-modal", "data-key": "adjustments" },
+        h("div", { class: "gm-dialog gm-adjustments", role: "dialog", "aria-modal": "true", "aria-labelledby": "adjust-title" },
+          h("h2", { id: "adjust-title" }, a.title),
+          a.choices.map(function (option, index) {
+            return h("button", { type: "button", class: "ltm-btn gm-adjust-choice", onclick: function () {
+              ui.confirmAsk = null;
+              option.run();
+            } }, h("span", {}, (index + 1) + ". " + option.title),
+              h("strong", {}, option.eta + " 귀가" + (option.unknown ? " · 확인 필요" : "")));
+          }),
+          btn("다시 비교", close, { cls: "ltm-btn ltm-btn--lg" })));
+    }
     return h("div", { class: "gm-modal", "data-key": "confirm:" + a.key, onclick: function (e) { if (e.target === e.currentTarget) close(); } },
       h("div", { class: "gm-dialog gm-dialog--warn", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "gm-dialog-title" },
         h("span", { class: "gm-dialog__mate", "aria-hidden": "true" }, mateFigure("Travel", { move: "M06", sleep: false })),

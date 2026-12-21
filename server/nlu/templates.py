@@ -8,6 +8,7 @@ _TEMPLATES: Dict[str, str] = {
     "ask.more_candidates": "나머지 후보도 들려 드릴까요?",
     # 파이프라인이 쓰는 템플릿(app/pipeline.py TEMPLATE_IDS). stubs/m2.py와 같은 문장이다.
     "need_trip": "먼저 여행 모드를 시작해 주세요.",
+    "rest.service_area_unavailable": "현재 경로에서 확인된 휴게소가 없어요. 안전한 곳에서 쉬어 가세요.",
     "not_ready": "아직 그 요청은 처리할 수 없어요.",
     "sorry.retry": "죄송해요, 그사이 상황이 바뀌어서 처리하지 못했어요. 다시 말씀해 주세요.",
     # 준비 질문(app/prep.py ORDER): 동행 → 분위기 → 귀가 시각. 목적지 우선 흐름은 목적지 → 도착 시각 → 동행 → 분위기.
