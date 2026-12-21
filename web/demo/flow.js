@@ -817,6 +817,7 @@
   /** 주행 화면의 [홈으로]를 눌렀을 때 알려 줄 말(여행은 끝나지 않는다)과 [여행 끝내기] 확인창 문구(결과를 말해 준다). */
   var DRIVE_HOME_NOTICE = "여행은 계속 진행돼요. 홈에서 [이어가기]로 돌아올 수 있어요.";
   /** 버튼 모드(동의 안 함)에서 꺼진 마이크 버튼을 눌렀을 때의 안내. */
+  var BUTTON_PICK_HINT = "버튼으로 골라 주세요";
   var BUTTON_ONLY_NOTICE = "지금은 버튼으로만 쓰고 있어요.";
   /** 꺼진 경유지 검색·추가의 이유 안내. */
   var SEARCH_NOT_READY = "경유지 검색은 아직 준비 중이에요. 아래 [경유지 추가]로 추천 후보를 넣어 주세요.";
@@ -911,7 +912,33 @@
     if (!text || listening) return false;
     return view === "course" ? !hasQuestion : view === "review";
   }
-  var BUBBLE_CORNER_MS = 3000;
+  /** 코스 카드 꼬리표: "운전 가장 짧음"은 모든 코스 중, "가장 일찍 귀가"는 귀가 시간을 넘기지 않는 코스(경고에 return_by 없음) 중에서만. 자정 넘은 귀가(00~05시)는 저녁보다 늦다. */
+  function etaKey(eta) {
+    var m = /^(\d{1,2}):(\d{2})/.exec(String(eta || ""));
+    if (!m) return Infinity;
+    var h = Number(m[1]);
+    return (h < 6 ? h + 24 : h) * 60 + Number(m[2]);
+  }
+  function courseTags(valid) {
+    if (!valid || valid.length < 2) return {};
+    var least = Math.min.apply(null, valid.map(function (v) { return v.drive; }));
+    var fit = valid.filter(function (v) { return (v.warnings || []).indexOf("return_by") < 0; });
+    var early = fit.length ? Math.min.apply(null, fit.map(function (v) { return etaKey(v.eta); })) : null;
+    var out = {};
+    valid.forEach(function (v) {
+      var tags = [];
+      if (v.drive === least) tags.push("운전 가장 짧음");
+      if (early !== null && fit.indexOf(v) >= 0 && etaKey(v.eta) === early) tags.push("가장 일찍 귀가");
+      if (tags.length) out[v.i] = tags;
+    });
+    return out;
+  }
+  /** "다음 추천 보여줘"류 말인데 추천 목록 화면이 아니면(코스 화면 등: 서버가 "지금 화면에서는 할 수 없어요"만 답한다) 화면이 알려 줄 문장, 아니면 null. */
+  function nextRecMissNotice(text, view) {
+    if (view === "places" || !/(다음|다른|이전)\s*추천/.test(String(text || ""))) return null;
+    return NOT_PLACES_VIEW;
+  }
+  var BUBBLE_CORNER_MS = 2000;
   function bubbleMs(view) { return CORNER_VIEWS.indexOf(view) >= 0 ? BUBBLE_CORNER_MS : BUBBLE_MAP_MS; }
   function bubbleCollapsed(view, shownAt, now) {
     return bubbleAutoCollapses(view) && typeof shownAt === "number" && typeof now === "number" && now - shownAt >= bubbleMs(view);
@@ -1559,8 +1586,8 @@
     placeMeta: placeMeta, pickSummary: pickSummary, railChoice: railChoice, captionExpiresIn: captionExpiresIn,
     USER_NAME: USER_NAME, userName: userName, MATES: MATES, mateForMode: mateForMode, mateFace: mateFace, floatFace: floatFace,
     mateChoice: mateChoice, greeting: greeting, ENDING: ENDING, guardView: guardView, backTarget: backTarget,
-    askingKey: askingKey, planChoice: planChoice, DRIVE_HOME_NOTICE: DRIVE_HOME_NOTICE, END_TRIP_CONFIRM: END_TRIP_CONFIRM, BUTTON_ONLY_NOTICE: BUTTON_ONLY_NOTICE, SEARCH_NOT_READY: SEARCH_NOT_READY, addStopOffReason: addStopOffReason, TV_ADDED_NOTICE: TV_ADDED_NOTICE, ALWAYS_ON_NOTE: ALWAYS_ON_NOTE, shouldAskOnPlan: shouldAskOnPlan, backLabel: backLabel, restartWarning: restartWarning, mateHintShown: mateHintShown, MATE_HINT_MAX: MATE_HINT_MAX, stepNote: stepNote,
-    isMapView: isMapView, bubbleAutoCollapses: bubbleAutoCollapses, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, bubbleMs: bubbleMs, rideSpeakOk: rideSpeakOk, roadOutcome: roadOutcome, legSeconds: legSeconds, advanceRatio: advanceRatio, ONLY_ONE_PAGE: ONLY_ONE_PAGE, NOT_PLACES_VIEW: NOT_PLACES_VIEW, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
+    askingKey: askingKey, planChoice: planChoice, DRIVE_HOME_NOTICE: DRIVE_HOME_NOTICE, END_TRIP_CONFIRM: END_TRIP_CONFIRM, BUTTON_ONLY_NOTICE: BUTTON_ONLY_NOTICE, BUTTON_PICK_HINT: BUTTON_PICK_HINT, SEARCH_NOT_READY: SEARCH_NOT_READY, addStopOffReason: addStopOffReason, TV_ADDED_NOTICE: TV_ADDED_NOTICE, ALWAYS_ON_NOTE: ALWAYS_ON_NOTE, shouldAskOnPlan: shouldAskOnPlan, backLabel: backLabel, restartWarning: restartWarning, mateHintShown: mateHintShown, MATE_HINT_MAX: MATE_HINT_MAX, stepNote: stepNote,
+    isMapView: isMapView, bubbleAutoCollapses: bubbleAutoCollapses, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, bubbleMs: bubbleMs, nextRecMissNotice: nextRecMissNotice, courseTags: courseTags, etaKey: etaKey, rideSpeakOk: rideSpeakOk, roadOutcome: roadOutcome, legSeconds: legSeconds, advanceRatio: advanceRatio, ONLY_ONE_PAGE: ONLY_ONE_PAGE, NOT_PLACES_VIEW: NOT_PLACES_VIEW, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
     showTvSource: showTvSource, DEMO_VALUE: DEMO_VALUE, regionPicked: regionPicked, regionKeepNote: regionKeepNote, sourceLabel: sourceLabel, PICKED_LABEL: PICKED_LABEL,
     CAPTION_USER_MS: CAPTION_USER_MS, CAPTION_MATE_MS: CAPTION_MATE_MS, caption: caption, bubbleShown: bubbleShown,
     TV: TV, tvView: tvView, tvAdd: tvAdd, departCheck: departCheck,

@@ -280,7 +280,7 @@
     state.listOutdated = false;
     state.listSeq = state.asked && requestId in state.asked ? state.asked[requestId] : state.situationSeq || 0;
     var ids = list.candidates.map(function (c) {
-      if (c.place && c.place.name) state.names[c.place_id] = c.place.name;
+      if (c.place && c.place.name) state.names[c.place_id] = stripPlaceTag(c.place.name);
       return c.id;
     });
     state.selected = state.selected.filter(function (id) { return ids.indexOf(id) >= 0; });
@@ -293,10 +293,17 @@
       state.list.condition_version === state.ledger.version);
   }
 
+  /** 화면에 보이는 장소 이름에서 끝의 대괄호 꼬리표("[유네스코 세계유산]")를 뺀다. 원본 데이터는 그대로 두고 표시용 이름만 바꾼다. */
+  function stripPlaceTag(name) {
+    var s = String(name == null ? "" : name);
+    var t = s.replace(/\s*\[[^\]]*\]\s*$/, "").trim();
+    return t || s;
+  }
+
   /** 코스에 든 장소 이름(계약 1.5.1 Stop.place)을 이름표에 더한다. 추천에 없던 곳(근처 제안, 경유지)도 이름이 보인다. */
   function noteStopNames(state, itinerary) {
     ((itinerary && itinerary.stops) || []).forEach(function (stop) {
-      if (stop.place && stop.place.name) state.names[stop.place_id] = stop.place.name;
+      if (stop.place && stop.place.name) state.names[stop.place_id] = stripPlaceTag(stop.place.name);
     });
   }
 
@@ -475,6 +482,7 @@
   }
 
   var api = {
+    stripPlaceTag: stripPlaceTag,
     CONSENT_KEY: CONSENT_KEY, readConsent: readConsent, writeConsent: writeConsent,
     CONSENT_TEXT: CONSENT_TEXT, canSendWords: canSendWords, canSendDestination: canSendDestination,
     hasRecord: hasRecord, freshRecord: freshRecord, endTrips: endTrips,
