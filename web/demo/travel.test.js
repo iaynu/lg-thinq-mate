@@ -2832,3 +2832,57 @@ test("QA 재검사 6: TV 영상 카드 3개 모두 선택 가능하고, 고를 �
   assert.match(css, /\.dm-video:not\(:disabled\)\{cursor:pointer\}/);
   assert.match(fs.readFileSync(require("path").join(__dirname, "travel.js"), "utf8"), /"aria-label": m\.hint/);
 });
+
+// --- 지도: 216곳 핀(PLACES216) -----------------------------------------------------
+
+test("지도 216곳: 216곳 모두 placeXY가 좌표를 찾고, 서버 JSON 좌표와 같다", () => {
+  const fixture = require("../../server/travel/fixtures/places216.json").places;
+  assert.strictEqual(fixture.length, 216);
+  fixture.forEach((p) => {
+    const xy = MAP.placeXY(p.place_id, null);
+    assert.ok(xy, p.place_id + " 좌표 없음");
+    assert.ok(Math.abs(xy[0] - p.location.lng) < 1e-6 && Math.abs(xy[1] - p.location.lat) < 1e-6, p.place_id);
+  });
+  assert.strictEqual(Object.keys(MAP.PLACES216).length, 216);
+});
+
+test("지도 216곳: 기존 tour-… 좌표는 그대로이고 216곳 ID와 겹치지 않는다", () => {
+  assert.deepStrictEqual(MAP.PLACES["tour-129778"], [129.228682, 35.82943]);
+  assert.deepStrictEqual(MAP.placeXY("tour-2603509", null), [129.2181, 35.8294]);
+  assert.strictEqual(Object.keys(MAP.PLACES).length, 95);
+  Object.keys(MAP.PLACES216).forEach((id) => assert.ok(!(id in MAP.PLACES), id + " 겹침"));
+  assert.ok(Object.keys(MAP.PLACES216).every((id) => /^P\d+$/.test(id)));
+});
+
+test("지도 216곳: 후보 216곳을 모두 지도에 올리면 위치 없는 곳이 0이다", () => {
+  const fixture = require("../../server/travel/fixtures/places216.json").places;
+  const candidates = fixture.map((p, i) => ({ id: "c" + i, place_id: p.place_id, rank: i + 1, place: { name: p.name } }));
+  const m = MAP.model({ view: "places", candidates: candidates, picked: [] });
+  assert.strictEqual(m.missing, 0);
+  assert.strictEqual(m.pins.length, 217); // 출발지 + 216곳
+});
+
+test("지도 216곳: 먼 지역 핀도 칸 안에 맞고, 담은 곳이 한 지역이면 그 지역(+출발지)에 맞춘다", () => {
+  const fixture = require("../../server/travel/fixtures/places216.json").places;
+  const box = [60, 70, 940, 520];
+  const inside = (project, xy) => {
+    const [x, y] = project(xy);
+    return x >= box[0] - 1e-6 && x <= box[2] + 1e-6 && y >= box[1] - 1e-6 && y <= box[3] + 1e-6;
+  };
+  const all = [MAP.START.xy].concat(fixture.map((p) => MAP.placeXY(p.place_id, null)));
+  const wide = MAP.fit(all, box, 0.06);
+  all.forEach((xy) => assert.ok(inside(wide, xy), JSON.stringify(xy)));
+  // 한 지역(경기 동부 위도 37 이북이 아닌 한 곳)만 담으면: 그 곳 + 출발지만으로 맞춰 전체보다 확대된다(현재 동작 유지)
+  const far = fixture.filter((p) => p.location.lat > 37)[0];
+  const near = fixture.filter((p) => Math.abs(p.location.lat - 35.54) < 0.3 && Math.abs(p.location.lng - 129.3) < 0.3)[0];
+  const farOnly = MAP.fit([MAP.START.xy, MAP.placeXY(far.place_id, null)], box, 0.06);
+  assert.ok(farOnly.scale > wide.scale, "한 곳만 담으면 전체 216곳보다 확대");
+  if (near) {
+    const nearOnly = MAP.fit([MAP.START.xy, MAP.placeXY(near.place_id, null)], box, 0.06);
+    assert.ok(nearOnly.scale > farOnly.scale, "가까운 곳은 더 확대");
+  }
+  // 모델의 region은 출발지 + 보이는 핀뿐이라(다른 지역 핀을 따로 더하지 않는다) 담은 곳이 한 지역이면 그 지역으로 맞는다
+  const cand = [{ id: "a", place_id: far.place_id, rank: 1, place: { name: far.name } }];
+  const m = MAP.model({ view: "places", candidates: cand, picked: ["a"] });
+  assert.strictEqual(m.region.length, 2);
+});
