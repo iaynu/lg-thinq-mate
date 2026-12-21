@@ -535,6 +535,7 @@
     if (view === "plan") { ui.plan = F.planFromLedger(state.ledger ? state.ledger.conditions : []); ui.planBase = F.planFromLedger(state.ledger ? state.ledger.conditions : []); ui.planDirty = false; ui.planVer = state.ledger ? state.ledger.version : null; }
     // 직접 간 화면은 지금 열린 준비 질문 때문에 질문 화면으로 되돌리지 않는다(새 질문이 오면 다시 따라간다).
     ui.leftQuestionId = view !== "setup" && ui.question ? ui.question.question_id : null;
+    ui.planHold = false; ui.planReady = false; // 조건 화면을 떠나면 [추천 코스 보기] 대기를 푼다
     if (F.entersThinq(ui.view, view)) ui.airOn = false; // ThinQ 화면에 들어올 때마다 공기청정기 표시를 처음으로
     ui.view = view;
     render();
@@ -970,6 +971,7 @@
   /** 보기 버튼: 터치 턴(choice + observed.question_id). PATCH로 보내면 다음 질문·추천이 이어지지 않는다(1.5.3). */
   function answer(view, option) {
     ui.question = null;
+    if (ui.view === "plan") ui.planHold = true; // 조건 화면에서 버튼으로 답한 경우: 마지막 답 뒤 바로 넘어가지 않고 요약을 한 번 보여 준다(말로 답하면 예전처럼 바로 간다)
     talk.sendChoice(option.value, option.label, view.questionId);
     render();
   }
@@ -1043,6 +1045,7 @@
         h("button", { type: "button", class: "gm-switch cursor-interaction", role: "switch", "aria-checked": String(tvHistoryOn()),
           onclick: function () { try { localStorage.setItem("tm_tv_history", tvHistoryOn() ? "off" : "on"); } catch (e) { /* 무시 */ } render(); } },
         h("span", {}, h("b", {}, "TV 시청 기록 보이기"), h("small", {}, "화면에서만 켜고 꺼요. 동행이 있으면 출처는 숨겨요.")), h("i")),
+        ui.planReady && state.list ? primary("추천 코스 보기", function () { go("places"); }, { glyph: "route", cls: "gm-primary ltm-btn ltm-btn--primary ltm-btn--lg ltm-btn--block" }) : null,
         primary("맞춤 코스 만들기", function () { savePlan("pick"); }, { glyph: "sparkles", disabled: !active() || !ready, cls: "gm-primary ltm-btn ltm-btn--primary ltm-btn--lg ltm-btn--block" }),
         btn("장소 직접 고르기", function () { savePlan("all"); }, { cls: "gm-secondary ltm-btn ltm-btn--outline ltm-btn--block", glyph: "map-pin", disabled: !active() || !ready }),
         btn("질문으로 다시 답하기", askAgain, { cls: "gm-secondary ltm-btn ltm-btn--ghost ltm-btn--block", disabled: !active() })));
@@ -1831,7 +1834,7 @@
     if (!shown) bubbleSince = null;
     else if (!bubbleSince || bubbleSince.text !== last) {
       bubbleSince = { text: last, at: Date.now() };
-      if (F.bubbleAutoCollapses(ui.view)) setTimeout(function () { if (bubbleSince && bubbleSince.text === last) renderChrome(); }, F.BUBBLE_MAP_MS + 50);
+      if (F.bubbleAutoCollapses(ui.view)) setTimeout(function () { if (bubbleSince && bubbleSince.text === last) renderChrome(); }, F.bubbleMs(ui.view) + 50);
     }
     if (shown && bubbleSince && F.bubbleCollapsed(ui.view, bubbleSince.at, Date.now())) shown = false; // 지도 화면: 몇 초 뒤 말풍선 접기(자막은 그대로)
     if(Ride.reacting()){shown=true;last=Ride.reacting();}
@@ -1910,8 +1913,8 @@
     $("text").placeholder = L.wordsPlaceholder(consent);
     $("sound").setAttribute("aria-pressed", String(ui.sound));
     $("sound").textContent = ui.sound ? "음성 안내 켬" : "음성 안내 끔";
-    $("drivePause").querySelector("span:last-child").textContent = ui.sound ? "안내 일시정지" : "안내 다시 켜기";
-    $("drivePause").querySelector("span:first-child").replaceChildren(icon(ui.sound ? "pause" : "play"));
+    $("drivePause").querySelector("span:last-child").textContent = ui.sound ? "안내 멈춤" : "안내 다시 켜기";
+    $("drivePause").querySelector("span:first-child").replaceChildren(icon(ui.sound ? "volume-x" : "play"));
     $("voice").hidden = !ui.listening;
     $("voiceTitle").textContent = ui.partial ? "듣고 있어요" : "말씀해 주세요";
     var homeTip = (ui.view === "hello" || ui.view === "home") && !active() ? "예: “여행 모드 시작해”" : null; // 규칙만으로 되는 말(“경주 가고 싶어”는 LLM 서버에서만 된다)
@@ -2277,7 +2280,8 @@
         state.selected = [];
         ui.page = 0;
         ui.tab = "pick";
-        if (["home", "setup", "plan"].indexOf(ui.view) >= 0) ui.view = "places";
+        if (ui.view === "plan" && ui.planHold) ui.planReady = true; // 버튼으로 채운 조건: 요약을 보고 [추천 코스 보기]로 넘어간다
+        else if (["home", "setup", "plan"].indexOf(ui.view) >= 0) ui.view = "places";
       } else if (event.type === "proposal.open") {
         ui.view = "review";
         // 새 카페 안이면 앞 카페 기록을 지워 제안 카드부터(대기 변동 알림을 실은 안만 이어 간다, F.restOpened)
@@ -2339,7 +2343,7 @@
     $("voiceStop").replaceChildren(icon("x"));
     var longPressed = false, pressTimer = null;
     $("mic").onclick = $("driveMic").onclick = toggleMic;
-    // B18: 주행 중 메이트를 길게(0.7초) 누르면 안내를 멈추거나 다시 켠다. 기존 [안내 일시정지] 버튼은 그대로 둔다(잘못 눌러도 되돌릴 수 있게).
+    // B18: 주행 중 메이트를 길게(0.7초) 누르면 안내를 멈추거나 다시 켠다. 기존 [안내 멈춤] 버튼은 그대로 둔다(잘못 눌러도 되돌릴 수 있게).
     $("bot").onclick = function () { if (longPressed) { longPressed = false; return; } toggleMic(); };
     $("bot").onpointerdown = function () {
       longPressed = false;

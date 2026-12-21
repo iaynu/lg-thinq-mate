@@ -614,7 +614,7 @@ window.Ride = (() => {
     if(view==="course"){
       if(badge.parentElement!==data.canvas.parentElement)data.canvas.parentElement.append(badge);
       badge.className=ratio>=1?"done":playing?"moving":"";
-      badge.textContent=(ratio>=1?"도착 · 정차 중":playing?"이동 중":"일시정지")+"  ·  "+Math.round(ratio*100)+"%"+(ratio>=1?"":playing?"  Ⅱ":"  ▶");
+      badge.textContent=(ratio>=1?"도착 · 정차 중":playing?"이동 중":"주행 일시정지")+"  ·  "+Math.round(ratio*100)+"%"+(ratio>=1?"":playing?"  Ⅱ":"  ▶");
       badge.disabled=ratio>=1;
     }
     lastPos=pos; if(frame.ready)frame.host.contentWindow.postMessage({pos},qa);
