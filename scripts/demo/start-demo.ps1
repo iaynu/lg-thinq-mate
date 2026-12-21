@@ -74,7 +74,8 @@ function Set-ProfileEnv([string]$name) {
         $values['TTS_PREGEN_TEXTS'] = 'tts/pregen_texts_places216.txt'
     } elseif ($name -in @('unified', 'llm-unified')) {
         $values['TRAVEL_DEMO_SCENARIO'] = 'unified'
-        $values['TTS_PREGEN_TEXTS'] = 'tts/pregen_texts_unified.txt'
+        # 합친 목록(unified + 열거 3,437문장, make_all_pregen_texts.py). 소리 폴더가 없거나 일부만 있으면 없는 문장은 실시간으로 간다
+        $values['TTS_PREGEN_TEXTS'] = 'tts/pregen_texts_all.txt'
     } else {
         $values['TRAVEL_DEMO_SCENARIO'] = 'spec'
         $values['TTS_PREGEN_TEXTS'] = 'tts/pregen_texts_spec.txt'
@@ -82,7 +83,8 @@ function Set-ProfileEnv([string]$name) {
     $values['STUB_MODE'] = 'm3,m7'
     $values['TTS_ENGINE'] = 'openai'
     $values['TTS_PREGEN_DIR'] = 'tts_pregen'
-    $values['TTS_CACHE_MB'] = '128'
+    # 합친 목록의 소리 3,587개는 약 211MB라 128MB로는 2,224개만 올라간다. unified 계열은 256MB(전부 올라가고 메모리 약 +227MB)
+    $values['TTS_CACHE_MB'] = $(if ($name -in @('unified', 'llm-unified')) { '256' } else { '128' })
     # 시연: 소리 시간 초과가 이어져도 쉬지 않는다(쉬면 30초 동안 새 안내가 모두 브라우저 목소리가 된다)
     $values['TTS_TIMEOUT_REST'] = 'off'
     if ($name -in @('llm', 'llm-unified')) {

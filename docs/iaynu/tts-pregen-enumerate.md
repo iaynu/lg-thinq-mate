@@ -21,7 +21,7 @@ python -m scripts.pregen_tts --run --texts-only --texts tts/pregen_texts_enumera
 ```
 
 서버에는 `TTS_PREGEN_DIR=tts_pregen`과 `TTS_PREGEN_TEXTS=<목록 파일 하나>`를 준다. 서버는 목록 파일을 **하나만** 받으므로,
-기존 목록(`pregen_texts_unified.txt` 등)과 이 목록을 함께 쓰려면 한 파일로 이어 붙인다(같은 소리 폴더 `tts_pregen`에는 두 목록의 소리가 함께 쌓이지만, 서버가 올리는 것은 `TTS_PREGEN_TEXTS`에 적힌 글뿐이다).
+기존 목록(`pregen_texts_unified.txt` 등)과 이 목록을 함께 쓰려면 한 파일로 이어 붙인다: **합친 목록 `tts/pregen_texts_all.txt`**(`python scripts/make_all_pregen_texts.py`, 확인 `--check`). start-demo.ps1의 unified·llm-unified가 이 파일과 `TTS_CACHE_MB=256`을 쓴다(합친 소리 약 211MB라 128MB로는 일부만 올라간다). (같은 소리 폴더 `tts_pregen`에는 두 목록의 소리가 함께 쌓이지만, 서버가 올리는 것은 `TTS_PREGEN_TEXTS`에 적힌 글뿐이다).
 
 옵션: `--places spec|places216|all`(장소 이름을 읽을 지역 파일), `--time-step N`(시각 값 간격 분), `--max-per-sentence N`(한 문장의 조합 상한), `--out 경로`.
 
