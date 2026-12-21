@@ -9,11 +9,14 @@ from tts.sentences import split_sentences
 JAM = "앞쪽 도로가 막혀 20분 정도 늦어질 것 같아요. 귀가 시간을 다시 계산할게요."
 
 
-def test_the_list_is_the_ride_reaction_lines():
+def test_the_list_is_the_ride_reaction_lines_plus_arrival_and_fixed_lines():
     texts = S.screen_texts()
     ride = S.ride_texts()
     assert set(ride) == {"delay", "rain", "hours", "rest", "nearby"}
-    assert sorted(texts) == sorted(ride.values()) and ride["delay"] == JAM
+    assert ride["delay"] == JAM and set(ride.values()) <= set(texts)
+    extra = [t for t in texts if t not in set(ride.values())]
+    assert extra and all(S.extra_ok(t) for t in extra)
+    assert "지금은 버튼으로만 쓰고 있어요." in extra and "월정교에 도착했어요." in extra
 
 
 def test_committed_manifest_matches_the_committed_files():

@@ -3049,6 +3049,27 @@ test("[ux][voice] 코스 카드 말로 고르기: 되는 말·안 되는 말·�
   assert.match(ride, /pick:i=>\{if\(!cards\[i\]\|\|next\.hidden\)return false;selectRoute\(i\);next\.onclick\(\);return true;\}/); // [코스 확인]과 같은 길
 });
 
+test("[voice][ux] 도착 안내·경유지 문장·분위기 여러 개", () => {
+  assert.strictEqual(F.arrivalSay("월정교"), "월정교에 도착했어요.");
+  assert.strictEqual(F.arrivalSay(""), null);
+  assert.strictEqual(F.viaAddedSay("성심당", "2026-12-19T21:30:00+09:00"), "성심당을 넣었어요. 귀가는 오후 9시 30분이에요.");
+  assert.strictEqual(F.viaAddedSay("월정교", "2026-12-19T21:00:00+09:00"), "월정교를 넣었어요. 귀가는 오후 9시예요.");
+  assert.strictEqual(F.viaAddedSay("카페", "2026-12-19T00:10:00+09:00"), "카페를 넣었어요. 귀가는 오전 12시 10분이에요.");
+  assert.strictEqual(F.viaAddedSay("월정교", null), null);   // 귀가 값이 없으면 문장을 만들지 않는다
+  assert.strictEqual(F.viaAddedSay("", "2026-12-19T21:00:00+09:00"), null);
+  const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  // 도착 카드가 뜰 때 한 번만 소리로(미리 만든 소리 목록 방식)
+  assert.match(code, /ui\.arrivalSpoken === key/);
+  assert.match(code, /speech_url: F\.screenVoiceUrl\(text, window\.MateScreenVoice\)/);
+  assert.match(code, /l\.arrived \? \(announceArrival\(l, it\), arrivalCard\(l, it\)\)/);
+  assert.match(code, /F\.viaAddedSay\(added,/);
+  // 분위기: 첫 선택만 서버 질문의 답, 이미 하나 골랐으면 화면에서 더한다
+  assert.match(code, /if \(o && key === "mood" && p\.moods\.length\) o = null;/);
+  // 새 문장이 소리 목록에 있다(없으면 기기 목소리)
+  const list = fs.readFileSync(path.join(__dirname, "..", "..", "server", "tts", "pregen_texts_screen.txt"), "utf8");
+  assert.ok(list.includes("월정교에 도착했어요.") && list.includes("지금은 버튼으로만 쓰고 있어요."));
+});
+
 test("B16: TV 시청 출처는 설정이 켜져 있고 동행이 없을 때만 보인다", () => {
   assert.strictEqual(F.showTvSource(true, undefined), true);
   assert.strictEqual(F.showTvSource(true, "solo"), true);

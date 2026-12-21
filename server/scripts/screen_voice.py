@@ -82,10 +82,20 @@ def copy(source: Path, texts: Sequence[str], voice: Path = VOICE) -> Dict[str, L
     return {"made": made, "missing": missing}
 
 
+# ride.js 반응 문장 말고 화면이 직접 읽는 글: 도착 카드("<장소>에 도착했어요.", travel.js announceArrival)와 고정 안내.
+FIXED_TEXTS = ("지금은 버튼으로만 쓰고 있어요.",)
+_ARRIVAL = re.compile(r"^\S.*에 도착했어요\.$")
+
+
+def extra_ok(text: str) -> bool:
+    return text in FIXED_TEXTS or bool(_ARRIVAL.match(text))
+
+
 def problems(texts: Sequence[str], ride: Dict[str, str], voice: Path = VOICE, manifest: Path = MANIFEST) -> List[str]:
     out = []
-    if sorted(texts) != sorted(ride.values()):
-        out.append("목록(tts/pregen_texts_screen.txt)과 ride.js의 반응 문장이 다르다")
+    rides = set(ride.values())
+    if not rides <= set(texts) or [t for t in texts if t not in rides and not extra_ok(t)]:
+        out.append("목록(tts/pregen_texts_screen.txt)과 화면 문장(ride.js 반응·도착 안내·고정 안내)이 다르다")
     listed = read_manifest(manifest)
     if listed is None:
         out.append("manifest.js가 없거나 읽지 못했다")
