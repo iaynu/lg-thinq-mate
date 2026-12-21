@@ -375,7 +375,7 @@ def test_no_spoken_end_phrase_in_system_sentences():
         text = nlu.render(template_id, {"first": "A", "second": "B", "rank": 1, "name": "C",
                                           "readback": "도착은 오후 3시까지", "theme": "D", "home": "오후 3시",
                                           "place": "G", "eta": "오후 5시", "direct": "오후 5시", "drive": "10",
-                                          "stay": "20", "wait": "5"})
+                                          "stay": "20", "wait": "5", "limit": "오후 4시"})
         assert "끝내줘" not in text and "끝내려면" not in text, template_id
     assert all("끝내줘" not in text for text in ANNOUNCE_TEXT.values())
 

@@ -89,6 +89,8 @@ _TEMPLATES: Dict[str, str] = {
     "clarify.decision": "어떻게 할지 확실히 알아듣지 못했어요. 한 번 더 말씀해 주세요.",
     # 조건 변경·추천. {first}·{second}는 M4 후보의 값(지금은 place_id). 숫자는 넣지 않는다.
     "ack.already_set": "이미 그렇게 되어 있어요.",
+    # 같은 귀가 시각을 다시 말했는데 지금 코스가 그 시각을 넘는다. {limit}는 원장 시각, {eta}는 M5 귀가 예정.
+    "ack.already_set.late": "돌아오는 시각은 이미 {limit}까지로 되어 있어요. 그런데 지금 코스는 {eta}에 돌아와서 그 시각을 넘어요.",
     "rec.engine_failed": "추천을 가져오지 못했어요. 잠시 뒤 다시 요청해 주세요.",
     # 추천 응답은 질문 없는 문장만 쓴다(나머지 읽어 주기를 구현하면 "나머지도 들려 드릴까요?"를 더한다).
     "rec.many.noq": "가장 잘 맞는 곳은 {first}, 그다음은 {second:이에요}.",
