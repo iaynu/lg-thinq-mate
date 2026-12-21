@@ -251,7 +251,7 @@ def context(pending=None):
 
 COURSE_GO = ["이 코스로 출발해줘", "이 코스로 출발해", "이 코스로 출발하자", "이 코스로 출발할게", "이 코스로 가줘",
              "이 코스로 안내해줘", "이 코스로 안내해"]  # nlu/rules.py APPROVE_COURSE 전부
-AS_IS_GO = ["이대로 출발해줘", "이대로 출발하자"]  # "이대로"는 지금 일정일 수 있다: 승인이 아니라 되묻기
+AS_IS_GO = ["이대로 출발해줘", "이대로 출발하자"]  # 첫 초안만 승인, 확정본이 있으면 되묻기(tests/test_approve_as_is.py)
 
 
 @pytest.mark.parametrize("text", COURSE_GO + ["이 코스로 출발해 줘."])
@@ -268,24 +268,23 @@ def test_this_course_lets_go_stays_an_approval_from_the_reply_pieces():
 
 
 @pytest.mark.parametrize("text", AS_IS_GO)
-def test_as_is_go_asks_again_instead_of_approving(text):
-    """"이대로 출발하자"는 새 안과 지금 일정 가운데 어느 쪽인지 갈린다(replies.py 머리말의 "이대로 가자"): 되묻는다."""
+def test_as_is_go_answers_the_asked_approval_question(text):
+    """주인 결정(2026-12-21): 걸린 승인 질문의 "이대로 출발하자"는 승인 답이다. 첫 초안인지는 파이프라인이 본다."""
     for intent in (understand_rules(text, context(APPROVE_Q)), asyncio.run(understand(text, context(APPROVE_Q)))):
-        assert (intent.type, intent.clarify_question_id) == (s.IntentType.UNKNOWN, "clarify.decision"), text
+        assert (intent.type, intent.slots, intent.confidence, intent.source) == (
+            s.IntentType.APPROVE, {"proposal_id": "pr-1"}, 1.0, "rule"), text
 
 
 @pytest.mark.pipeline
 @pytest.mark.parametrize("text", AS_IS_GO)
-def test_as_is_go_on_the_script_draft_asks_again(script_server, text):
-    """대본 06의 질문("이 코스로 출발할까요?")에 "이대로 출발하자"는 되묻고 질문은 남는다. 그 뒤 07 말은 확정한다."""
+def test_as_is_go_on_the_script_draft_confirms_it(script_server, text):
+    """대본 06의 질문("이 코스로 출발할까요?")에 "이대로 출발하자"는 첫 초안이라 확정한다(07 말과 같은 응답)."""
     voice, draft = to_course_preview(script_server, "오후 6시까지 돌아올래")
     voice.say("가는 길에 한 곳 들르자", proposal_id=draft["id"])
     [new] = open_proposals(voice)
     reply = voice.say(text, proposal_id=new.id)
-    assert (reply.template_id, reply.pending_question.proposal_id) == ("clarify.decision", new.id)
-    assert voice.proposal_status(new.id) == "open" and itinerary_version(voice) == 0
-    assert voice.say("이 코스로 출발해줘", proposal_id=new.id).template_id == "ack.approved.course"
-    assert itinerary_version(voice) == 1
+    assert reply.template_id == "ack.approved.course"
+    assert voice.proposal_status(new.id) == "approved" and itinerary_version(voice) == 1
 
 
 # --- 5. 확정본이 있는 여행의 비 변경안 승인 질문: 07 말은 승인이 아니다(확정본 v1이 그대로) -----------------------
