@@ -1596,7 +1596,7 @@ test("S10: 새 카페 안이면 제안 단계, 칩(확정 경로 v1·월정교�
   assert.strictEqual(F.restTrack(r, P1), r); // 같은 안은 그대로
   const m = restModel(r, P1);
   assert.strictEqual(m.stage, "offer");
-  assert.deepStrictEqual(m.chips, { confirmed: "확정 경로 v1", here: "월정교에 정차 중", pending: true });
+  assert.deepStrictEqual(m.chips, { confirmed: "확정 코스", here: "월정교에 정차 중", pending: true });
   assert.deepStrictEqual(m.cafe, { placeId: CAFE_ID, name: "보문호반길", blurb: "호수가 보이는 카페 거리", kept: false });
   assert.deepStrictEqual(m.actions.map((a) => [a.op, a.label]), [["later", "다음에 갈게요"], ["compare", "얼마나 걸리나?"]]);
 });
@@ -3021,4 +3021,19 @@ test("PR5: travel.html에 보라 webp가 없고 travel.js가 mateFigure(Travel)�
   assert.ok(!fs.existsSync(path.join(__dirname, "assets", "mate")));
   const js = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
   assert.ok(js.includes('mateFigure("Travel", F.floatFace("idle"))') && js.includes("setFace(floatMate, F.floatFace(now))"));
+});
+
+// --- PR7: 주행 화면 [홈으로]·[여행 끝내기] -------------------------------------
+
+test("PR7: 주행 화면에 [여행 끝내기](하단 줄·상단 칩 같은 이름)와 [홈으로]가 있고, 확인 문구는 결과를 말한다", () => {
+  const fs = require("node:fs"), path = require("node:path");
+  const html = fs.readFileSync(path.join(__dirname, "travel.html"), "utf8");
+  assert.ok(html.includes('id="driveEnd"') && html.includes("<span>여행 끝내기</span>"));
+  const js = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  assert.ok(js.includes('btn("여행 끝내기", confirmEndTrip') && js.includes('$("driveEnd").onclick = confirmEndTrip'));
+  assert.ok(js.includes('backText = "홈으로"') && js.includes("banner(F.DRIVE_HOME_NOTICE); go(\"home\")"));
+  assert.ok(js.includes('btn("홈으로", function () { go("mates"); }')); // 마무리 화면
+  assert.ok(!js.includes("확정 경로 v"), "화면에 '확정 경로 v' 번호 문구가 남지 않는다");
+  assert.strictEqual(F.END_TRIP_CONFIRM, "여행을 끝낼까요? 안내가 멈추고 회고로 넘어가요.");
+  assert.match(F.DRIVE_HOME_NOTICE, /여행은 계속 진행돼요.*이어가기/);
 });
