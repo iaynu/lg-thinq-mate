@@ -114,7 +114,7 @@ window.Ride = (() => {
       rain:"비 예보가 있어요. 야외 일정에 영향이 있는지 살펴볼게요.",
       hours:"다음 방문지가 일찍 문을 닫아요. 방문 시간을 다시 확인할게요.",
       rest:"잠시 쉬어 갈 만한 곳을 찾아볼게요.",nearby:"찜한 장소에 들를 시간이 있는지 확인할게요."};
-    if(!lines[kind]||view!=="course")return;
+    if(!lines[kind]||(view!=="course"&&!(text&&view==="review")))return; // 변경안(재승인) 화면에서도 보고 문장(text)은 말한다
     const target=kind==="nearby"?visits[nearby]:visits[itinerary?.stops[legIndex]?.place_id];
     focusPoint=target&&(kind==="nearby"||kind==="hours"||(kind==="rain"&&target.indoor===false))?[target.point.lng,target.point.lat]:null;
     const said=text||(kind==="delay"&&minutes!==20?lines.delay.replace("20분",minutes+"분"):lines[kind]);
@@ -227,12 +227,12 @@ window.Ride = (() => {
         const warn=result.warnings.map(k=>labels[k]||"조건").join("·");
         metrics[i].textContent=(realRoads?"":"예상 시간 기준 · ")+"운전 "+result.drive+"분 · "+result.eta+" 귀가"+(warn?" · "+warn+" 주의":result.unknown?" · 확인 필요":"");
       });
-      const valid=results.map((r,i)=>r?{i,drive:r.drive,eta:r.eta}:null).filter(Boolean);
+      const valid=results.map((r,i)=>r?{i,drive:r.drive,eta:r.eta,warnings:r.warnings}:null).filter(Boolean);
       cards.forEach(card=>card.querySelector("[data-tag]")?.remove());
       if(valid.length>1){
-        const least=Math.min(...valid.map(v=>v.drive)), early=valid.map(v=>v.eta).sort()[0];
+        const tagged=window.MateFlow.courseTags(valid);   // 귀가 주의 코스에는 "가장 일찍 귀가"를 붙이지 않는다
         for(const v of valid){
-          const tags=[v.drive===least?"운전 가장 짧음":"",v.eta===early?"가장 일찍 귀가":""].filter(Boolean);
+          const tags=tagged[v.i]||[];
           if(!tags.length)continue;
           const tag=document.createElement("small");tag.dataset.tag="";
           tag.style.cssText="display:block;font-size:14px;font-weight:700;margin-top:2px;color:var(--route)";

@@ -817,6 +817,7 @@
   /** 주행 화면의 [홈으로]를 눌렀을 때 알려 줄 말(여행은 끝나지 않는다)과 [여행 끝내기] 확인창 문구(결과를 말해 준다). */
   var DRIVE_HOME_NOTICE = "여행은 계속 진행돼요. 홈에서 [이어가기]로 돌아올 수 있어요.";
   /** 버튼 모드(동의 안 함)에서 꺼진 마이크 버튼을 눌렀을 때의 안내. */
+  var BUTTON_PICK_HINT = "버튼으로 골라 주세요";
   var BUTTON_ONLY_NOTICE = "지금은 버튼으로만 쓰고 있어요.";
   /** 꺼진 경유지 검색·추가의 이유 안내. */
   var SEARCH_NOT_READY = "경유지 검색은 아직 준비 중이에요. 아래 [경유지 추가]로 추천 후보를 넣어 주세요.";
@@ -906,6 +907,37 @@
     return Math.min(90, Math.max(8, min * speed));
   }
   function advanceRatio(ratio, dtMs, legSec) { return Math.min(1, ratio + dtMs / (1000 * legSec)); }
+  /** 주행 시연 반응 문장을 지금 화면에서 말·기록할 수 있나. 코스 화면은 질문·듣는 중이 아닐 때, 변경안(재승인) 화면은 듣는 중이 아니면(두 번째 이후 재승인도 한 문장을 말한다). */
+  function rideSpeakOk(view, hasQuestion, listening, text) {
+    if (!text || listening) return false;
+    return view === "course" ? !hasQuestion : view === "review";
+  }
+  /** 코스 카드 꼬리표: "운전 가장 짧음"은 모든 코스 중, "가장 일찍 귀가"는 귀가 시간을 넘기지 않는 코스(경고에 return_by 없음) 중에서만. 자정 넘은 귀가(00~05시)는 저녁보다 늦다. */
+  function etaKey(eta) {
+    var m = /^(\d{1,2}):(\d{2})/.exec(String(eta || ""));
+    if (!m) return Infinity;
+    var h = Number(m[1]);
+    return (h < 6 ? h + 24 : h) * 60 + Number(m[2]);
+  }
+  function courseTags(valid) {
+    if (!valid || valid.length < 2) return {};
+    var least = Math.min.apply(null, valid.map(function (v) { return v.drive; }));
+    var fit = valid.filter(function (v) { return (v.warnings || []).indexOf("return_by") < 0; });
+    var early = fit.length ? Math.min.apply(null, fit.map(function (v) { return etaKey(v.eta); })) : null;
+    var out = {};
+    valid.forEach(function (v) {
+      var tags = [];
+      if (v.drive === least) tags.push("운전 가장 짧음");
+      if (early !== null && fit.indexOf(v) >= 0 && etaKey(v.eta) === early) tags.push("가장 일찍 귀가");
+      if (tags.length) out[v.i] = tags;
+    });
+    return out;
+  }
+  /** "다음 추천 보여줘"류 말인데 추천 목록 화면이 아니면(코스 화면 등: 서버가 "지금 화면에서는 할 수 없어요"만 답한다) 화면이 알려 줄 문장, 아니면 null. */
+  function nextRecMissNotice(text, view) {
+    if (view === "places" || !/(다음|다른|이전)\s*추천/.test(String(text || ""))) return null;
+    return NOT_PLACES_VIEW;
+  }
   // --- 카카오 지도(iframe) 안전장치: 한국 밖 좌표를 보내지 않고, 타일이 안 뜨면 다시 시도한 뒤 기본 지도로 돌린다(console.html도 같은 규칙) ---
   /** 지도 iframe(카카오 지도 페이지)의 출처와 주소. 내 컴퓨터(localhost·127.0.0.1·파일)에서는 전과 같은 8765/8766 포트,
    *  배포 도메인에서는 같은 출처의 /map(Caddy가 접두를 떼어 지도 서버로 전달). origin은 메시지 출처 검사·postMessage에, base는 iframe 주소에 쓴다. */
@@ -936,7 +968,7 @@
   function clampMapLevel(level, step) { return Math.min(MAP_LEVEL_MAX, Math.max(MAP_LEVEL_MIN, level + step)); }
   /** 타일이 떴나: 떴으면 ok, 못 떴으면 지도 안에서 다시 요청(retry, 최대 2번), 그래도 안 뜨면 그대로 둔다(stay). 기본 지도로 자동 전환하지 않는다. */
   function mapBlankAction(tilesLoaded, tries) { return tilesLoaded ? "ok" : tries < 2 ? "retry" : "stay"; }
-  var BUBBLE_CORNER_MS = 3000;
+  var BUBBLE_CORNER_MS = 2000;
   function bubbleMs(view) { return CORNER_VIEWS.indexOf(view) >= 0 ? BUBBLE_CORNER_MS : BUBBLE_MAP_MS; }
   function bubbleCollapsed(view, shownAt, now) {
     return bubbleAutoCollapses(view) && typeof shownAt === "number" && typeof now === "number" && now - shownAt >= bubbleMs(view);
@@ -1584,8 +1616,8 @@
     placeMeta: placeMeta, pickSummary: pickSummary, railChoice: railChoice, captionExpiresIn: captionExpiresIn,
     USER_NAME: USER_NAME, userName: userName, MATES: MATES, mateForMode: mateForMode, mateFace: mateFace, floatFace: floatFace,
     mateChoice: mateChoice, greeting: greeting, ENDING: ENDING, guardView: guardView, backTarget: backTarget,
-    askingKey: askingKey, planChoice: planChoice, DRIVE_HOME_NOTICE: DRIVE_HOME_NOTICE, END_TRIP_CONFIRM: END_TRIP_CONFIRM, BUTTON_ONLY_NOTICE: BUTTON_ONLY_NOTICE, SEARCH_NOT_READY: SEARCH_NOT_READY, addStopOffReason: addStopOffReason, TV_ADDED_NOTICE: TV_ADDED_NOTICE, ALWAYS_ON_NOTE: ALWAYS_ON_NOTE, shouldAskOnPlan: shouldAskOnPlan, backLabel: backLabel, restartWarning: restartWarning, mateHintShown: mateHintShown, MATE_HINT_MAX: MATE_HINT_MAX, stepNote: stepNote,
-    isMapView: isMapView, bubbleAutoCollapses: bubbleAutoCollapses, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, bubbleMs: bubbleMs, koreaPoint: koreaPoint, mapEndpoint: mapEndpoint, cleanMapPayload: cleanMapPayload, clampMapLevel: clampMapLevel, mapBlankAction: mapBlankAction, roadOutcome: roadOutcome, legSeconds: legSeconds, advanceRatio: advanceRatio, ONLY_ONE_PAGE: ONLY_ONE_PAGE, NOT_PLACES_VIEW: NOT_PLACES_VIEW, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
+    askingKey: askingKey, planChoice: planChoice, DRIVE_HOME_NOTICE: DRIVE_HOME_NOTICE, END_TRIP_CONFIRM: END_TRIP_CONFIRM, BUTTON_ONLY_NOTICE: BUTTON_ONLY_NOTICE, BUTTON_PICK_HINT: BUTTON_PICK_HINT, SEARCH_NOT_READY: SEARCH_NOT_READY, addStopOffReason: addStopOffReason, TV_ADDED_NOTICE: TV_ADDED_NOTICE, ALWAYS_ON_NOTE: ALWAYS_ON_NOTE, shouldAskOnPlan: shouldAskOnPlan, backLabel: backLabel, restartWarning: restartWarning, mateHintShown: mateHintShown, MATE_HINT_MAX: MATE_HINT_MAX, stepNote: stepNote,
+    isMapView: isMapView, bubbleAutoCollapses: bubbleAutoCollapses, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, bubbleMs: bubbleMs, koreaPoint: koreaPoint, mapEndpoint: mapEndpoint, cleanMapPayload: cleanMapPayload, clampMapLevel: clampMapLevel, mapBlankAction: mapBlankAction, nextRecMissNotice: nextRecMissNotice, courseTags: courseTags, etaKey: etaKey, rideSpeakOk: rideSpeakOk, roadOutcome: roadOutcome, legSeconds: legSeconds, advanceRatio: advanceRatio, ONLY_ONE_PAGE: ONLY_ONE_PAGE, NOT_PLACES_VIEW: NOT_PLACES_VIEW, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
     showTvSource: showTvSource, DEMO_VALUE: DEMO_VALUE, regionPicked: regionPicked, regionKeepNote: regionKeepNote, sourceLabel: sourceLabel, PICKED_LABEL: PICKED_LABEL,
     CAPTION_USER_MS: CAPTION_USER_MS, CAPTION_MATE_MS: CAPTION_MATE_MS, caption: caption, bubbleShown: bubbleShown,
     TV: TV, tvView: tvView, tvAdd: tvAdd, departCheck: departCheck,

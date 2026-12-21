@@ -3055,7 +3055,7 @@ test("[ui] 가림: 조건·설정 화면 말풍선도 접고, 캐릭터 아래�
   assert.strictEqual(F.bubbleAutoCollapses("settings"), true);
   assert.strictEqual(F.bubbleAutoCollapses("home"), false);
   // 조건·설정은 선택 버튼이 아래에 있어 3초, 지도 화면은 5초
-  assert.strictEqual(F.bubbleMs("plan"), 3000);
+  assert.strictEqual(F.bubbleMs("plan"), 2000);
   assert.strictEqual(F.bubbleMs("places"), F.BUBBLE_MAP_MS);
   assert.strictEqual(F.bubbleCollapsed("plan", 1000, 1000 + F.bubbleMs("plan")), true);
   assert.strictEqual(F.bubbleCollapsed("plan", 1000, 1000 + F.bubbleMs("plan") - 1), false);
@@ -3279,14 +3279,14 @@ test("[ux] YJ3-2: 조건 화면에서 버튼으로 답하면 요약을 한 번 �
 test("[ui] YJ3-1: 조건·설정 말풍선은 3초 뒤 접고, 펼쳐진 동안에도 아래 버튼 클릭을 막지 않는다", () => {
   const css = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.css"), "utf8");
   assert.match(css, /\[data-view=settings\]\) \.gm-bubble\{[^}]*pointer-events:none/);
-  assert.strictEqual(F.bubbleMs("settings"), 3000);
+  assert.strictEqual(F.bubbleMs("settings"), 2000);
 });
 
 test("[ux] YJ3-5: '다음 추천'인데 넘길 쪽이 하나뿐이면 화면이 그대로인 이유를 알린다", () => {
   const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
-  assert.ok(js.includes('if (count <= 1 && /^(next|prev)_recommendation$/.test(action.action)) { say("system", F.ONLY_ONE_PAGE); return; }'));
+  assert.ok(js.includes('if (count <= 1 && /^(next|prev)_recommendation$/.test(action.action)) { say("mate", F.ONLY_ONE_PAGE); return; }'));
   assert.match(F.ONLY_ONE_PAGE, /다른 후보 보여 줘/);
-  assert.ok(js.includes('say("system", F.NOT_PLACES_VIEW)'));
+  assert.ok(js.includes('say("mate", F.NOT_PLACES_VIEW)'));
   assert.match(F.NOT_PLACES_VIEW, /추천 목록 화면/);
   assert.strictEqual(F.turnPage(0, 3, 1), 1); // 주제가 여러 쪽이면 기존대로 넘긴다
   assert.strictEqual(F.themePages({ candidates: [{}, {}] }).length, 1);
@@ -3372,6 +3372,60 @@ test("[ux] 안내 문장은 같은 경로에서 한 번만(d), 정지 문구로 
   // 예상 경로가 생기면 frame.lines가 채워져 '정차 중 · 도로 다시 조회'(frame.lines?.[car.leg] 없음 분기)로 가지 않는다
   assert.ok(js.includes("if(!frame.lines?.[car.leg]){"));
   assert.ok(js.includes("frame.lines=frame.payload.paths=window.MateFlow.roadOutcome(m.route,null,m.missing).lines;"));
+});
+
+test("[ux] YJ5-2: 두 번째 이후 재승인(변경안 화면)에서도 보고 문장을 말하고 기록한다", () => {
+  assert.strictEqual(F.rideSpeakOk("course", false, false, "문장"), true);
+  assert.strictEqual(F.rideSpeakOk("course", true, false, "문장"), false);     // 코스 화면에서 질문이 열려 있으면 말하지 않는다(기존)
+  assert.strictEqual(F.rideSpeakOk("review", true, false, "문장"), true);      // 변경안 화면은 질문(이대로 갈까요?)이 열려 있어도 말한다
+  assert.strictEqual(F.rideSpeakOk("review", false, true, "문장"), false);     // 듣는 중이면 말하지 않는다
+  assert.strictEqual(F.rideSpeakOk("places", false, false, "문장"), false);
+  assert.strictEqual(F.rideSpeakOk("review", false, false, ""), false);
+  const fs = require("node:fs"), path = require("node:path");
+  const ride = fs.readFileSync(path.join(__dirname, "ride.js"), "utf8");
+  assert.ok(ride.includes('(view!=="course"&&!(text&&view==="review")))return;'));
+  assert.ok(fs.readFileSync(path.join(__dirname, "travel.js"), "utf8").includes("F.rideSpeakOk(ui.view, !!ui.question, !!ui.listening, text)"));
+});
+
+test("[ux] YJ5-3: '가장 일찍 귀가'는 귀가 시간을 넘기지 않는 코스에만, 자정 넘은 귀가는 저녁보다 늦다", () => {
+  // 밤 9시 조건: A 00:12(귀가 주의), B 20:40, C 20:55 → A에는 붙지 않고 B에 붙는다(문자열 정렬이면 00:12가 가장 이르다고 잘못 나옴)
+  const t = F.courseTags([{ i: 0, drive: 200, eta: "00:12", warnings: ["return_by"] }, { i: 1, drive: 190, eta: "20:40", warnings: [] }, { i: 2, drive: 210, eta: "20:55", warnings: [] }]);
+  assert.deepStrictEqual(t[0] || [], []);
+  assert.ok(t[1].includes("가장 일찍 귀가") && t[1].includes("운전 가장 짧음"));
+  assert.ok(!(t[2] || []).includes("가장 일찍 귀가"));
+  // 전부 귀가 주의면 '가장 일찍 귀가'는 아무에게도 붙지 않는다(운전 가장 짧음은 그대로)
+  const all = F.courseTags([{ i: 0, drive: 100, eta: "21:54", warnings: ["return_by"] }, { i: 1, drive: 120, eta: "18:39", warnings: ["return_by"] }]);
+  assert.deepStrictEqual(all[0], ["운전 가장 짧음"]);
+  assert.ok(!all[1]);
+  assert.ok(F.etaKey("00:30") > F.etaKey("23:50") && F.etaKey("18:00") < F.etaKey("21:00"));
+  assert.deepStrictEqual(F.courseTags([{ i: 0, drive: 1, eta: "18:00", warnings: [] }]), {}); // 코스가 하나면 꼬리표 없음
+  assert.ok(require("node:fs").readFileSync(require("node:path").join(__dirname, "ride.js"), "utf8").includes("window.MateFlow.courseTags(valid)"));
+});
+
+test("[ux] YJ5-4: '다음 추천' 안내가 안 나오던 두 경로 — 코스 화면(서버가 ui_action 없이 거절)과 추천 목록(대화 기록에 안 보이던 system 줄)", () => {
+  assert.strictEqual(F.nextRecMissNotice("다음 추천 보여줘", "course"), F.NOT_PLACES_VIEW);
+  assert.strictEqual(F.nextRecMissNotice("다른 추천 보여 줘", "plan"), F.NOT_PLACES_VIEW);
+  assert.strictEqual(F.nextRecMissNotice("다음 추천 보여줘", "places"), null);   // 추천 목록은 runUiAction이 처리
+  assert.strictEqual(F.nextRecMissNotice("지도 보여줘", "course"), null);
+  assert.strictEqual(F.nextRecMissNotice(null, "course"), null);
+  const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  assert.ok(js.includes("var miss = F.nextRecMissNotice(text, ui.view);"));
+  assert.ok(!js.includes('say("system", F.ONLY_ONE_PAGE)'));
+});
+
+test("YJ5-5: 장소 꼬리표 숨김·버튼 전용 안내·모서리 말풍선 시간", () => {
+  const L = require("./logic.js");
+  assert.strictEqual(L.stripPlaceTag("안동 하회마을 [유네스코 세계유산]"), "안동 하회마을");
+  assert.strictEqual(L.stripPlaceTag("성산일출봉"), "성산일출봉");
+  assert.strictEqual(L.stripPlaceTag("[전부 태그]"), "[전부 태그]");
+  assert.strictEqual(L.stripPlaceTag(null), "");
+  const st = { names: {} };
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "logic.js"), "utf8");
+  assert.ok(src.includes("stripPlaceTag(c.place.name)") && src.includes("stripPlaceTag(stop.place.name)"));
+  assert.ok(st && F.BUTTON_PICK_HINT === "버튼으로 골라 주세요");
+  const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  assert.ok(js.includes('now === "idle" && !canSendWords() ? F.BUTTON_PICK_HINT'));
+  assert.strictEqual(F.bubbleMs("plan"), 2000);
 });
 
 // --- 주행 화면 지도 하얗게 빔 대응(YJ 5차): 한국 범위 검증·레벨 제한·타일 감시 -------------------------------
