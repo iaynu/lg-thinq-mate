@@ -122,6 +122,55 @@ def region_first(candidates: Sequence, region: Optional[str], pinned: Sequence[s
     return [c.model_copy(update={"rank": i}) for i, c in enumerate(ordered, 1)]
 
 
+# 주제 제목 지역화(주인 결정 2026-12-21). 엔진 묶음 제목(travel/engine/policy.py THEMES)에는 경주 시연 시절의 지역 이름이
+# 박혀 있다("당일치기 여행으로 경주는 어때요?", "…, 동해안은 어때요?"). 지역 우선 지역 파일에서만 이 두 제목을 고른 지역
+# 이름으로(고른 지역이 없으면 지역 없는 문구로) 바꾼다. 묶음은 목적지가 없을 때만 나오므로(둘러보기), 지역을 목적지로 고른
+# 흐름에는 제목이 없고, 출발 지역만 고른 여행(start)과 지역 질문을 건너뛴 여행에 보인다. 다른 제목과 끈 파일은 그대로다.
+THEME_TITLES = {
+    "day": ("당일치기 여행으로 {region:는} 어때요?", "당일치기 여행은 어때요?"),
+    "sea": ("바다가 보고 싶은 오늘, {region} 바다는 어때요?", "바다가 보고 싶은 오늘, 바닷가는 어때요?"),
+}
+
+
+def _with_topic(word: str) -> str:
+    """받침이 있으면 "은", 없으면 "는"(한글이 아니면 받침 없음으로 본다, nlu.templates.particle과 같은 규칙)."""
+    last = word[-1:] if word else ""
+    final = "가" <= last <= "힣" and (ord(last) - 0xAC00) % 28 != 0
+    return word + ("은" if final else "는")
+
+
+def _render_title(pattern: str, name: str) -> str:
+    return pattern.replace("{region:는}", _with_topic(name)).replace("{region}", name)
+
+
+def _theme_ids() -> Dict[str, str]:
+    from travel.engine import policy  # 지연 가져오기: 엔진 정책은 이 파일을 모른다
+
+    return {t.title: t.key for t in policy.THEMES}
+
+
+def theme_title(title: Optional[str], region: Optional[str]) -> Optional[str]:
+    """후보 묶음 제목(엔진 값) → 화면·말에 쓸 제목. region은 고른 지역 점 키(course_id). 끄거나 바꿀 제목이 아니면 그대로."""
+    if title is None or not enabled():
+        return title
+    kind = _theme_ids().get(title)
+    if kind not in THEME_TITLES:
+        return title
+    with_region, plain = THEME_TITLES[kind]
+    name = region_name(region)
+    return _render_title(with_region, name) if name else plain
+
+
+def all_theme_titles(names: Sequence[str]) -> List[str]:
+    """지역 이름 목록으로 만들 수 있는 바뀐 제목 전부(미리 만들 소리 열거용, scripts/enumerate_pregen_texts.py)."""
+    out: Dict[str, None] = {}
+    for with_region, plain in THEME_TITLES.values():
+        for name in names:
+            out.setdefault(_render_title(with_region, name), None)
+        out.setdefault(plain, None)
+    return list(out)
+
+
 def notice(place_id: str, checks: Sequence, region: Optional[str]) -> Optional[str]:
     """먼 곳 안내 한 줄. 고른 지역 밖이거나 귀가 판정이 늦음이면 FAR_NOTICE, 아니면 None. 끄면 늘 None."""
     table = regions()

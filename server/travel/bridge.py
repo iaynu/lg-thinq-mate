@@ -247,14 +247,14 @@ def _region_from_address(address: Optional[str]) -> Optional[str]:
 
 def to_candidate(c: e.Candidate, place: e.PlaceInfo, detour_known: bool, mood: Any = None,
                  region: Optional[str] = None) -> s.Candidate:
-    """region: 고른 지역(지역 우선 추천, travel/region_first.py). 먼 곳 안내(notice, 1.6.6)에 쓴다."""
+    """region: 고른 지역(지역 우선 추천, travel/region_first.py). 먼 곳 안내(notice, 1.6.6)와 묶음 제목 지역화에 쓴다."""
     return s.Candidate(
         id="candidate-" + c.place_id, list_version=c.list_version, place_id=c.place_id, rank=c.rank,
         origin=ORIGINS.get(c.origin, c.origin), area=AREAS.get(c.origin), similar_to=c.similar_to,
         checks=[to_check(x) for x in c.checks],
         taste=s.Taste(score=c.taste.score, reasons=taste.describe(c.taste.reasons, mood)),
         place=_summary(place), travel_min=minutes(c.drive_s), detour_min=minutes(c.detour_s) if detour_known else None,
-        theme=c.theme, notice=region_first.notice(c.place_id, c.checks, region))
+        theme=region_first.theme_title(c.theme, region), notice=region_first.notice(c.place_id, c.checks, region))
 
 
 def _stop_place(place: Optional[e.PlaceInfo]) -> Optional[s.PlaceSummary]:

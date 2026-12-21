@@ -74,7 +74,7 @@ def place_names(files: Sequence[str]) -> Dict[str, List[str]]:
             label = item if isinstance(item, str) else (item.get("name") if isinstance(item, dict) else None)
             if label:
                 destinations.setdefault(label, None)
-    return {"places": list(places), "destinations": list(destinations)}
+    return {"places": list(places), "destinations": list(destinations), "files": list(files)}
 
 
 def time_labels(step: int, start: str = "10:00", end: str = "24:00") -> List[str]:
@@ -90,10 +90,18 @@ def time_labels(step: int, start: str = "10:00", end: str = "24:00") -> List[str
     return list(out)
 
 
-def theme_titles() -> List[str]:
+def theme_titles(files: Sequence[str] = ()) -> List[str]:
+    """엔진 묶음 제목 + 지역 우선 지역 파일(files 중 region_first 표시가 있는 것)의 지역화한 제목(travel/region_first.py)."""
+    from travel import region_first
     from travel.engine import policy
 
-    return [theme.title for theme in policy.THEMES]
+    out: Dict[str, None] = {theme.title: None for theme in policy.THEMES}
+    for name in files:
+        table = region_first.parse(name, json.loads((FIXTURES / name).read_text(encoding="utf-8")))
+        if table is not None:
+            for title in region_first.all_theme_titles(list(table.names)):
+                out.setdefault(title, None)
+    return list(out)
 
 
 def template_sentences() -> List[Tuple[str, str]]:
@@ -137,7 +145,7 @@ def render_one(sentence: str, values: Dict[str, object]) -> str:
 def enumerate_sentences(names: Dict[str, List[str]], step: int, max_per_sentence: int) -> Dict[str, object]:
     """반환: sentences(순서 있는 고유 문장), rows(문장별 조합 수·건너뜀), skipped(건너뛴 문장 수)."""
     times_ = time_labels(step)
-    themes = theme_titles()
+    themes = theme_titles(names.get("files", ()))
     out: Dict[str, None] = {}
     rows = []
     for label, sentence in template_sentences():
