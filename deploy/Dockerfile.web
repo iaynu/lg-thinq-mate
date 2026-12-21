@@ -1,0 +1,18 @@
+# 화면 + 도로·예보 프록시 + 지도 페이지용 이미지(저장소 루트에서 빌드: docker build -f deploy/Dockerfile.web -t travel-mate-web .)
+# 이미지에는 .env·키가 들어가지 않는다(.dockerignore가 .env*를 막고, 아래는 필요한 폴더만 복사한다). 키는 실행할 때 env_file로 받는다.
+FROM python:3.11-slim
+
+WORKDIR /app
+# demo_runtime(travel.team_demo·travel.console)이 쓰는 바깥 패키지는 pydantic뿐이다(나머지는 표준 라이브러리). 서버와 같은 버전.
+RUN pip install --no-cache-dir "pydantic==2.12.5"
+
+COPY web/demo/ /app/web/demo/
+COPY demo_runtime/ /app/demo_runtime/
+COPY scripts/demo/web_with_proxy.py /app/scripts/demo/web_with_proxy.py
+COPY server/app/envfile.py /app/server/app/envfile.py
+COPY deploy/map_entry.py /app/deploy/map_entry.py
+
+ENV PYTHONUNBUFFERED=1
+EXPOSE 5500 8775
+# 기본은 화면 서버. 지도 컨테이너는 compose에서 command로 deploy/map_entry.py 를 실행한다.
+CMD ["python", "scripts/demo/web_with_proxy.py", "--port", "5500", "--bind", "0.0.0.0"]

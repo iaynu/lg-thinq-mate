@@ -1,6 +1,6 @@
 # AWS 배포 순서서 (Lightsail + 도커 + Caddy HTTPS)
 
-AWS를 처음 쓰는 사람이 화면을 보며 따라 하는 순서서다. 이 문서는 문서만 쓴 것이고, 쓴 사람은 AWS를 직접 켜 보지 못했다. **AWS 콘솔 화면 이름과 가격은 바뀔 수 있어, 다른 곳은 "확인 못 함"으로 적었다.** 서버 설정 값의 뜻은 `docs/iaynu/deploy.md`가 기준이다.
+AWS를 처음 쓰는 사람이 화면을 보며 따라 하는 순서서다. **오늘(2026-12-22) 코드 기준**으로 `deploy/` 파일(compose·Caddyfile·Dockerfile.web)에 맞췄다. 이 문서는 문서만 쓴 것이고, 쓴 사람은 AWS를 직접 켜 보지 못했다. **AWS 콘솔 화면 이름과 가격은 바뀔 수 있어, 다른 곳은 "확인 못 함"으로 적었다.** 서버 설정 값의 뜻은 `docs/iaynu/deploy.md`가 기준이다.
 
 키 값(OpenAI·Anthropic)은 이 문서·저장소·채팅에 쓰지 않는다. 서버 안에서 주인이 직접 입력한다.
 
@@ -8,14 +8,16 @@ AWS를 처음 쓰는 사람이 화면을 보며 따라 하는 순서서다. 이 
 
 ```
 브라우저(QR로 접속) ──https──> 도메인 ──> Lightsail 서버 1대
-                                          ├ Caddy(80·443): HTTPS 자동, 화면 파일(web/demo) 제공, /v1·/spec 은 서버로 전달
-                                          └ 도커 컨테이너 travel-mate-server(8000, 밖에 열지 않음)
+                                          ├ Caddy(80·443): HTTPS 자동, 주소별로 아래 컨테이너에 전달
+                                          ├ server(8000): /v1/*, /spec/*
+                                          ├ web(5500): 화면(web/demo) + POST /road·/forecast·/geocode·/place
+                                          └ map(8775): 카카오 지도 페이지(/map/*)   ← 셋 다 밖에 열지 않음
 ```
 
 - **서버는 반드시 1대, 워커 1개.** 여행·변경안·승인 잠금이 프로세스 메모리에 있다. 인스턴스를 둘로 늘리거나 로드밸런서 뒤에 여럿 두지 않는다(`deploy.md` 첫 줄). 서버를 다시 켜면 진행 중인 여행이 모두 사라진다.
 - 열 포트는 **80·443만**. 8000은 도커 안쪽에서만 쓴다.
 - Vercel은 이름 연결(DNS)만 한다. 화면과 API는 Caddy가 내준다.
-- 화면(`web/demo`)은 서버(FastAPI)가 내주지 않는다(코드에 정적 파일 제공이 없다). **같은 Caddy가 화면 파일을 내주는 방법을 권장한다**: 화면과 API 주소가 같아 CORS 설정이 필요 없다.
+- 화면(`web/demo`)은 서버(FastAPI)가 내주지 않는다(코드에 정적 파일 제공이 없다). 화면은 web 컨테이너(`scripts/demo/web_with_proxy.py`)가 내주고 Caddy가 한 도메인으로 묶는다: 화면과 API 주소가 같아 CORS 설정이 필요 없다.
 
 ## 1. 준비물과 비용
 
@@ -58,7 +60,7 @@ AWS를 처음 쓰는 사람이 화면을 보며 따라 하는 순서서다. 이 
    - 이 문서의 나머지에서 `mate.example.com` 자리에는 이 이름(예: `api.내도메인.com`)을 쓴다. 이름 하나로 화면과 API를 모두 낸다.
    - Vercel에서 산 도메인의 네임서버가 Vercel이 아니게 바뀌어 있지 않은지는 도메인 화면에서 본다(바뀌어 있으면 Vercel DNS의 레코드가 적용되지 않는다. 화면 표시는 **확인 못 함**).
 4. **전파 확인:** 내 노트북 PowerShell에서 `nslookup api.내도메인.com`. 결과의 주소가 고정 IP와 같을 때까지 기다린다(몇 분~몇 시간, 걸리는 시간은 **확인 못 함**).
-5. **Caddyfile에 도메인:** 6-2절 `Caddyfile` 첫 줄의 `mate.example.com`을 이 이름으로 바꾸고 `docker compose up -d --force-recreate caddy`.
+5. **도메인 넣기:** `deploy/.env`의 `MATE_DOMAIN=` 에 이 이름을 적고(6-2절) `docker compose up -d --force-recreate caddy`. Caddyfile은 고치지 않는다.
 6. **인증서 확인:** `docker compose logs --tail 50 caddy`에 인증서를 받았다는 줄이 나오고(문구는 **확인 못 함**, `certificate obtained` 비슷한 줄), 브라우저에서 `https://api.내도메인.com/travel.html?api=https://api.내도메인.com`을 열었을 때 주소창에 자물쇠가 있으면 된다.
 
 Caddy가 인증서를 받으려면 80·443이 열려 있어야 하고 4번의 전파가 끝나 있어야 한다. 전파 전에 5번을 하면 발급이 실패한다(11절).
@@ -102,10 +104,10 @@ sudo apt-get install -y git
 git clone https://github.com/iaynu/lg-thinq-mate.git     # 저장소가 비공개면 접근 방법은 확인 못 함(토큰은 문서에 쓰지 않는다)
 cd lg-thinq-mate
 git checkout main                                        # 발표에 쓸 병합된 커밋. 시연 프로필 unified는 이미 main에 있다
-docker build -f server/Dockerfile -t travel-mate-server .
+docker build -f server/Dockerfile -t travel-mate-server .   # server 이미지만 따로 확인할 때. compose는 6-2절의 `docker compose up -d --build`가 server·web 이미지를 모두 만든다
 ```
 
-- 명령은 `deploy.md`의 Docker 절과 같다(저장소 루트에서, `fixtures/`를 함께 넣는다).
+- 위 명령은 `deploy.md`의 Docker 절과 같다(저장소 루트에서, `fixtures/`를 함께 넣는다). web·map 이미지는 `deploy/Dockerfile.web`(pydantic만 설치, 화면·`demo_runtime`·프록시 파일만 복사)이다.
 - **`deploy.md`에 "Dockerfile을 아직 빌드해 보지 못했다"고 적혀 있다.** 첫 빌드에서 오류가 나면 오류 글을 그대로 개발자에게 준다.
 - 빌드 중 "Killed"가 나오면 메모리 부족이다(1절).
 - 이미지에는 `.env`가 들어가지 않는다(`.dockerignore`가 막는다).
@@ -116,7 +118,7 @@ docker build -f server/Dockerfile -t travel-mate-server .
 
 1. 노트북 `server/`에서(개발용 가상환경): `python -m scripts.pregen_tts --run --texts tts/pregen_texts_unified.txt`. 목록 파일 `tts/pregen_texts_unified.txt`는 저장소에 이미 있다. **`--run`은 OpenAI 비용이 든다.** `--run` 없이 실행하면 어림만 보여 준다. 키는 노트북에서도 화면·기록에 남지 않게 입력한다(`scripts/demo/start-demo.ps1`의 입력 방식). 자세한 것은 `scripts/pregen_tts.py` 머리글과 `deploy.md`의 "서버 TTS 설정".
 2. 만든 폴더 `server/tts_pregen`을 서버의 `lg-thinq-mate/server/` 아래로 복사한다(Lightsail 콘솔의 SSH 창에 파일 올리기 기능이 있는지 **확인 못 함**; `scp` 또는 SFTP 프로그램 사용. 서버 접속용 키 파일은 **Connect** 탭 → **Account page**의 SSH keys에서 받는다).
-3. **복사한 뒤에** 5절 이미지 빌드를 한다. Dockerfile이 `COPY server/`로 `tts_pregen`도 이미지에 넣는다(`.dockerignore`가 막지 않는다). 이미지 안 위치는 `/srv/server/tts_pregen`이다.
+3. **복사한 뒤에** 5절 이미지 빌드(또는 `docker compose up -d --build`)를 한다. server Dockerfile이 `COPY server/`로 `tts_pregen`도 이미지에 넣는다(`.dockerignore`가 막지 않는다). 이미지 안 위치는 `/srv/server/tts_pregen`이다.
 4. 소리 파일이 없으면 서버는 그 문장을 OpenAI로 만들거나(키와 한도 안에서) 브라우저 목소리로 읽는다.
 
 ### 시나리오 데이터
@@ -127,18 +129,27 @@ docker build -f server/Dockerfile -t travel-mate-server .
 
 ### 6-1. .env 만들기 (서버 안에서, 주인이 직접)
 
+키가 필요한 컨테이너에만 키를 준다. 파일 4개를 `deploy/` 안에서 예제를 복사해 만든다(`deploy/README.md`):
+
+| 파일 | 들어가는 키 | 컨테이너 |
+|---|---|---|
+| `deploy/.env` | `MATE_DOMAIN`(비밀 아님) | compose·Caddy |
+| `deploy/.env.server` | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`(LLM을 켤 때) | server |
+| `deploy/.env.web` | `KAKAO_REST_API_KEY`(`KMA_SERVICE_KEY`는 예보를 쓸 때만) | web(프록시: /road·/geocode·/place) |
+| `deploy/.env.map` | `KAKAO_JS_KEY` | map(카카오 지도 페이지) |
+
 ```bash
-cd ~/lg-thinq-mate
-cp .env.example .env
-chmod 600 .env                      # 나만 읽고 쓰기
-nano .env                           # 아래 값으로 고친다. 저장: Ctrl+O, Enter, 끝: Ctrl+X
+cd ~/lg-thinq-mate/deploy
+cp env.compose.example .env && cp env.server.example .env.server && cp env.web.example .env.web && cp env.map.example .env.map
+chmod 600 .env .env.server .env.web .env.map
+nano .env.server                    # 값 채우기. 저장: Ctrl+O, Enter, 끝: Ctrl+X (나머지도 같게)
 ```
 
-`.env`에서 고칠 값(키 값은 이 문서에 쓰지 않는다. 직접 붙여 넣는다):
+`.env.server`에서 고칠 값(키 값은 이 문서에 쓰지 않는다. 직접 붙여 넣는다. 예제 파일 `deploy/env.server.example`에 이미 들어 있다):
 
 | 이름 | 값 | 비고 |
 |---|---|---|
-| `TRAVEL_DEMO_SCENARIO` | `unified` | 216곳 + `/spec`. 이 줄은 `.env.example`에 없으니 직접 추가 |
+| `TRAVEL_DEMO_SCENARIO` | `unified` | 216곳 + `/spec` |
 | `STUB_MODE` | `m3,m7` | 시연 스크립트와 같은 값(`scripts/demo/start-demo.ps1`) |
 | `TTS_ENGINE` | `openai` | |
 | `TTS_PREGEN_DIR` | `/srv/server/tts_pregen` | **절대 경로.** 상대 경로는 컨테이너 작업 폴더(`/srv`) 기준이라 소리를 못 찾는다(코드 `tts/config.py`는 값을 그대로 경로로 쓴다) |
@@ -152,79 +163,48 @@ nano .env                           # 아래 값으로 고친다. 저장: Ctrl+O
 | `LLM_MODEL` / `LLM_OUTPUT_MODE` / `LLM_KEEPWARM` / `LLM_DAILY_BUDGET_USD` | `claude-haiku-5-5` / `plain` / `true` / `5`(필요하면 더 낮게) | 시연 스크립트의 llm 값 |
 | `HOST` | **적지 않는다** | 이미지가 `0.0.0.0`으로 정해 둔다. 적으면 접속이 막힌다(`deploy.md`) |
 | `PORT` | `8000` | |
-| `CORS_ALLOW_ORIGINS` | 비움 | 화면을 같은 도메인에서 내주면 필요 없다. 화면을 다른 곳에 두면 그 출처를 적는다(7절) |
+| `CORS_ALLOW_ORIGINS` | 비움 | 화면을 같은 도메인에서 내주면 필요 없다 |
 | `NLU_PROVIDER` | 비움 | 배포에서는 비워 둔다(`deploy.md`) |
 | `ANTHROPIC_LOG` | 적지 않는다 | 발화가 로그에 실린다 |
-| `KAKAO_REST_API_KEY` / `KAKAO_JS_KEY` / `KMA_SERVICE_KEY` / `TOURAPI_SERVICE_KEY` | 비움 | 주행 시연 콘솔(`demo_runtime/`)만 쓴다. 서버는 읽지 않으므로 배포에서는 비워 둔다 |
+| `KAKAO_*`·`KMA_SERVICE_KEY`·`TOURAPI_SERVICE_KEY` | **server에는 넣지 않는다** | 서버는 읽지 않는다. 각각 web·map 파일에만 둔다(위 표) |
 
-서버 시작 로그에 `키 상태: OPENAI_API_KEY 설정됨, ANTHROPIC_API_KEY 없음` 같은 한 줄이 나온다(이름과 있음/없음만, 값은 나오지 않는다). 컨테이너는 `env_file`로 키를 받고, 이미지 안에는 `.env`가 없어 `python -m scripts.serve`의 `.env` 읽기는 ".env 없음"으로 건너뛴다.
+서버 시작 로그에 `키 상태: OPENAI_API_KEY 설정됨, ANTHROPIC_API_KEY 없음` 같은 한 줄이 나온다(이름과 있음/없음만, 값은 나오지 않는다). 컨테이너는 `env_file`로 키를 받고, 이미지 안에는 `.env`가 없어 `.env` 읽기는 ".env 없음"으로 건너뛴다(web 프록시도 같다: 환경 변수만 쓴다. 읽어서 확인함).
 
-- `.env`를 `cat`으로 화면에 출력하거나 채팅·화면 공유에 보이지 않게 한다.
+- `.env*`를 `cat`으로 화면에 출력하거나 채팅·화면 공유에 보이지 않게 한다.
 - 시연 시계 값(`TRAVEL_SIM_START`·`TRAVEL_SIM_FREEZE`)은 `unified` 프로필이 서버에서 채운다(`server/app/scenario.py`).
 
-### 6-2. 도커 실행과 Caddy (compose 한 파일로)
+### 6-2. 도커 실행과 Caddy (`deploy/` 폴더, compose 한 파일)
 
-`~/lg-thinq-mate/deploy/` 폴더는 저장소에 없다. 서버 안에서 직접 만든다.
-
-```bash
-mkdir -p ~/deploy && cd ~/deploy
-nano docker-compose.yml
-```
-
-```yaml
-services:
-  server:
-    image: travel-mate-server
-    env_file: /home/ubuntu/lg-thinq-mate/.env     # 사용자 이름이 ubuntu가 아니면 고친다
-    restart: unless-stopped
-    expose: ["8000"]                               # 밖에 열지 않는다(ports 를 쓰지 않는다)
-  caddy:
-    image: caddy:2
-    restart: unless-stopped
-    ports: ["80:80", "443:443"]
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - /home/ubuntu/lg-thinq-mate/web/demo:/srv/web:ro   # 화면 파일(읽기만)
-      - caddy_data:/data
-    depends_on: [server]
-volumes:
-  caddy_data:
-```
-
-`Caddyfile`(`mate.example.com`을 3절의 도메인으로 바꾼다):
-
-```
-mate.example.com {
-    # 서버는 /v1/* 와 /spec/*(통합 시연의 명세 장면)만 쓴다. 상태 지표와 문서는 밖에서 못 보게 막는다.
-    @blocked path /v1/metrics* /docs* /openapi.json /redoc*
-    respond @blocked 403
-
-    handle /v1/* {
-        reverse_proxy server:8000
-    }
-    handle /spec/* {
-        reverse_proxy server:8000
-    }
-    handle {
-        root * /srv/web
-        file_server
-    }
-}
-```
-
-- Caddy는 도메인이 이 서버를 가리키면 HTTPS 인증서를 스스로 받아 갱신한다(80번 포트가 열려 있어야 한다). WebSocket(`/v1/ws`)은 `reverse_proxy`가 그대로 전달한다(Caddy 문서 기준. 이 저장소에서 시험하지 않았다 → 7절 확인에서 본다).
-- 화면이 쓰는 서버 주소는 `/v1/…`와 `/spec/v1/…`뿐이다(`web/demo/travel.js`를 읽어 확인). `/v1/metrics`는 화면이 쓰지 않는다. **지표는 서버 안에서만 본다**: `docker compose exec server python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8000/v1/metrics/summary').read().decode())"`
-- `docs/openapi.json`을 막는 것은 이 문서의 권장이다(코드에 인증이 없다. 9절).
-
-실행:
+`deploy/` 폴더는 저장소에 있다(`docker-compose.yml`, `Caddyfile`, `Dockerfile.web`, `map_entry.py`, `env.*.example`, `README.md`). 서버 안에서 파일을 만들지 않는다. 실행:
 
 ```bash
-cd ~/deploy
-docker compose up -d
-docker compose logs -f server       # Ctrl+C 로 로그 보기 끝(서버는 계속 돈다)
+cd ~/lg-thinq-mate/deploy
+mkdir -p ../server/tts_pregen        # 소리 폴더가 없어도 compose가 시작되게(소리는 아래 5절 절차로 올린다)
+docker compose up -d --build         # server·web 이미지를 빌드하고 4개를 켠다
+docker compose ps
+docker compose logs -f server        # Ctrl+C 로 로그 보기 끝(서버는 계속 돈다)
 ```
 
-서버 로그에서 볼 줄(`deploy.md`·`scripts/demo/README.md` 기준): `시연 시나리오 unified…`, LLM을 켰다면 `LLM 켜짐, claude-haiku-5-5, 출력 plain`, `LLM 연결 유지 120초, 데우기 20초마다`. `LLM 꺼짐`이 보이면 `LLM_ENABLED`·키가 `.env`에 안 들어간 것이다. `.env`를 고쳤으면 `docker compose up -d --force-recreate server`로 다시 만든다(서버가 시작 때만 읽는 값이 있다. 메모리 상태는 사라진다).
+무엇이 어디로 가는가(`deploy/Caddyfile`):
+
+| 주소 | 가는 곳 |
+|---|---|
+| `/v1/*`(WebSocket `/v1/ws` 포함), `/spec/*` | server:8000 |
+| `POST /road` `/forecast` `/geocode` `/place` | web:5500 — Caddy가 요청의 `Origin`을 `http://127.0.0.1:5500`으로 바꿔 전달한다 |
+| `/map/*`(접두 제거) | map:8775 — 카카오 지도 페이지(화면의 iframe) |
+| 그 밖(화면 파일) | web:5500 |
+| `/v1/metrics*`, `/docs*`, `/openapi.json`, `/redoc*`(`/spec` 아래 포함) | 403 |
+
+- **Origin을 바꾸는 이유(코드 확인):** 팀원 처리기 `demo_runtime/travel/team_demo.py`의 `do_POST`는 `Origin`이 `http://localhost:<서버 포트>`나 `http://127.0.0.1:<서버 포트>`일 때만 받는다(포트는 `self.server.server_port`, 우리 프록시는 5500). https 도메인에서 오는 요청의 Origin은 `https://도메인`이라 그대로면 403이다. 그래서 이 네 경로에서만 Caddy가 `header_up Origin http://127.0.0.1:5500`으로 바꾼다. 팀원 파일은 고치지 않는다. 이 방식이 실제로 통하는지는 서버에서 `/road`가 200을 주는지로 **확인 필요**(이 저장소에서 Caddy를 실행해 보지 못했다). 안 되면 `scripts/demo/web_with_proxy.py`(우리 파일)가 허용 Origin을 환경 변수로 받도록 고치는 것을 제안한다.
+- **map 컨테이너:** `travel.console`은 `127.0.0.1`에만 묶여(`console.py`) 다른 컨테이너에서 닿지 않는다. `deploy/map_entry.py`가 0.0.0.0:8775 → 127.0.0.1:8765로 바이트를 넘긴다(팀원 코드 불변). `--offline`으로 켜서 카카오 REST API는 부르지 않고 지도 그림만 낸다. 지도 키 `KAKAO_JS_KEY`는 `.env.map`에서 읽는다(`map_view.py`의 `load_js_key`: 환경 변수 먼저).
+- **화면 → 지도 주소:** `ride.js`가 localhost·127.0.0.1에서는 전과 같이 `localhost:8765`(리허설 8766), 그 밖 도메인에서는 같은 출처의 `/map`을 쓴다(`F.mapEndpoint`). `console.html`은 부모 출처가 자기 출처와 같으면 메시지를 주고받는다.
+- Caddy는 도메인이 이 서버를 가리키면 HTTPS 인증서를 스스로 받아 갱신한다(80번 포트가 열려 있어야 한다). WebSocket은 `reverse_proxy`가 그대로 전달한다(Caddy 문서 기준, **확인 필요**: 8절 5번).
+- 옛 문서의 Caddyfile은 `respond @blocked 403`을 `handle` 블록과 같은 층에 두었다. Caddy는 `handle`을 `respond`보다 먼저 처리하므로 `/v1/metrics`가 막히지 않을 수 있다. 새 Caddyfile은 `handle @blocked { respond 403 }`로 먼저 막는다(동작은 **확인 필요**).
+- 지표는 서버 안에서만 본다: `docker compose exec server python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8000/v1/metrics/summary').read().decode())"`
+
+서버 로그에서 볼 줄(`deploy.md`·`scripts/demo/README.md` 기준): `시연 시나리오 unified…`, LLM을 켰다면 `LLM 켜짐, claude-haiku-5-5, 출력 plain`, `LLM 연결 유지 120초, 데우기 20초마다`. `LLM 꺼짐`이 보이면 `LLM_ENABLED`·키가 `.env.server`에 안 들어간 것이다. `.env.*`를 고쳤으면 `docker compose up -d --force-recreate server`(또는 web·map)로 다시 만든다(서버는 메모리 상태가 사라진다).
+
+**소리 올리기:** 5절 "소리 파일(tts_pregen) 넣기"의 2번대로 `server/tts_pregen`을 서버의 `~/lg-thinq-mate/server/`로 복사하면 compose가 server 컨테이너의 `/srv/server/tts_pregen`에 **읽기 전용 볼륨**으로 연결한다(이미지를 다시 만들 필요 없음, `docker compose restart server`). 화면 소리 mp3(`web/demo/voice`)는 저장소 파일이라 web 이미지에 들어 있다.
 
 ## 7. 화면 연결
 
@@ -238,7 +218,7 @@ docker compose logs -f server       # Ctrl+C 로 로그 보기 끝(서버는 계
 
 - `?api=`는 http·https 주소만 받는다. 만든 주소에서 `https://`와 도메인 사이에 오타가 없는지 확인한다.
 - 화면과 API가 같은 도메인이라 CORS가 필요 없다. 화면을 다른 곳에 두려면 `CORS_ALLOW_ORIGINS`에 그 화면의 출처(`https://…`, 포트 포함)를 넣는다. 허용되지 않은 출처의 사전 요청은 400이다(`deploy.md`).
-- `web/demo` 폴더만 내준다. 저장소 루트를 내주면 `.env`가 읽힌다(`web/demo/README.md`). 위 compose는 `web/demo`만 연결했다.
+- `web/demo` 폴더만 내준다. 저장소 루트를 내주면 `.env`가 읽힌다(`web/demo/README.md`). web 이미지는 `web/demo`만 복사하고(`deploy/Dockerfile.web`) `.env`는 이미지에 없다.
 - 마이크는 **HTTPS 주소에서만** 브라우저가 허용한다(`getUserMedia`, `web/demo/laptop-bridge.js`). `http://IP주소`로는 마이크가 안 된다. 서버는 HTTP만 연다(`deploy.md` "알려진 한계"). HTTPS는 Caddy가 맡는다.
 - WebSocket 주소는 `?api=` 값에서 `http`→`ws`로 바꿔 만든다(`https://…` → `wss://…`). 옛 화면 `index.html`과 `travel.html` 둘 다 `/v1/ws`를 쓴다.
 
@@ -264,7 +244,7 @@ QR 생성 프로그램은 이 저장소에 없다. 주소 하나를 QR로 바꾸
 | 소리(TTS) 하루 한도 | **있음**: `TTS_DAILY_CALLS`(2000), `TTS_DAILY_CHARS`(100000) |
 | TTS 쉼 | **있음**: `TTS_TIMEOUT_REST`(기본 on). 시연은 `off`로 정해 두었으니 한도가 안전망이다 |
 | 접속 횟수 제한(IP당·초당) | **없음, 필요.** 코드를 읽은 범위(`server/app`)에서 요청 횟수 제한을 찾지 못했다(429는 외부 API 한도 오류 코드뿐). 누구나 주소를 알면 반복 호출할 수 있고, 한도(위 항목)가 닿으면 그날 기능이 멈춘다. 코드를 고치지 않고 할 수 있는 것: 주소를 공유 범위에만 알리고, 발표 직후 서버를 끈다 |
-| 접속 인증 | **없음**(코드에서 찾지 못함). 주소를 아는 사람은 누구나 쓴다. 지표·문서 주소는 Caddyfile에서 막았다 |
+| 접속 인증 | **없음**(코드에서 찾지 못함). 주소를 아는 사람은 누구나 쓴다. 지표·문서 주소는 Caddyfile에서 막았다. Caddy 수준 선택지(기본 꺼짐, `deploy/README.md` 끝): Basic 인증, 요청 횟수 제한(모듈 필요), 방화벽 IP 제한 |
 | 키 보관 | `.env`(권한 600)에만 둔다. 이미지·git에 안 들어간다 |
 | 동의 문구 | **공개 전 위험(주인이 발표 뒤로 미룸):** 화면의 동의 문구가 OpenAI·Anthropic로 실제 전송되는 내용과 어긋나 있다(`web/demo/logic.js` 동의 문구는 확정 전 초안) |
 
@@ -274,7 +254,7 @@ QR 생성 프로그램은 이 저장소에 없다. 주소 하나를 QR로 바꾸
 
 | 하고 싶은 것 | 방법 |
 |---|---|
-| 서버 일시 끄기 | `cd ~/deploy && docker compose down`(메모리 상태는 사라진다). 다시 켜기: `docker compose up -d` |
+| 서버 일시 끄기 | `cd ~/lg-thinq-mate/deploy && docker compose down`(메모리 상태는 사라진다). 다시 켜기: `docker compose up -d` |
 | 인스턴스 멈추기 | Lightsail 인스턴스 → **Stop**. 멈춰도 요금이 나오는지 **확인 못 함**(서버를 안 쓰면 삭제하는 것이 확실) |
 | 완전히 없애기 | Lightsail 인스턴스 **Delete** + **Networking**의 고정 IP **Delete**(안 붙은 고정 IP는 요금이 날 수 있음) |
 | 키 폐기·교체 | OpenAI·Anthropic 콘솔에서 키 폐기 → 새 키 발급 → 서버 `.env`에 새 값을 직접 입력 → `docker compose up -d --force-recreate server` |
@@ -284,7 +264,7 @@ QR 생성 프로그램은 이 저장소에 없다. 주소 하나를 QR로 바꾸
 
 ## 11. 막히면 (로그 위치와 자주 나는 오류)
 
-로그 보기: `cd ~/deploy && docker compose logs --tail 100 server`, Caddy는 `docker compose logs --tail 100 caddy`. 로그에 키·발화 글을 남기지 않는 설계지만(`deploy.md`), 로그를 남에게 보여 줄 때는 훑어보고 보낸다.
+로그 보기: `cd ~/lg-thinq-mate/deploy && docker compose logs --tail 100 server`, 그 밖에 `web`·`map`·`caddy`. 로그에 키·발화 글을 남기지 않는 설계지만(`deploy.md`), 로그를 남에게 보여 줄 때는 훑어보고 보낸다.
 
 | 증상 | 확인 |
 |---|---|
@@ -315,7 +295,14 @@ QR 생성 프로그램은 이 저장소에 없다. 주소 하나를 QR로 바꾸
 | `?api=` 기본값 `http://127.0.0.1:8000` | `web/demo/travel.js` `apiBase` | 맞음 |
 | 요청 횟수 제한 | `server/app` 검색 | **없음**(9절 표시) |
 | 접속 인증 | `server/app` 검색 | **없음** |
-| Caddy WebSocket 전달, Let's Encrypt 자동 발급, Lightsail 화면 이름·가격·무료 혜택·리전 | 읽을 자료가 이 저장소에 없다 | **확인 못 함**(문서에 그렇게 표시) |
+| `/road` 등 POST의 Origin 검사 | `demo_runtime/travel/team_demo.py` `do_POST`(포트의 localhost·127.0.0.1만) | 맞음. Caddy `header_up Origin`으로 우회(실행 확인은 **확인 필요**) |
+| 지도 서버가 127.0.0.1에만 묶임 | `demo_runtime/travel/console.py` `ThreadingHTTPServer(("127.0.0.1", …))` | 맞음. `deploy/map_entry.py`가 중계 |
+| 지도 키는 환경 변수 `KAKAO_JS_KEY` | `demo_runtime/travel/map_view.py` `load_js_key` | 맞음 |
+| 프록시 키 `KAKAO_REST_API_KEY` 환경 변수 | `providers/kakao.py` `KEY_ENV`, `web_with_proxy.py`(.env 없이 읽기 확인) | 맞음 |
+| 화면 → 지도 주소 | `web/demo/flow.js` `mapEndpoint`, `ride.js`, `console.html`(부모 출처 검사) | 맞음(시험 있음) |
+| web 이미지에 필요한 파이썬 패키지 | `demo_runtime`·`web_with_proxy`의 import | pydantic만(나머지 표준). `Dockerfile.web`이 설치 |
+| compose 문법, 빌드, Caddy 문법·인증서·WebSocket 전달, 지도 표시 | 실행하지 못함 | **확인 필요**(YAML 문법과 `map_entry.py` 컴파일만 확인) |
+| Lightsail 화면 이름·가격·무료 혜택·리전 | 읽을 자료가 이 저장소에 없다 | **확인 못 함**(문서에 그렇게 표시) |
 | `deploy.md`와 어긋난 곳 | | `deploy.md`는 HTTPS를 "서버 앞단에서 처리"라고만 적는다. 이 문서가 그 앞단(Caddy)을 처음 정한다. 그 외 어긋난 곳은 못 찾았다 |
 
 ## 13. 안드로이드 태블릿(APK)이 이 https 주소를 쓰게 만들기
