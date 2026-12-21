@@ -987,6 +987,9 @@
         // "찜한 장소 먼저 추천"은 서버가 늘 하는 일이라 켬으로 보이기만 한다(끄는 서버 값이 없다).
         h("div", { class: "gm-switch", role: "switch", "aria-checked": "true", "aria-disabled": "true" },
           h("span", {}, h("b", {}, "찜한 장소 먼저 추천"), h("small", {}, "찜한 곳을 늘 먼저 보여 드려요.")), h("i")),
+        h("button", { type: "button", class: "gm-switch cursor-interaction", role: "switch", "aria-checked": String(tvHistoryOn()),
+          onclick: function () { try { localStorage.setItem("tm_tv_history", tvHistoryOn() ? "off" : "on"); } catch (e) { /* 무시 */ } render(); } },
+        h("span", {}, h("b", {}, "TV 시청 기록 보이기"), h("small", {}, "화면에서만 켜고 꺼요. 동행이 있으면 출처는 숨겨요.")), h("i")),
         primary("맞춤 코스 만들기", function () { savePlan("pick"); }, { glyph: "sparkles", disabled: !active() || !ready, cls: "gm-primary ltm-btn ltm-btn--primary ltm-btn--lg ltm-btn--block" }),
         btn("장소 직접 고르기", function () { savePlan("all"); }, { cls: "gm-secondary ltm-btn ltm-btn--outline ltm-btn--block", glyph: "map-pin", disabled: !active() || !ready }),
         btn("질문으로 다시 답하기", askAgain, { cls: "gm-secondary ltm-btn ltm-btn--ghost ltm-btn--block", disabled: !active() })));
@@ -1053,10 +1056,19 @@
   }
 
   // 후보 ---------------------------------------------------------------------
+  function tvSourceVisible() {
+    var companions = condition("companions");
+    return F.showTvSource(tvHistoryOn(), companions && companions.value);
+  }
+  function tvHistoryOn() {
+    try { return localStorage.getItem("tm_tv_history") !== "off"; } catch (e) { return true; }
+  }
+
   function placeTags(c) {
     var place = c.place || {};
     var tags = [h("span", { class: "gm-tag" }, place.category || L.ORIGIN_LABEL[c.origin] || "추천")];
     var source = F.sourceLabel(c) || (F.isSaved(c) ? "TV 시청 기록" : null); // 출처(내가 찜함·TV 시청 기록)와 상태(후보에 담음)는 따로 보인다
+    if (source === "TV 시청 기록" && !tvSourceVisible()) source = null; // B16: 화면 설정이 꺼져 있거나 동행이 있으면 TV 시청 출처는 숨긴다
     if (source) tags.unshift(h("span", { class: "gm-tag gm-tag--saved" }, icon("circle-play"), source));
     if (state.selected.indexOf(c.id) >= 0) tags.push(h("span", { class: "gm-tag gm-tag--picked" }, icon("check"), F.PICKED_LABEL));
     return tags;
@@ -1610,6 +1622,23 @@
   // 서버가 건 rating 질문의 보기를 그대로 그리고, 누르면 터치 턴(choice + observed.question_id)으로 보낸다.
   // 말로 답해도 같은 질문으로 간다. 답한 뒤 응답이 오면 F.ratingOutcome으로 서버 문장을 보이거나 닫는다.
 
+  /** 회고 보기: 장소마다 두 버튼([좋았어요]·[또 갈래요])으로 묶는다. 보내는 값·말은 서버 보기 그대로. */
+  function ratingChoices(view) {
+    var groups = F.ratingGroups(view.options);
+    if (!groups) {
+      return h("div", { class: "gm-rating", role: "group", "aria-label": "답 보기" }, view.options.map(function (o) {
+        return h("button", { type: "button", class: "gm-feel cursor-interaction", disabled: ui.busy, "aria-pressed": "false",
+          onclick: function () { sendRating(view, o); } }, o.label);
+      }));
+    }
+    return h("div", { class: "gm-rating gm-rating--rows", role: "group", "aria-label": "답 보기" }, groups.map(function (g) {
+      return h("div", { class: "gm-rating__row" }, h("b", {}, g.name), ["good", "again"].filter(function (k) { return g[k]; }).map(function (k) {
+        return h("button", { type: "button", class: "gm-feel cursor-interaction", disabled: ui.busy, "aria-pressed": "false", "aria-label": g[k].label,
+          onclick: function () { sendRating(view, g[k]); } }, F.RATING_SHORT[k]);
+      }));
+    }));
+  }
+
   function sendRating(view, option) {
     ui.rating = { id: view.questionId, sent: option.value, said: null };
     ui.question = null;
@@ -1644,10 +1673,7 @@
       body = [h("span", { class: "gm-dialog__mate", "aria-hidden": "true" }, mateFigure("Travel", { move: "M02", sleep: false })),
         view.title ? h("h2", { id: "gm-dialog-title" }, view.title) : h("h2", { id: "gm-dialog-title", class: "gm-sr" }, "여행 회고"),
         view.places.length ? h("p", { class: "gm-dialog__sub" }, "오늘 들른 곳 · " + view.places.join(" · ")) : null,
-        h("div", { class: "gm-rating", role: "group", "aria-label": "답 보기" }, view.options.map(function (o) {
-          return h("button", { type: "button", class: "gm-feel cursor-interaction", disabled: ui.busy, "aria-pressed": "false",
-            onclick: function () { sendRating(view, o); } }, o.label);
-        })),
+        ratingChoices(view),
         h("p", { class: "gm-dialog__note" }, canSendWords() ? view.hint : "버튼으로 골라 주세요."),
         h("div", { class: "gm-dialog__actions" + (view.later ? "" : " gm-dialog__actions--one") },
           view.later ? btn(view.later.label, function () { sendRating(view, view.later); }, { cls: "ltm-btn ltm-btn--lg ltm-btn--ghost" }) : null,
@@ -1675,7 +1701,7 @@
   function paintMate(now) {
     var mate = $("mate");
     mate.dataset.state = now;
-    mate.dataset.size = { places: "sm", review: "sm", course: "sm", tv: "sm" }[ui.view] || "md";
+    mate.dataset.size = F.isMapView(ui.view) ? "xs" : { tv: "sm" }[ui.view] || "md";
     if (moving()) mate.dataset.motion = "still"; else delete mate.dataset.motion;
     var face = { listening: "listen", thinking: "listen", speaking: "speak" }[now] || "idle";
     var name = face + (active() ? "1" : "0");
@@ -1685,10 +1711,18 @@
     if (entry && entry.sig === undefined) entry.sig = sig; // 이 문장을 처음 그릴 때의 코스 귀가 시각(경유지를 바꾸면 낡은 시각 문구를 지운다)
     var last = F.bubbleText(entry, sig);
     var bubble = $("bubble");
-    bubble.hidden = !F.bubbleShown(ui.view, now === "speaking", last, ui.listening);
+    var shown = F.bubbleShown(ui.view, now === "speaking", last, ui.listening);
+    if (!shown) bubbleSince = null;
+    else if (!bubbleSince || bubbleSince.text !== last) {
+      bubbleSince = { text: last, at: Date.now() };
+      if (F.isMapView(ui.view)) setTimeout(function () { if (bubbleSince && bubbleSince.text === last) renderChrome(); }, F.BUBBLE_MAP_MS + 50);
+    }
+    if (shown && bubbleSince && F.bubbleCollapsed(ui.view, bubbleSince.at, Date.now())) shown = false; // 지도 화면: 몇 초 뒤 말풍선 접기(자막은 그대로)
+    bubble.hidden = !shown;
     bubble.querySelector("p").textContent = last;
   }
 
+  var bubbleSince = null; // 지금 보이는 말풍선 문장과 처음 보인 때(지도 화면에서 접는 기준)
   var captionTimer = null;
 
   /** 하단 중앙 자막 바(F.caption): 말이 있으면 플레이어 자리에 "성민 …"/"Travel Mate …", 없으면 플레이어. */
@@ -2171,7 +2205,17 @@
     $("avatar").textContent = USER.slice(0, 2);
     $("avatar").setAttribute("aria-label", "운전자 프로필 " + USER);
     $("voiceStop").replaceChildren(icon("x"));
-    $("mic").onclick = $("bot").onclick = $("driveMic").onclick = toggleMic;
+    var longPressed = false, pressTimer = null;
+    $("mic").onclick = $("driveMic").onclick = toggleMic;
+    // B18: 주행 중 메이트를 길게(0.7초) 누르면 안내를 멈추거나 다시 켠다. 기존 [안내 일시정지] 버튼은 그대로 둔다(잘못 눌러도 되돌릴 수 있게).
+    $("bot").onclick = function () { if (longPressed) { longPressed = false; return; } toggleMic(); };
+    $("bot").onpointerdown = function () {
+      longPressed = false;
+      clearTimeout(pressTimer);
+      if (!moving()) return;
+      pressTimer = setTimeout(function () { longPressed = true; $("sound").onclick(); }, 700);
+    };
+    ["onpointerup", "onpointerleave", "onpointercancel"].forEach(function (name) { $("bot")[name] = function () { clearTimeout(pressTimer); }; });
     $("drivePause").onclick = function () { $("sound").onclick(); };
     var car = { temp: 22, seat: 0, playing: false };
     function paintCar() {
