@@ -2,6 +2,8 @@
 .env
 .env.*
 !.env.example
+# 키를 잠시 적어 두는 파일(주인 PC). 실수로 올라가지 않게
+key.txt
 
 # 의존성 / 캐시
 node_modules/

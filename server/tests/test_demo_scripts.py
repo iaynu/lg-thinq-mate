@@ -165,4 +165,7 @@ def test_llm_unified_is_unified_plus_llm_values():
     llm = _servers(dry("llm"))
     assert set(llm) == {("llm", 8000)} and llm[("llm", 8000)]["TRAVEL_DEMO_SCENARIO"] == "spec"
     # 키 입력 조건: llm과 llm-unified만 Anthropic 키를 묻는다
-    assert "if ($Profile -in @('llm', 'llm-unified')) { $env:ANTHROPIC_API_KEY" in _read("start-demo.ps1")
+    assert "if ($Profile -in @('llm', 'llm-unified')) { $NeededKeys += 'ANTHROPIC_API_KEY' }" in _read("start-demo.ps1")
+    # 키 순서: 이미 있는 환경 변수 → 저장소 .env(이름만 묻는다) → 직접 입력(-AsSecureString)
+    s = _read("start-demo.ps1")
+    assert "-m app.envfile --has @NeededKeys" in s and s.index("$PresetKeys.ContainsKey") < s.index("$InDotEnv -contains") < s.index("Read-SecretKey $KeyLabels")
