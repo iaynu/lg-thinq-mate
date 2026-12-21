@@ -28,6 +28,7 @@ import schemas as s
 from nlu import llm as L
 from nlu import llm_schema as LS
 from nlu.llm_prompt import build_prompt
+from scripts import keyenv
 
 NO_KEY_MESSAGE = "키 없음, 가짜 모드로 도려면 --fake"
 BASIC_TEXT = "근처 카페 추천해 줘"
@@ -171,6 +172,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         L.install(enabled=True, client=FakeClient(), model=model, budget_usd=10.0)
         wait = 0.0
     else:
+        keyenv.load_keys(("ANTHROPIC_API_KEY",))  # 실제 호출 때만 저장소 루트 .env(이미 있는 환경 변수가 먼저)
         if not (os.environ.get("ANTHROPIC_API_KEY") or "").strip():
             print(NO_KEY_MESSAGE)
             return 2

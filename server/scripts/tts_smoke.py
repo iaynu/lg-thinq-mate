@@ -27,7 +27,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Sequence
 
-from scripts import pregen_tts  # 비용 어림의 단가를 같이 쓴다(단가는 [확인 필요])
+from scripts import keyenv, pregen_tts  # 비용 어림의 단가를 같이 쓴다(단가는 [확인 필요])
 from tts import config, engine as tts_engine
 from tts.sentences import split_sentences
 
@@ -343,6 +343,7 @@ def _force_utf8() -> None:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     _force_utf8()
     args = parse_args(argv)
+    keyenv.load_keys((tts_engine.OPENAI_KEY_ENV,))  # 저장소 루트 .env(이미 있는 환경 변수가 먼저)
     key_present = bool((os.environ.get(tts_engine.OPENAI_KEY_ENV) or "").strip())
     for line in plan_lines(args.repeat, args.timeout_s, args.out, key_present):
         print(line)

@@ -109,7 +109,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     texts = screen_texts()
     if args.copy:
         result = copy(args.source, texts)
-        MANIFEST.write_text(render_manifest(present(texts)), encoding="utf-8", newline="\n")
+        with open(MANIFEST, "w", encoding="utf-8", newline="\n") as f:  # 3.9 write_text에는 newline이 없다
+            f.write(render_manifest(present(texts)))
         print("옮김 %d, 문장 소리가 없어 건너뜀 %d" % (len(result["made"]), len(result["missing"])))
     found = problems(texts, ride_texts())
     for line in found:

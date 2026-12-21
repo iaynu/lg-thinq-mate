@@ -21,6 +21,7 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
+from scripts import keyenv
 from tts import engine as tts_engine
 from tts.pregen import INDEX_NAME, file_name, fixed_sentences, read_texts, sentences, text_sentences  # noqa: F401 (스크립트 밖에서도 쓴다)
 
@@ -85,6 +86,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             stream.reconfigure(encoding="utf-8")
         except (AttributeError, ValueError):
             pass
+    keyenv.load_keys((tts_engine.OPENAI_KEY_ENV,))  # 저장소 루트 .env(이미 있는 환경 변수가 먼저, 값은 출력하지 않는다)
     parser = argparse.ArgumentParser(description="고정 대사 소리를 파일로 미리 만든다(기본은 호출 없이 어림만).")
     parser.add_argument("--run", action="store_true", help="실제로 OpenAI를 부른다(없으면 어림만 보여 준다)")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="저장 폴더(기본 server/tts_pregen)")
@@ -117,7 +119,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print("--run을 주면 실제로 부른다. 지금은 아무 것도 부르지 않았다.")
         return 0
     if not (os.environ.get(tts_engine.OPENAI_KEY_ENV) or "").strip():
-        print("OPENAI_API_KEY가 없다. 서버 환경 변수에 넣고 다시 실행한다(값은 출력하지 않는다).", file=sys.stderr)
+        print("OPENAI_API_KEY가 없다. 저장소 루트 .env(또는 환경 변수)에 넣고 다시 실행한다(값은 출력하지 않는다).", file=sys.stderr)
         return 2
     engine = tts_engine.OpenAiTtsEngine(timeout_s=args.timeout)
     result = asyncio.run(pregenerate(items, engine, args.out, args.force))

@@ -312,7 +312,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if not args.write:
             return 0
     text, new = render_file(args.places, args.time_step, args.max_per_sentence)
-    args.out.write_text(text, encoding="utf-8", newline="\n")
+    with open(args.out, "w", encoding="utf-8", newline="\n") as f:  # 3.9 write_text에는 newline이 없다
+        f.write(text)
     est = cost(new)
     print("썼다: %s (새 문장 %d개, 글자 %d자, 소리 약 %s분, 비용 어림 약 %s달러. 기존 목록·고정 문장과 겹치는 것은 뺐다)" % (
         args.out, len(new), est["chars"], est["minutes"], est["usd"]))
