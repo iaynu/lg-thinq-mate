@@ -217,7 +217,7 @@
     var picked = !!(cand && selected.indexOf(cand.id) >= 0);
     var blocked = null;
     if (!picked) {
-      if (!hit.addable) blocked = "위치 정보가 없어 코스에 넣을 수 없어요.";
+      if (!hit.addable) blocked = "위치 정보가 없어 코스에 담을 수 없어요.";
       else if (selected.length >= limit) blocked = "코스에는 " + limit + "곳까지 담을 수 있어요.";
       else if (added.indexOf(hit.place_id) < 0 && added.length >= SEARCH_ADD_MAX) blocked = "검색으로는 " + SEARCH_ADD_MAX + "곳까지 담을 수 있어요.";
     }
@@ -736,6 +736,37 @@
   }
   var PICKED_LABEL = "후보에 담음";
 
+  /** 지도 화면(A12): 메이트를 더 작게, 말풍선은 몇 초 뒤 접는다. */
+  var MAP_VIEWS = ["places", "review", "course"];
+  var BUBBLE_MAP_MS = 5000;
+  function isMapView(view) { return MAP_VIEWS.indexOf(view) >= 0; }
+  function bubbleCollapsed(view, shownAt, now) {
+    return isMapView(view) && typeof shownAt === "number" && typeof now === "number" && now - shownAt >= BUBBLE_MAP_MS;
+  }
+
+  /** 회고 보기 두 개씩 묶기(A11): 장소마다 [좋았어요]·[또 갈래요]. 값·라벨은 서버 것 그대로, 모르는 모양이면 null(예전처럼 한 줄씩). */
+  function ratingGroups(options) {
+    var order = [], by = {};
+    for (var i = 0; i < (options || []).length; i++) {
+      var o = options[i], m = /^(good|again):(.+)$/.exec(String(o.value));
+      if (!m) return null;
+      var g = by[m[2]];
+      if (!g) { g = by[m[2]] = { placeId: m[2], name: String(o.label).replace(/\s*·?\s*(또 가고 싶어요|좋았어요)$/, ""), good: null, again: null }; order.push(g); }
+      g[m[1]] = o;
+    }
+    return order;
+  }
+  var RATING_SHORT = { good: "좋았어요", again: "또 갈래요" };
+
+  /** TV 시청 기록 표시(B16): 화면 설정이 켜져 있고 동행이 없을 때만 출처를 보인다(혼자·건너뜀·미정은 보임). */
+  function showTvSource(tvOn, companions) {
+    if (tvOn === false) return false;
+    return !companions || companions === "solo" || companions === "skip";
+  }
+
+  /** 시연 값 틀(B15): 실제 값이 아닌 곳에 붙이는 말. */
+  var DEMO_VALUE = "시연 값";
+
   var CAPTION_USER_MS = 4000; // 사용자가 말을 마친 뒤 메이트가 답하기 전까지 자막에 남기는 시간
   var CAPTION_MATE_MS = 6000; // 소리를 껐을 때 메이트 말을 자막에 남기는 시간(읽는 소리가 없어 '말하는 중'이 오지 않는다)
 
@@ -989,7 +1020,7 @@
       ["fan", "공기청정기", "실내 공기 보통", "대기"],
     ],
     idea: { tag: "귀가 연동 구성", ask: "거실 공기청정기를 켤까요?", done: "거실 공기청정기를 켰어요", confirm: "응, 부탁해" },
-    note: "시연용 상태예요. 실제 가전과 연결되어 있지 않아요.",
+    note: "시연용 고정 값이에요(출처 확인 불가). 실제 가전과 연결되어 있지 않아요.",
     finish: "마치기",
     // 서버 질문이 걸려 있을 때(예: 여행 모드를 나가며 건 mode_switch). 서버 문장이 없을 때만 아래 문장을 쓴다.
     asked: { tag: "메이트 질문", text: { mode_switch: "진행 중인 여행은 그대로 둘까요?" }, other: "메이트가 물어본 게 있어요." },
@@ -1356,7 +1387,8 @@
     USER_NAME: USER_NAME, userName: userName, MATES: MATES, mateForMode: mateForMode, mateFace: mateFace,
     mateChoice: mateChoice, greeting: greeting, ENDING: ENDING, guardView: guardView, backTarget: backTarget,
     backLabel: backLabel, restartWarning: restartWarning, mateHintShown: mateHintShown, MATE_HINT_MAX: MATE_HINT_MAX, stepNote: stepNote,
-    regionPicked: regionPicked, regionKeepNote: regionKeepNote, sourceLabel: sourceLabel, PICKED_LABEL: PICKED_LABEL,
+    isMapView: isMapView, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
+    showTvSource: showTvSource, DEMO_VALUE: DEMO_VALUE, regionPicked: regionPicked, regionKeepNote: regionKeepNote, sourceLabel: sourceLabel, PICKED_LABEL: PICKED_LABEL,
     CAPTION_USER_MS: CAPTION_USER_MS, CAPTION_MATE_MS: CAPTION_MATE_MS, caption: caption, bubbleShown: bubbleShown,
     TV: TV, tvView: tvView, tvAdd: tvAdd, departCheck: departCheck,
     MAX_STOPS: MAX_STOPS, PARTY: PARTY, MOODS: MOODS, moodPhoto: moodPhoto, RETURNS: RETURNS,
