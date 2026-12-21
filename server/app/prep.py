@@ -19,7 +19,7 @@
   보기 버튼과 말("경주", "경주 가자")이 같은 목적지 저장 길을 탄다. 지역으로 답하면 도착 시각을 묻지 않고 ORDER(동행
   → 분위기 → 귀가 시각)를 잇는다. "처음부터 다시"(POST /ask key 없음)도 지역부터 묻는다. 지역 파일에 표시가 없으면
   (spec·demo16 등) 예전 순서 그대로다.
-  켜고 끄기: TRAVEL_REGION_QUESTION=on|off. 비우면 216곳 시연(places216 프로필)은 켜고, 통합 프로필(unified·llm-unified)은
+  켜고 끄기: TRAVEL_REGION_QUESTION=on|off. 비우면 216곳 시연 프로필은 켜고, 통합 프로필(unified·llm-unified)은
   끈다(통합 시연의 확정 대본 01 "누구와 함께 가세요?"를 지킨다, test_wake_start).
 """
 
