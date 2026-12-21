@@ -3285,8 +3285,8 @@ test("[ui] YJ3-1: 조건·설정 말풍선은 3초 뒤 접고, 펼쳐진 동안�
 test("[ux] YJ3-5: '다음 추천'인데 넘길 쪽이 하나뿐이면 화면이 그대로인 이유를 알린다", () => {
   const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
   assert.ok(js.includes('if (count <= 1 && /^(next|prev)_recommendation$/.test(action.action)) { say("mate", F.ONLY_ONE_PAGE); return; }'));
-  assert.match(F.ONLY_ONE_PAGE, /다른 후보 보여 줘/);
-  assert.ok(js.includes('say("mate", F.NOT_PLACES_VIEW)'));
+  assert.match(F.ONLY_ONE_PAGE, /마지막 추천이에요\. 조건을 바꿔 볼까요\?/);
+  assert.ok(js.includes('say("mate", F.nextRecOffView('));
   assert.match(F.NOT_PLACES_VIEW, /추천 목록 화면/);
   assert.strictEqual(F.turnPage(0, 3, 1), 1); // 주제가 여러 쪽이면 기존대로 넘긴다
   assert.strictEqual(F.themePages({ candidates: [{}, {}] }).length, 1);
@@ -3409,7 +3409,7 @@ test("[ux] YJ5-4: '다음 추천' 안내가 안 나오던 두 경로 — 코스 
   assert.strictEqual(F.nextRecMissNotice("지도 보여줘", "course"), null);
   assert.strictEqual(F.nextRecMissNotice(null, "course"), null);
   const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
-  assert.ok(js.includes("var miss = F.nextRecMissNotice(text, ui.view);"));
+  assert.ok(js.includes("var miss = F.nextRecMissNotice(text, ui.view, state.list ? F.themePages(state.list).length : undefined);"));
   assert.ok(!js.includes('say("system", F.ONLY_ONE_PAGE)'));
 });
 
@@ -3493,4 +3493,20 @@ test("[ui] 배포: 지도 iframe 주소는 localhost에선 전과 같고, 도메
   assert.ok(rd.includes("window.MateFlow.mapEndpoint(location)") && rd.includes('host.src=qaEnd.base+"/?team-map"'));
   const con = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../demo_runtime/travel/console.html"), "utf8");
   assert.ok(con.includes("from === location.origin"));
+});
+
+test("[ux] 다음 추천: 추천이 한 쪽뿐이면 코스 화면에서도 '마지막 추천' 안내, 여러 쪽이면 목록 화면 안내", () => {
+  assert.strictEqual(F.ONLY_ONE_PAGE, "지금 보신 게 마지막 추천이에요. 조건을 바꿔 볼까요?");
+  assert.strictEqual(F.nextRecOffView(1), F.ONLY_ONE_PAGE);
+  assert.strictEqual(F.nextRecOffView(0), F.ONLY_ONE_PAGE);
+  assert.strictEqual(F.nextRecOffView(3), F.NOT_PLACES_VIEW);
+  assert.strictEqual(F.nextRecOffView(undefined), F.NOT_PLACES_VIEW);
+  assert.strictEqual(F.nextRecMissNotice("다음 추천 보여줘", "course", 1), F.ONLY_ONE_PAGE);
+  assert.strictEqual(F.nextRecMissNotice("다음 추천 보여줘", "course", 2), F.NOT_PLACES_VIEW);
+  assert.strictEqual(F.nextRecMissNotice("다음 추천 보여줘", "places", 1), null);
+  const fs = require("node:fs"), path = require("node:path");
+  const js = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  assert.ok(js.includes("say(\"mate\", F.nextRecOffView(state.list ?"));
+  const list = fs.readFileSync(path.join(__dirname, "../../server/tts/pregen_texts_screen.txt"), "utf8");
+  assert.ok(list.includes(F.ONLY_ONE_PAGE));
 });
