@@ -13,14 +13,14 @@ from typing import Any, Dict, Optional
 from nlu import drive, place_names, prep_answers, rules, screen_actions, spec_phrases
 from nlu.wake import strip_wake
 from nlu.destinations import destination_answer
-from nlu.edits import edit_op
+from nlu.edits import edit_slots, named_add_stop
 from nlu.llm import understand_llm
 from nlu.modes import asks_daily_mode
 from nlu.normalize import flex_variants, variants
 from nlu.recommends import asks_recommendation
 from nlu.replies import is_question, reply_kind
 from nlu.reverts import reverts_to_first
-from nlu.timeparse import parse_time
+from nlu.timeparse import parse_time, parse_time_answer
 from nlu.times import spoken_times, understand_time
 from nlu.weather import rain_condition
 from schemas import Intent, IntentType, PendingQuestion, UnderstandContext
@@ -156,7 +156,7 @@ def _typed_answer(norms, text: str, pending: Optional[PendingQuestion]) -> Optio
         picked = _meridiem_answer(norms, pending)  # 보기 있는 질문의 "오후"·"정오" 한마디(시각 규칙보다 먼저)
         if picked is not None:
             return picked
-        found = parse_time(text)
+        found = parse_time_answer(text)  # 시각 질문의 답 끝말("열한 시 도착이요", "여섯 시 넘으면 안 돼")까지 읽는다
         if found is None:
             if any(n in rules.TIME_FREE for n in norms):
                 return _rule(IntentType.SET_CONDITION, {"conditions": [
@@ -240,8 +240,17 @@ def _understand_rules(text: str, ctx: UnderstandContext, norms) -> Optional[Inte
                 return _rule(IntentType.ANSWER, {"value": "keep"})
             if n in rules.MODE_SWITCH_END:
                 return _rule(IntentType.ANSWER, {"value": "end"})
-    return (_typed_answer(norms, text, pending) or _answer(_fixed_reply(text, norms), pending, ctx.open_proposals)
-            or _select(norms, ctx))
+    return (_typed_answer(norms, text, pending) or _rest(norms)
+            or _answer(_fixed_reply(text, norms), pending, ctx.open_proposals) or _select(norms, ctx))
+
+
+def _rest(norms) -> Optional[Intent]:
+    """쉬기·커피 닫힌 말(nlu/rules.py REST). 걸린 질문의 답을 본 뒤에 본다."""
+    for n in norms:
+        if n in rules.REST:
+            type_, slots = rules.REST[n]
+            return _rule(type_, dict(slots))
+    return None
 
 
 def _combined_reply(text: str, ctx: UnderstandContext) -> Optional[str]:
@@ -257,12 +266,20 @@ async def understand(text: str, ctx: UnderstandContext) -> Intent:
     text = strip_wake(text)  # 맨 앞 호출어를 뗀다. 호출어만 말했으면 빈 글이라 아래 규칙·LLM이 되묻는다
     if len(text) > MAX_RULE_TEXT_LEN:  # 긴 발화는 아래 규칙도 모두 건너뛴다(understand_rules와 같다)
         return await understand_llm(text, ctx)
-    if edit_op(text):  # 코스 초안 고치기(서버 ⑦, nlu/edits.py). "순서 바꿔줘"가 승인 질문의 답으로 읽히지 않게 먼저 본다
-        return _rule(IntentType.EDIT_PLAN, {"op": edit_op(text)})
+    edit = edit_slots(text)  # 코스 초안 고치기(서버 ⑦, nlu/edits.py). "순서 바꿔줘"가 승인 질문의 답으로 읽히지 않게 먼저 본다
+    if edit is not None:
+        return _rule(IntentType.EDIT_PLAN, edit)
     intent = understand_rules(text, ctx) or _answer(_combined_reply(text, ctx), ctx.pending_question,
                                                     ctx.open_proposals)
     if intent is not None:
         return intent
+    asked = ctx.pending_question.kind if ctx.pending_question is not None else None
+    if ctx.open_proposals and asked in (None, "approve_proposal"):
+        # 열린 코스 초안이 있을 때의 "황리단길도 넣어 줘"(규칙 놓침 3단계, 2026-12-21). 버튼으로 만든 초안은 세션 질문이
+        # 없을 수 있다. 다른 질문(준비 질문 등)이 걸려 있으면 그 질문의 몫이다
+        named = named_add_stop(text)
+        if named is not None:
+            return _rule(IntentType.EDIT_PLAN, named)
     if asks_daily_mode(text):
         return _rule(IntentType.SET_MODE, {"mode": "daily"})
     if reverts_to_first(text):

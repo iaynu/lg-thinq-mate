@@ -75,7 +75,8 @@ CONTEXTS: List[Tuple[str, Any]] = [
     ("다시 고르기", approve_ctx),
     ("나중에", approve_ctx),
     ("승인 대기", approve_ctx),
-    ("경유지", trip_ctx),
+    # 경유지 고치기는 코스 초안에만 한다(app/revise.py _target: 초안이 없으면 "고칠 초안이 없어요"). 정정 2026-12-21
+    ("경유지", approve_ctx),
     ("끼어들기", trip_ctx),
     ("여행 끝내기", trip_ctx),
     ("도움 요청", trip_ctx),
@@ -96,6 +97,9 @@ def context_for(situation: str, intent: str = "") -> s.UnderstandContext:
         if situation.startswith(prefix):
             return make()
     return DEFAULT_CONTEXT()
+
+
+_MARK = re.compile(r"\s*\[(?:STT 후보|확인 필요)[^\]]*\]")
 
 
 def parse_rows(text: str) -> Tuple[List[Dict[str, str]], List[Dict[str, str]]]:
@@ -121,8 +125,10 @@ def parse_rows(text: str) -> Tuple[List[Dict[str, str]], List[Dict[str, str]]]:
             mode = None
             continue
         if mode == "rows" and cells[1] and cells[2]:
-            rows.append({"situation": cells[0], "intent": cells[1], "text": cells[2],
-                         "note": cells[4] if len(cells) > 4 else ""})
+            # 말 칸 안에 붙은 표시("여섯 시쯤 [STT 후보: 여섯 씨쯤]")는 말이 아니다: 떼고 비고로 옮긴다(정정 2026-12-21)
+            marks = " ".join(_MARK.findall(cells[2]))
+            note = " ".join(x for x in (cells[4] if len(cells) > 4 else "", marks) if x)
+            rows.append({"situation": cells[0], "intent": cells[1], "text": _MARK.sub("", cells[2]).strip(), "note": note})
         elif mode == "danger" and cells[0] in DANGER_NAMES and cells[1]:
             danger.append({"intent": cells[0], "text": cells[1], "note": cells[3] if len(cells) > 3 else ""})
     return rows, danger
@@ -167,6 +173,9 @@ def tags_of(note: str) -> List[str]:
 SAME_AS: Dict[str, Dict[str, Tuple[str, ...]]] = {
     "준비: 귀가": {"answer": ("set_condition",)},
     "준비: 도착": {"answer": ("set_condition",)},
+    # 쉬려고 카페에 들르자는 말은 설계상 request_rest다(명세 "커피 한 잔 하고 싶은데 …" → request_rest place=카페, nlu/llm_prompt.py
+    # "쉬려고 들르는 곳에 들르자는 말도 request_rest"). 말 모음은 edit_plan으로 적었다. 정정 2026-12-21
+    "끼어들기: 카페": {"edit_plan": ("request_rest",)},
 }
 
 
