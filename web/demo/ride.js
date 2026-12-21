@@ -526,9 +526,9 @@ window.Ride = (() => {
             if(view==="course"&&wantPlay&&ratio<1){
               playing=true;last=performance.now();el("Play").textContent="정지";
             }
-          }else if(!m.missing&&m.route?.length>1){
+          }else if(window.MateFlow.roadOutcome(m.route,null,m.missing).kind==="estimate"){
             // 도로 조회가 안 되면(키 없음·쿼터·네트워크) 멈추지 않고 방문지를 직선으로 이은 예상 경로로 계속 간다. 시간은 이미 있는 예상 시간(legPlanMin)을 쓴다.
-            frame.lines=frame.payload.paths=m.route.slice(1).map((p,i)=>[m.route[i],p]);
+            frame.lines=frame.payload.paths=window.MateFlow.roadOutcome(m.route,null,m.missing).lines;
             frame.payload.roads=false;frame.estimated=true;
             if(estimateSpoken!==id){estimateSpoken=id;msg("시연 · 도로 조회 실패, 예상 시간으로 진행");speak(ESTIMATE_SAY);}
             if(view==="course"&&wantPlay&&ratio<1){
@@ -865,8 +865,8 @@ window.Ride = (() => {
   // 시연 구간 길이 = 실제 운전 분 × 배율(초). 도로 조회값이 있으면 그것을, 없으면 일정표 시간을 쓴다.
   // 짧은 구간도 상황 판단이 보이도록 8초, 긴 구간도 지루하지 않도록 90초로 제한한다.
   function legSeconds(index){
-    const driveMin=road?.[index]?.seconds>0&&roadKey===JSON.stringify(current?.data.model.route)?road[index].seconds/60:Math.max(1,legPlanMin||10);
-    return Math.min(90,Math.max(8,driveMin*speed));
+    const roadSec=road?.[index]?.seconds>0&&roadKey===JSON.stringify(current?.data.model.route)?road[index].seconds:0;
+    return window.MateFlow.legSeconds(roadSec,legPlanMin,speed);
   }
   let legPlanMin=0;
   function progress(k,reduced){
@@ -887,7 +887,7 @@ window.Ride = (() => {
     if(!ratio&&roadKey===JSON.stringify(current?.data.model.route)&&road?.[index])endMin=startMin+Math.ceil(road[index].seconds/60);
     if(playing&&!busy&&frame?.lines?.[index]&&frame.canvas.isConnected){
       const before=ratio;
-      ratio=Math.min(1,ratio+(now-last)/(1000*legSeconds(index)));
+      ratio=window.MateFlow.advanceRatio(ratio,now-last,legSeconds(index));
       driven+=(ratio-before)*(road?.[index]?.seconds>0&&roadKey===JSON.stringify(current?.data.model.route)?road[index].seconds/60:Math.max(1,legPlanMin||10));
     }
     last=now;

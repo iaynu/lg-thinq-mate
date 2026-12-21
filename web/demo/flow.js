@@ -894,6 +894,18 @@
   var CORNER_VIEWS = ["plan", "settings"];
   function bubbleAutoCollapses(view) { return isMapView(view) || CORNER_VIEWS.indexOf(view) >= 0; }
   /** 조건·설정 화면은 말풍선 아래에 선택 버튼(귀가 시각 등)이 있어 더 빨리 접는다. */
+  /** 도로 조회 결과 → 화면이 쓸 구간 선. 도로가 오면 그 선, 안 오면(null·실패) 방문지를 직선으로 이은 예상 경로, 좌표가 없으면 멈춤(ride.js). */
+  function roadOutcome(route, legs, missing) {
+    if (legs) return { kind: "road", lines: legs.map(function (l) { return l.path; }) };
+    if (!missing && route && route.length > 1) return { kind: "estimate", lines: route.slice(1).map(function (p, i) { return [route[i], p]; }) };
+    return { kind: "failed", lines: null };
+  }
+  /** 한 구간을 시연에서 지나는 데 걸리는 초: 도로 시간이 있으면 그것, 없으면 예상 시간(planMin). ride.js legSeconds와 같은 식. */
+  function legSeconds(roadSeconds, planMin, speed) {
+    var min = roadSeconds > 0 ? roadSeconds / 60 : Math.max(1, planMin || 10);
+    return Math.min(90, Math.max(8, min * speed));
+  }
+  function advanceRatio(ratio, dtMs, legSec) { return Math.min(1, ratio + dtMs / (1000 * legSec)); }
   var BUBBLE_CORNER_MS = 3000;
   function bubbleMs(view) { return CORNER_VIEWS.indexOf(view) >= 0 ? BUBBLE_CORNER_MS : BUBBLE_MAP_MS; }
   function bubbleCollapsed(view, shownAt, now) {
@@ -1543,7 +1555,7 @@
     USER_NAME: USER_NAME, userName: userName, MATES: MATES, mateForMode: mateForMode, mateFace: mateFace, floatFace: floatFace,
     mateChoice: mateChoice, greeting: greeting, ENDING: ENDING, guardView: guardView, backTarget: backTarget,
     askingKey: askingKey, planChoice: planChoice, DRIVE_HOME_NOTICE: DRIVE_HOME_NOTICE, END_TRIP_CONFIRM: END_TRIP_CONFIRM, BUTTON_ONLY_NOTICE: BUTTON_ONLY_NOTICE, SEARCH_NOT_READY: SEARCH_NOT_READY, addStopOffReason: addStopOffReason, TV_ADDED_NOTICE: TV_ADDED_NOTICE, ALWAYS_ON_NOTE: ALWAYS_ON_NOTE, shouldAskOnPlan: shouldAskOnPlan, backLabel: backLabel, restartWarning: restartWarning, mateHintShown: mateHintShown, MATE_HINT_MAX: MATE_HINT_MAX, stepNote: stepNote,
-    isMapView: isMapView, bubbleAutoCollapses: bubbleAutoCollapses, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, bubbleMs: bubbleMs, ONLY_ONE_PAGE: ONLY_ONE_PAGE, NOT_PLACES_VIEW: NOT_PLACES_VIEW, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
+    isMapView: isMapView, bubbleAutoCollapses: bubbleAutoCollapses, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, bubbleMs: bubbleMs, roadOutcome: roadOutcome, legSeconds: legSeconds, advanceRatio: advanceRatio, ONLY_ONE_PAGE: ONLY_ONE_PAGE, NOT_PLACES_VIEW: NOT_PLACES_VIEW, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
     showTvSource: showTvSource, DEMO_VALUE: DEMO_VALUE, regionPicked: regionPicked, regionKeepNote: regionKeepNote, sourceLabel: sourceLabel, PICKED_LABEL: PICKED_LABEL,
     CAPTION_USER_MS: CAPTION_USER_MS, CAPTION_MATE_MS: CAPTION_MATE_MS, caption: caption, bubbleShown: bubbleShown,
     TV: TV, tvView: tvView, tvAdd: tvAdd, departCheck: departCheck,
