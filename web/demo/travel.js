@@ -47,7 +47,7 @@
 
   var params = new URLSearchParams(location.search);
   function apiBase() {
-    var fallback = "http://127.0.0.1:8000";
+    var fallback = "http://127.0.0.1:8013";
     var given = params.get("api");
     if (!given) return fallback;
     try {
@@ -58,7 +58,7 @@
   }
   var API = apiBase();
   var USER = F.userName(params.get("user")); // 사용자 이름 설정값(기본 "성민", 명세 0절)
-  var STORE_KEY = "mate-travel:" + API;
+  var STORE_KEY = "mate-travel:" + API + location.search;
   // 노트북 음성 인식: 기본은 브라우저 인식(Chrome), ?stt=server면 녹음을 서버 STT로 올린다(계약 1.5.2).
   var nativeBridge = !window.laptopBridge && !!window.mateBridge;
   var STT_SERVER = params.get("stt") === "server";
@@ -260,8 +260,8 @@
   /** 여행을 열고(이미 있으면 그대로) 첫 준비 질문(동행)을 건다. 음성으로 시작하면 질문을 읽은 뒤 듣는다. */
   /** 여행이 없으면 연다(이 세션에 진행 중 여행이 있으면 서버 것을 따른다). */
   function ensureTrip(start) {
-    return active() ? Promise.resolve() : mutate("POST", "/v1/trips", F.tripBody(sessionId, start, SPEC)).then(function (trip) {
-      openTrip(trip.id, { trip_id: trip.id, version: trip.condition_version, conditions: [] });
+    return active() ? Promise.resolve() : mutate("POST", "/v1/trips", Object.assign({session_id:sessionId}, Ride.trip())).then(function (trip) {
+      refreshClockForRide(); openTrip(trip.id, { trip_id: trip.id, version: trip.condition_version, conditions: [] });
       say("system", "여행을 시작했어요.");
     }, function (error) {
       if (error.code !== "INVALID_STATE") throw error;
@@ -326,7 +326,7 @@
   }
 
   /** 조건 수정 화면: 고른 값을 PATCH로 저장한 뒤 추천을 다시 부른다(PATCH는 추천을 다시 계산하지 않는다, 1.5.3). */
-  function savePlan(tab) {
+  function savePlan(tab) { ui.manualList=false;
     var change = F.planPatch(state.ledger.conditions, ui.plan);
     ui.planDirty = false;
     act(function () {
@@ -575,7 +575,7 @@
 
   var PREP_KEYS = ["companions", "mood", "return_by"];
   var PREP_ASK = { companions: "누구와 함께 가세요?", mood: "오늘은 어떤 여행이 끌리세요?", return_by: "언제까지 집에 돌아오면 될까요?" };
-  var START_NAME = M.START.name;
+  var START_NAME = params.get('from') || M.START.name;
 
   /** 지도 위 조건 배지(시제품 .gm-context). */
   function contextBadges() {
@@ -1038,9 +1038,17 @@
   // 지도 -----------------------------------------------------------------------
   // 지도 자료(map-data.json, 약 1MB)는 처음 한 번 읽는다. 읽기 전·실패해도 바탕색 위에 점과 선은 그린다.
   var mapData = null;
+  Ride.init(M, openPlan, (kind, params) =>
+      mutate("POST", "/v1/demo/inject", {trip_id:state.trip.id,kind, params, simulated:true}).then(refreshRideClock),
+      text=>{ if(text && !ui.question && !ui.listening && ui.view==="course"){
+        talk.stopSpeech();talk.announce({text,rideEvent:true},"ride-"+uuid());
+      } renderChrome(); });
+  function refreshRideClock(result) { refreshClockForRide(); return result; }
+  function refreshClockForRide() { http("GET", "/v1/demo/clock?session_id="+encodeURIComponent(sessionId)).then(c=>{
+    ui.clock = Object.assign({}, c, {readAt:Date.now()}); tickClock(); }); }
   var mapToDraw = null; // 이번 render()가 만든 지도 칸과 그릴 것
   function mapCard(opts, overlays) {
-    var mdl = M.model(opts);
+    var mdl = M.model(opts); mdl.options=opts.options;
     mdl.pad = opts.pad || null;
     var canvas = h("canvas", { class: "gm-map", role: "img", "aria-label": opts.view === "places"
       ? "출발지와 후보 장소 지도" : "출발지와 방문 순서를 이은 지도" });
@@ -1067,14 +1075,14 @@
     if (ui.view !== "course" || !F.driveActive(state.itinerary, l) || !route || !mapToDraw.canvas.isConnected) { stopDrive(); return false; }
     var key = F.driveKey(state.trip && state.trip.id, l);
     if (ui.driveKey !== key) { ui.driveKey = key; ui.driveAt = Date.now(); }
-    var ratio = F.driveRatio(Date.now() - ui.driveAt, F.DRIVE_LEG_MS, reducedMotion);
+    var ratio = Ride.progress(key, reducedMotion);
     mapToDraw.model.car = { leg: l.index, t: ratio };
     drawMap();
     var small = document.querySelector(".gm-turn-road");
     if (small) small.textContent = F.driveLabel(l.home ? "귀가" : "다음 목적지", M.legKm(route, l.index), ratio);
     var bar = document.querySelector(".gm-progress");
     if (bar) { bar.setAttribute("aria-valuenow", String(Math.round(ratio * 100))); bar.firstElementChild.style.width = ratio * 100 + "%"; }
-    return ratio < 1 && !reducedMotion;
+    return ratio < 1 && Ride.running();
   }
   function stopDrive() { if (driveTimer) { clearInterval(driveTimer); driveTimer = null; } }
   function syncDrive() {
@@ -1086,7 +1094,7 @@
 
   function drawMap() {
     if (!mapToDraw || !mapToDraw.canvas.isConnected) return;
-    M.draw(mapToDraw.canvas, mapData, mapToDraw.model, root);
+    Ride.draw(mapToDraw, () => M.draw(mapToDraw.canvas, mapData, mapToDraw.model, root));
   }
   function loadMap() {
     fetch("map-data.json").then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
@@ -1234,6 +1242,10 @@
   }
 
   function viewPlaces() {
+      if(state.list && L.listIsCurrent(state) && ui.tab==="pick" && !ui.manualList && !L.frontProposal(state)){
+        return Ride.compare(state.list,F.coursePick(state.list),makeCourse,photo,mapCard,mapControls,
+          ()=>{ui.manualList=true;ui.tab="all";render();},()=>go("plan"));
+      }
     var list = state.list;
     var limit = F.pickLimit(state.ledger ? state.ledger.conditions : []);
     var pages = F.themePages(list);
@@ -1276,7 +1288,7 @@
       : h("div", { class: "ltm-sheet__foot" },
         h("div", { class: "gm-pick-summary", role: "status" }, h("strong", {}, sum.count), h("span", {}, sum.hint)),
         current ? null : btn("추천 다시 받기", function () { act(recommend); }, { cls: "gm-secondary ltm-btn ltm-btn--lg" }),
-        btn("맞춤 코스", function () { makeCourse(picks); }, { cls: "gm-secondary ltm-btn ltm-btn--lg", glyph: "sparkles", disabled: !current || !list }),
+        btn("코스 비교", function () { ui.tab="pick"; ui.manualList=false; render(); }, { cls: "gm-secondary ltm-btn ltm-btn--lg", glyph: "sparkles", disabled: !current || !list }),
         primary("코스 확인하기", function () { makeCourse(state.selected); }, { disabled: !current || !state.selected.length }));
     var body = h("div", { class: "ltm-sheet__body gm-scroll" });
     function fillBody() {
@@ -1750,7 +1762,7 @@
       mate.style.setProperty("--ltm-mate-tint", tint("Travel"));
       mate.querySelector(".gm-bot-art").replaceChildren(floatMate);
     }
-    setFace(floatMate, F.floatFace(now));
+    setFace(floatMate, F.floatFace(Ride.reacting()?"speaking":now));
     var entry = lastMateEntry();
     var sig = F.returnSig(currentPlan());
     if (entry && entry.sig === undefined) entry.sig = sig; // 이 문장을 처음 그릴 때의 코스 귀가 시각(경유지를 바꾸면 낡은 시각 문구를 지운다)
@@ -1763,6 +1775,7 @@
       if (F.isMapView(ui.view)) setTimeout(function () { if (bubbleSince && bubbleSince.text === last) renderChrome(); }, F.BUBBLE_MAP_MS + 50);
     }
     if (shown && bubbleSince && F.bubbleCollapsed(ui.view, bubbleSince.at, Date.now())) shown = false; // 지도 화면: 몇 초 뒤 말풍선 접기(자막은 그대로)
+    if(Ride.reacting()){shown=true;last=Ride.reacting();}
     bubble.hidden = !shown;
     bubble.querySelector("p").textContent = last;
   }
@@ -1887,9 +1900,10 @@
     var content = $("content");
     var next = (VIEWS[ui.view] || viewHome)();
     content.dataset.replay = F.replayEntry(render.view, ui.view) ? "on" : "off";
-    if (!patchSetup(content, next, F.patchableView(render.view, ui.view))) content.replaceChildren(next);
+    Ride.park(); if (!patchSetup(content, next, F.patchableView(render.view, ui.view))) content.replaceChildren(next);
     render.view = ui.view;
     placeModal(departModal() || (F.ratingAllowed(ui.view) ? ratingModal() : null));
+    Ride.update(ui.view, state.itinerary, syncDrive, ui.clock);
     syncDrive();
     var nextScroll = document.querySelector(".gm-scroll");
     if (nextScroll && page === render.page) nextScroll.scrollTop = top;
@@ -1982,7 +1996,7 @@
 
   /** 상단 시각: 시연 시계(sim)를 받았으면 그 시각(서버와 같은 KST), 아니면 기기 시각(F.clockShown). */
   function tickClock() {
-    var shown = F.clockShown(ui.clock, Date.now());
+    if (Ride.paintClock()) return; var shown = F.clockShown(ui.clock, Date.now());
     var zone = shown.sim ? { timeZone: "Asia/Seoul" } : {};
     $("clock").textContent = new Intl.DateTimeFormat("ko-KR", Object.assign({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" }, zone)).format(shown.date);
     $("date").textContent = new Intl.DateTimeFormat("ko-KR", Object.assign({ month: "long", day: "numeric", weekday: "long" }, zone)).format(shown.date);
@@ -2105,6 +2119,7 @@
         say("me", text); // 자막을 플레이어로 되돌리는 때는 paintCaption이 정한다
       },
       onReply: function (reply, source) {
+        if(reply.rideEvent){ say("mate",reply.text);return; }
         var q = reply.pending_question;
         settleRating(reply); // 회고 질문에 답한 응답이면 저장 문구·닫기(U8)
         setQuestion(L.knownQuestion(q), reply.text);
@@ -2184,7 +2199,7 @@
       if (event.type === "mode.changed" && event.data.session) ui.mate = F.mateForMode(event.data.session.mode);
       // 시계 주입(kind=clock) 뒤 서버가 같은 버전의 확정 코스를 새 시각으로 다시 보낸다: 시연 시계도 다시 읽어
       // 상단 시각과 코스의 귀가 예정(예: S10 17:20)이 함께 바뀌게 한다(시각은 서버 값만 쓴다).
-      if (event.type === "itinerary.updated" && state.trip && event.data.trip_id === state.trip.id) readClock();
+      if (event.type === "itinerary.updated" && state.trip && event.data.trip_id === state.trip.id) { if(!Ride.reacting()) talk.stopSpeech(); readClock(); }
       if (!L.applyEvent(state, event)) {
         if (event.type === "mode.changed" && event.data.announce) {
           talk.announce(event.data.announce, "announce-mode-" + event.data.session.mode_version);
