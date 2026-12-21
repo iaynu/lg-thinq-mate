@@ -1555,6 +1555,30 @@
     questionExpired: questionExpired,
     returnSig: returnSig, bubbleText: bubbleText, LOG_SHOWN: LOG_SHOWN, logTail: logTail,
   };
+  /**
+   * 화면이 직접 말하는 새 문장(서버 응답이 아니다). 미리 만든 소리 목록: server/tts/pregen_texts_screen.txt → voice/manifest.js.
+   * 목록에 없는 글(장소·시각이 다른 문장)은 기기 목소리로 읽는다. 값이 없으면 null(말하지 않는다).
+   */
+  function hasBatchim(word) {
+    var last = String(word).replace(/[^가-힣0-9a-zA-Z]+$/, "").slice(-1);
+    if (!last) return false;
+    if (/[가-힣]/.test(last)) return (last.charCodeAt(0) - 0xAC00) % 28 !== 0;
+    return "013678lmnLMN".indexOf(last) >= 0;
+  }
+  function arrivalSay(name) {
+    return typeof name === "string" && name ? name + "에 도착했어요." : null;
+  }
+  function clockWords(hour, minute) {
+    var h12 = hour % 12 === 0 ? 12 : hour % 12;
+    var base = (hour < 12 ? "오전 " : "오후 ") + h12 + "시";
+    return minute ? base + " " + minute + "분이에요." : base + "예요.";
+  }
+  function viaAddedSay(name, returnIso) {
+    var m = /T(\d{2}):(\d{2})/.exec(String(returnIso || ""));
+    if (typeof name !== "string" || !name || !m) return null;
+    return name + (hasBatchim(name) ? "을" : "를") + " 넣었어요. 귀가는 " + clockWords(+m[1], +m[2]);
+  }
+  api.arrivalSay = arrivalSay; api.viaAddedSay = viaAddedSay;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.MateFlow = api;
 })(this);

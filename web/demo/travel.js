@@ -985,7 +985,9 @@
     function pick(key, rowId, local) {
       return function () {
         var o = qv && asking === key ? F.planChoice(qv, rowId) : null;
-        if (o) answer(qv, o); else { ui.planDirty = true; local(); }
+        // 분위기는 여러 개 고를 수 있다: 서버 질문은 보기 하나만 받으니 첫 선택만 질문의 답으로 보내고, 이미 하나 골랐으면 화면에서 더한다(저장은 [맞춤 코스 만들기]의 PATCH)
+        if (o && key === "mood" && p.moods.length) o = null;
+        if (o) { if (key === "mood") p.moods = [rowId]; answer(qv, o); } else { ui.planDirty = true; local(); }
       };
     }
     function skipButton(key) {
@@ -1387,6 +1389,11 @@
         L.applyProposal(state, result.proposal);
         state.frontId = result.proposal.id;
         ui.fastFrom = before ? { to: result.proposal.id, names: before } : null; // S7 비교 표: 누르기 전 순서(직접 바꾼 순서)
+        if (op === "add_stop") { // 경유지를 넣었어요 + 귀가 시각을 소리로(값이 없으면 말하지 않는다)
+          var opt = (p.via_options || []).filter(function (v) { return v.place_id === placeId; })[0];
+          var added = (opt && opt.name) || state.names[placeId] || "";
+          setTimeout(function () { speakScreen(F.viaAddedSay(added, result.proposal.proposed && result.proposal.proposed.return_eta)); }, 0);
+        }
       }, function (error) {
         if (error.code === "PROPOSAL_NOT_OPEN") L.closeProposal(state, p.id);
         throw error;
@@ -1624,6 +1631,13 @@
     render();
   }
 
+  /** 화면이 직접 하는 말(도착·경유지): 미리 만든 소리가 있으면 그것, 없으면 기기 목소리. 질문 중·듣는 중에는 말하지 않는다. */
+  function speakScreen(text) {
+    if (!text || ui.question || ui.listening) return;
+    talk.stopSpeech();
+    talk.announce({ text: text, rideEvent: true, speech_url: F.screenVoiceUrl(text, window.MateScreenVoice) }, "screen-" + uuid());
+  }
+
   /** 도착 카드: 장소·사진·머묾 분과 [다음 장소로 출발]([울산으로 출발]), 귀가 도착이면 [여행 마무리](endTrip). */
   function arrivalCard(l, it) {
     var card = F.arrivalCard(l, START_NAME);
@@ -1641,6 +1655,15 @@
         : primary(card.action, depart, { glyph: l.last ? "house" : "navigation", disabled: !active() }));
   }
 
+  /** 도착 카드가 처음 뜰 때 한 번만 소리로 안내한다(다시 그려도 반복하지 않는다). */
+  function announceArrival(l, it) {
+    var key = (state.trip && state.trip.id) + ":" + l.index;
+    if (ui.arrivalSpoken === key) return;
+    ui.arrivalSpoken = key;
+    var text = F.arrivalSay(l.home ? START_NAME : stopName(l.stop));
+    setTimeout(function () { speakScreen(text); }, 0);
+  }
+
   function viewCourse() {
     var it = state.itinerary;
     var l = it ? leg() : null;
@@ -1649,7 +1672,7 @@
     var eta = !it
       ? h("section", { class: "ltm-eta ltm-glass gm-nav-card" }, h("span", { class: "ltm-eta__label" }, "확정 코스"),
         h("h1", {}, state.itineraryVersion ? "확정한 코스" : "확정한 코스가 없어요."))
-      : l.arrived ? arrivalCard(l, it)
+      : l.arrived ? (announceArrival(l, it), arrivalCard(l, it))
         : h("section", { class: "ltm-eta ltm-glass gm-nav-card", "aria-label": "다음 목적지" },
           h("span", { class: "ltm-eta__label" }, F.legLabel(l)),
           h("h1", {}, target),
