@@ -647,6 +647,7 @@
       fx.replaceChildren.apply(fx, mateFx(face.move));
     }
     figure.dataset.sleep = String(!!face.sleep);
+    figure.dataset.listen = String(!!face.listen);
   }
 
   /** 메이트 캐릭터 한 명(UI.html mateArt와 같은 구조). 그림이 없으면 빈 자리. */
@@ -1703,9 +1704,12 @@
     mate.dataset.state = now;
     mate.dataset.size = F.isMapView(ui.view) ? "xs" : { tv: "sm" }[ui.view] || "md";
     if (moving()) mate.dataset.motion = "still"; else delete mate.dataset.motion;
-    var face = { listening: "listen", thinking: "listen", speaking: "speak" }[now] || "idle";
-    var name = face + (active() ? "1" : "0");
-    mate.querySelectorAll(".gm-bot-art img").forEach(function (img) { img.classList.toggle("gm-on", img.dataset.pose === name); });
+    if (!floatMate) { // 분홍 Travel Mate(S1 카드와 같은 그림). 처음 그릴 때 한 번 만들고 표정만 바꾼다
+      floatMate = mateFigure("Travel", F.floatFace("idle"));
+      mate.style.setProperty("--ltm-mate-tint", tint("Travel"));
+      mate.querySelector(".gm-bot-art").replaceChildren(floatMate);
+    }
+    setFace(floatMate, F.floatFace(now));
     var entry = lastMateEntry();
     var sig = F.returnSig(currentPlan());
     if (entry && entry.sig === undefined) entry.sig = sig; // 이 문장을 처음 그릴 때의 코스 귀가 시각(경유지를 바꾸면 낡은 시각 문구를 지운다)
@@ -1722,6 +1726,7 @@
     bubble.querySelector("p").textContent = last;
   }
 
+  var floatMate = null; // 떠 있는 메이트 그림(.gm-mt)
   var bubbleSince = null; // 지금 보이는 말풍선 문장과 처음 보인 때(지도 화면에서 접는 기준)
   var captionTimer = null;
 

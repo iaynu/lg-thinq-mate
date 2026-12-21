@@ -632,6 +632,18 @@
     return row ? row[0] : "Travel";
   }
 
+  /**
+   * 떠 있는 메이트(분홍 Travel Mate)의 표정. state = convoState(idle·listening·thinking·speaking·pending·fail).
+   * idle·pending = 평소(M01), listening = 귀 기울임(listen), thinking = 귀 기울임 + 생각 점(M04), speaking = 말하는 동작(M03), fail = 졸림.
+   */
+  function floatFace(state) {
+    if (state === "listening") return { move: "M01", sleep: false, listen: true };
+    if (state === "thinking") return { move: "M04", sleep: false, listen: true };
+    if (state === "speaking") return { move: "M03", sleep: false, listen: false };
+    if (state === "fail") return { move: "M01", sleep: true, listen: false };
+    return { move: "M01", sleep: false, listen: false };
+  }
+
   /** 카드 그림의 표정: 평소 동작, hover·포커스면 명세의 표정 변화(Care는 눈 감음, Travel은 기뻐하기). */
   function mateFace(key, hovered) {
     var row = mateRow(key);
@@ -1384,7 +1396,7 @@
     afterEnd: afterEnd, ratingAllowed: ratingAllowed, ratingAsk: ratingAsk,
     THINQ: THINQ, thinqView: thinqView, entersThinq: entersThinq, viewForMode: viewForMode, endingKey: endingKey, clockShown: clockShown,
     placeMeta: placeMeta, pickSummary: pickSummary, railChoice: railChoice, captionExpiresIn: captionExpiresIn,
-    USER_NAME: USER_NAME, userName: userName, MATES: MATES, mateForMode: mateForMode, mateFace: mateFace,
+    USER_NAME: USER_NAME, userName: userName, MATES: MATES, mateForMode: mateForMode, mateFace: mateFace, floatFace: floatFace,
     mateChoice: mateChoice, greeting: greeting, ENDING: ENDING, guardView: guardView, backTarget: backTarget,
     backLabel: backLabel, restartWarning: restartWarning, mateHintShown: mateHintShown, MATE_HINT_MAX: MATE_HINT_MAX, stepNote: stepNote,
     isMapView: isMapView, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
