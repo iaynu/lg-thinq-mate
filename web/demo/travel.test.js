@@ -3300,3 +3300,9 @@ test("[ui] YJ3-4: 같은 반응 문장이 반응 시간 안에 다시 오면 기
   assert.ok(js.includes("if(!autoSpoken.has(once)){autoSpoken.add(once);react(kind);}"));
   assert.ok(js.includes("const autoSpoken=new Set();"));
 });
+
+test("[ui] YJ4: 코스 카드·지도 줄에 개발 용어('구간표')를 내지 않고 '예상 시간 기준'으로 쉽게 쓴다", () => {
+  const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "ride.js"), "utf8");
+  assert.ok(!js.includes("구간표 기준") && !js.includes("시연 구간표 ·"));
+  assert.ok(js.includes('"예상 시간 기준 · "') && js.includes("실시간 도로를 못 받아 예상 시간 기준"));
+});

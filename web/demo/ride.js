@@ -225,7 +225,7 @@ window.Ride = (() => {
           cards[i].firstChild.replaceWith(photo(ordered[0].place_id,ordered[0].place.name));
         }
         const warn=result.warnings.map(k=>labels[k]||"조건").join("·");
-        metrics[i].textContent=(realRoads?"":"시연 구간표 · ")+"운전 "+result.drive+"분 · "+result.eta+" 귀가"+(warn?" · "+warn+" 주의":result.unknown?" · 확인 필요":"");
+        metrics[i].textContent=(realRoads?"":"예상 시간 기준 · ")+"운전 "+result.drive+"분 · "+result.eta+" 귀가"+(warn?" · "+warn+" 주의":result.unknown?" · 확인 필요":"");
       });
       const valid=results.map((r,i)=>r?{i,drive:r.drive,eta:r.eta}:null).filter(Boolean);
       cards.forEach(card=>card.querySelector("[data-tag]")?.remove());
@@ -255,7 +255,7 @@ window.Ride = (() => {
           const ids=["home",...current[i].order,"home"];
           legs.forEach((l,j)=>roads.set(ids[j]+">"+ids[j+1],{from:ids[j],to:ids[j+1],seconds:Math.round(l.seconds),meters:Math.round(l.meters)}));
         });
-        compared.forEach((legs,i)=>liveValues[i].textContent=legs?"카카오 실도로 기준":"도로 확인 불가 · 구간표 기준");
+        compared.forEach((legs,i)=>liveValues[i].textContent=legs?"카카오 실도로 기준":"실시간 도로를 못 받아 예상 시간 기준");
         if(frame?.payload.options===options){
           frame.payload.geometry=compared.map(legs=>legs?.flatMap(l=>l.path)||null);
           if(frame.ready)showMap();
@@ -452,7 +452,7 @@ window.Ride = (() => {
         location.search=rideQuery({from,at,...(free?{lat:free.lat,lng:free.lng}:{}),scene:el("Scene").value,speed:el("Speed").value,roam:el("Roam").checked?"1":"0",run:crypto.randomUUID()});
       };
     });
-    el("Map").textContent="일정은 시연 구간표 기준";
+    el("Map").textContent="일정은 예상 시간 기준";
   }
   const qa = location.port==="5513"?"http://localhost:8766":"http://localhost:8765";
   addEventListener("message", e=>{
@@ -472,7 +472,7 @@ window.Ride = (() => {
     if(frame?.host.isConnected && garage.moveBefore)garage.moveBefore(frame.host,null);
   }
   function showMap(){
-    el("Map").textContent=frame.lines?"카카오 도로 · 다음 동기화부터 교통 반영":"카카오 지도 · 일정은 시연 구간표 기준";
+    el("Map").textContent=frame.lines?"카카오 도로 · 다음 동기화부터 교통 반영":"카카오 지도 · 일정은 예상 시간 기준";
     frame.host.style.visibility="visible";
     frame.canvas.style.visibility="hidden";
     const credit=frame.canvas.parentElement.querySelector(".gm-attribution");

@@ -100,7 +100,7 @@ def test_profiles_ports_pages_and_values():
     assert servers[("spec", 8000)].items() >= spec.items()
     assert servers[("places216", 8001)].items() >= p216.items()
     assert "TRAVEL_FIXTURE" not in servers[("places216", 8001)] and "LLM_ENABLED" not in servers[("places216", 8001)]
-    assert out.count("-m http.server 5500 --bind") == 1 and spec_page in out and p216_page in out
+    assert out.count("web_with_proxy.py --port 5500 --bind") == 1 and spec_page in out and p216_page in out
 
     # 시연 프로필은 모두 시간 초과 쉼을 끈다(경로 안내 소리 수정 (a): 늦은 소리가 이어져도 다음 안내는 다시 OpenAI를 시도)
     for prof in ("both", "places216", "spec", "llm", "unified", "llm-unified"):
@@ -135,7 +135,7 @@ def test_unified_is_one_server_with_two_pages():
                                                   "TTS_PREGEN_TEXTS": "tts/pregen_texts_all.txt",
                                                   "TTS_CACHE_MB": "384"}.items()
     assert "http://127.0.0.1:5500/travel.html?scenario=spec&api=http://127.0.0.1:8000/spec" in out
-    assert "8001" not in out and out.count("-m http.server 5500 --bind") == 1
+    assert "8001" not in out and out.count("web_with_proxy.py --port 5500 --bind") == 1
 
 
 @pytest.mark.skipif(PS is None, reason="powershell 없음")
@@ -156,7 +156,7 @@ def test_llm_unified_is_unified_plus_llm_values():
                               "LLM_ENABLED": "true", "LLM_MODEL": "claude-haiku-5-5", "LLM_OUTPUT_MODE": "plain",
                               "LLM_DAILY_BUDGET_USD": "5", "LLM_KEEPWARM": "true"}.items()
     assert "http://127.0.0.1:5500/travel.html?scenario=spec&api=http://127.0.0.1:8000/spec" in out
-    assert "http://127.0.0.1:5500/travel.html" in out and "8001" not in out and out.count("-m http.server 5500 --bind") == 1
+    assert "http://127.0.0.1:5500/travel.html" in out and "8001" not in out and out.count("web_with_proxy.py --port 5500 --bind") == 1
     assert "dryrun-fake-value" not in out  # 키 값은 화면에 나오지 않는다
     # 기존 프로필은 그대로: unified에는 LLM 값이 없고, llm은 spec 화면 하나
     for prof in ("unified", "both"):
@@ -169,3 +169,54 @@ def test_llm_unified_is_unified_plus_llm_values():
     # 키 순서: 이미 있는 환경 변수 → 저장소 .env(이름만 묻는다) → 직접 입력(-AsSecureString)
     s = _read("start-demo.ps1")
     assert "-m app.envfile --has @NeededKeys" in s and s.index("$PresetKeys.ContainsKey") < s.index("$InDotEnv -contains") < s.index("Read-SecretKey $KeyLabels")
+
+
+def test_web_with_proxy_answers_road_post_without_501(monkeypatch):
+    """화면 서버(5500)가 /road POST를 501이 아니라 처리기로 받는다. 키가 없으면 null(외부 호출 없음), Origin이 다르면 403, 화면 파일은 web/demo 것."""
+    import http.client
+    import importlib.util
+    import threading
+    from http.server import ThreadingHTTPServer
+
+    for name in ("KAKAO_REST_API_KEY", "KAKAO_JS_KEY", "KMA_SERVICE_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    import sys
+
+    # server/travel과 demo_runtime/travel은 패키지 이름이 같다: 시험 중에만 서버 쪽 travel을 치워 두고 끝나면 되돌린다(실제 실행은 서로 다른 프로세스)
+    saved_modules = {k: v for k, v in sys.modules.items() if k == "travel" or k.startswith("travel.")}
+    saved_path = list(sys.path)
+    for k in saved_modules:
+        del sys.modules[k]
+    try:
+        spec = importlib.util.spec_from_file_location("web_with_proxy", DEMO / "web_with_proxy.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        handler = mod.make_handler()
+    finally:
+        for k in [k for k in sys.modules if k == "travel" or k.startswith("travel.")]:
+            del sys.modules[k]
+        sys.modules.update(saved_modules)
+        sys.path[:] = saved_path
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    port = server.server_port
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        def call(method, path, body=None, headers=None):
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            c.request(method, path, body=body, headers=headers or {})
+            r = c.getresponse()
+            data = r.read()
+            c.close()
+            return r.status, data
+
+        body = "[[127.0,37.5],[127.1,37.6]]"
+        origin = {"Origin": "http://127.0.0.1:%d" % port, "Content-Length": str(len(body))}
+        status, data = call("POST", "/road", body, origin)
+        assert status == 200 and data == b"null"          # 키 없음 → null(화면은 '도로 확인 불가'로 처리), 501 아님
+        assert call("POST", "/road", body, {"Content-Length": str(len(body))})[0] == 403   # Origin 없음
+        assert call("POST", "/nope", body, origin)[0] == 403
+        status, data = call("GET", "/ride.js")
+        assert status == 200 and data == (DEMO.parents[1] / "web" / "demo" / "ride.js").read_bytes()  # 팀원 ride가 아니라 우리 파일
+    finally:
+        server.shutdown()
+        server.server_close()
