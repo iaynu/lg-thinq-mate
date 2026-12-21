@@ -3286,10 +3286,17 @@ test("[ux] YJ3-5: '다음 추천'인데 넘길 쪽이 하나뿐이면 화면이 
   const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
   assert.ok(js.includes('if (count <= 1 && /^(next|prev)_recommendation$/.test(action.action)) { say("system", F.ONLY_ONE_PAGE); return; }'));
   assert.match(F.ONLY_ONE_PAGE, /다른 후보 보여 줘/);
+  assert.ok(js.includes('say("system", F.NOT_PLACES_VIEW)'));
+  assert.match(F.NOT_PLACES_VIEW, /추천 목록 화면/);
+  assert.strictEqual(F.turnPage(0, 3, 1), 1); // 주제가 여러 쪽이면 기존대로 넘긴다
   assert.strictEqual(F.themePages({ candidates: [{}, {}] }).length, 1);
 });
 
 test("[ui] YJ3-4: 같은 반응 문장이 반응 시간 안에 다시 오면 기록에 두 번 남기지 않는다", () => {
   const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "ride.js"), "utf8");
   assert.ok(js.includes("if(reaction===said&&reactionTimer)return;"));
+  // 기본 시연 순서: 구간당 상황별 한 번만 말한다(다른 구간·수동 버튼은 그대로)
+  assert.ok(js.includes('const once=key+"|"+legIndex+"|"+kind;'));
+  assert.ok(js.includes("if(!autoSpoken.has(once)){autoSpoken.add(once);react(kind);}"));
+  assert.ok(js.includes("const autoSpoken=new Set();"));
 });

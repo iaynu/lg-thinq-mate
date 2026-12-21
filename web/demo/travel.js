@@ -2122,7 +2122,8 @@
 
   /** 화면 동작(ui_action): 서버가 통과시킨 이름만 실행한다(계약 1.5). */
   function runUiAction(action) {
-    if (!action || ui.view !== "places") return;
+    if (!action) return;
+    if (ui.view !== "places") { if (/^(next|prev)_recommendation$/.test(action.action)) say("system", F.NOT_PLACES_VIEW); return; } // 추천 목록이 아니면 이유를 알린다(YJ3-5)
     var count = F.themePages(state.list).length;
     if (count <= 1 && /^(next|prev)_recommendation$/.test(action.action)) { say("system", F.ONLY_ONE_PAGE); return; } // 넘길 쪽이 없으면 화면이 그대로인 이유를 알린다(YJ3-5)
     if (action.action === "next_recommendation") { ui.tab = "pick"; ui.page = F.turnPage(ui.page, count, 1); }

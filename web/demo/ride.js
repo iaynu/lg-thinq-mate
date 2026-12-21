@@ -731,6 +731,7 @@ window.Ride = (() => {
     const h=Math.floor(min/60)%24, m=min%60;
     return (h<12?"오전 ":"오후 ")+(h%12||12)+"시"+(m?" "+m+"분":"");
   }
+  const autoSpoken=new Set();
   let spokenLeg="", driven=0, restOffered=false;
   const offeredNear=new Set();
   // 근처 찜·휴식 제안. 연속 운전이 기준을 넘었거나 3km 안에 일정에 없는 찜이 있을 때만, 둘이 겹치면 찜 제안으로 합쳐 한 번만 보낸다.
@@ -841,7 +842,8 @@ window.Ride = (() => {
           await inject("delay",params);sent=Math.max(0,ratio-.24);
           report([{kind:"delay",minutes:params.minutes,wait:visits[stop?.place_id]?.name||"방문지"}],etaBefore);
         }else{
-          react(kind);
+          const once=key+"|"+legIndex+"|"+kind; // 기본 시연 순서는 같은 구간에서 같은 상황을 한 번만 말한다(YJ3-4). 수동 버튼은 그대로
+          if(!autoSpoken.has(once)){autoSpoken.add(once);react(kind);}
           await inject(kind,params);
           if(kind==="delay"){retarget(params.minutes);sent=Math.max(0,ratio-.24);}
           if(kind==="rain")rain=true;
