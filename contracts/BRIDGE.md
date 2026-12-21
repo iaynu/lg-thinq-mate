@@ -289,6 +289,13 @@ Android 셸(`android/`, 빌드·실행은 [android/README.md](../android/README.
 - `PlaceSummary`(후보 카드·검색 카드의 장소 요약)에 선택 칸 `address`(주소)와 `region`(지역 이름, 예: `"경주"`)을 더했다. 장소 파일의 `provenance.address`·`provenance.region`을 그대로 쓰고, `region`이 파일에 없으면 주소에서 시·군 이름 하나를 뽑는다(`"경상북도 경주시 …"` → `"경주"`, 뽑기 어렵거나 주소가 없으면 비움). 화면 장소 검색이 지역 이름("경주", "경상북도")으로도 찾는 데 쓴다.
 - 호환: 선택 칸이라 옛 화면은 영향이 없다. 이 칸을 쓰지 않는 시연(spec·demo16)의 결과·숫자·승인 절차는 그대로다. 번호는 #152의 1.6.6·1.6.7 다음으로 잡았다.
 
+## 계약 1.6.9 (주행 시연: 출발 시각, 상황 주입 대상 여행)
+
+- `TripCreate.departure`(선택, `"HH:MM"`): 주면 그 여행의 시연 시계를 시연 날짜의 그 시각으로 두고 시작한다. 시연 시계(`TRAVEL_SIM_START`)가 없는 서버면 `VALIDATION_ERROR`. 출발 지역 `start`(1.6.5)와 함께 쓸 수 있다.
+- `DemoInject.trip_id`(선택): 주면 그 여행에만 상황을 넣는다. 모르는 여행이면 `NOT_FOUND`. 없으면 지금처럼 확정 코스가 있는 진행 중 여행 하나를 서버가 고른다.
+- `kind=clock`의 `params`에 주행 시연 값 `leg`·`fraction`·`lat`·`lng`·`roads`를 더 줄 수 있다(planner/demo_clock.py). `params`는 자유 칸이라 계약 모양은 그대로다. 지역 파일 공급자에서만 동작하고, 아니면 `INVALID_STATE`.
+- 호환: 모두 선택 칸이라 옛 화면·대본 호출은 그대로다. 팀원 브랜치 `codex/travel-mate-demo`(주행 시연)를 합치며 더했다.
+
 ## 이벤트 순서도
 
 보통 흐름:

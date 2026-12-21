@@ -16,6 +16,13 @@
 app.times.label, app.course_speech.spoken_place_name). 문장 단위로 곱하므로 장소 × 시각이 한 문장에 함께 든 것만 곱이 커진다.
 한 문장의 조합이 --max-per-sentence를 넘으면 그 문장은 건너뛰고 표에 적는다(그 문장은 단말 소리나 실시간 소리가 된다).
 
+명세 카페 장면(S10~S11): 주행 시연(#204)으로 귀가 구간이 움직이면 16:00 장면의 바로 귀가가 17:20이 아니게 된다
+(docs/iaynu/spec-align.md 8-6). 그래서 카페 문장은 따로 늘어놓는다(rest_scene_sentences): 바로 귀가(REST_DIRECT, 10분 간격)
+× 카페 이동 분(REST_DRIVE, 10분 간격)에서 카페 귀가 = 바로 귀가 + 이동 + 머묾 + 대기, 대기가 바뀐 뒤 = 그 + 늘어난 대기.
+비교 문장(이동·머묾·대기·시각 넷)은 일반 열거에서 조합이 커서 건너뛰므로 이 조합만 넣는다.
+주행이 멈춘 자리에 따라 시각은 아무 분이나 될 수 있어, 시각 하나만 든 카페·직행 문장 넷은 REST_MINUTES 동안
+1분 간격으로 모두 넣는다. 비교 문장은 분 조합이 너무 많아 10분 간격 조합만이다(그 밖의 값은 실시간 소리나 단말 소리).
+
 한계(정직하게): 시각은 --time-step 간격 값만 만든다. 엔진이 내는 시각이 그 값이 아니면 미리 만든 소리를 못 찾는다
 (분 단위 전부를 만들려면 --time-step 1, 문장 수가 크게 늘어난다). 장소 이름은 지역 파일의 모든 곳(카페가 아닌 곳 포함)이라
 실제로 나올 수 있는 것보다 많은 상한이다. 위 한계는 --table의 열로 보인다.
@@ -47,6 +54,13 @@ MINUTE_VALUES = {"wait": [5, 10, 15, 20, 25, 30, 40, 50, 60], "drive": [5, 10, 1
                  "stay": [10, 20, 30, 40, 50, 60]}
 RANKS = [1, 2, 3, 4, 5]
 _PLACEHOLDER = re.compile(r"\{([^{}:\s]+)(?::[^{}]*)?\}")
+# 명세 카페 장면(demo16-spec.json 카페: 머묾 20분, 대기 5분, 대기 주입 25분). 바로 귀가는 16:00(집에 닿음)~17:50,
+# 이동 분은 10~150분(집에서 되돌아가면 150분). 10분 간격 밖의 값(실제 주행이 멈춘 자리에 따른 분)은 만들지 않는다.
+REST_DIRECT = ("16:00", "17:50")
+REST_DRIVE = list(range(10, 151, 10))
+REST_STAY, REST_WAIT, REST_WAIT_AFTER = 20, 5, 25
+REST_MINUTES = ("16:00", "21:59")  # 시각 하나만 든 카페·직행 문장을 1분 간격으로 넣는 범위
+REST_ONE_TIME = ("들르면 {eta}에 도착해요.", "그러면 {eta} 도착이에요.", "바로 가면 {direct}에 도착해요.", "{eta}에 도착해요.")
 # "{first}, {second}?"처럼 시각 말이 통째로 들어오는 자리표시(readback)는 말투가 달라 만들지 않는다
 SKIP_VARS = {"readback"}
 SKIP_LABELS = ("ask.time_choice",)  # {first}·{second}가 장소가 아니라 시각 말이다
@@ -127,6 +141,45 @@ def domain(var: str, names: Dict[str, List[str]], times_: List[str], themes: Lis
     return None
 
 
+def rest_scene_sentences() -> List[str]:
+    """명세 카페 장면의 시각 문장(모듈 설명 참고). 서버 템플릿 rest.offer·rest.compare·rest.wait_changed의 문장을 그대로 쓴다."""
+    from app import times
+
+    def minutes(text: str) -> int:
+        return int(text[:2]) * 60 + int(text[3:])
+
+    def label(m: int) -> str:
+        return times.label("%02d:%02d" % divmod(m, 60))
+
+    sentences = {(label_, tuple(dict.fromkeys(_PLACEHOLDER.findall(s)))): s for label_, s in template_sentences()}
+    offer = sentences[("rest.offer", ("eta",))]
+    compare = sentences[("rest.compare", ("drive", "stay", "wait", "eta"))]
+    direct = sentences[("rest.compare", ("direct",))]
+    changed = sentences[("rest.wait_changed", ("eta",))]
+    out: Dict[str, None] = {}
+    first, last = (minutes(x) for x in REST_DIRECT)
+    for home in range(first, last + 1, 10):
+        out.setdefault(render_one(direct, {"direct": label(home)}), None)
+        for drive in REST_DRIVE:
+            eta = home + drive + REST_STAY + REST_WAIT
+            if eta >= 24 * 60:
+                continue
+            out.setdefault(render_one(offer, {"eta": label(eta)}), None)
+            out.setdefault(render_one(compare, {"drive": drive, "stay": REST_STAY, "wait": REST_WAIT,
+                                                "eta": label(eta)}), None)
+            later = eta + REST_WAIT_AFTER - REST_WAIT
+            if later < 24 * 60:
+                out.setdefault(render_one(changed, {"eta": label(later)}), None)
+    known = {s for _, s in template_sentences()}
+    first, last = (minutes(x) for x in REST_MINUTES)
+    for sentence in REST_ONE_TIME:
+        assert sentence in known, "서버 템플릿에 없는 문장: " + sentence
+        var = _PLACEHOLDER.findall(sentence)[0]
+        for m in range(first, last + 1):
+            out.setdefault(render_one(sentence, {var: label(m)}), None)
+    return list(out)
+
+
 def render_one(sentence: str, values: Dict[str, object]) -> str:
     from nlu.templates import _Word
 
@@ -160,6 +213,8 @@ def enumerate_sentences(names: Dict[str, List[str]], step: int, max_per_sentence
             continue
         for combo in itertools.product(*domains):
             out.setdefault(render_one(sentence, dict(zip(variables, combo))), None)
+    for sentence in rest_scene_sentences():
+        out.setdefault(sentence, None)
     return {"sentences": list(out), "rows": rows}
 
 
@@ -257,7 +312,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if not args.write:
             return 0
     text, new = render_file(args.places, args.time_step, args.max_per_sentence)
-    args.out.write_text(text, encoding="utf-8", newline="\n")
+    with open(args.out, "w", encoding="utf-8", newline="\n") as f:  # 3.9 write_text에는 newline이 없다
+        f.write(text)
     est = cost(new)
     print("썼다: %s (새 문장 %d개, 글자 %d자, 소리 약 %s분, 비용 어림 약 %s달러. 기존 목록·고정 문장과 겹치는 것은 뺐다)" % (
         args.out, len(new), est["chars"], est["minutes"], est["usd"]))

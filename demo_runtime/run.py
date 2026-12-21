@@ -1,4 +1,5 @@
 """Start the local Travel demo from the repository root."""
+import importlib.util
 import os
 import subprocess
 import sys
@@ -20,13 +21,17 @@ class Web(Handler):
 env = dict(os.environ, STUB_MODE='m3,m7', TRAVEL_FIXTURE='demo16.json',
            TRAVEL_SIM_FREEZE='1', TRAVEL_SIM_START='2026-12-19T10:30+09:00',
            CORS_ALLOW_ORIGINS='http://localhost:5512,http://127.0.0.1:5512')
-env_file = ROOT / '.env'
-if env_file.exists():
-    for line in env_file.read_text(encoding='utf-8-sig').splitlines():
-        name, sep, value = line.partition('=')
-        if sep and name.strip() in ('KAKAO_JS_KEY', 'KAKAO_REST_API_KEY', 'KMA_SERVICE_KEY'):
-            env.setdefault(name.strip(), value.strip().strip('"\''))
-            os.environ.setdefault(name.strip(), value.strip().strip('"\''))
+# 키는 저장소 루트 .env 한 곳에서 읽는다(server/app/envfile.py, 이미 있는 환경 변수는 덮어쓰지 않고 값은 내지 않는다).
+# server 폴더를 sys.path에 넣으면 travel 패키지 이름이 겹치므로 파일 경로로 읽는다.
+_spec = importlib.util.spec_from_file_location('mate_envfile', ROOT / 'server' / 'app' / 'envfile.py')
+envfile = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(envfile)
+for line in envfile.report_lines(envfile.load(ROOT / '.env', os.environ), ROOT / '.env'):
+    print(line, flush=True)
+for name in envfile.KEY_NAMES:
+    if os.environ.get(name):
+        env.setdefault(name, os.environ[name])
+print(envfile.status(envfile.KEY_NAMES), flush=True)
 qa = subprocess.Popen([sys.executable, '-m', 'travel.console', '--port', '8765'], cwd=ROOT / 'demo_runtime', env=env)
 api = subprocess.Popen([sys.executable, '-m', 'uvicorn', 'app.main:app', '--port', '8013', '--no-access-log'], cwd=ROOT / 'server', env=env)
 try:

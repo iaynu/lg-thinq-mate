@@ -43,6 +43,7 @@ from nlu import llm as L
 from nlu import llm_schema as LS
 from nlu.llm_types import LlmIntent, Understood
 from schemas import IntentType
+from scripts import keyenv
 from scripts.golden_context import GOLDEN_PATH, golden_ctx, load_golden
 
 KST = timezone(timedelta(hours=9))
@@ -770,6 +771,7 @@ def setup_llm(args: argparse.Namespace) -> Optional[str]:
         L.install(enabled=True, client=PhaseClient(FakeClient(args.fake_noise, args.fake_delay_ms, args.fake_stray)),
                   timeout_override_s=eval_timeout_s(args), **common)
         return None
+    keyenv.load_keys(("ANTHROPIC_API_KEY",))  # 실제 호출 때만 저장소 루트 .env를 읽는다(이미 있는 환경 변수가 먼저)
     if not (os.environ.get("ANTHROPIC_API_KEY") or "").strip():
         return NO_KEY_MESSAGE
     env = dict(os.environ, LLM_ENABLED="true", LLM_MODEL=model, LLM_THINKING=args.thinking,

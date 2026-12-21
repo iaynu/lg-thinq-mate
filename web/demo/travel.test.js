@@ -142,6 +142,23 @@ test("조건 수정: 귀가 시각의 여유(margin)는 그대로 둔다", () =>
   assert.strictEqual(F.planPatch(had, { party: "", moods: [], back: "21" }).set[0].margin_min, 20);
 });
 
+test("[ux] 귀가: 서버가 저장한 \"21:00\"은 '밤 9시까지' 버튼을 켜고, 요약에 귀가 시각이 들어간다", () => {
+  assert.deepStrictEqual(F.planFromLedger([{ key: "return_by", value: "21:00", scope: "trip" }]), { party: "", moods: [], back: "21" });
+  assert.strictEqual(F.planSummary({ party: "", moods: [], back: "21" }), "밤 9시까지");
+  assert.strictEqual(F.planSummary({ party: "solo", moods: ["rest"], back: "21" }), "혼자, 느긋한 휴식, 밤 9시까지");
+  assert.strictEqual(F.planSummary({ party: "", moods: [], back: "any" }), "내일 아무 때나");
+  assert.strictEqual(F.planSummary({ party: "", moods: [], back: "" }), "동행과 분위기를 골라 주세요.");
+});
+
+test("[ux] 귀가: 손으로 고른 칸이 있어도 말로 새로 정한 칸만 장부 값으로 바뀐다", () => {
+  const prev = { party: "", moods: [], back: "" };       // 이전 장부
+  const next = { party: "", moods: [], back: "21" };     // 말로 "밤 9시까지"
+  const local = { party: "solo", moods: ["rest"], back: "" }; // 화면에서 손으로 고른 것
+  assert.deepStrictEqual(F.mergePlan(local, prev, next), { party: "solo", moods: ["rest"], back: "21" });
+  // 장부가 안 바뀐 칸은 손으로 고른 값을 그대로 둔다
+  assert.deepStrictEqual(F.mergePlan({ party: "solo", moods: [], back: "18" }, prev, prev), { party: "solo", moods: [], back: "18" });
+});
+
 test("원장 → 조건 화면의 처음 값, 원장 값 → 화면 말", () => {
   const ledger = [{ key: "companions", value: "family" }, { key: "mood", value: ["relaxed", "view"] },
     { key: "return_by", value: null, stated_unlimited: true }];
@@ -2217,7 +2234,7 @@ test("서버 검색: Candidate.notice 줄과 화면 연결(입력이 있을 때�
   assert.match(code, /if \(!q\) \{ ui\.search = null; searchSeq\+\+; return; \}/);
   assert.match(code, /include_place_ids: ids/);
   assert.match(code, /tripPath\("\/destination"\)/);
-  assert.match(code, /Object\.assign\(\{session_id:sessionId\}, Ride\.trip\(\)\)/);
+  assert.match(code, /F\.tripBody\(sessionId, start, SPEC\)/);
   assert.match(code, /oninput: function \(\) \{ ui\.query = input\.value; onChange\(\); scheduleSearch\(onChange\); \}/);
   // 기본 추천(recommend)은 include_place_ids를 보내지 않는다: 정상 경로 불변
   assert.match(code, /mutate\("POST", tripPath\("\/recommend"\), \{ base_version: state\.ledger\.version \}, function/);
@@ -2298,7 +2315,9 @@ test("화면 다듬기 1: 남은 거리 문구, 구간 열쇠, 차 이동 조건
   assert.strictEqual(F.driveActive(null, { index: 0, arrived: false }), false);
   assert.notStrictEqual(F.driveKey("t1", { index: 0 }), F.driveKey("t1", { index: 1 })); // 다음 구간은 처음부터
   const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
-  assert.match(code, /Ride\.progress\(key, reducedMotion\)/);
+  // 팀원 주행 시연 통합(#204): 차 진행률은 ride.js(Ride.progress)가 정한다. reduced-motion이면 멈춘 채 시작한다
+  assert.match(code, /var ratio = Ride\.progress\(key, reducedMotion\);/);
+  assert.match(code, /return ratio < 1 && Ride\.running\(\);/);
   assert.match(code, /mapToDraw\.model\.car = \{ leg: l\.index, t: ratio \}/);
   assert.match(code, /    syncDrive\(\);\n/.test(code) ? /syncDrive/ : /syncDrive\(\)/);
 });
@@ -2983,6 +3002,36 @@ test("A12: 지도 화면에서만 말풍선을 5초 뒤 접는다", () => {
   assert.strictEqual(F.bubbleCollapsed("home", 1000, 99999), false);
 });
 
+test("[ux] 코스 카드: 추천 이유 한 줄과 첫 곳까지 이동 시간(서버 travel_min 그대로, 없으면 비움)", () => {
+  const items = [{ travel_min: 24.4, origin: "preference", place: { name: "월정교" } }, { travel_min: 40, place: { name: "대릉원" } }];
+  assert.deepStrictEqual(F.courseNote("가볍게", items), { reason: "가까운 곳부터 가볍게 둘러봐요", travel: "첫 곳 월정교까지 약 24분" });
+  assert.strictEqual(F.courseNote("취향 맞춤", [{ origin: "saved_exact", place: { name: "월정교" }, travel_min: 10 }]).reason, "고른 곳 위주로 짰어요 · 영상 찜한 곳 포함");
+  assert.deepStrictEqual(F.courseNote("다채롭게", [{ place: { name: "A" } }]), { reason: "서로 다른 종류를 섞었어요", travel: "" }); // 칸이 없으면 지어내지 않는다
+  assert.deepStrictEqual(F.courseNote("모르는 이름", []), { reason: "", travel: "" });
+  const ride = require("node:fs").readFileSync(require("node:path").join(__dirname, "ride.js"), "utf8");
+  assert.match(ride, /window\.MateFlow\?\.courseNote\?\.\(name,items\)/);
+  // 기본 지도(8765 지도가 없을 때)도 카드를 고르면 고른 코스 선으로 다시 그린다
+  assert.match(ride, /fm\.route=fm\.options\[i\];current\.fallback\(\)/);
+  const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  assert.match(js, /mdl\.route = opts\.options\[Ride\.selectedIndex\(\)\]/);
+});
+
+test("[ui] 가림: 조건·설정 화면 말풍선도 접고, 캐릭터 아래에 두며, 시연 설정 손잡이 자리를 비운다", () => {
+  assert.strictEqual(F.bubbleAutoCollapses("plan"), true);
+  assert.strictEqual(F.bubbleAutoCollapses("settings"), true);
+  assert.strictEqual(F.bubbleAutoCollapses("home"), false);
+  assert.strictEqual(F.bubbleCollapsed("plan", 1000, 1000 + F.BUBBLE_MAP_MS), true);
+  assert.strictEqual(F.bubbleCollapsed("plan", 1000, 1000 + F.BUBBLE_MAP_MS - 1), false);
+  assert.strictEqual(F.isMapView("plan"), false); // 메이트 크기는 그대로(지도 화면만 xs)
+  const css = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.css"), "utf8");
+  const bubble = css.match(/\[data-view=plan\],\[data-view=settings\]\) \.gm-bubble\{([^}]*)\}/);
+  assert.ok(bubble, "조건·설정 말풍선 규칙");
+  assert.ok(/top:calc\(100% \+ 8px\)/.test(bubble[1]) && /bottom:auto/.test(bubble[1]));
+  const op = css.match(/\.tm-operator\{([^}]*)\}/)[1];
+  const pad = op.match(/padding:12px (\d+)px (\d+)px/);
+  assert.ok(pad && +pad[1] >= 140 && +pad[2] >= 48, "시연 설정 손잡이(오른쪽 아래) 자리");
+});
+
 test("B16: TV 시청 출처는 설정이 켜져 있고 동행이 없을 때만 보인다", () => {
   assert.strictEqual(F.showTvSource(true, undefined), true);
   assert.strictEqual(F.showTvSource(true, "solo"), true);
@@ -3020,7 +3069,7 @@ test("PR5: travel.html에 보라 webp가 없고 travel.js가 mateFigure(Travel)�
   assert.ok(!/assets\/mate\//.test(html) && !/data-pose/.test(html));
   assert.ok(!fs.existsSync(path.join(__dirname, "assets", "mate")));
   const js = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
-  assert.ok(js.includes('mateFigure("Travel", F.floatFace("idle"))') && js.includes('setFace(floatMate, F.floatFace(Ride.reacting()?"speaking":now))'));
+  assert.ok(js.includes('mateFigure("Travel", F.floatFace("idle"))') && js.includes("setFace(floatMate, F.floatFace(now))"));
 });
 
 // --- PR7: 주행 화면 [홈으로]·[여행 끝내기] -------------------------------------
@@ -3075,4 +3124,60 @@ test("PR9: [조건 고르기]에 들어오면 첫 질문을 한 번만 연다(�
   assert.strictEqual(F.shouldAskOnPlan(Object.assign({}, base, { tripId: null })), false);
   const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
   assert.ok(/function openPlan\(\)[\s\S]*?askFirstOnPlan\(\)/.test(js) && js.includes('mutate("POST", tripPath("/ask"), { key: "companions" })'));
+});
+
+
+// --- 팀원 주행 시연 통합(codex/travel-mate-demo) -------------------------------------------------
+test("주행 시연(#204, 팀원 기능이 기본): travel.html에서 늘 켜지고, 여행 시작 본문·지도·API 주소를 이렇게 정한다", () => {
+  const fs = require("node:fs"), path = require("node:path"), vm = require("node:vm");
+  const code = fs.readFileSync(path.join(__dirname, "ride.js"), "utf8");
+  // 주소에 아무것도 없어도 패널을 만든다(?ride 같은 켜기 스위치 없음)
+  const doc = new Proxy({}, { get(_, key) { throw new Error("document touched: " + String(key)); } });
+  assert.throws(() => vm.runInNewContext(code, { window: {}, location: { search: "", pathname: "/travel.html" }, URLSearchParams, document: doc }), /document touched/);
+  assert.ok(!/ride"\)!==|q\.get\("ride"\)/.test(code));
+  // 새 여행 주소는 받은 api를 넘긴다(시연 스크립트 ?api=… 화면에서 새 여행을 열어도 같은 서버)
+  assert.match(code, /const rideQuery=extra=>new URLSearchParams\(\{\.\.\.\(q\.get\("api"\)\?\{api:q\.get\("api"\)\}:\{\}\),\.\.\.extra\}\);/);
+  assert.equal((code.match(/rideQuery\(\{/g) || []).length, 2);
+  // 지도 iframe(8765)이 한 번 응답하지 않으면 다음 지도부터는 빈 칸으로 기다리지 않는다(깜빡임 방지)
+  assert.match(code, /if\(!frame\.ready&&mapDown\)\{/);
+  assert.match(code, /else if\(!mapDown\)setTimeout\(/);
+  assert.ok(!/animation:[^;]*infinite/.test(code)); // 반복 애니메이션 없음(#200)
+  const js = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  assert.ok(!/Ride\.on\b/.test(js));
+  // 여행 시작: 지역 출발(start, 1.6.5)·spec 처리는 F.tripBody, 그 위에 주행 시연의 출발지·출발 시각(departure, 1.6.9)
+  assert.match(js, /Object\.assign\(F\.tripBody\(sessionId, start, SPEC\), Ride\.trip\(\)\)/);
+  // API 기본 주소: 팀원 실행기(화면 5512)는 8013, 시연 스크립트(5500)·그 밖은 8000
+  assert.match(js, /var fallback = location\.port === "5512" \? "http:\/\/127\.0\.0\.1:8013" : "http:\/\/127\.0\.0\.1:8000";/);
+  assert.match(js, /btn\("코스 비교", function \(\) \{ ui\.tab="pick"; ui\.manualList=false; render\(\); \}/);
+  assert.ok(!js.includes('btn("맞춤 코스"'));
+  const html = fs.readFileSync(path.join(__dirname, "travel.html"), "utf8");
+  assert.ok(html.indexOf('src="ride.js"') > 0 && html.indexOf('src="ride.js"') < html.indexOf('src="travel.js"'));
+});
+
+
+test("화면 문장 소리: manifest에 그 글이 있으면 voice/ 주소, 없거나 글이 바뀌면 null(기기 목소리)", () => {
+  const JAM = "앞쪽 도로가 막혀 20분 정도 늦어질 것 같아요. 귀가 시간을 다시 계산할게요.";
+  const manifest = { [JAM]: "0123456789abcdef.mp3" };
+  assert.strictEqual(F.screenVoiceUrl(JAM, manifest), "voice/0123456789abcdef.mp3");
+  assert.strictEqual(F.screenVoiceUrl(JAM, {}), null); // 소리를 아직 안 만들었다
+  assert.strictEqual(F.screenVoiceUrl(JAM, undefined), null); // manifest.js를 못 읽었다
+  assert.strictEqual(F.screenVoiceUrl(JAM.replace("20분", "30분"), manifest), null); // 글이 바뀌었다
+  assert.strictEqual(F.screenVoiceUrl(JAM, { [JAM]: "../x.mp3" }), null); // 파일 이름 모양이 아니다
+  assert.strictEqual(F.screenVoiceUrl("toString", manifest), null);
+});
+
+test("화면 문장 소리: announce에 speech_url이 있으면 그 주소로, 없으면 기기 목소리로 읽는다", () => {
+  const spoken = [];
+  const bridge = { speak: (text, id, opts) => spoken.push([text, id, opts]), cancelSpeech: () => {} };
+  const talk = createTalk({ bridge, uuid: () => "u", sessionId: "s", observed: () => ({}), canSend: () => true,
+    canSendWords: () => true, postTurn: () => Promise.resolve(), postCancel: () => Promise.resolve(),
+    onSent() {}, onReply() {}, onNotice() {}, onChange() {}, speechUrl: (id) => "/v1/speech/" + id });
+  talk.announce({ text: "a", rideEvent: true, speech_url: "voice/0123456789abcdef.mp3" }, "ride-1");
+  talk.stopSpeech();
+  talk.announce({ text: "b", rideEvent: true, speech_url: null }, "ride-2");
+  talk.stopSpeech();
+  talk.announce({ text: "c", speech_id: "sp-1" }, "x"); // 서버 문장은 그대로
+  assert.deepStrictEqual(spoken, [["a", "ride-1", { speech_url: "voice/0123456789abcdef.mp3" }], ["b", "ride-2", undefined],
+    ["c", "x", { speech_url: "/v1/speech/sp-1" }]]);
+  talk.dispose();
 });

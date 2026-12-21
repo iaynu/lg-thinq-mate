@@ -57,7 +57,7 @@ def _urllib_transport(url: str, headers: dict, timeout: float, data: bytes | Non
 def load_key() -> str | None:
     key = os.getenv(KEY_ENV)
     if not key:
-        env_file = Path(__file__).resolve().parents[2] / ".env"
+        env_file = Path(__file__).resolve().parents[3] / ".env"   # 저장소 루트 .env(키는 한 곳에)
         if env_file.exists():
             for line in env_file.read_text(encoding="utf-8-sig").splitlines():
                 name, _, value = line.partition("=")

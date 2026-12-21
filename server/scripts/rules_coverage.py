@@ -284,7 +284,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     text = render(result, len(rows), args.list or args.out is not None, args.path)
     print(text)
     if args.out is not None:
-        args.out.write_text(text, encoding="utf-8", newline="\n")
+        with open(args.out, "w", encoding="utf-8", newline="\n") as f:  # 3.9 write_text에는 newline이 없다
+            f.write(text)
     return 1 if result["risky"] else 0
 
 

@@ -155,6 +155,9 @@ nano .env                           # 아래 값으로 고친다. 저장: Ctrl+O
 | `CORS_ALLOW_ORIGINS` | 비움 | 화면을 같은 도메인에서 내주면 필요 없다. 화면을 다른 곳에 두면 그 출처를 적는다(7절) |
 | `NLU_PROVIDER` | 비움 | 배포에서는 비워 둔다(`deploy.md`) |
 | `ANTHROPIC_LOG` | 적지 않는다 | 발화가 로그에 실린다 |
+| `KAKAO_REST_API_KEY` / `KAKAO_JS_KEY` / `KMA_SERVICE_KEY` / `TOURAPI_SERVICE_KEY` | 비움 | 주행 시연 콘솔(`demo_runtime/`)만 쓴다. 서버는 읽지 않으므로 배포에서는 비워 둔다 |
+
+서버 시작 로그에 `키 상태: OPENAI_API_KEY 설정됨, ANTHROPIC_API_KEY 없음` 같은 한 줄이 나온다(이름과 있음/없음만, 값은 나오지 않는다). 컨테이너는 `env_file`로 키를 받고, 이미지 안에는 `.env`가 없어 `python -m scripts.serve`의 `.env` 읽기는 ".env 없음"으로 건너뛴다.
 
 - `.env`를 `cat`으로 화면에 출력하거나 채팅·화면 공유에 보이지 않게 한다.
 - 시연 시계 값(`TRAVEL_SIM_START`·`TRAVEL_SIM_FREEZE`)은 `unified` 프로필이 서버에서 채운다(`server/app/scenario.py`).

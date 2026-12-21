@@ -9,8 +9,9 @@
   spec: travel.html?scenario=spec&api=http://127.0.0.1:8000/spec).
   llm-unified: unified와 같은 서버 하나(8000, 탭 둘)에 llm과 같은 LLM 값을 더해 켭니다(키 둘: OpenAI, Anthropic).
   -DryRun 은 아무것도 켜지 않고 단계만 보여 줍니다(키는 가짜 값으로 대신하고 화면에 내지 않습니다).
-  키(OpenAI, llm이면 Anthropic도)는 Read-Host -AsSecureString 으로만 받아 이 창의 환경 변수에만 넣습니다.
-  파일·로그·명령 기록·화면에 키를 남기지 않습니다.
+  키(OpenAI, llm이면 Anthropic도)는 이 순서로 찾습니다: 이미 있는 환경 변수 → 저장소 루트 .env(서버가 시작 때
+  읽습니다, server/app/envfile.py) → 없으면 Read-Host -AsSecureString 으로 받아 이 창의 환경 변수에만 넣습니다.
+  파일·로그·명령 기록·화면에 키 값을 남기지 않습니다(이름과 "설정됨"만 보입니다).
 #>
 [CmdletBinding()]
 param(
@@ -83,8 +84,9 @@ function Set-ProfileEnv([string]$name) {
     $values['STUB_MODE'] = 'm3,m7'
     $values['TTS_ENGINE'] = 'openai'
     $values['TTS_PREGEN_DIR'] = 'tts_pregen'
-    # 합친 목록의 소리 3,587개는 약 211MB라 128MB로는 2,224개만 올라간다. unified 계열은 256MB(전부 올라가고 메모리 약 +227MB)
-    $values['TTS_CACHE_MB'] = $(if ($name -in @('unified', 'llm-unified')) { '256' } else { '128' })
+    # 합친 목록의 소리는 3,587개(약 211MB)에 #206의 귀가 경우별 문장 1,473개를 더해 약 5,060개, 약 298MB다(파일당 평균 약 59KB).
+    # 256MB면 목록 끝쪽(새 문장)이 빠진다. unified 계열은 384MB(전부 올라가고 메모리 약 +320MB, 256MB 때보다 약 +90MB). 상한은 512
+    $values['TTS_CACHE_MB'] = $(if ($name -in @('unified', 'llm-unified')) { '384' } else { '128' })
     # 시연: 소리 시간 초과가 이어져도 쉬지 않는다(쉬면 30초 동안 새 안내가 모두 브라우저 목소리가 된다)
     $values['TTS_TIMEOUT_REST'] = 'off'
     if ($name -in @('llm', 'llm-unified')) {
@@ -165,7 +167,12 @@ if (-not (Test-Path $VenvPython)) {
     Write-Host ('    ' + $VenvPython)
 }
 
-# 4) 환경 변수 정리
+# 4) 환경 변수 정리. 이미 있던 키는 6단계에서 그대로 쓰도록 이 창 안에만 잠시 담아 둔다(값은 내지 않는다)
+$PresetKeys = @{}
+foreach ($name in $KeyNames) {
+    $value = [Environment]::GetEnvironmentVariable($name)
+    if (-not [string]::IsNullOrWhiteSpace($value)) { $PresetKeys[$name] = $value }
+}
 Write-Step '4/9 이전에 넣어 둔 시연 환경 변수 지우기'
 foreach ($name in $ClearVars) { Remove-Item -Path ("Env:" + $name) -ErrorAction SilentlyContinue }
 Write-Host ('    ' + ($ClearVars.Count) + '개 이름을 비웠어요(키 포함).')
@@ -176,10 +183,29 @@ foreach ($srv in $Servers) { Write-Host ('    ' + $srv.Profile + ' 서버: http:
 foreach ($page in $ExtraPages) { Write-Host ('    같은 서버의 화면: ' + $page) }
 
 # 6) 키 받기
-Write-Step '6/9 키 받기 (화면·파일·기록에 남기지 않아요)'
-$env:OPENAI_API_KEY = Read-SecretKey 'OpenAI'
-if ($Profile -in @('llm', 'llm-unified')) { $env:ANTHROPIC_API_KEY = Read-SecretKey 'Anthropic' }
-if ($DryRun) { Write-Dry '키 입력은 건너뛰고 가짜 값으로 대신했어요. 값은 화면에 내지 않아요.' } else { Write-Host '    키를 받았어요(값은 보여 주지 않아요).' }
+Write-Step '6/9 키 확인: 이미 있는 환경 변수 → 저장소 .env → 직접 입력 (값은 화면·파일·기록에 남기지 않아요)'
+$NeededKeys = @('OPENAI_API_KEY')
+if ($Profile -in @('llm', 'llm-unified')) { $NeededKeys += 'ANTHROPIC_API_KEY' }
+$KeyLabels = @{ 'OPENAI_API_KEY' = 'OpenAI'; 'ANTHROPIC_API_KEY' = 'Anthropic' }
+# .env에 값이 있는 이름만 받는다(값은 이 창으로 오지 않는다). 서버 창의 python -m scripts.serve 가 시작 때 .env를 읽는다
+$InDotEnv = @()
+if (Test-Path $VenvPython) {
+    Push-Location $ServerDir
+    try { $InDotEnv = @(& $VenvPython -m app.envfile --has @NeededKeys 2>$null | ForEach-Object { $_.Trim() }) } catch { $InDotEnv = @() }
+    finally { Pop-Location }
+}
+foreach ($name in $NeededKeys) {
+    if ($PresetKeys.ContainsKey($name)) {
+        Set-Item -Path ("Env:" + $name) -Value $PresetKeys[$name]
+        Write-Host ('    ' + $name + ': 설정됨(이미 있던 환경 변수)')
+    } elseif ($InDotEnv -contains $name) {
+        Write-Host ('    ' + $name + ': 설정됨(.env, 서버가 시작 때 읽어요)')
+    } else {
+        Set-Item -Path ("Env:" + $name) -Value (Read-SecretKey $KeyLabels[$name])
+        Write-Host ('    ' + $name + $(if ($DryRun) { ': 건조 실행이라 가짜 값으로 대신했어요' } else { ': 입력 받음(값은 보여 주지 않아요)' }))
+    }
+}
+$PresetKeys = $null
 
 # 7) 서버 창(프로필마다 하나)
 Write-Step ('7/9 서버 창 열기: python -m scripts.serve (' + (($Servers | ForEach-Object { $_.Port }) -join ', ') + ')')

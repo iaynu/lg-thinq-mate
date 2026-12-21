@@ -43,7 +43,8 @@ def main(argv: List[str]) -> int:
         same = TARGET.is_file() and TARGET.read_text(encoding="utf-8") == text
         print("같음" if same else "다름: python scripts/make_unified_pregen_texts.py로 다시 만드세요")
         return 0 if same else 1
-    TARGET.write_text(text, encoding="utf-8", newline="\n")
+    with open(TARGET, "w", encoding="utf-8", newline="\n") as f:  # 3.9 write_text에는 newline이 없다
+        f.write(text)
     print("썼다: %s (%d줄)" % (TARGET, len(body_lines())))
     return 0
 

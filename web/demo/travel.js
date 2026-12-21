@@ -47,7 +47,8 @@
 
   var params = new URLSearchParams(location.search);
   function apiBase() {
-    var fallback = "http://127.0.0.1:8013";
+    // 팀원 주행 시연 실행기(demo_runtime/run.py, 화면 5512)는 서버를 8013에 띄운다. 시연 스크립트(화면 5500)와 배포는 8000
+    var fallback = location.port === "5512" ? "http://127.0.0.1:8013" : "http://127.0.0.1:8000";
     var given = params.get("api");
     if (!given) return fallback;
     try {
@@ -260,7 +261,8 @@
   /** 여행을 열고(이미 있으면 그대로) 첫 준비 질문(동행)을 건다. 음성으로 시작하면 질문을 읽은 뒤 듣는다. */
   /** 여행이 없으면 연다(이 세션에 진행 중 여행이 있으면 서버 것을 따른다). */
   function ensureTrip(start) {
-    return active() ? Promise.resolve() : mutate("POST", "/v1/trips", Object.assign({session_id:sessionId}, Ride.trip())).then(function (trip) {
+    // 출발지(start)·출발 시각(departure, 1.6.9)은 주행 시연 패널 값(Ride.trip)으로 덮는다. 지역 출발(start, 1.6.5)·spec 처리는 F.tripBody 그대로
+    return active() ? Promise.resolve() : mutate("POST", "/v1/trips", Object.assign(F.tripBody(sessionId, start, SPEC), Ride.trip())).then(function (trip) {
       Ride.origin(trip.id, http); refreshClockForRide(); openTrip(trip.id, { trip_id: trip.id, version: trip.condition_version, conditions: [] });
       say("system", "여행을 시작했어요.");
     }, function (error) {
@@ -525,7 +527,7 @@
   // --- 화면 이동 ------------------------------------------------------------
 
   function go(view) {
-    if (view === "plan") { ui.plan = F.planFromLedger(state.ledger ? state.ledger.conditions : []); ui.planDirty = false; ui.planVer = state.ledger ? state.ledger.version : null; }
+    if (view === "plan") { ui.plan = F.planFromLedger(state.ledger ? state.ledger.conditions : []); ui.planBase = F.planFromLedger(state.ledger ? state.ledger.conditions : []); ui.planDirty = false; ui.planVer = state.ledger ? state.ledger.version : null; }
     // 직접 간 화면은 지금 열린 준비 질문 때문에 질문 화면으로 되돌리지 않는다(새 질문이 오면 다시 따라간다).
     ui.leftQuestionId = view !== "setup" && ui.question ? ui.question.question_id : null;
     if (F.entersThinq(ui.view, view)) ui.airOn = false; // ThinQ 화면에 들어올 때마다 공기청정기 표시를 처음으로
@@ -970,7 +972,12 @@
   function viewPlan() {
     // 말·버튼으로 서버 질문에 답하면 장부(ledger)가 바뀐다: 화면에서 직접 고친 것이 없으면 장부 값으로 칸을 다시 채운다.
     var ver = state.ledger ? state.ledger.version : null;
-    if (!ui.plan || (!ui.planDirty && ui.planVer !== ver)) { ui.plan = F.planFromLedger(state.ledger ? state.ledger.conditions : []); ui.planVer = ver; }
+    if (!ui.plan || ui.planVer !== ver) {
+      var fresh = F.planFromLedger(state.ledger ? state.ledger.conditions : []);
+      // 손으로 고친 칸이 있어도, 말로 새로 정한 칸(장부에서 바뀐 칸)은 그 값으로 켠다
+      ui.plan = ui.plan && ui.planDirty && ui.planBase ? F.mergePlan(ui.plan, ui.planBase, fresh) : fresh;
+      ui.planBase = fresh; ui.planVer = ver;
+    }
     var p = ui.plan;
     // 지금 서버가 묻는 질문 칸을 강조하고, 그 칸의 보기를 누르면 서버 질문의 답으로 보낸다(말로 답한 것과 같은 길).
     var asking = F.askingKey(ui.question, ui.questionAt, Date.now());
@@ -1020,9 +1027,7 @@
         h("h2", { class: "ltm-sheet__title" }, "여행 조건"),
         h("h3", { "data-asking": mark("return_by") }, "언제까지 돌아올까요?", skipButton("return_by")), h("div", { "data-asking": mark("return_by") }, backs),
         h("div", { class: "gm-plan__sum" }, h("small", {}, "고른 여행"),
-          h("b", {}, ready ? [p.party && F.PARTY.filter(function (r) { return r[0] === p.party; })[0][1],
-            p.moods.map(function (id) { return F.MOODS.filter(function (r) { return r[0] === id; })[0][1]; }).join(", ")]
-            .filter(Boolean).join(", ") || "귀가 시각만 정했어요" : "동행과 분위기를 골라 주세요.")),
+          h("b", {}, F.planSummary(p))),
         // 명세 S6: [맞춤 코스 만들기] = 저장하고 맞춤 추천 탭(S5), [장소 직접 고르기] = 저장하고 전체 탭. 고른 것이 없으면 둘 다 막는다.
         // "찜한 장소 먼저 추천"은 서버가 늘 하는 일이라 켬으로 보이기만 한다(끄는 서버 값이 없다).
         h("div", { class: "gm-switch", role: "switch", "aria-checked": "true", "aria-disabled": "true" },
@@ -1041,7 +1046,7 @@
   Ride.init(M, openPlan, (kind, params) =>
       mutate("POST", "/v1/demo/inject", {trip_id:state.trip.id,kind, params, simulated:true}).then(refreshRideClock),
       text=>{ if(text && !ui.question && !ui.listening && ui.view==="course"){
-        talk.stopSpeech();talk.announce({text,rideEvent:true},"ride-"+uuid());
+        talk.stopSpeech();talk.announce({text,rideEvent:true,speech_url:F.screenVoiceUrl(text,window.MateScreenVoice)},"ride-"+uuid());
       } renderChrome(); });
   function refreshRideClock(result) { refreshClockForRide(); return result; }
   function refreshClockForRide() { http("GET", "/v1/demo/clock?session_id="+encodeURIComponent(sessionId)).then(c=>{
@@ -1049,6 +1054,7 @@
   var mapToDraw = null; // 이번 render()가 만든 지도 칸과 그릴 것
   function mapCard(opts, overlays) {
     var mdl = M.model(opts); mdl.options=opts.options;
+    if (opts.options && !mdl.route && opts.options[Ride.selectedIndex()]) mdl.route = opts.options[Ride.selectedIndex()]; // 기본 지도도 고른 코스를 선으로 그린다
     mdl.pad = opts.pad || null;
     var canvas = h("canvas", { class: "gm-map", role: "img", "aria-label": opts.view === "places"
       ? "출발지와 후보 장소 지도" : "출발지와 방문 순서를 이은 지도" });
@@ -1762,7 +1768,8 @@
       mate.style.setProperty("--ltm-mate-tint", tint("Travel"));
       mate.querySelector(".gm-bot-art").replaceChildren(floatMate);
     }
-    setFace(floatMate, F.floatFace(Ride.reacting()?"speaking":now));
+    setFace(floatMate, F.floatFace(now));
+    if (Ride.reacting()) setFace(floatMate, F.floatFace("speaking")); // 주행 시연 상황 반응 중에는 말하는 얼굴
     var entry = lastMateEntry();
     var sig = F.returnSig(currentPlan());
     if (entry && entry.sig === undefined) entry.sig = sig; // 이 문장을 처음 그릴 때의 코스 귀가 시각(경유지를 바꾸면 낡은 시각 문구를 지운다)
@@ -1772,7 +1779,7 @@
     if (!shown) bubbleSince = null;
     else if (!bubbleSince || bubbleSince.text !== last) {
       bubbleSince = { text: last, at: Date.now() };
-      if (F.isMapView(ui.view)) setTimeout(function () { if (bubbleSince && bubbleSince.text === last) renderChrome(); }, F.BUBBLE_MAP_MS + 50);
+      if (F.bubbleAutoCollapses(ui.view)) setTimeout(function () { if (bubbleSince && bubbleSince.text === last) renderChrome(); }, F.BUBBLE_MAP_MS + 50);
     }
     if (shown && bubbleSince && F.bubbleCollapsed(ui.view, bubbleSince.at, Date.now())) shown = false; // 지도 화면: 몇 초 뒤 말풍선 접기(자막은 그대로)
     if(Ride.reacting()){shown=true;last=Ride.reacting();}

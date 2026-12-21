@@ -1,5 +1,5 @@
 // 자동 생성: server/ 에서 `python -m scripts.export_contracts`. 손으로 고치지 않는다.
-// contract_version: 1.6.8-draft
+// contract_version: 1.6.9-draft
 
 /** 변경안에 덧붙이는 안내(1.6). 위반(violations)이 아니고, 일정을 바꾸지 않는다. 문장은 서버가 만든다
  * (화면은 text를 그대로 보여 주고 숫자를 더하거나 빼지 않는다). 화면 규칙: 모르는 kind는 무시한다. */
@@ -161,6 +161,8 @@ export interface DemoClock {
 }
 
 export interface DemoInject {
+  /** (1.6.9, 선택) 상황을 넣을 여행. 주면 그 여행에만 넣는다(모르는 여행이면 NOT_FOUND). 없으면 지금과 같이 확정 코스가 있는 진행 중 여행 하나를 서버가 고른다(여러 개면 VALIDATION_ERROR). */
+  trip_id?: string | null;
   request_id: string;
   /** nearby(1.5): 근처에 찜한 곳. clock(1.6): 시연 시계를 앞으로 옮긴다(params.at = "HH:MM", 여행 날짜 안, 시연 시계가 멈춰 있을 때만). 옮기면 열린 변경안은 stale로 닫힌다. */
   kind: "rain" | "delay" | "hours" | "rest" | "nearby" | "clock";
@@ -678,9 +680,11 @@ export interface TripConditionInput {
 }
 
 export interface TripCreate {
+  /** (1.6.9, 선택) 시연 출발 시각 "HH:MM". 주면 이 여행의 시연 시계를 시연 날짜의 그 시각으로 두고 시작한다(주행 시연용). 시연 시계(TRAVEL_SIM_START)가 없는 서버면 VALIDATION_ERROR. 없으면 지금과 같다. */
+  departure?: string | null;
   session_id: string;
   request_id: string;
-  /** 출발·귀가 지역 이름(1.6.5, 선택). 지역 파일이 아는 목적지 이름(예: '양양')이면 그 지역 점에서 출발하고 그리로 돌아온다. 없으면 지금처럼 지역 파일의 집. 모르는 이름은 VALIDATION_ERROR. */
+  /** 출발·귀가 지역 이름(1.6.5, 선택). 지역 파일이 아는 목적지 이름(예: '양양')이면 그 지역 점에서 출발하고 그리로 돌아온다. 1.6.9부터 지역 파일의 장소 이름(예: '첨성대')도 받아 그 장소 위치에서 출발·귀가한다(목적지 이름이 먼저). 없으면 지금처럼 지역 파일의 집. 모르는 이름은 VALIDATION_ERROR. */
   start?: string | null;
 }
 

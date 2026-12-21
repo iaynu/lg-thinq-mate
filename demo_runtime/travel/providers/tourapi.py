@@ -34,7 +34,7 @@ ERRORS = {"20": "auth", "30": "auth", "31": "auth", "32": "auth", "22": "quota"}
 def load_key() -> str | None:
     key = os.getenv(KEY_ENV)
     if not key:
-        env_file = Path(__file__).resolve().parents[2] / ".env"
+        env_file = Path(__file__).resolve().parents[3] / ".env"   # 저장소 루트 .env(키는 한 곳에)
         if env_file.exists():
             for line in env_file.read_text(encoding="utf-8-sig").splitlines():
                 name, _, value = line.partition("=")

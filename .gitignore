@@ -2,6 +2,8 @@
 .env
 .env.*
 !.env.example
+# 키를 잠시 적어 두는 파일(주인 PC). 실수로 올라가지 않게
+key.txt
 
 # 의존성 / 캐시
 node_modules/
@@ -23,6 +25,8 @@ travel-mate-llm-eval/
 
 # 고정 대사 미리 만든 소리(scripts/pregen_tts.py). 저장소에 올리지 않는다
 server/tts_pregen/
+# 화면 문장 소리의 문장별 원본(scripts/screen_voice.py가 이어 붙여 web/demo/voice/로 옮긴다. 옮긴 mp3는 저장소에 올린다)
+server/tts_pregen_screen/
 
 # 서버 TTS 실제 호출 시험(scripts/tts_smoke.py)의 결과 폴더. 저장소에 올리지 않는다
 server/tts_smoke_out/
@@ -41,3 +45,6 @@ web/demo/assets/places/*
 
 # 시연 스크립트가 만드는 PID 기록(키 없음, 시연 때만 생김)
 scripts/demo/.demo-pids*.json
+
+# 팀원 주행 시연(demo_runtime/travel/team_demo.py)이 만드는 결과 폴더. 저장소에 올리지 않는다
+demo_runtime/outputs/

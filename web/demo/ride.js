@@ -1,6 +1,8 @@
 /* Team travel demo adapter. Route geometry and planning times are independent. */
 window.Ride = (() => {
   const q = new URLSearchParams(location.search);
+  // main 통합: 새 여행 주소에 받은 api 주소를 그대로 넘긴다(시연 스크립트처럼 ?api=로 연 화면이 새 여행에서 서버를 잃지 않게)
+  const rideQuery=extra=>new URLSearchParams({...(q.get("api")?{api:q.get("api")}:{}),...extra});
   const origin = q.get("from") || "울산 태화강역";
   // 자유 주소로 고른 출발지: 주소 검색 결과의 좌표가 주소창에 실려 온다(한국 범위만 받는다).
   const customLat=Number(q.get("lat")), customLng=Number(q.get("lng"));
@@ -74,6 +76,9 @@ window.Ride = (() => {
   .route-choice i{font:700 16px sans-serif;border-radius:50%;background:var(--route);color:white;padding:6px 9px}
   .route-choice span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:17px;margin-top:7px}
   .route-choice div{min-width:0}
+  .route-choice small.route-why{display:block;margin-top:5px;font-size:15px;color:inherit;opacity:.9;white-space:normal}
+  .route-choice small.route-min{display:block;margin-top:2px;font-size:14px;opacity:.75;white-space:normal}
+  .route-choice small:empty{display:none}
   .route-menu footer{display:flex;gap:10px;margin-top:8px}
   .route-menu footer button{padding:16px;font-weight:700;font-size:17px}
   .route-menu footer button:last-child{flex:1;background:#8150df;color:white}
@@ -100,14 +105,14 @@ window.Ride = (() => {
   }
   panel.querySelector("#rideRoam").onchange=motion;
   function react(kind,minutes=20,text=""){
-    const lines={delay:"앞쪽 도로가 막혀 "+minutes+"분 정도 늦어질 것 같아요. 귀가 시간을 다시 계산할게요.",
+    const lines={delay:"앞쪽 도로가 막혀 20분 정도 늦어질 것 같아요. 귀가 시간을 다시 계산할게요.",
       rain:"비 예보가 있어요. 야외 일정에 영향이 있는지 살펴볼게요.",
       hours:"다음 방문지가 일찍 문을 닫아요. 방문 시간을 다시 확인할게요.",
       rest:"잠시 쉬어 갈 만한 곳을 찾아볼게요.",nearby:"찜한 장소에 들를 시간이 있는지 확인할게요."};
     if(!lines[kind]||view!=="course")return;
     const target=kind==="nearby"?visits[nearby]:visits[itinerary?.stops[legIndex]?.place_id];
     focusPoint=target&&(kind==="nearby"||kind==="hours"||(kind==="rain"&&target.indoor===false))?[target.point.lng,target.point.lat]:null;
-    clearTimeout(reactionTimer);reaction=text||lines[kind];motion();speak(reaction);
+    clearTimeout(reactionTimer);reaction=text||(kind==="delay"&&minutes!==20?lines.delay.replace("20분",minutes+"분"):lines[kind]);motion();speak(reaction);
     reactionTimer=setTimeout(()=>{reaction="";motion();speak("");},4600);
   }
   // Coordinates are directional. Share requests only within this demo tab.
@@ -179,17 +184,11 @@ window.Ride = (() => {
       const btn=document.createElement("button");btn.className="route-choice";
       btn.style.setProperty("--route",["#8355ee","#008674","#d04b17"][i]);
       const first=items[0], info=document.createElement("div");
-      info.innerHTML="<strong><i>"+"ABC"[i]+"</i>"+name+"</strong><span></span>";
-      const why=document.createElement("small");why.dataset.reason="";
-      why.style.cssText="display:block;font-size:14px;opacity:.8;margin-top:2px";
-      const saved=items.filter(c=>c.origin==="saved_exact").length, kinds=new Set(items.map(c=>c.place.category||c.theme)).size;
-      why.textContent=[
-        saved?"찜 "+saved+"곳 포함 · 취향 점수 높은 곳 위주":"취향 점수가 높은 곳 위주",
-        "출발지에서 가까운 곳 위주",
-        "서로 다른 종류 "+kinds+"가지"][i];
-      info.append(why);
+      info.innerHTML="<strong><i>"+"ABC"[i]+"</i>"+name+"</strong><span></span><small class=\"route-why\"></small><small class=\"route-min\"></small>";
       const names=items.map(c=>c.place.name);
       info.querySelector("span").textContent=names.length>2?names.slice(0,2).join(" · ")+" 외 "+(names.length-2)+"곳":names.join(" · ");
+      const note=window.MateFlow?.courseNote?.(name,items)||{reason:"",travel:""};   // 추천 이유 한 줄·이동 시간(서버 travel_min 그대로, 없으면 비움)
+      info.querySelector(".route-why").textContent=note.reason;info.querySelector(".route-min").textContent=note.travel;
       btn.title=names.join(" · ");btn.setAttribute("aria-pressed",String(i===selected));
       btn.append(photo(first.place_id,first.place.name),info);menu.append(btn);
       btn.onclick=()=>selectRoute(i);return btn;
@@ -287,6 +286,9 @@ window.Ride = (() => {
       if(frame?.canvas===map.querySelector("canvas")&&frame.payload.options){
         frame.payload.selected=i;if(frame.ready)showMap();
       }
+      // 기본 지도(8765 지도가 없을 때): 고른 코스의 연결선으로 바꿔 그린다(전에는 카드를 골라도 기본 지도가 그대로였다)
+      const fm=current?.data?.model;
+      if(fm?.options?.[i]&&!frame?.ready&&current.data.canvas.isConnected){fm.route=fm.options[i];current.fallback();}
     };
     selectRoute(selected);menu.append(footer);root.append(menu,map);return root;
   }
@@ -378,7 +380,7 @@ window.Ride = (() => {
       for(const name of Object.keys(data))el("Places").append(new Option(name,name));
       el("New").onclick=()=>{
         if(!Object.hasOwn(data,el("From").value)||!el("At").value)return msg("목록의 출발지와 시간을 선택하세요.");
-        window.open("travel.html?"+new URLSearchParams({from:el("From").value,at:el("At").value,scene:el("Scene").value,speed:el("Speed").value,run:crypto.randomUUID()}),"mateDemo");
+        window.open("travel.html?"+rideQuery({from:el("From").value,at:el("At").value,scene:el("Scene").value,speed:el("Speed").value,run:crypto.randomUUID()}),"mateDemo");
       };
     });
     panel.onchange=()=>channel.postMessage({config:true,scene:el("Scene").value,speed:el("Speed").value,roam:el("Roam").checked});
@@ -422,7 +424,7 @@ window.Ride = (() => {
         const from=el("From").value.trim(), at=el("At").value;
         const free=picked&&picked.name===from?picked:null;
         if((!Object.hasOwn(places,from)&&!free)||!at) return msg("목록의 장소나 검색한 주소와 출발 시간을 입력하세요.");
-        location.search=new URLSearchParams({from,at,...(free&&!Object.hasOwn(places,from)?{lat:free.lat,lng:free.lng}:{}),scene:el("Scene").value,speed:el("Speed").value,roam:el("Roam").checked?"1":"0",run:crypto.randomUUID()});
+        location.search=rideQuery({from,at,...(free&&!Object.hasOwn(places,from)?{lat:free.lat,lng:free.lng}:{}),scene:el("Scene").value,speed:el("Speed").value,roam:el("Roam").checked?"1":"0",run:crypto.randomUUID()});
       };
     });
     el("Map").textContent="일정은 시연 구간표 기준";
@@ -431,7 +433,7 @@ window.Ride = (() => {
   addEventListener("message", e=>{
     if(e.origin!==qa||!frame||e.source!==frame.host.contentWindow)return;
     if(Number.isInteger(e.data?.pick)&&frame.payload.options){selectRoute(e.data.pick);return;}
-    if(e.data==="map-ready")frame.ready=true;
+    if(e.data==="map-ready"){frame.ready=true;mapDown=false;}
     if(!current||!frame.canvas.isConnected)return;
     if(e.data==="map-failed"){el("Map").textContent="기본 지도 · 카카오 연결 불가";return;}
     if(e.data!=="map-ready")return;
@@ -457,7 +459,7 @@ window.Ride = (() => {
     }
     frame.host.contentWindow.postMessage(frame.payload,qa);
   }
-  let folded=false;
+  let folded=false, mapDown=false;   // mapDown: 8765 지도가 한 번 응답하지 않았다(다음 지도부터 기본 지도를 바로 보인다)
   function setup(data) {
     const {canvas,model:m}=data;
     const box=canvas.parentElement, split=box.closest(".gm-main--split");
@@ -507,9 +509,14 @@ window.Ride = (() => {
       btn.style.pointerEvents="auto";btn.style.cursor="pointer";
       btn.onclick=()=>{if(frame.ready)i===2?showMap():host.contentWindow.postMessage({zoom:i?1:-1},qa);};
     });
+    if(!frame.ready&&mapDown){   // 붙지 않는 지도를 기다리며 빈 칸을 보이지 않는다. 나중에 map-ready가 오면 위 처리기가 바꾼다
+      host.style.visibility="hidden";canvas.style.visibility="visible";
+      if(credit)credit.textContent=model.ATTRIBUTION;
+    }
     if(frame.ready)showMap();
-    else setTimeout(()=>{
+    else if(!mapDown)setTimeout(()=>{
       if(frame.canvas!==canvas||frame.ready||!canvas.isConnected)return;
+      mapDown=true;
       host.style.visibility="hidden";canvas.style.visibility="visible";
       if(credit)credit.textContent=model.ATTRIBUTION;
       el("Map").textContent="기본 지도 · QA 8765 연결 확인 필요";current.fallback();
@@ -969,7 +976,7 @@ window.Ride = (() => {
     }
     return box;
   }
-  return {compare,change,reacting:()=>reaction,init,draw,progress,update,paintClock,park,running:()=>playing,
+  return {compare,selectedIndex:()=>selected,change,reacting:()=>reaction,init,draw,progress,update,paintClock,park,running:()=>playing,
     trip:()=>({...(origin==="울산 태화강역"||custom?{}:{start:origin}),departure}),
     // 자유 주소 출발지는 여행을 만든 직후 서버에 좌표를 알린다(코스를 만들기 전에만 받는다). 실패하면 알린다.
     origin:(tripId,http)=>{

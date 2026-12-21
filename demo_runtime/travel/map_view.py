@@ -26,7 +26,7 @@ JS_KEY_ENV = "KAKAO_JS_KEY"
 def load_js_key() -> str | None:
     key = os.getenv(JS_KEY_ENV)
     if not key:
-        env_file = Path(__file__).resolve().parents[1] / ".env"
+        env_file = Path(__file__).resolve().parents[2] / ".env"   # 저장소 루트 .env(키는 한 곳에)
         if env_file.exists():
             for line in env_file.read_text(encoding="utf-8-sig").splitlines():
                 name, _, value = line.partition("=")

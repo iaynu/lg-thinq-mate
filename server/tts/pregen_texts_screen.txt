@@ -1,0 +1,9 @@
+# 화면이 직접 말하는 문장(주행 시연 반응, web/demo/ride.js react()의 lines). 글 하나가 한 줄이다.
+# 소리: python -m scripts.pregen_tts --run --texts-only --texts tts/pregen_texts_screen.txt --out tts_pregen_screen (비용 발생, 주인이 실행)
+# 옮기기: python -m scripts.screen_voice --copy --from tts_pregen_screen → web/demo/voice/<글 해시>.mp3, manifest.js
+# ride.js의 글을 바꾸면 이 줄도 같이 바꾸고 소리를 다시 만든다(scripts/screen_voice.py --check가 다름을 알린다).
+앞쪽 도로가 막혀 20분 정도 늦어질 것 같아요. 귀가 시간을 다시 계산할게요.
+비 예보가 있어요. 야외 일정에 영향이 있는지 살펴볼게요.
+다음 방문지가 일찍 문을 닫아요. 방문 시간을 다시 확인할게요.
+잠시 쉬어 갈 만한 곳을 찾아볼게요.
+찜한 장소에 들를 시간이 있는지 확인할게요.
