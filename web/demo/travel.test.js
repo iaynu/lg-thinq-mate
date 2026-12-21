@@ -1400,7 +1400,7 @@ test("U8: 보기 버튼은 터치 턴(choice + observed.question_id)으로 서�
 // --- U9 ThinQ 모의(S14) --------------------------------------------------------------
 
 test("U9: 명세 문구 그대로, 가전 4종(시연 값), 안내 '시연용 상태예요…'", () => {
-  assert.strictEqual(F.THINQ.offer, "집에 도착하기 전에 씽큐 메이트를 불러 볼까요?");
+  assert.strictEqual(F.THINQ.offer, "집에 도착하기 전에 ThinQ Mate를 불러 볼까요?");
   assert.deepStrictEqual([F.THINQ.call, F.THINQ.skip], ["ThinQ Mate 부르기", "괜찮아요"]);
   const m = F.thinqView(false);
   assert.strictEqual(m.title, "집은 이렇게 지내고 있어요.");
@@ -2124,8 +2124,42 @@ test("화면 연결: 닫기 버튼·재연결 간격·준비 중 안내가 trave
 test("화면 QA 2차: 장소 검색 칸은 준비 중 안내를 띄우고, 코스 화면 말풍선은 캐릭터 위에 놓인다", () => {
   const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
   const css = fs.readFileSync(path.join(__dirname, "travel.css"), "utf8");
-  assert.match(code, /h\("span", \{\}, "목적지나 경유지 검색"\)\], "목적지나 경유지 검색", notReady\)/);
+  assert.match(code, /h\("span", \{\}, "목적지나 경유지 검색"\)\], "목적지나 경유지 검색", function \(\) \{ banner\(F\.SEARCH_NOT_READY\); \}\)/);
   assert.match(css, /\[data-view=course\] \.gm-bubble\{right:0;left:auto;bottom:calc\(100% \+ 8px\)/);
+});
+
+test("[ui][ux] 꺼진 것 표시·확인 창·이름·후보 안내", () => {
+  const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  const css = fs.readFileSync(path.join(__dirname, "travel.css"), "utf8");
+  const html = fs.readFileSync(path.join(__dirname, "travel.html"), "utf8");
+  // 1. 버튼 모드의 꺼진 마이크: 흐리게(data-off) + 눌러도 이유 안내
+  assert.strictEqual(F.BUTTON_ONLY_NOTICE, "지금은 버튼으로만 쓰고 있어요.");
+  assert.match(code, /if \(!canSendWords\(\)\) \{ banner\(F\.BUTTON_ONLY_NOTICE\); return; \}/);
+  assert.ok(!/\$\("mic"\)\.disabled = \$\("driveMic"\)\.disabled/.test(code));
+  assert.match(css, /\.gm-mic,\.gm-drive__btn\)\[data-off="1"\]\{opacity:\.45/);
+  // 2. 경유지 추가·검색 꺼짐 이유
+  assert.strictEqual(F.addStopOffReason(false, true, 4), "경유지는 최대 4곳까지 넣을 수 있어요.");
+  assert.strictEqual(F.addStopOffReason(false, false, 1), "지금 넣을 수 있는 경유 후보가 없어요.");
+  assert.strictEqual(F.addStopOffReason(true, false, 1), "");
+  assert.strictEqual(F.addStopOffReason(false, true, 1), "");
+  assert.match(F.SEARCH_NOT_READY, /준비 중/);
+  assert.match(css, /\.gm-searchfield::after\{content:"준비 중"/);
+  // 3. 잠긴 스위치: 자물쇠·흐림·설명
+  assert.match(code, /gm-switch gm-switch--locked/);
+  assert.match(code, /icon\("lock"\)/);
+  assert.match(css, /\.gm-switch--locked\{opacity:\.7;cursor:not-allowed\}/);
+  assert.strictEqual(F.ALWAYS_ON_NOTE, "항상 켜져 있어요. 끌 수 없어요.");
+  // 4. 브라우저 confirm 창을 쓰지 않는다(차량 화면 안 확인 창)
+  assert.ok(!/window\.confirm/.test(code));
+  assert.match(code, /askConfirm\(\{ key: "end"/);
+  assert.match(code, /askConfirm\(\{ key: "restart"/);
+  // 5. 이름: 화면 문구에 "씽큐 메이트"가 없다(주석과 말로 부르는 예시 제외)
+  const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+  [code, fs.readFileSync(path.join(__dirname, "flow.js"), "utf8"), html].forEach((src) => assert.ok(!/씽큐 메이트/.test(strip(src))));
+  assert.strictEqual(F.THINQ.call, "ThinQ Mate 부르기");
+  // 6. TV에서 후보에 넣으면 안내 한 줄
+  assert.strictEqual(F.TV_ADDED_NOTICE, "후보에 넣었어요.");
+  assert.match(code, /banner\(F\.TV_ADDED_NOTICE\);\s+if \(next\.go === "start"\)/);
 });
 
 test("장소 검색: 받아 둔 후보를 이름·분류·주제·위치로 걸러 낸다", () => {

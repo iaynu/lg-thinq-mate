@@ -411,8 +411,7 @@
 
   /** 주행 화면의 [여행 끝내기]: 결과를 말해 주는 확인을 거쳐 기존 끝내기 흐름(POST /end → 회고)으로. */
   function confirmEndTrip() {
-    if (typeof window.confirm === "function" && !window.confirm(F.END_TRIP_CONFIRM)) return;
-    endTrip();
+    askConfirm({ key: "end", title: F.END_TRIP_CONFIRM, yes: "여행 끝내기", no: "계속 안내받기", run: endTrip });
   }
 
   function endTrip() {
@@ -821,6 +820,7 @@
   /** U3 [여행 후보에 넣기]: 찜 호출 없이(월정교는 이미 찜) F.tvAdd가 정한 곳으로. 여행이 없으면 기존 시작 경로. */
   function addFromTv() {
     var next = F.tvAdd(active(), state.list, L.listIsCurrent(state), F.tvView(ui.tvStep, state.list, ui.tvPick).videos[ui.tvPick || 0].place_id);
+    banner(F.TV_ADDED_NOTICE);
     if (next.go === "start") { startTravel(false); return; }
     if (next.go === "places") { ui.tab = next.tab; go("places"); return; }
     resume();
@@ -1030,8 +1030,8 @@
           h("b", {}, F.planSummary(p))),
         // 명세 S6: [맞춤 코스 만들기] = 저장하고 맞춤 추천 탭(S5), [장소 직접 고르기] = 저장하고 전체 탭. 고른 것이 없으면 둘 다 막는다.
         // "찜한 장소 먼저 추천"은 서버가 늘 하는 일이라 켬으로 보이기만 한다(끄는 서버 값이 없다).
-        h("div", { class: "gm-switch", role: "switch", "aria-checked": "true", "aria-disabled": "true" },
-          h("span", {}, h("b", {}, "찜한 장소 먼저 추천"), h("small", {}, "찜한 곳을 늘 먼저 보여 드려요.")), h("i")),
+        h("div", { class: "gm-switch gm-switch--locked", role: "switch", "aria-checked": "true", "aria-disabled": "true", title: F.ALWAYS_ON_NOTE },
+          h("span", {}, h("b", {}, icon("lock"), "찜한 장소 먼저 추천"), h("small", {}, "찜한 곳을 늘 먼저 보여 드려요. " + F.ALWAYS_ON_NOTE)), h("i")),
         h("button", { type: "button", class: "gm-switch cursor-interaction", role: "switch", "aria-checked": String(tvHistoryOn()),
           onclick: function () { try { localStorage.setItem("tm_tv_history", tvHistoryOn() ? "off" : "on"); } catch (e) { /* 무시 */ } render(); } },
         h("span", {}, h("b", {}, "TV 시청 기록 보이기"), h("small", {}, "화면에서만 켜고 꺼요. 동행이 있으면 출처는 숨겨요.")), h("i")),
@@ -1445,13 +1445,15 @@
       h("aside", { class: "ltm-sheet gm-review", "aria-label": "코스 확인" }, steps(2, prepDone()),
         h("div", { class: "gm-places-head" }, h("h1", { class: "ltm-sheet__title" }, title),
           h("span", { class: "ltm-badge ltm-badge--warn" }, icon("circle-help"), "승인 대기")),
-        shell("gm-searchfield", [icon("search"), h("span", {}, "목적지나 경유지 검색")], "목적지나 경유지 검색", notReady),
+        shell("gm-searchfield", [icon("search"), h("span", {}, "목적지나 경유지 검색")], "목적지나 경유지 검색", function () { banner(F.SEARCH_NOT_READY); }),
         h("div", { class: "ltm-sheet__body gm-scroll" },
           h("p", { class: "gm-endpoint" }, icon("house"), h("b", {}, START_NAME), h("span", {}, "출발")),
           // [x 빼기]는 서버가 remove_stop을 받을 때까지 그리지 않는다(F.CAN_REMOVE_STOP, 409 INVALID_STATE).
           stopRows(it, F.CAN_REMOVE_STOP ? function (stop) { revise(p, "remove_stop", stop.place_id); } : null),
-          h("button", { type: "button", class: "gm-addstop cursor-interaction", disabled: ui.busy || !canAdd,
+          h("button", { type: "button", class: "gm-addstop cursor-interaction", disabled: ui.busy || !canAdd, "data-off": !canAdd ? "" : null,
             onclick: function () { revise(p, "add_stop", null); } }, icon("plus"), "경유지 추가 (최대 " + F.MAX_STOPS + "곳)"),
+          !canAdd && F.addStopOffReason(ui.busy, (p.via_options || []).length > 0, it.stops.length)
+            ? h("p", { class: "gm-off-note" }, F.addStopOffReason(ui.busy, (p.via_options || []).length > 0, it.stops.length)) : null,
           h("p", { class: "gm-endpoint" }, icon("house"), h("b", {}, START_NAME), h("span", {}, L.clockText(it.return_eta) + " 귀가")),
           violations(it.checks),
           h("p", { class: "gm-foot-note" }, state.itineraryVersion ? "승인하기 전에는 지금 코스가 그대로예요." : "승인하기 전에는 아무것도 확정되지 않아요.")),
@@ -1468,6 +1470,21 @@
   function approveWithCheck(p) {
     if (F.departCheck(p)) { ui.advisoryFor = p.id; render(); return; }
     decide(p, "approve");
+  }
+
+  /** 차량 화면 안의 확인 창(브라우저 confirm 대신). 바깥을 누르거나 [취소]면 닫기만 한다. */
+  function askConfirm(a) { ui.confirmAsk = a; render(); }
+  function askModal() {
+    var a = ui.confirmAsk;
+    if (!a) return null;
+    function close() { ui.confirmAsk = null; render(); }
+    return h("div", { class: "gm-modal", "data-key": "confirm:" + a.key, onclick: function (e) { if (e.target === e.currentTarget) close(); } },
+      h("div", { class: "gm-dialog gm-dialog--warn", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "gm-dialog-title" },
+        h("span", { class: "gm-dialog__mate", "aria-hidden": "true" }, mateFigure("Travel", { move: "M06", sleep: false })),
+        h("h2", { id: "gm-dialog-title" }, a.title),
+        h("div", { class: "gm-dialog__actions" },
+          btn(a.no, close, { cls: "ltm-btn ltm-btn--lg" }),
+          primary(a.yes, function () { ui.confirmAsk = null; render(); a.run(); }))));
   }
 
   /** U6 모달. 띄운 변경안이 지금 앞에 열린 변경안일 때만 그린다(닫혔거나 바뀌면 저절로 사라진다). */
@@ -1854,7 +1871,8 @@
     $("mic").dataset.state = ui.listening ? "listening" : "idle";
     $("mic").setAttribute("aria-pressed", String(ui.listening));
     $("mic").querySelector("span").textContent = ui.listening ? "듣고 있어요" : "메이트 부르기";
-    $("mic").disabled = $("driveMic").disabled = !canSendWords();
+    // 꺼진 마이크는 disabled 대신 흐림 표시로 두어, 눌렀을 때 이유를 알려 준다(버튼 모드)
+    [$("mic"), $("driveMic")].forEach(function (b) { b.disabled = false; b.setAttribute("aria-disabled", String(!canSendWords())); b.dataset.off = canSendWords() ? "" : "1"; });
     $("text").disabled = $("sendText").disabled = !canSendWords();
     $("text").placeholder = L.wordsPlaceholder(consent);
     $("sound").setAttribute("aria-pressed", String(ui.sound));
@@ -1909,7 +1927,7 @@
     content.dataset.replay = F.replayEntry(render.view, ui.view) ? "on" : "off";
     Ride.park(); if (!patchSetup(content, next, F.patchableView(render.view, ui.view))) content.replaceChildren(next);
     render.view = ui.view;
-    placeModal(departModal() || (F.ratingAllowed(ui.view) ? ratingModal() : null));
+    placeModal(askModal() || departModal() || (F.ratingAllowed(ui.view) ? ratingModal() : null));
     Ride.update(ui.view, state.itinerary, syncDrive, ui.clock);
     syncDrive();
     var nextScroll = document.querySelector(".gm-scroll");
@@ -2038,6 +2056,7 @@
     if (!late) render();
   }
   function toggleMic() {
+    if (!canSendWords()) { banner(F.BUTTON_ONLY_NOTICE); return; }
     autoListen.cancel(); // 직접 누르면 자동 듣기는 바로 닫는다
     if (ui.listening) { window.mateBridge.stopListening(); if (nativeBridge) { ui.listening = false; render(); } }
     else { ui.autoListen = false; startListening(); }
@@ -2324,8 +2343,8 @@
     };
     $("restart").onclick = function () {
       var warning = F.restartWarning(active(), !!state.itineraryVersion);
-      if (warning && typeof window.confirm === "function" && !window.confirm(warning)) return;
-      restart();
+      if (warning) askConfirm({ key: "restart", title: warning, yes: "처음부터 다시", no: "취소", run: restart });
+      else restart();
     };
     $("bannerClose").onclick = function () { notice.hide(); };
     // 시연 조작 키: 마무리·S14 화면에서 E = S15 엔딩(한글 입력 중이면 code "KeyE", 글 입력 칸에 쓰는 중에는 받지 않는다).

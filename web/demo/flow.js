@@ -814,6 +814,18 @@
 
   /** 주행 화면의 [홈으로]를 눌렀을 때 알려 줄 말(여행은 끝나지 않는다)과 [여행 끝내기] 확인창 문구(결과를 말해 준다). */
   var DRIVE_HOME_NOTICE = "여행은 계속 진행돼요. 홈에서 [이어가기]로 돌아올 수 있어요.";
+  /** 버튼 모드(동의 안 함)에서 꺼진 마이크 버튼을 눌렀을 때의 안내. */
+  var BUTTON_ONLY_NOTICE = "지금은 버튼으로만 쓰고 있어요.";
+  /** 꺼진 경유지 검색·추가의 이유 안내. */
+  var SEARCH_NOT_READY = "경유지 검색은 아직 준비 중이에요. 아래 [경유지 추가]로 추천 후보를 넣어 주세요.";
+  function addStopOffReason(busy, hasOptions, stops) {
+    if (busy) return "";
+    if (stops >= MAX_STOPS) return "경유지는 최대 " + MAX_STOPS + "곳까지 넣을 수 있어요.";
+    if (!hasOptions) return "지금 넣을 수 있는 경유 후보가 없어요.";
+    return "";
+  }
+  var TV_ADDED_NOTICE = "후보에 넣었어요.";
+  var ALWAYS_ON_NOTE = "항상 켜져 있어요. 끌 수 없어요.";
   var END_TRIP_CONFIRM = "여행을 끝낼까요? 안내가 멈추고 회고로 넘어가요.";
 
   /** 되돌아가기 버튼에 함께 보이는 목적지 이름(A9). 목적지가 없는 화면은 null. */
@@ -1147,7 +1159,7 @@
   // --- U9 ThinQ 모의(S14) ------------------------------------------------------
   // 화면 모의만(결정 D1): 가전 상태는 고정 시연 값이고 [응, 부탁해]는 화면 표시만 바꾼다. 서버는 모드 전환(thinq)만 한다.
   var THINQ = {
-    offer: "집에 도착하기 전에 씽큐 메이트를 불러 볼까요?",
+    offer: "집에 도착하기 전에 ThinQ Mate를 불러 볼까요?",
     call: "ThinQ Mate 부르기",
     skip: "괜찮아요",
     title: "집은 이렇게 지내고 있어요.",
@@ -1525,7 +1537,7 @@
     placeMeta: placeMeta, pickSummary: pickSummary, railChoice: railChoice, captionExpiresIn: captionExpiresIn,
     USER_NAME: USER_NAME, userName: userName, MATES: MATES, mateForMode: mateForMode, mateFace: mateFace, floatFace: floatFace,
     mateChoice: mateChoice, greeting: greeting, ENDING: ENDING, guardView: guardView, backTarget: backTarget,
-    askingKey: askingKey, planChoice: planChoice, DRIVE_HOME_NOTICE: DRIVE_HOME_NOTICE, END_TRIP_CONFIRM: END_TRIP_CONFIRM, shouldAskOnPlan: shouldAskOnPlan, backLabel: backLabel, restartWarning: restartWarning, mateHintShown: mateHintShown, MATE_HINT_MAX: MATE_HINT_MAX, stepNote: stepNote,
+    askingKey: askingKey, planChoice: planChoice, DRIVE_HOME_NOTICE: DRIVE_HOME_NOTICE, END_TRIP_CONFIRM: END_TRIP_CONFIRM, BUTTON_ONLY_NOTICE: BUTTON_ONLY_NOTICE, SEARCH_NOT_READY: SEARCH_NOT_READY, addStopOffReason: addStopOffReason, TV_ADDED_NOTICE: TV_ADDED_NOTICE, ALWAYS_ON_NOTE: ALWAYS_ON_NOTE, shouldAskOnPlan: shouldAskOnPlan, backLabel: backLabel, restartWarning: restartWarning, mateHintShown: mateHintShown, MATE_HINT_MAX: MATE_HINT_MAX, stepNote: stepNote,
     isMapView: isMapView, bubbleAutoCollapses: bubbleAutoCollapses, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
     showTvSource: showTvSource, DEMO_VALUE: DEMO_VALUE, regionPicked: regionPicked, regionKeepNote: regionKeepNote, sourceLabel: sourceLabel, PICKED_LABEL: PICKED_LABEL,
     CAPTION_USER_MS: CAPTION_USER_MS, CAPTION_MATE_MS: CAPTION_MATE_MS, caption: caption, bubbleShown: bubbleShown,
