@@ -9,7 +9,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 
-from .providers.kakao import KakaoRoutes
+from .providers.kakao import KakaoLocal, KakaoRoutes
 from .providers.kma import KmaForecast, KST
 from .engine.schemas import GeoPoint
 
@@ -169,13 +169,52 @@ class Handler(SimpleHTTPRequestHandler):
         super().do_GET()
 
     def do_POST(self):
-        if self.headers.get("Origin") != "http://localhost:5512" or self.path not in ("/road", "/forecast"):
+        port = self.server.server_port
+        origins = {f"http://localhost:{port}", f"http://127.0.0.1:{port}"}
+        if self.headers.get("Origin") not in origins or self.path not in ("/road", "/forecast", "/geocode", "/place"):
             return self.send_error(403)
         try:
             size = int(self.headers.get("Content-Length", 0))
             if not 0 < size < 1024:
                 raise ValueError()
-            points = [GeoPoint(lng=x, lat=y) for x,y in json.loads(self.rfile.read(size))]
+            raw = json.loads(self.rfile.read(size))
+            if self.path == "/geocode":
+                # 출발지 자유 검색: 카카오 장소 검색(공급자 경유). 이름·주소·좌표만 돌려준다.
+                query = raw.get("q") if isinstance(raw, dict) else None
+                if not isinstance(query, str) or not 2 <= len(query.strip()) <= 40:
+                    raise ValueError()
+                local = KakaoLocal.from_env()
+                if not local:
+                    raise ValueError()
+                found = []
+                for place, doc in local.keyword(query.strip(), size=5):
+                    loc = place.location
+                    if 33 < loc.lat < 39 and 125 < loc.lng < 131:
+                        found.append(dict(name=place.name, address=doc.get("address") or "",
+                                          lat=loc.lat, lng=loc.lng))
+                return self.reply(json.dumps(found))
+            if self.path == "/place":
+                # 영업 정보를 못 구한 방문지의 연락처(전화번호·장소 페이지). 이름과 좌표만 보내고, 이름이 일치하는 유일한 결과만 돌려준다.
+                name = raw.get("name") if isinstance(raw, dict) else None
+                lat, lng = (raw.get("lat"), raw.get("lng")) if isinstance(raw, dict) else (None, None)
+                if not isinstance(name, str) or not 1 <= len(name.strip()) <= 40 \
+                        or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (lat, lng)) \
+                        or not (33 < lat < 39 and 125 < lng < 131):
+                    raise ValueError()
+                local = KakaoLocal.from_env()
+                if not local:
+                    raise ValueError()
+                key = name.strip().replace(" ", "")
+                matches = []
+                for place, doc in local.keyword(name.strip(), center=GeoPoint(lat=lat, lng=lng), radius_m=3000, size=5):
+                    found = place.name.replace(" ", "")
+                    if key == found:
+                        matches.append((place, doc))
+                if len(matches) == 1:
+                    place, doc = matches[0]
+                    return self.reply(json.dumps(dict(name=place.name, phone=doc.get("phone"), url=doc.get("url"))))
+                return self.reply(json.dumps(dict(name=name.strip(), phone=None, url=None)))
+            points = [GeoPoint(lng=x, lat=y) for x,y in raw]
             if self.path == "/forecast":
                 if len(points) != 1 or not (33 < points[0].lat < 39 and 125 < points[0].lng < 131):
                     raise ValueError()

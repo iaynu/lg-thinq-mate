@@ -7,7 +7,7 @@ window.Ride = (() => {
   // 자유 주소로 고른 출발지: 주소 검색 결과의 좌표가 주소창에 실려 온다(한국 범위만 받는다).
   const customLat=Number(q.get("lat")), customLng=Number(q.get("lng"));
   const custom=q.has("lat")&&customLat>33&&customLat<39&&customLng>125&&customLng<131?{lat:customLat,lng:customLng}:null;
-  let picked=null;
+  let picked=custom?{...custom,name:origin}:null;
   const departure = q.get("at") || "10:30";
   let model, inject, sync, clock, itinerary, view, current, frame;
   let key, ratio = 0, playing = false, last, road, roadKey, speed = 1;
@@ -17,14 +17,15 @@ window.Ride = (() => {
     <div><strong>여행 설정</strong><label>출발·귀가<input id="rideFrom" list="ridePlaces"><datalist id="ridePlaces"></datalist></label>
     <label>출발 시각<input type="time" id="rideAt"></label>
     <button id="rideNew">새 여행 시작</button><button id="ridePlan">조건 설정 열기</button>
+    <small>자동 시연은 설정한 상황만 재생합니다. 실제 교통·기상·근처 제안은 자유 주행에서 작동합니다.</small>
     <label>자동 시연<select id="rideScene"><option value="all">기본 시연 · 변경 상황 순서대로</option><option value="delay">교통 정체</option><option value="rain">갑작스러운 비</option><option value="hours">조기 마감</option><option value="nearby">근처 찜</option><option value="rest">휴식 제안</option><option value="">자유 주행</option></select></label>
-    <fieldset id="rideSeq" style="border:1px solid #fff3;padding:6px 8px;margin:6px 0"><legend>기본 시연에 넣을 상황 (구간마다 하나씩, 순서대로)</legend>
+    <fieldset id="rideSeq" style="border:1px solid #fff3;padding:6px 8px;margin:6px 0"><legend>기본 시연에 넣을 상황 (구간마다 최대 두 번, 순서대로)</legend>
     <label>정체 +20분<input type="checkbox" id="rideSeqdelay" checked style="width:20px;height:20px"></label>
     <label>근처 찜 제안<input type="checkbox" id="rideSeqnearby" checked style="width:20px;height:20px"></label>
     <label>방문지 대기 +25분<input type="checkbox" id="rideSeqwait" checked style="width:20px;height:20px"></label>
     <label>조기 마감<input type="checkbox" id="rideSeqhours" checked style="width:20px;height:20px"></label>
     <label>비 (야외 일정)<input type="checkbox" id="rideSeqrain" checked style="width:20px;height:20px"></label>
-    <label>휴식 (카페 데이터 필요)<input type="checkbox" id="rideSeqrest" style="width:20px;height:20px"></label>
+    <label>휴식 (카페·공원)<input type="checkbox" id="rideSeqrest" style="width:20px;height:20px"></label>
     <label>비 피하기 조건 자동 추가<input type="checkbox" id="rideAutoRain" checked style="width:20px;height:20px"></label></fieldset>
     <label>메이트 위치 안내<input id="rideRoam" type="checkbox" checked style="width:20px;height:20px"></label><label>실시간 교통 갱신<input id="rideLive" type="checkbox" checked style="width:20px;height:20px"></label><label>실시간 기상 갱신<input id="rideWx" type="checkbox" checked style="width:20px;height:20px"></label><label>비 판단 기준 %<input id="rideWxMin" type="number" min="0" max="100" value="60" style="width:70px"></label><label>근처 찜·휴식 제안<input id="rideSug" type="checkbox" checked style="width:20px;height:20px"></label><label>휴식 기준(연속 운전 분)<input id="rideRestMin" type="number" min="10" max="300" value="120" style="width:70px"></label><small id="rideMap">지도 연결 중</small>
     <section hidden><b>지도 이동</b>
@@ -84,7 +85,8 @@ window.Ride = (() => {
   .route-menu footer button:last-child{flex:1;background:#8150df;color:white}
   .route-menu button:active{transform:scale(.98)}
   #ride[hidden]{display:none!important}
-  #ride-state{pointer-events:none}
+  #ride-state:disabled{pointer-events:none}
+  #ride-state:not(:disabled){pointer-events:auto}
   @media(prefers-reduced-motion:no-preference){
   #mate{transition:translate .9s cubic-bezier(.22,.85,.23,1.1),scale .4s}
   #ride-compare[open]{animation:rideIn .32s ease-out}
@@ -94,7 +96,10 @@ window.Ride = (() => {
   let focusPoint=null, speak, reaction="", reactionTimer;
   const reduced=matchMedia("(prefers-reduced-motion: reduce)");
   const badge=document.createElement("button");
-  badge.id="ride-state";badge.onclick=()=>el("Play").click();
+  badge.id="ride-state";badge.onclick=()=>{
+    if(!frame?.failed)return el("Play").click();
+    frame.retry();
+  };
   function motion(){
     const mate=document.getElementById("mate");
     if(!mate)return;
@@ -252,6 +257,7 @@ window.Ride = (() => {
         if(frame?.payload.options===options){
           frame.payload.geometry=compared.map(legs=>legs?.flatMap(l=>l.path)||null);
           if(frame.ready)showMap();
+          else frame.redrawCanvas();
         }
         if(!roads.size)return;
         let next;
@@ -343,6 +349,8 @@ window.Ride = (() => {
     now.onclick=()=>el("At").value=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Seoul",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date());
     el("At").parentElement.after(now);
     const hint=document.createElement("small");hint.textContent="목록에서 고르거나 아래에서 주소·장소를 검색해 출발지로 정하세요. 날짜는 시연일 기준입니다.";el("From").parentElement.before(hint);
+  }
+  {
     // 자유 주소 검색(카카오 장소 검색). 결과를 고르면 출발·귀가 칸에 채우고, 새 여행에서 그 좌표로 계산한다.
     const search=document.createElement("div");
     search.innerHTML='<label>주소·장소 검색<input id="rideAddr" placeholder="예: 울산시청, 경주역"></label><button id="rideAddrGo" type="button">검색</button><div id="rideAddrList"></div>';
@@ -373,6 +381,8 @@ window.Ride = (() => {
   }
   if(controlPage){
     document.body.style.cssText="background:#10131e;color:white;font:16px sans-serif";
+    panel.querySelector("section").hidden=false;
+    el("ContactGo").hidden=true; // 연락처는 주행 화면에서만 표시한다.
     panel.open=true;panel.style.cssText="position:relative;inset:auto;margin:5vh auto;width:min(500px,94vw);padding:18px";
     panel.firstChild.textContent="Travel Mate · 시연 설정";
     panel.querySelector("div").style.cssText="width:auto;max-height:none";
@@ -380,13 +390,17 @@ window.Ride = (() => {
     fetch("/origins.json").then(r=>r.json()).then(data=>{
       for(const name of Object.keys(data))el("Places").append(new Option(name,name));
       el("New").onclick=()=>{
-        if(!Object.hasOwn(data,el("From").value)||!el("At").value)return msg("목록의 출발지와 시간을 선택하세요.");
-        window.open("travel.html?"+rideQuery({from:el("From").value,at:el("At").value,scene:el("Scene").value,speed:el("Speed").value,run:crypto.randomUUID()}),"mateDemo");
+        const free=picked?.name===el("From").value?picked:null;
+        if((!free&&!Object.hasOwn(data,el("From").value))||!el("At").value)return msg("검색한 출발지나 목록의 장소와 시간을 선택하세요.");
+        window.open("travel.html?"+rideQuery({from:el("From").value,...(free?{lat:free.lat,lng:free.lng}:{}),at:el("At").value,scene:el("Scene").value,speed:el("Speed").value,run:crypto.randomUUID()}),"mateDemo");
       };
     });
-    panel.onchange=()=>channel.postMessage({config:true,scene:el("Scene").value,speed:el("Speed").value,roam:el("Roam").checked});
-    panel.querySelectorAll("button:not(#rideNew)").forEach(b=>b.onclick=()=>channel.postMessage({action:b.id,event:b.dataset.event,at:el("Clock").value}));
-    channel.onmessage=({data})=>{if(data.status)for(const [k,v] of Object.entries(data.status))el(k).textContent=v;};
+    const sendConfig=()=>channel.postMessage({config:true,scene:el("Scene").value,speed:el("Speed").value,
+      flags:Object.fromEntries([...panel.querySelectorAll("input[type=checkbox]")].map(input=>[input.id,input.checked])),
+      rest:el("RestMin").value,wx:el("WxMin").value});
+    panel.onchange=sendConfig;
+    panel.querySelectorAll("button:not(#rideNew):not(#rideAddrGo)").forEach(b=>b.onclick=()=>channel.postMessage({action:b.id,event:b.dataset.event,at:el("Clock").value}));
+    channel.onmessage=({data})=>{if(data.ready)sendConfig();if(data.status)for(const [k,v] of Object.entries(data.status))el(k).textContent=v;};
     return {};
   }
   if(["0.5","1","2","4"].includes(q.get("speed")))speed=Number(el("Speed").value=q.get("speed"));
@@ -400,13 +414,21 @@ window.Ride = (() => {
     msg(name+on+" · "+when);
   });
   channel.onmessage=({data})=>{
-    if(data.config){el("Scene").value=data.scene;speed=Number(el("Speed").value=data.speed);el("Roam").checked=data.roam;motion();return;}
+    if(data.config){
+      el("Scene").value=data.scene;
+      speed=Number(el("Speed").value=data.speed);
+      for(const input of panel.querySelectorAll("input[type=checkbox]")){
+        if(typeof data.flags?.[input.id]==="boolean")input.checked=data.flags[input.id];
+      }
+      el("RestMin").value=data.rest;el("WxMin").value=data.wx;motion();return;
+    }
     if(data.action==="ridePlan")return el("Plan").click();
     if(view!=="course")return;
     el("Clock").value=data.at;
     const b=Array.from(panel.querySelectorAll("button")).find(b=>data.event?b.dataset.event===data.event:b.id===data.action);
     if(b&&b!==el("New"))b.click();
   };
+  channel.postMessage({ready:true});
   setInterval(()=>channel.postMessage({status:Object.fromEntries(["Info","Msg","Play","Sky","Check","Map"].map(k=>[k,el(k).textContent]))}),500);
   let visits={}, nearby=null, lastCheck=0, rain=false;
   function init(m, a, send, speaker) {
@@ -425,18 +447,18 @@ window.Ride = (() => {
         const from=el("From").value.trim(), at=el("At").value;
         const free=picked&&picked.name===from?picked:null;
         if((!Object.hasOwn(places,from)&&!free)||!at) return msg("목록의 장소나 검색한 주소와 출발 시간을 입력하세요.");
-        location.search=rideQuery({from,at,...(free&&!Object.hasOwn(places,from)?{lat:free.lat,lng:free.lng}:{}),scene:el("Scene").value,speed:el("Speed").value,roam:el("Roam").checked?"1":"0",run:crypto.randomUUID()});
+        location.search=rideQuery({from,at,...(free?{lat:free.lat,lng:free.lng}:{}),scene:el("Scene").value,speed:el("Speed").value,roam:el("Roam").checked?"1":"0",run:crypto.randomUUID()});
       };
     });
     el("Map").textContent="일정은 시연 구간표 기준";
   }
-  const qa = "http://localhost:8765";
+  const qa = location.port==="5513"?"http://localhost:8766":"http://localhost:8765";
   addEventListener("message", e=>{
     if(e.origin!==qa||!frame||e.source!==frame.host.contentWindow)return;
     if(Number.isInteger(e.data?.pick)&&frame.payload.options){selectRoute(e.data.pick);return;}
     if(e.data==="map-ready"){frame.ready=true;mapDown=false;}
     if(!current||!frame.canvas.isConnected)return;
-    if(e.data==="map-failed"){el("Map").textContent="기본 지도 · 카카오 연결 불가";return;}
+    if(e.data==="map-failed"){frame.useCanvas();return;}
     if(e.data!=="map-ready")return;
     frame.ready=true;showMap();
     if(current.data.model.car)sync();
@@ -480,17 +502,33 @@ window.Ride = (() => {
     if(m.route&&!lines){
       const target=frame;
       const id=JSON.stringify(m.route);
-      const request=m.missing?Promise.resolve([null]):roadsFor([m.route]);
-      request.then(([legs])=>{
+      target.retry=()=>{
         if(frame!==target||!canvas.isConnected)return;
-        if(legs){
-          road=legs;roadKey=id;
-          frame.lines=frame.payload.paths=legs.map(l=>l.path);
-          frame.payload.roads=true;
-        }else frame.failed=true;
-        if(frame.ready)showMap();
-        if(view==="course")sync();
-      });
+        target.failed=false;
+        badge.disabled=true;
+        badge.textContent="도로 조회 중…";
+        // 성공한 구간은 재사용하고 실패한 비교 결과만 만료시킨다.
+        comparisons.delete(JSON.stringify([m.route]));
+        loadRoad();
+      };
+      function loadRoad(){
+        const request=m.missing?Promise.resolve([null]):roadsFor([m.route]);
+        request.then(([legs])=>{
+          if(frame!==target||!canvas.isConnected)return;
+          if(legs){
+            road=legs;roadKey=id;
+            frame.lines=frame.payload.paths=legs.map(l=>l.path);
+            frame.payload.roads=true;
+            if(view==="course"&&wantPlay&&ratio<1){
+              playing=true;last=performance.now();el("Play").textContent="정지";
+            }
+          }else frame.failed=true;
+          if(frame.ready)showMap();
+          if(view==="course")sync();
+          else if(!frame.ready)current.fallback();
+        });
+      }
+      loadRoad();
     }
     if(split?.querySelector(".gm-places,.gm-review")){
       const toggle=split.querySelector(".ride-toggle")||document.createElement("button");
@@ -510,33 +548,49 @@ window.Ride = (() => {
       btn.style.pointerEvents="auto";btn.style.cursor="pointer";
       btn.onclick=()=>{if(frame.ready)i===2?showMap():host.contentWindow.postMessage({zoom:i?1:-1},qa);};
     });
-    if(!frame.ready&&mapDown){   // 붙지 않는 지도를 기다리며 빈 칸을 보이지 않는다. 나중에 map-ready가 오면 위 처리기가 바꾼다
-      host.style.visibility="hidden";canvas.style.visibility="visible";
-      if(credit)credit.textContent=model.ATTRIBUTION;
-    }
-    if(frame.ready)showMap();
-    else if(!mapDown)setTimeout(()=>{
-      if(frame.canvas!==canvas||frame.ready||!canvas.isConnected)return;
+    const target=frame;
+    target.redrawCanvas=()=>current?.fallback();
+    target.useCanvas=()=>{
+      if(frame!==target||frame.ready||!canvas.isConnected)return;
       mapDown=true;
       host.style.visibility="hidden";canvas.style.visibility="visible";
       if(credit)credit.textContent=model.ATTRIBUTION;
-      el("Map").textContent="기본 지도 · QA 8765 연결 확인 필요";current.fallback();
-    },4500);
+      el("Map").textContent="기본 지도 · 카카오 지도 연결 확인 필요";
+      current.fallback();
+    };
+    if(frame.ready)showMap();
+    else {
+      // SDK를 기다리는 동안에도 실도로와 차를 그린다. 두 지도를 동시에 노출하지 않는다.
+      canvas.style.visibility="visible";
+      if(credit)credit.textContent=model.ATTRIBUTION;
+      if(mapDown)target.useCanvas();
+      else setTimeout(target.useCanvas,4500);
+    }
   }
-  function onPath(path,t){
+  function onPath(path,t,segment=false){
     const lengths=path.slice(1).map((b,i)=>Math.hypot((b[0]-path[i][0])*Math.cos(b[1]*Math.PI/180),b[1]-path[i][1]));
     let d=lengths.reduce((a,b)=>a+b,0)*t;
     for(let i=0;i<lengths.length;i++){
-      if(d<=lengths[i])return model.carAt(path,i,d/(lengths[i]||1)).xy;
+      if(d<=lengths[i]){
+        const part=d/(lengths[i]||1);
+        return segment?{leg:i,t:part}:model.carAt(path,i,part).xy;
+      }
       d-=lengths[i];
     }
-    return path.at(-1);
+    return segment?{leg:path.length-2,t:1}:path.at(-1);
   }
   function draw(data,fallback){
     const original=fallback;
     fallback=()=>{
       const m=data.model, saved=[m.route,m.car,m.detour];
-      m.route=m.car=m.detour=null;
+      const lines=frame?.lines;
+      const car=m.car;
+      m.route=m.options?frame.payload.geometry?.[selected]:lines?.flat();
+      m.detour=m.car=null;
+      if(car&&lines?.[car.leg]&&m.route){
+        m.car=onPath(lines[car.leg],car.t,true);
+        for(let i=0;i<car.leg;i++)m.car.leg+=lines[i].length;
+      }
       try{original();}finally{[m.route,m.car,m.detour]=saved;}
     };
     current={data,fallback};
@@ -549,7 +603,10 @@ window.Ride = (() => {
     if(!frame.lines?.[car.leg]){
       lastPos=null;
       if(frame.failed)pause();
-      badge.textContent=frame.failed?"도로 확인 불가 · 정차 중":"도로 조회 중…";
+      badge.className="";
+      badge.disabled=!frame.failed||data.model.missing;
+      badge.textContent=data.model.missing?"좌표 확인 불가 · 코스를 다시 선택하세요":
+        frame.failed?"정차 중 · 도로 다시 조회":"도로 조회 중…";
       data.canvas.parentElement.append(badge);
       return;
     }
@@ -571,8 +628,7 @@ window.Ride = (() => {
     const stops=itinerary.stops, notes=[];
     const drive=roadKey===JSON.stringify(current.data.model.route)?road?.[car.leg]:null;
     if(drive){
-      const minutes=Math.floor(drive.seconds*car.t/60);
-      notes.push("현 구간 운전 추정 "+minutes+"분"+(minutes>=90?" · 휴식 권장":""));
+      notes.push("연속 운전 추정 "+Math.floor(driven)+"분"+(driven>=(Number(el("RestMin").value)||120)?" · 휴식 권장":""));
     }
     nearby=Object.keys(visits).find(id=>{
       const p=visits[id];
@@ -611,7 +667,8 @@ window.Ride = (() => {
   function hhmm(min){
     return [Math.floor(min/60)%24,min%60].map(x=>String(x).padStart(2,"0")).join(":");
   }
-  let anchor=0;
+  // 비동기 화면 갱신에서 이전 시계 응답이 늦게 와도 같은 분을 다시 보내지 않는다.
+  let anchor=0, syncedMinute=-1;
   function nowMin(){return Math.floor(startMin+(endMin-startMin)*(ratio-anchor)/(1-anchor));}
   function retarget(extra){
     if(ratio>=1)return;
@@ -716,7 +773,7 @@ window.Ride = (() => {
       react(wet?"rain":"delay",delay?.minutes,lead+tail);
     }
   }
-  // 기본 시연: 켜 둔 상황을 정해진 순서로 구간마다 하나씩 일으킨다. 지금 일으킬 수 없는 상황(근처 찜이 없음, 남은 야외 일정이
+  // 기본 시연: 켜 둔 상황을 정해진 순서로 구간마다 최대 두 번 일으킨다. 지금 일으킬 수 없는 상황(근처 찜이 없음, 남은 야외 일정이
   // 없음 등)은 건너뛰고 다음 구간에 다시 본다. 변경안이 열려 있는 동안은 점검이 멈추므로 승인·거절한 뒤 다음 상황으로 이어진다.
   function nextSeq(){
     if(!itinerary||legIndex>=itinerary.stops.length)return null;
@@ -742,7 +799,7 @@ window.Ride = (() => {
     if(view!=="course"||busy||!lastPos||!ratio||!itinerary)return;
     const scene=el("Scene").value;
     const kind=scene==="all"?nextSeq():(!fired&&scene?scene:null);
-    const event=!!kind&&ratio>=.35;
+    const event=!!kind&&ratio>=.35&&(kind!=="nearby"||!!nearby);
     if(!event&&!force&&ratio-sent<.245&&ratio<1)return;
     if(sent===ratio&&!event)return;
     const at=hhmm(nowMin()), fraction=ratio, before=key;
@@ -750,14 +807,15 @@ window.Ride = (() => {
     const [lng,lat]=lastPos;
     busy=true;
     try{
-      if(nowMin()>(minutes(clock?.now)??startMin)){
+      if(nowMin()>Math.max(syncedMinute,minutes(clock?.now)??startMin)){
         const roads=frame?.lines?road.map(l=>[l.seconds,l.meters]):undefined;
         await inject("clock",{at,leg:legIndex,fraction,lat,lng,roads});
         if(before!==key)return;
+        syncedMinute=minutes("2000-01-01T"+at);
         clock={...clock,now:"2000-01-01T"+at+":00+09:00"};
       }
       sent=fraction;
-      if(!event){
+      if(!event&&scene===""){
         const etaBefore=itinerary?.return_eta;
         const found=[await liveTraffic(),await liveWeather()].filter(Boolean);
         if(found.length){sent=Math.max(0,ratio-.24);report(found,etaBefore);return;}
@@ -778,7 +836,7 @@ window.Ride = (() => {
           hours:{place_id:stop?.place_id,close:at},nearby:nearby?{place_id:nearby}:{},rest:{}}[kind];
         msg("시연 · "+events[kind]);
         if(kind==="wait"){
-          await inject("delay",params);retarget(params.minutes);sent=Math.max(0,ratio-.24);
+          await inject("delay",params);sent=Math.max(0,ratio-.24);
           report([{kind:"delay",minutes:params.minutes,wait:visits[stop?.place_id]?.name||"방문지"}],etaBefore);
         }else{
           react(kind);
@@ -802,7 +860,7 @@ window.Ride = (() => {
     if(key!==k){
       key=k;legIndex=index;ratio=sent=anchor=0;lastPos=null;
       const trip=k.slice(0,k.lastIndexOf(":"));
-      if(trip!==tripKey){tripKey=trip;fired=false;seqDone.clear();seqLeg="";seqCount=0;rain=false;driven=0;restOffered=false;offeredNear.clear();}
+      if(trip!==tripKey){syncedMinute=-1;tripKey=trip;fired=false;seqDone.clear();seqLeg="";seqCount=0;rain=false;driven=0;restOffered=false;offeredNear.clear();}
       const prev=itinerary?.stops[index-1];
       if(prev&&(Date.parse(prev.depart)-Date.parse(prev.arrive))/60000>=15){driven=0;restOffered=false;}
       startMin=minutes(itinerary?.stops[index-1]?.depart)??minutes(clock?.now)??minutes("2000-01-01T"+departure);
@@ -828,7 +886,7 @@ window.Ride = (() => {
   }
   function update(v,it,s,c){
     view=v; itinerary=it;sync=s;clock=c;
-    if(v==="course"&&key&&it&&sent===0&&!ratio&&c?.now)startMin=minutes(c.now);
+    if(v==="course"&&key&&it&&sent===0&&!ratio&&c?.now)startMin=Math.max(startMin,minutes(c.now));
     panel.querySelector("section").hidden=v!=="course";
     // 변경안 화면을 보는 동안은 멈추고, 승인·거절하고 코스 화면으로 돌아오면 가던 중이었던 경우에만 이어서 간다
     // (자동 재생은 새 구간이 시작될 때만 켜지므로, 같은 구간에서 변경안을 처리한 뒤에는 이어 가기가 없으면 멈춰 있다).
@@ -855,6 +913,7 @@ window.Ride = (() => {
   });
   async function runSituation(button){
     const kind=button.dataset.event;
+    if(kind==="nearby"&&!nearby)return msg("현재 3km 안에 들를 수 있는 찜 장소가 없어요.");
     const at=el("Clock").value;
     const now=clock?.now?.slice(11,16)||departure;
     const stop=itinerary?.stops[current?.data.model.car?.leg||0];
@@ -864,7 +923,7 @@ window.Ride = (() => {
       button.disabled=true;
       try{
         if(!stop?.place_id)throw new Error("no stop");
-        await inject("delay",{minutes:extra,place_id:stop.place_id});retarget(extra);spokenLeg="";
+        await inject("delay",{minutes:extra,place_id:stop.place_id});spokenLeg="";
         msg("대기 증가 반영 · "+name+" +"+extra+"분");
         await report([{kind:"delay",minutes:extra,wait:name}],etaBefore);
       }catch{msg("상황 적용 불가 · 확정 코스와 대기 중인 제안을 확인하세요.");}
@@ -875,7 +934,7 @@ window.Ride = (() => {
     const params={clock:{at},delay:{minutes:20},rain:{start:now,end:"23:59",prob:90},
       hours:{place_id:stop?.place_id,close:now},rest:{},nearby:nearby?{place_id:nearby}:{}}[kind];
     button.disabled=true;
-    try{await inject(kind,params);react(kind);if(kind==="delay")retarget(params.minutes);if(kind==="clock"){const delta=minutes("2000-01-01T"+at)-nowMin();startMin+=delta;endMin+=delta;paintClock();}if(kind==="rain")rain=true;msg(button.textContent+" 반영 · 변경안은 화면에서 확인하세요.");}
+    try{await inject(kind,params);react(kind);if(kind==="delay")retarget(params.minutes);if(kind==="clock"){syncedMinute=minutes("2000-01-01T"+at);const delta=syncedMinute-nowMin();startMin+=delta;endMin+=delta;paintClock();}if(kind==="rain")rain=true;msg(button.textContent+" 반영 · 변경안은 화면에서 확인하세요.");}
     catch{msg("상황 적용 불가 · 확정 코스, 시각과 대기 중인 제안을 확인하세요.");}
     finally{button.disabled=false;}
   }
@@ -979,13 +1038,13 @@ window.Ride = (() => {
   }
   return {compare,selectedIndex:()=>selected,change,
     courseCards:()=>shown&&shown.root.isConnected&&!shown.next.hidden?shown.names:[],pickCourse:i=>!!shown&&shown.root.isConnected&&shown.pick(i),
-    reacting:()=>reaction,init,draw,progress,update,paintClock,park,running:()=>playing,
+    reacting:()=>reaction,init,draw,progress,update,paintClock,park,running:()=>playing&&!!frame?.lines?.[legIndex],
     trip:()=>({...(origin==="울산 태화강역"||custom?{}:{start:origin}),departure}),
     // 자유 주소 출발지는 여행을 만든 직후 서버에 좌표를 알린다(코스를 만들기 전에만 받는다). 실패하면 알린다.
     origin:(tripId,http)=>{
       demoTrip={id:tripId,http};
       if(!custom)return;
-      http("PUT","/v1/demo/origin",{trip_id:tripId,lat:custom.lat,lng:custom.lng}).catch(()=>msg("출발지 적용 실패 · 기본 출발지로 계산돼요."));
+      return http("PUT","/v1/demo/origin",{trip_id:tripId,lat:custom.lat,lng:custom.lng});
     }};
 })();
 

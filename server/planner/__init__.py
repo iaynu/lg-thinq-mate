@@ -3,6 +3,7 @@
 core를 부르지 않는다(규칙 13). 저장과 승인 확정은 하지 않는다.
 """
 
+import os
 from collections import Counter
 from datetime import datetime, timedelta
 from math import ceil
@@ -17,7 +18,8 @@ from schemas import ConditionLedger, Destination, ErrorCode, Itinerary, VehicleS
 from stubs.types import Geometry, ProposalDraft
 from travel.bridge import HHMM, Call, at_trip_day, to_engine_itinerary, to_itinerary
 from travel.context import KST, TripContext, contexts
-from travel.engine.schemas import PlaceInfo, PlanStopInput, WeatherSlot
+from travel.engine.conditions import haversine_m
+from travel.engine.schemas import Dwell, PlaceInfo, PlanStopInput, WeatherSlot
 
 __all__ = ["clock", "plan", "route", "replan", "resolve_destination", "vehicle_stream", "discard_trip", "NoProposal"]
 
@@ -209,6 +211,25 @@ def _rain_window(start: str, end: str, ctx: TripContext, now: datetime) -> Tuple
     return first, last
 
 
+def _park_rest(call: Call, course: Any) -> Any:
+    """주행 시연에서 카페 대안이 없으면 가까운 미방문 공원 두 곳의 실제 일정 영향을 비교한다."""
+    now = call.snapshot.now
+    if any(slot.end > now and (slot.precip_prob is None or slot.precip_prob >= 60)
+           for slot in call.ctx.injected_weather):
+        return None
+    taken = {stop.place_id for stop in course.stops} | set(call.ctx.visited_ids)
+    parks = [p for p in call.places.values() if p.category == "공원" and p.location and p.place_id not in taken]
+    parks.sort(key=lambda p: haversine_m(call.position.point, p.location))
+    low, high = call.engine.policy.rest_dwell
+    options = []
+    for park in parks[:2]:
+        draft = call.engine.propose_insert(park, course, call.places, call.position, call.ctx.home,
+                                           call.snapshot, "rest", dwell=Dwell(min=low, max=high))
+        if draft and not draft.violations:
+            options.append(draft)
+    return min(options, key=lambda d: d.itinerary.return_eta, default=None)
+
+
 def _situation(call: Call, kind: str, course: Any) -> Any:
     """(변경안, reason). 계약은 하나라 엔진 목록에서 고른다. 낼 것이 없으면 까닭을 가려 실패로 올린다.
 
@@ -219,6 +240,10 @@ def _situation(call: Call, kind: str, course: Any) -> Any:
     args = (course, call.places, call.position, call.ctx.home, call.snapshot)
     with call.errors():
         drafts = call.engine.replan(kind, *args, pool=list(call.places.values()))
+        if kind == "rest" and not drafts and os.getenv("TRAVEL_PARK_REST") == "1":
+            park = _park_rest(call, course)
+            if park:
+                return park, "가까운 공원에서 쉬어 가기"
         if drafts:
             if kind == "rest":
                 return drafts[0], REST_REASON
