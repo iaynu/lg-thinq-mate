@@ -227,7 +227,7 @@
   }
 
   /** 다음·이전 추천: 서버를 다시 부르지 않고 받은 주제 안에서 넘긴다. */
-  var ONLY_ONE_PAGE = "마지막 추천이에요. 다른 후보는 \"다른 후보 보여 줘\"라고 말해 주세요.";
+  var ONLY_ONE_PAGE = "지금 보신 게 마지막 추천이에요. 조건을 바꿔 볼까요?";
   var NOT_PLACES_VIEW = "추천 목록 화면에서 말해 주세요.";
   function turnPage(index, count, step) {
     if (!count) return 0;
@@ -934,9 +934,13 @@
     return out;
   }
   /** "다음 추천 보여줘"류 말인데 추천 목록 화면이 아니면(코스 화면 등: 서버가 "지금 화면에서는 할 수 없어요"만 답한다) 화면이 알려 줄 문장, 아니면 null. */
-  function nextRecMissNotice(text, view) {
+  function nextRecMissNotice(text, view, pageCount) {
     if (view === "places" || !/(다음|다른|이전)\s*추천/.test(String(text || ""))) return null;
-    return NOT_PLACES_VIEW;
+    return nextRecOffView(pageCount);
+  }
+  /** 추천 목록이 아닌 화면(코스 등)에서 다음·이전 추천을 부르면: 추천이 한 쪽뿐이면 "마지막 추천" 안내, 아니면 목록 화면에서 말하라는 안내. pageCount를 모르면(목록 없음) 후자. */
+  function nextRecOffView(pageCount) {
+    return typeof pageCount === "number" && pageCount <= 1 ? ONLY_ONE_PAGE : NOT_PLACES_VIEW;
   }
   // --- 카카오 지도(iframe) 안전장치: 한국 밖 좌표를 보내지 않고, 타일이 안 뜨면 다시 시도한 뒤 기본 지도로 돌린다(console.html도 같은 규칙) ---
   /** 지도 iframe(카카오 지도 페이지)의 출처와 주소. 내 컴퓨터(localhost·127.0.0.1·파일)에서는 전과 같은 8765/8766 포트,
@@ -1617,7 +1621,7 @@
     USER_NAME: USER_NAME, userName: userName, MATES: MATES, mateForMode: mateForMode, mateFace: mateFace, floatFace: floatFace,
     mateChoice: mateChoice, greeting: greeting, ENDING: ENDING, guardView: guardView, backTarget: backTarget,
     askingKey: askingKey, planChoice: planChoice, DRIVE_HOME_NOTICE: DRIVE_HOME_NOTICE, END_TRIP_CONFIRM: END_TRIP_CONFIRM, BUTTON_ONLY_NOTICE: BUTTON_ONLY_NOTICE, BUTTON_PICK_HINT: BUTTON_PICK_HINT, SEARCH_NOT_READY: SEARCH_NOT_READY, addStopOffReason: addStopOffReason, TV_ADDED_NOTICE: TV_ADDED_NOTICE, ALWAYS_ON_NOTE: ALWAYS_ON_NOTE, shouldAskOnPlan: shouldAskOnPlan, backLabel: backLabel, restartWarning: restartWarning, mateHintShown: mateHintShown, MATE_HINT_MAX: MATE_HINT_MAX, stepNote: stepNote,
-    isMapView: isMapView, bubbleAutoCollapses: bubbleAutoCollapses, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, bubbleMs: bubbleMs, koreaPoint: koreaPoint, mapEndpoint: mapEndpoint, cleanMapPayload: cleanMapPayload, clampMapLevel: clampMapLevel, mapBlankAction: mapBlankAction, nextRecMissNotice: nextRecMissNotice, courseTags: courseTags, etaKey: etaKey, rideSpeakOk: rideSpeakOk, roadOutcome: roadOutcome, legSeconds: legSeconds, advanceRatio: advanceRatio, ONLY_ONE_PAGE: ONLY_ONE_PAGE, NOT_PLACES_VIEW: NOT_PLACES_VIEW, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
+    isMapView: isMapView, bubbleAutoCollapses: bubbleAutoCollapses, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, bubbleMs: bubbleMs, koreaPoint: koreaPoint, mapEndpoint: mapEndpoint, cleanMapPayload: cleanMapPayload, clampMapLevel: clampMapLevel, mapBlankAction: mapBlankAction, nextRecMissNotice: nextRecMissNotice, nextRecOffView: nextRecOffView, courseTags: courseTags, etaKey: etaKey, rideSpeakOk: rideSpeakOk, roadOutcome: roadOutcome, legSeconds: legSeconds, advanceRatio: advanceRatio, ONLY_ONE_PAGE: ONLY_ONE_PAGE, NOT_PLACES_VIEW: NOT_PLACES_VIEW, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
     showTvSource: showTvSource, DEMO_VALUE: DEMO_VALUE, regionPicked: regionPicked, regionKeepNote: regionKeepNote, sourceLabel: sourceLabel, PICKED_LABEL: PICKED_LABEL,
     CAPTION_USER_MS: CAPTION_USER_MS, CAPTION_MATE_MS: CAPTION_MATE_MS, caption: caption, bubbleShown: bubbleShown,
     TV: TV, tvView: tvView, tvAdd: tvAdd, departCheck: departCheck,

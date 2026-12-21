@@ -83,7 +83,7 @@ def copy(source: Path, texts: Sequence[str], voice: Path = VOICE) -> Dict[str, L
 
 
 # ride.js 반응 문장 말고 화면이 직접 읽는 글: 도착 카드("<장소>에 도착했어요.", travel.js announceArrival)와 고정 안내.
-FIXED_TEXTS = ("지금은 버튼으로만 쓰고 있어요.",)
+FIXED_TEXTS = ("지금은 버튼으로만 쓰고 있어요.", "지금 보신 게 마지막 추천이에요. 조건을 바꿔 볼까요?")
 _ARRIVAL = re.compile(r"^\S.*에 도착했어요\.$")
 
 
