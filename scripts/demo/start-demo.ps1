@@ -213,6 +213,8 @@ foreach ($srv in $Servers) {
     if (-not $DryRun -and (Test-PortBusy $srv.Port)) { Stop-WithMessage ('포트 ' + $srv.Port + " 를 이미 쓰고 있어요. stop-demo 를 먼저 실행하거나 README의 '포트 사용 중' 항목을 봐 주세요.") }
 }
 if (-not $DryRun -and (Test-PortBusy $WebPort)) { Stop-WithMessage ("포트 $WebPort 를 이미 쓰고 있어요. stop-demo 를 먼저 실행하거나 README의 '포트 사용 중' 항목을 봐 주세요.") }
+$MapPort = 8765   # 카카오맵 지도 창(화면 ride.js가 http://localhost:8765 로 불러온다. 이 주소가 카카오 개발자 앱의 Web 플랫폼에 등록돼 있어야 해요)
+if (-not $DryRun -and (Test-PortBusy $MapPort)) { Stop-WithMessage ("포트 $MapPort 를 이미 쓰고 있어요. stop-demo 를 먼저 실행하거나 README의 '포트 사용 중' 항목을 봐 주세요.") }
 $started = @()
 foreach ($srv in $Servers) {
     Write-Host ('    [' + $srv.Profile + ' 서버, 포트 ' + $srv.Port + ']')
@@ -243,6 +245,16 @@ if ($DryRun) {
 } else {
     $webProc = Start-Process -FilePath 'powershell.exe' -ArgumentList ('-NoExit -NoProfile -Command "' + $webCommand + '"') -PassThru
     Save-PidRecord $WebPort 'web' $webProc.Id $Profile
+}
+
+# 8-2) 지도 창(팀원 시연의 demo_runtime/run.py와 같은 카카오맵 페이지, 키는 저장소 루트 .env의 KAKAO_JS_KEY를 스스로 읽는다)
+Write-Step ('8-2/9 지도 창 열기: python -m travel.console --port ' + $MapPort + ' (카카오맵, 127.0.0.1만)')
+$mapCommand = "Set-Location -LiteralPath '" + (Join-Path $RepoRoot 'demo_runtime') + "'; & '" + $VenvPython + "' -m travel.console --port " + $MapPort
+if ($DryRun) {
+    Write-Dry ('새 PowerShell 창에서 실행: ' + $mapCommand)
+} else {
+    $mapProc = Start-Process -FilePath 'powershell.exe' -ArgumentList ('-NoExit -NoProfile -Command "' + $mapCommand + '"') -PassThru
+    Save-PidRecord $MapPort 'map' $mapProc.Id $Profile
 }
 
 # 9) 서버가 뜰 때까지 기다린 뒤 브라우저 열기(both면 216곳 탭을 먼저 열어 spec 탭이 앞에 오게)
