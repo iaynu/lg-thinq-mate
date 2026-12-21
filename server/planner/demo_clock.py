@@ -51,8 +51,29 @@ def frozen_clock(at: datetime) -> SimClock:
     return sim
 
 
+def with_wait(itinerary: Itinerary, place_id: str, minutes: int) -> Itinerary:
+    """그 방문지의 머무는 시간(대기 포함)을 minutes분 늘린 확정본 복사본. 다음 시각은 엔진이 다시 매긴다.
+    이미 들른 곳이나 코스에 없는 곳은 거절한다. 누를 때마다 더해진다(덮어쓰지 않는다)."""
+    stop = next((x for x in itinerary.stops if x.place_id == place_id), None)
+    if stop is None or stop.visited:
+        raise ApiError(ErrorCode.VALIDATION_ERROR, "대기를 늘릴 수 없는 곳입니다(코스에 없거나 이미 들렀습니다): " + place_id)
+    longer = stop.dwell.model_copy(update={"min": stop.dwell.min + minutes, "max": stop.dwell.max + minutes})
+    return itinerary.model_copy(update={"stops": [
+        x.model_copy(update={"dwell": longer}) if x is stop else x for x in itinerary.stops]})
+
+
 def move_clock(event: Dict[str, Any], itinerary: Itinerary, snapshot: ConditionLedger) -> Dict[str, Any]:
     """{"now": 옮긴 시각, "itinerary": 시각만 다시 매긴 확정본(계약 Itinerary 모양) 또는 None}. 실패는 ApiError."""
+    if event.get("kind") == "delay":
+        # 지연을 넣은 직후 확정본 시각만 다시 매긴다(시계는 옮기지 않는다). 안 하면 다음 시계 동기화까지 ETA가 옛 값이다.
+        _frozen_now(contexts.get(snapshot.trip_id))
+        wait = event.get("params") or {}
+        if wait.get("place_id") is not None:   # 방문지 대기 증가: 그 방문지의 머무는 시간을 늘린 뒤 다시 매긴다
+            minutes = wait.get("minutes")
+            if not isinstance(minutes, int) or isinstance(minutes, bool) or not 1 <= minutes <= 240:
+                raise ApiError(ErrorCode.VALIDATION_ERROR, "대기 증가 minutes는 1~240 정수여야 합니다")
+            itinerary = with_wait(itinerary, wait["place_id"], minutes)
+        return {"now": None, "itinerary": _retime(itinerary, snapshot)}
     try:
         params = ClockParams.model_validate(event.get("params") or {})
     except ValidationError as exc:
