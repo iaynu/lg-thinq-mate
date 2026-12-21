@@ -157,6 +157,52 @@
     return parts.length ? parts.join(", ") : "동행과 분위기를 골라 주세요.";
   }
 
+  /**
+   * 코스 비교(A·B·C 카드)가 떠 있을 때 말·글이 가리키는 카드 번호(0부터). 모호하거나 못 알아보면 -1(가로채지 않는다).
+   * names: 지금 화면 카드 이름(예: ["취향 맞춤", "가볍게", "다채롭게"]). 서버는 쓰지 않는다(화면이 먼저 알아보는 말).
+   * 규칙: 묻는 말·되묻는 말(?, 어때, 뭐, 알려, 비교, 설명, 차이, 왜, 보여)은 가로채지 않고,
+   * 카드를 가리키는 말(A·B·C, 에이·비·씨, 첫째·둘째·셋째, 1·2·3번, 카드 이름)이 코스·번·로 같은 꼬리나 고르는 말(할게…)과 함께 있을 때만,
+   * 그리고 정확히 한 카드만 가리킬 때만 센다.
+   */
+  var COURSE_ASK = /[?？]|어때|어떤|뭐|무엇|알려|비교|설명|차이|왜|보여|궁금/;
+  var COURSE_CUE = /할게|할래|하자|할까|하고싶|해줘|해주세요|해요|줄래|주세요|줘|선택|골라|고를|갈게|가자|가줘|확인|진행|결정|정할|정해/;
+  var COURSE_ALIAS = [
+    { latin: "a", ko: "에이", ord: "첫|일", digit: "1" },
+    { latin: "b", ko: "비", ord: "두|이", digit: "2" },
+    { latin: "c", ko: "씨", ord: "세|삼", digit: "3" },
+  ];
+  function courseFromSpeech(text, names) {
+    var count = (names || []).length;
+    if (!count || typeof text !== "string") return -1;
+    var s = text.toLowerCase().replace(/[\s.,!~"'“”‘’]/g, "");
+    if (!s || COURSE_ASK.test(s)) return -1;
+    var cue = COURSE_CUE.test(s);
+    var hit = [];
+    // pattern: 카드를 가리키는 말(꼬리 없음). 꼬리가 코스·안·쪽·으로·로면 가리키는 말, 나머지가 "요"뿐이면 그 말만 한 것(예: "세 번째")으로 센다.
+    function point(i, pattern, needTail) {
+      var m = new RegExp(pattern + "(코스|안|쪽|으로|로|번코스)?").exec(s);
+      if (!m) return;
+      var tail = m[m.length - 1];
+      var rest = s.replace(m[0], "");
+      var bare = /^(이?요|입니다|이에요|예요)?$/.test(rest);
+      var to = tail === "로" || tail === "으로";
+      if (needTail && !tail && !bare) return;
+      if (hit.indexOf(i) < 0 && i < count && (cue || to || bare)) hit.push(i);
+    }
+    COURSE_ALIAS.slice(0, count).forEach(function (a, i) {
+      point(i, "(?:^|[^a-z0-9])" + a.latin, true);
+      point(i, "(?:^|[^가-힣])" + a.ko, true);
+      point(i, "(?:" + a.ord + ")(?:번째|째)", true);
+      point(i, "(?:^|[^0-9])" + a.digit + "번(?:째)?", true);
+    });
+    point(0, "첫째", true); point(1, "둘째", true); point(2, "셋째", true);
+    (names || []).forEach(function (name, i) {
+      var n = String(name).toLowerCase().replace(/\s/g, "").split("").map(function (ch) { return "\^$.*+?()[]{}|".indexOf(ch) >= 0 ? "\\" + ch : ch; }).join("");
+      if (n) point(i, n, false);
+    });
+    return hit.length === 1 ? hit[0] : -1;
+  }
+
   /** 담을 수 있는 곳 수: 목적지가 있으면 목적지가 마지막 방문지로 붙어 하나 줄어든다(계약 1.5.3). */
   function pickLimit(conditions) {
     var destination = find(conditions, "destination");
@@ -1487,7 +1533,7 @@
     MAX_STOPS: MAX_STOPS, PARTY: PARTY, MOODS: MOODS, moodPhoto: moodPhoto, RETURNS: RETURNS,
     toward: toward, homeTown: homeTown, driveLeg: driveLeg, legLabel: legLabel, stayMinutes: stayMinutes,
     arrivalCard: arrivalCard, newerProgress: newerProgress, voiceDepart: voiceDepart, courseVisits: courseVisits,
-    questionView: questionView, conditionText: conditionText, planPatch: planPatch, planFromLedger: planFromLedger, mergePlan: mergePlan, planSummary: planSummary, courseNote: courseNote,
+    questionView: questionView, conditionText: conditionText, planPatch: planPatch, planFromLedger: planFromLedger, courseFromSpeech: courseFromSpeech, mergePlan: mergePlan, planSummary: planSummary, courseNote: courseNote,
     pickLimit: pickLimit, togglePick: togglePick, themePages: themePages, turnPage: turnPage, isSaved: isSaved,
     tabCandidates: tabCandidates, createAutoListen: createAutoListen, questionKey: questionKey, autoListenWanted: autoListenWanted, autoListenAllowed: autoListenAllowed, AUTO_LISTEN_DELAY_MS: AUTO_LISTEN_DELAY_MS, AUTO_LISTEN_LIMIT_MS: AUTO_LISTEN_LIMIT_MS, DRIVE_LEG_MS: DRIVE_LEG_MS, driveRatio: driveRatio, driveLabel: driveLabel, driveActive: driveActive, driveKey: driveKey, replayEntry: replayEntry, patchableView: patchableView, searchCandidates: searchCandidates, searchQuery: searchQuery, regionOf: regionOf, searchCard: searchCard, searchMode: searchMode,
     searchSteps: searchSteps, tripBody: tripBody, selectAfterSearch: selectAfterSearch, noticeOf: noticeOf, SEARCH_DELAY_MS: SEARCH_DELAY_MS, SEARCH_ADD_MAX: SEARCH_ADD_MAX, coursePick: coursePick, screenVoiceUrl: screenVoiceUrl, photoFiles: photoFiles, photoFor: photoFor,

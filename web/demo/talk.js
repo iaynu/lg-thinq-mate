@@ -74,6 +74,13 @@
         state.bargeIn = false;
         return null;
       }
+      // 화면이 먼저 알아보는 말(코스 카드 고르기 등): 화면이 처리했으면 서버로 새 요청을 보내지 않는다(글·음성만, 버튼은 아님).
+      if (typeof fields.text === "string" && fields.choice === undefined && options.canSend() && options.intercept && options.intercept(fields.text, fields.input_mode)) {
+        state.bargeIn = false;
+        options.onSent(shown, fields.input_mode);
+        changed();
+        return null;
+      }
       if (!options.canSend()) {
         options.onNotice("서버와 연결이 끊겨 말을 보낼 수 없어요. 다시 연결한 뒤 해 주세요.");
         state.bargeIn = false;
