@@ -49,6 +49,7 @@
   function apiBase() {
     // 팀원 주행 시연 실행기(demo_runtime/run.py, 화면 5512)는 서버를 8013에 띄운다. 시연 스크립트(화면 5500)와 배포는 8000
     var fallback = location.port === "5512" ? "http://127.0.0.1:8013" : "http://127.0.0.1:8000";
+    if (location.port === "5513") fallback = "http://127.0.0.1:8014";
     var given = params.get("api");
     if (!given) return fallback;
     try {
@@ -262,8 +263,13 @@
   /** 여행이 없으면 연다(이 세션에 진행 중 여행이 있으면 서버 것을 따른다). */
   function ensureTrip(start) {
     // 출발지(start)·출발 시각(departure, 1.6.9)은 주행 시연 패널 값(Ride.trip)으로 덮는다. 지역 출발(start, 1.6.5)·spec 처리는 F.tripBody 그대로
-    return active() ? Promise.resolve() : mutate("POST", "/v1/trips", Object.assign(F.tripBody(sessionId, start, SPEC), Ride.trip())).then(function (trip) {
-      Ride.origin(trip.id, http); refreshClockForRide(); openTrip(trip.id, { trip_id: trip.id, version: trip.condition_version, conditions: [] });
+    return active() ? Promise.resolve() : mutate("POST", "/v1/trips", Object.assign(F.tripBody(sessionId, start, SPEC), Ride.trip())).then(async function (trip) {
+      try { await Ride.origin(trip.id, http); }
+      catch (error) {
+        say("system", "출발지를 적용하지 못했어요. 새 여행에서 다시 선택해 주세요.");
+        throw error;
+      }
+      refreshClockForRide(); openTrip(trip.id, { trip_id: trip.id, version: trip.condition_version, conditions: [] });
       say("system", "여행을 시작했어요.");
     }, function (error) {
       if (error.code !== "INVALID_STATE") throw error;
@@ -380,7 +386,7 @@
           // 읽던 소리(카페 안내 등)를 먼저 멈춘다: 읽는 중이면 announce가 새 문장을 읽지 않고 건너뛴다.
           if (later) { talk.stopSpeech(); talk.announce(later, "later-" + proposal.id); }
           else if (F.isRest(proposal)) { ui.rest = null; go("course"); } // reply 없음(명세 흐름이 아님): 확정 코스 그대로
-          else go("places");
+          else go(state.itinerary ? "course" : "places");
         }
       }, function (error) {
         if (error.code === "PROPOSAL_NOT_OPEN") L.closeProposal(state, proposal.id);
@@ -1086,6 +1092,7 @@
     var ratio = Ride.progress(key, reducedMotion);
     mapToDraw.model.car = { leg: l.index, t: ratio };
     drawMap();
+    setGear(Ride.running());
     var small = document.querySelector(".gm-turn-road");
     if (small) small.textContent = F.driveLabel(l.home ? "귀가" : "다음 목적지", M.legKm(route, l.index), ratio);
     var bar = document.querySelector(".gm-progress");
@@ -1093,6 +1100,11 @@
     return ratio < 1 && Ride.running();
   }
   function stopDrive() { if (driveTimer) { clearInterval(driveTimer); driveTimer = null; } }
+  function setGear(driving) {
+    if ($("gear").querySelector("span").textContent === (driving ? "주행" : "정차")) return;
+    $("gear").querySelectorAll("b").forEach(function (b) { b.setAttribute("aria-current", String(b.textContent === (driving ? "D" : "P"))); });
+    $("gear").querySelector("span").textContent = driving ? "주행" : "정차";
+  }
   function syncDrive() {
     stopDrive();
     var more = driveStep();
@@ -1467,7 +1479,7 @@
         h("div", { class: "ltm-sheet__foot" },
           cmp ? btn(cmp.canFastest ? F.ORDER.apply : F.ORDER.applied, function () { revise(p, "fastest"); },
             { cls: "gm-secondary ltm-btn ltm-btn--lg", glyph: "route", disabled: !cmp.canFastest })
-            : btn("다시 고르기", function () { decide(p, "reject"); }, { cls: "gm-secondary ltm-btn ltm-btn--lg", glyph: "rotate-ccw" }),
+            : btn(state.itinerary ? "기존 코스 유지" : "다시 고르기", function () { decide(p, "reject"); }, { cls: "gm-secondary ltm-btn ltm-btn--lg", glyph: "rotate-ccw" }),
           primary("승인하고 출발", function () { approveWithCheck(p); }))),
       mapCard({ view: "review", stops: it.stops, names: state.names, pad: [60, 80, (p.via_options || []).length ? 440 : 110, 210] },
         [viaCard(p), cmp ? versusCard(cmp, it) : (window.Ride && Ride.change(p, state.itinerary, state.names)) || routeInfo(it), mapControls()]));
@@ -1879,9 +1891,7 @@
     $("driveEnd").disabled = !active();
     $("brand").hidden = !$("back").hidden;
     $("modeFlag").hidden = !active();
-    var driving = moving() && !leg().arrived; // 도착 카드가 떠 있으면 P 정차로 보인다(배치는 주행 화면 그대로)
-    $("gear").querySelectorAll("b").forEach(function (b) { b.setAttribute("aria-current", String(b.textContent === (driving ? "D" : "P"))); });
-    $("gear").querySelector("span").textContent = driving ? "주행" : "정차";
+    setGear(moving() && !leg().arrived && Ride.running());
     root.querySelectorAll("[data-rail]").forEach(function (b) {
       if (b.dataset.rail === (ui.view === "places" && ui.tab === "saved" ? "saved" : RAIL_FOR[ui.view])) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
     });
@@ -2277,7 +2287,7 @@
         var restClosed = !!ui.rest && ui.rest.proposalId === event.data.proposal_id;
         if (event.data.status === "approved") { ui.view = "course"; if (restClosed) ui.rest = null; }
         // 카페 안의 거절(말 "다음에 갈게요")은 장소 화면이 아니라 남겨 둠·직행 확인 화면에 머문다(S12)
-        else if (event.data.status === "rejected" && ui.view === "review" && !state.proposals.length && !restClosed) ui.view = "places";
+        else if (event.data.status === "rejected" && ui.view === "review" && !state.proposals.length && !restClosed) ui.view = state.itinerary ? "course" : "places";
       }
       render();
     };

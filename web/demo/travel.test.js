@@ -1799,7 +1799,7 @@ test("S12: 거절 응답에 reply가 없으면(null·글 없음) 일반 거절: 
 test("S12: 카페 안의 거절 이벤트는 장소 화면으로 보내지 않고, 승인되면 카페 기록을 지운다", () => {
   const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
   assert.ok(src.includes("var restClosed = !!ui.rest && ui.rest.proposalId === event.data.proposal_id;"));
-  assert.ok(src.includes('!state.proposals.length && !restClosed) ui.view = "places";'));
+  assert.ok(src.includes('!state.proposals.length && !restClosed) ui.view = state.itinerary ? "course" : "places";'));
 });
 
 test("S10: 지도는 확정 코스 실선 + 열린 카페 안이면 마지막 방문지 → 카페 → 출발지 점선, 남겨 둔 카페는 흐린 핀", () => {
@@ -3211,8 +3211,8 @@ test("주행 시연(#204, 팀원 기능이 기본): travel.html에서 늘 켜지
   assert.match(code, /const rideQuery=extra=>new URLSearchParams\(\{\.\.\.\(q\.get\("api"\)\?\{api:q\.get\("api"\)\}:\{\}\),\.\.\.extra\}\);/);
   assert.equal((code.match(/rideQuery\(\{/g) || []).length, 2);
   // 지도 iframe(8765)이 한 번 응답하지 않으면 다음 지도부터는 빈 칸으로 기다리지 않는다(깜빡임 방지)
-  assert.match(code, /if\(!frame\.ready&&mapDown\)\{/);
-  assert.match(code, /else if\(!mapDown\)setTimeout\(/);
+  assert.match(code, /if\(mapDown\)target\.useCanvas\(\)/);
+  assert.match(code, /else setTimeout\(target\.useCanvas,4500\)/);
   assert.ok(!/animation:[^;]*infinite/.test(code)); // 반복 애니메이션 없음(#200)
   const js = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
   assert.ok(!/Ride\.on\b/.test(js));

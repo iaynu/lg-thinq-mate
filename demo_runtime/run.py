@@ -18,9 +18,11 @@ class Web(Handler):
     def do_GET(self):
         return SimpleHTTPRequestHandler.do_GET(self)
 
+# 기존 시연을 건드리지 않고 리허설하려면 --rehearsal로 별도 포트를 사용한다.
+web_port, map_port, api_port = (5513, 8766, 8014) if '--rehearsal' in sys.argv else (5512, 8765, 8013)
 env = dict(os.environ, STUB_MODE='m3,m7', TRAVEL_FIXTURE='demo16.json',
-           TRAVEL_SIM_FREEZE='1', TRAVEL_SIM_START='2026-12-19T10:30+09:00',
-           CORS_ALLOW_ORIGINS='http://localhost:5512,http://127.0.0.1:5512')
+           TRAVEL_PARK_REST='1', TRAVEL_SIM_FREEZE='1', TRAVEL_SIM_START='2026-12-19T10:30+09:00',
+           CORS_ALLOW_ORIGINS=f'http://localhost:{web_port},http://127.0.0.1:{web_port}')
 # 키는 저장소 루트 .env 한 곳에서 읽는다(server/app/envfile.py, 이미 있는 환경 변수는 덮어쓰지 않고 값은 내지 않는다).
 # server 폴더를 sys.path에 넣으면 travel 패키지 이름이 겹치므로 파일 경로로 읽는다.
 _spec = importlib.util.spec_from_file_location('mate_envfile', ROOT / 'server' / 'app' / 'envfile.py')
@@ -32,10 +34,10 @@ for name in envfile.KEY_NAMES:
     if os.environ.get(name):
         env.setdefault(name, os.environ[name])
 print(envfile.status(envfile.KEY_NAMES), flush=True)
-qa = subprocess.Popen([sys.executable, '-m', 'travel.console', '--port', '8765'], cwd=ROOT / 'demo_runtime', env=env)
-api = subprocess.Popen([sys.executable, '-m', 'uvicorn', 'app.main:app', '--port', '8013', '--no-access-log'], cwd=ROOT / 'server', env=env)
+qa = subprocess.Popen([sys.executable, '-m', 'travel.console', '--port', str(map_port)], cwd=ROOT / 'demo_runtime', env=env)
+api = subprocess.Popen([sys.executable, '-m', 'uvicorn', 'app.main:app', '--port', str(api_port), '--no-access-log'], cwd=ROOT / 'server', env=env)
 try:
-    with ThreadingHTTPServer(('127.0.0.1', 5512), Web) as server:
+    with ThreadingHTTPServer(('127.0.0.1', web_port), Web) as server:
         server.serve_forever()
 finally:
     qa.terminate()

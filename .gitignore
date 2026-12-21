@@ -48,3 +48,4 @@ scripts/demo/.demo-pids*.json
 
 # 팀원 주행 시연(demo_runtime/travel/team_demo.py)이 만드는 결과 폴더. 저장소에 올리지 않는다
 demo_runtime/outputs/
+demo_runtime/travel/.cache/
