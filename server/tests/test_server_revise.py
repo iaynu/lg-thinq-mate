@@ -201,7 +201,7 @@ def test_a_situation_proposal_cannot_be_revised(http):
 
 
 @pytest.mark.parametrize("body, code", [
-    ({"op": "remove_stop", "rank": 1}, (409, "INVALID_STATE")),
+    ({"op": "remove_stop"}, (409, "INVALID_STATE")),  # 뺄 곳이 없다(계약 1.5). 빼기 자체는 tests/test_remove_stop.py
     ({"base_version": 3}, (409, "STALE_VERSION")),
     ({"op": "add_stop", "place_id": "fx-museum", "rank": 1}, (422, "VALIDATION_ERROR")),
 ])

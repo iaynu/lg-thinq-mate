@@ -4,6 +4,8 @@ planner/revise.py(개발 C)의 revise_draft가 머리의 한 줄 분기로 이 �
 - move: 남은 방문지(이미 들른 곳은 그대로 앞에 둔다)에서 place_id를 to_rank 자리(남은 방문지 기준 1부터)로 옮기고
   그 순서 그대로 계산한다(plan_best fixed_order=True).
 - fastest: 남은 방문지의 순서를 엔진이 고른다(plan_best fixed_order=False: 위반이 가장 적고 귀가가 가장 이른 순서).
+- remove_stop(계약 1.5에 있던 연산, 2026-12-21 주인 결정으로 켬): 남은 방문지에서 place_id를 빼고 나머지 순서 그대로 계산한다
+  (plan_best fixed_order=True). 남은 방문지가 하나뿐이면 뺄 수 없다(INVALID_STATE).
 숫자(도착·출발·귀가 예정)는 엔진 값 그대로다. return_delta_min만 분 아래를 버린 두 귀가 시각의 차이로 센다(_shown_delta, 화면의
 두 시각과 같게). core를 부르지 않는다(규칙 13).
 코스 귀가 판정의 여유 숫자(ConditionCheck.slack_min, 1.6.2)도 같은 기준으로 여기서 센다(return_slack, 모든 코스 변환에서
@@ -23,8 +25,11 @@ from travel.bridge import Call, to_engine_itinerary, to_itinerary
 from travel.engine.schemas import PlanDiff, PlanStopInput
 
 ORDER_OPS = ("move", "fastest")
+REMOVE_OP = "remove_stop"
+EDIT_OPS = ORDER_OPS + (REMOVE_OP,)  # planner/revise.py가 이 파일로 넘기는 연산
 MOVE_REASON = "방문 순서 옮기기"
 FASTEST_REASON = "빠른 순서로 바꾸기"
+REMOVE_REASON = "방문지 빼기"
 
 
 def moved(ids: List[str], place_id: Optional[str], to_rank: Optional[int]) -> List[str]:
@@ -38,7 +43,7 @@ def moved(ids: List[str], place_id: Optional[str], to_rank: Optional[int]) -> Li
 def revise(op: str, itinerary: Itinerary, snapshot: ConditionLedger, place_id: Optional[str] = None,
            to_rank: Optional[int] = None) -> ProposalDraft:
     """itinerary는 고칠 초안(ChangeProposal.proposed). 만들 수 없으면 ApiError다."""
-    if op not in ORDER_OPS:
+    if op not in EDIT_OPS:
         raise ApiError(ErrorCode.INVALID_STATE, "순서 고치기가 아닙니다")
     call = Call(snapshot)
     # 남은 방문지는 core._order_target과 같은 기준(초안의 visited)이다. 초안을 만든 뒤 출발해 다녀온 곳이 생겼으면 순번이
@@ -50,7 +55,12 @@ def revise(op: str, itinerary: Itinerary, snapshot: ConditionLedger, place_id: O
     visited = [x for x in course.stops if x.visited]
     left = [x for x in course.stops if not x.visited]
     if len(left) < 2:
-        raise ApiError(ErrorCode.INVALID_STATE, "순서를 바꿀 방문지가 둘 이상 있어야 합니다")
+        raise ApiError(ErrorCode.INVALID_STATE, "순서를 바꿀 방문지가 둘 이상 있어야 합니다" if op != REMOVE_OP
+                       else "남은 방문지가 하나뿐이라 뺄 수 없습니다")
+    if op == REMOVE_OP:
+        if place_id not in [x.place_id for x in left]:
+            raise ApiError(ErrorCode.VALIDATION_ERROR, "남은 방문지에 없는 곳입니다")
+        left = [x for x in left if x.place_id != place_id]
     if op == "move":
         try:
             order = moved([x.place_id for x in left], place_id, to_rank)
@@ -62,15 +72,17 @@ def revise(op: str, itinerary: Itinerary, snapshot: ConditionLedger, place_id: O
     stops = [PlanStopInput(place=p, dwell=x.dwell, required=x.required) for p, x in zip(places, left)]
     with call.errors():
         found = call.engine.plan_best(stops, call.position, call.ctx.home, call.snapshot, course.id,
-                                      course.version + 1, fixed_order=(op == "move"))
+                                      course.version + 1, fixed_order=(op != "fastest"))
     after = found.itinerary.model_copy(update={"stops": visited + found.itinerary.stops})
     before_ids = [x.place_id for x in course.stops if not x.visited]
     after_ids = [x.place_id for x in found.itinerary.stops]
-    diff = PlanDiff(kept_place_ids=before_ids, order_changed=after_ids != before_ids,
+    kept = [i for i in before_ids if i in after_ids]
+    diff = PlanDiff(kept_place_ids=kept, removed_place_ids=[i for i in before_ids if i not in after_ids],
+                    order_changed=after_ids != kept,
                     return_eta_before=course.return_eta, return_eta_after=after.return_eta,
                     return_delta_min=_shown_delta(course.return_eta, after.return_eta))
     return {"proposed": to_itinerary(after, snapshot, call.places),
-            "reason": MOVE_REASON if op == "move" else FASTEST_REASON,
+            "reason": {"move": MOVE_REASON, "fastest": FASTEST_REASON}.get(op, REMOVE_REASON),
             "diff": diff.model_dump(mode="json"), "violations": []}  # 위반은 M6가 proposed.checks에서 뽑는다
 
 

@@ -13,11 +13,11 @@ from typing import Any, Dict, Optional
 from nlu import drive, place_names, prep_answers, rules, screen_actions, spec_phrases
 from nlu.wake import strip_wake
 from nlu.destinations import destination_answer
-from nlu.edits import edit_slots, named_add_stop
+from nlu.edits import edit_slots, named_add_stop, named_remove_stop
 from nlu.llm import understand_llm
 from nlu.modes import asks_daily_mode
 from nlu.normalize import flex_variants, variants
-from nlu.recommends import asks_recommendation
+from nlu.recommends import asks_other_candidates, asks_recommendation
 from nlu.replies import is_question, reply_kind
 from nlu.reverts import reverts_to_first
 from nlu.timeparse import parse_time, parse_time_answer
@@ -277,7 +277,7 @@ async def understand(text: str, ctx: UnderstandContext) -> Intent:
     if ctx.open_proposals and asked in (None, "approve_proposal"):
         # 열린 코스 초안이 있을 때의 "황리단길도 넣어 줘"(규칙 놓침 3단계, 2026-12-21). 버튼으로 만든 초안은 세션 질문이
         # 없을 수 있다. 다른 질문(준비 질문 등)이 걸려 있으면 그 질문의 몫이다
-        named = named_add_stop(text)
+        named = named_add_stop(text) or named_remove_stop(text)  # 빼기(remove_stop)도 같은 조건(2026-12-21)
         if named is not None:
             return _rule(IntentType.EDIT_PLAN, named)
     if asks_daily_mode(text):
@@ -289,6 +289,8 @@ async def understand(text: str, ctx: UnderstandContext) -> Intent:
         return _rule(IntentType.SET_CONDITION, {"conditions": [rain]})
     if ctx.pending_question is None and asks_recommendation(text):  # 질문이 걸려 있으면 지금 경로 그대로
         return _rule(IntentType.RECOMMEND)
+    if ctx.pending_question is None and not ctx.open_proposals and asks_other_candidates(text):
+        return _rule(IntentType.RECOMMEND)  # "다른 후보 보여 줘": 후보 다시 추천(nlu/recommends.py, 2026-12-21)
     answered = destination_answer(text, ctx.pending_question)  # 준비 질문 "어디로 가세요?"의 답(nlu/destinations.py)
     if answered is not None:
         return _rule(*answered)

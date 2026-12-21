@@ -52,7 +52,7 @@ def test_edit_phrases_on_a_draft(text, slots):
 
 
 @pytest.mark.parametrize("text", [
-    "대릉원 빼 줘", "카페 말고 다른 데 넣어 줘", "그거 넣어 줘", "그걸로 추가해 줘", "안 넣어 줘", "다시 추가해 줘",
+    "카페 말고 다른 데 넣어 줘",  # "대릉원 빼 줘"는 2026-12-21부터 remove_stop(tests/test_remove_stop.py) "그거 넣어 줘", "그걸로 추가해 줘", "안 넣어 줘", "다시 추가해 줘",
     "황리단길도 넣어 줄 수 있어?", "대릉원 대신 첨성대로 바꿔 줘", "황리단길도 들르자",
 ])
 def test_not_edit_rules(text):

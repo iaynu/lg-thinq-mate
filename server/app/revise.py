@@ -3,7 +3,8 @@
 - 대상은 열린 사용자 초안(trigger user): 걸린 승인 질문의 초안, 없으면 하나뿐인 초안. 여럿이면 어느 것인지 묻는다.
 - 계산(core.compute_revision)은 잠금 밖에서 턴의 엔진 제한 시간 안에 한다. 반영(TurnOps.revise_proposal)은 옛 초안을
   stale(replaced_by)로 닫고 새 초안을 연다. 새 초안의 승인 질문은 이 응답이 건다(확정은 승인 게이트가 따로 한다).
-- 방문지 빼기는 이번 범위 밖이다(지금은 할 수 없다고 말한다).
+- 방문지 빼기(remove_stop, 2026-12-21 주인 결정): 남은 방문지에서 말한 곳(이름·번호)을 빼고 나머지 순서 그대로 새 초안을 연다.
+  남은 곳이 하나뿐이면 빼지 않고, 뺄 곳을 찾지 못하면 아무것도 바꾸지 않고 다시 말해 달라고 한다.
 """
 
 from dataclasses import dataclass
@@ -25,7 +26,11 @@ NO_DRAFT = "revise.no_draft"
 ONE_STOP = "revise.one_stop"
 NO_VIA = "revise.no_via"
 REVISE_FAILED = "revise.failed"
-TEMPLATE_IDS = (REORDERED, ADDED, ADDED_FIRST, NO_DRAFT, ONE_STOP, NO_VIA, REVISE_FAILED)
+REMOVED = "revise.removed"
+REMOVE_UNKNOWN = "revise.remove_unknown"
+LAST_STOP = "revise.last_stop"
+TEMPLATE_IDS = (REORDERED, ADDED, ADDED_FIRST, NO_DRAFT, ONE_STOP, NO_VIA, REVISE_FAILED, REMOVED, REMOVE_UNKNOWN,
+                LAST_STOP)
 
 
 def m5_revise(op: str, itinerary: Itinerary, snapshot: ConditionLedger, place_id: Optional[str], **more: Any) -> Any:
@@ -69,10 +74,15 @@ def edit_plan(intent: Intent, ctx: TurnContext) -> Plan:
         return Plan(ASK_WHICH, pending_question=KEEP, outcome="clarified")
     if target is None:
         return Plan(NO_DRAFT, pending_question=KEEP, outcome="refused", spoken_error=ErrorCode.INVALID_STATE.value)
-    if slots.op == "remove_stop" or (slots.op == "add_stop" and len(target.proposed.stops) >= MAX_STOPS):
+    if slots.op == "add_stop" and len(target.proposed.stops) >= MAX_STOPS:
         return Plan(CANNOT_NOW, pending_question=None, outcome="refused", spoken_error=ErrorCode.INVALID_STATE.value)
-    if slots.op in ("reorder", "move", "fastest") and sum(not s.visited for s in target.proposed.stops) < 2:
+    left = sum(not s.visited for s in target.proposed.stops)
+    if slots.op in ("reorder", "move", "fastest") and left < 2:
         return Plan(ONE_STOP, pending_question=KEEP, outcome="refused", spoken_error=ErrorCode.INVALID_STATE.value)
+    if slots.op == "remove_stop" and left < 2:
+        return Plan(LAST_STOP, pending_question=KEEP, outcome="refused", spoken_error=ErrorCode.INVALID_STATE.value)
+    if slots.op == "remove_stop" and slots.place is None and slots.rank is None:
+        return Plan(REMOVE_UNKNOWN, pending_question=KEEP, outcome="clarified")
 
     async def compute(_ctx: TurnContext) -> Revised:
         limit = engine_limit(None)
@@ -93,6 +103,8 @@ def _reply(revised: Revised, target: ChangeProposal, op: str) -> Plan:
     if revised.error is not None:
         if op == "add_stop" and revised.error in (ErrorCode.INVALID_STATE.value, ErrorCode.VALIDATION_ERROR.value):
             return Plan(NO_VIA, pending_question=KEEP, outcome="refused", spoken_error=revised.error)
+        if op == "remove_stop" and revised.error == ErrorCode.VALIDATION_ERROR.value:  # 뺄 곳을 남은 방문지에서 못 찾았다
+            return Plan(REMOVE_UNKNOWN, pending_question=KEEP, outcome="refused", spoken_error=revised.error)
         # 옛 초안은 그대로 열려 있다: 그 초안을 묻던 질문을 그대로 둔다.
         return Plan(REVISE_FAILED, pending_question=KEEP, outcome="engine_failed")
     proposed = Itinerary.model_validate(revised.draft["proposed"])
@@ -103,6 +115,11 @@ def _reply(revised: Revised, target: ChangeProposal, op: str) -> Plan:
     if template == CONFIRM_COURSE:  # 위반이 없으면 무엇을 바꿨는지 말한다
         if op in ("reorder", "move", "fastest"):  # 1.6 move·fastest(규칙 전용)도 순서를 바꾼 것이다
             template = REORDERED
+        elif op == "remove_stop":
+            kept = {x.place_id for x in proposed.stops}
+            gone = [x for x in target.proposed.stops if x.place_id not in kept]
+            if len(gone) == 1:
+                template, values = REMOVED, {"name": (gone[0].place.name if gone[0].place else None) or gone[0].place_id}
         elif revised.added is not None:
             first = course_speech.added_first(target, revised.added, proposed)
             if first is not None:

@@ -57,7 +57,7 @@ def replan(
 def revise_draft(op: str, itinerary: Itinerary, snapshot: ConditionLedger, place_id: Optional[str] = None, *,
                  to_rank: Optional[int] = None) -> ProposalDraft:
     """코스 초안 고치기(서버 ⑦). stub은 남은 방문지 순서를 뒤집거나(reorder) 받은 곳을 남은 방문 앞에 끼운다
-    (add_stop, 시각은 다시 계산하지 않는다). remove_stop은 범위 밖(INVALID_STATE).
+    (add_stop, 시각은 다시 계산하지 않는다). remove_stop은 남은 방문지에서 받은 곳을 뺀다(남은 곳이 하나뿐이면 INVALID_STATE).
     1.6 move는 place_id를 남은 방문지의 to_rank 자리로 옮기고, fastest는 남은 방문지를 그대로 둔다(시각은 다시 계산하지 않는다)."""
     from app.errors import ApiError
     from schemas import ErrorCode, Stop
@@ -71,6 +71,8 @@ def revise_draft(op: str, itinerary: Itinerary, snapshot: ConditionLedger, place
         stops = visited + rest[:to_rank - 1] + [x for x in left if x.place_id == place_id] + rest[to_rank - 1:]
     elif op == "fastest" and len(left) >= 2:
         stops = visited + left
+    elif op == "remove_stop" and len(left) >= 2 and place_id in [x.place_id for x in left]:
+        stops = visited + [x for x in left if x.place_id != place_id]
     elif op == "add_stop" and place_id and left:
         stops = visited + [Stop.model_validate({**left[0].model_dump(), "place_id": place_id, "place": None})] + left
     else:

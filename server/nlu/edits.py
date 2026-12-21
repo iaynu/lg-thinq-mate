@@ -37,6 +37,36 @@ _NOT_A_NAME = re.compile(r"한곳|한군데|경유지|거기|여기|저기|그�
                          r"아니|못|없|그리고|그렇게|전부|모두|다같이|후보|여행|코스|목록")  # 섞인 답·후보 담기 말은 이름이 아니다
 
 
+# 방문지 빼기(remove_stop, 2026-12-21 주인 결정). 이름이나 "두 번째 곳"을 말한 닫힌 모양만 받는다. 결과는 다시 승인이 필요한
+# 새 초안이고, 서버가 남은 방문지에서 이름·순번을 찾는다(없으면 아무것도 바꾸지 않고 다시 말해 달라고 한다).
+# "거기·그거·그 카페"(가리키는 곳을 모른다), "마지막 곳", 숫자 "2번"(후보 번호와 헷갈린다), "취소해"(거절과 가깝다),
+# 조건 말("주차는 빼 줘"는 조건 지우기)은 받지 않는다.
+_REMOVE_VERB = (r"(?:이번엔|이번에는|좀)?(?:빼줘|빼주세요|빼줄래|빼자|빼|뺄게|뺄래|빼고가자|빼고가|빼고나머지만가|빼고나머지만가자|"
+                r"빼고나머지는다가|지워줘|지워주세요|지워|없애줘|없애주세요|없애|생략할래|생략하자|생략해줘|생략해|"
+                r"제외해줘|제외해주세요|제외해|건너뛰어줘|건너뛰자|건너뛸래|안가도돼|안갈래)")
+_REMOVE_NAMED = re.compile(r"^(?P<name>[가-힣A-Za-z0-9]{2,12}?)(?:은|는|을|를|이|가)?(?:만)?" + _REMOVE_VERB + r"$")
+_REMOVE_RANK = re.compile(r"^(?P<ord>첫|두|세|네|다섯)번째(?:곳|장소|방문지)(?:은|는|을|를|이|가)?" + _REMOVE_VERB + r"$")
+_RANKS = {"첫": 1, "두": 2, "세": 3, "네": 4, "다섯": 5}
+_NOT_A_STOP = re.compile(_NOT_A_NAME.pattern.replace("빼|", "") + r"|나머지|번|마지막|중간|들르는|주차|조건|실내|야외|우산|"
+                         r"시간|귀가|도착|분위기|동행|반려|유모차|휠체어|날씨|예산|운전|고속도로|통행료|취소")
+_POINTING = ("그", "저", "이", "아", "그럼")  # 맨 앞 낱말이 이것이면 가리키는 말이다("그 카페 지워", "아 그거 빼 줘")
+
+
+def named_remove_stop(text: str) -> Optional[Dict[str, Any]]:
+    """방문지 빼기 슬롯({"op": "remove_stop", "place": 이름} 또는 {"op": "remove_stop", "rank": n}) 또는 None.
+    부르는 쪽(nlu/understand.py)이 named_add_stop과 같은 조건(열린 초안, 다른 질문 없음, 다른 규칙이 모두 맞지 않음)에서만 부른다."""
+    if "?" in text or len(text) > 30 or text.split()[:1] and text.split()[0] in _POINTING:
+        return None
+    for norm in variants(text):
+        ranked = _REMOVE_RANK.match(norm)
+        if ranked:
+            return {"op": "remove_stop", "rank": _RANKS[ranked.group("ord")]}
+        found = _REMOVE_NAMED.match(norm)
+        if found and not _NOT_A_STOP.search(found.group("name")):
+            return {"op": "remove_stop", "place": found.group("name")}
+    return None
+
+
 def edit_slots(text: str) -> Optional[Dict[str, Any]]:
     """닫힌 문구의 edit_plan 슬롯({"op": …}) 또는 None."""
     op = edit_op(text)
