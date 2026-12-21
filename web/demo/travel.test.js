@@ -3037,3 +3037,27 @@ test("PR7: 주행 화면에 [여행 끝내기](하단 줄·상단 칩 같은 이
   assert.strictEqual(F.END_TRIP_CONFIRM, "여행을 끝낼까요? 안내가 멈추고 회고로 넘어가요.");
   assert.match(F.DRIVE_HOME_NOTICE, /여행은 계속 진행돼요.*이어가기/);
 });
+
+// --- PR8: 화면이 왔다갔다 깜빡이는 문제 ----------------------------------------
+
+test("PR8: 질문 칸 강조(data-asking)는 고정 테두리 하나다(애니메이션·transform 없음)", () => {
+  const fs = require("node:fs"), path = require("node:path");
+  const css = fs.readFileSync(path.join(__dirname, "travel.css"), "utf8");
+  const rule = /\[data-asking\]\{([^}]*)\}/.exec(css)[1];
+  assert.ok(!/ltm-breathe|ltm-pulse|ltm-ring/.test(rule), "크기가 커졌다 작아지는 애니메이션을 쓰지 않는다");
+  assert.ok(/animation:none/.test(rule) && /outline:/.test(rule));
+  assert.ok(!/(^|;)\s*(width|height|margin|padding|border)\s*:/.test(rule), "레이아웃(크기·여백)을 바꾸지 않는다");
+});
+
+test("PR8: 질문 따라가기는 한 번 따라가면 그 화면에서 멈춘다(홈↔조건 고르기 이동 루프 없음)", () => {
+  for (const q of [COMPANIONS, MOOD, RETURN]) {
+    for (const view of ["mates", "hello", "home", "plan", "setup"]) {
+      for (const left of [null, q.question_id]) {
+        const once = F.viewForQuestion(view, q, left, true);
+        const twice = F.viewForQuestion(once, q, left, true);
+        assert.strictEqual(twice, once, view + " → " + once + " → " + twice);
+        assert.strictEqual(F.guardView(once, true), once);
+      }
+    }
+  }
+});
