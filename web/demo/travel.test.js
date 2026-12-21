@@ -142,6 +142,23 @@ test("조건 수정: 귀가 시각의 여유(margin)는 그대로 둔다", () =>
   assert.strictEqual(F.planPatch(had, { party: "", moods: [], back: "21" }).set[0].margin_min, 20);
 });
 
+test("[ux] 귀가: 서버가 저장한 \"21:00\"은 '밤 9시까지' 버튼을 켜고, 요약에 귀가 시각이 들어간다", () => {
+  assert.deepStrictEqual(F.planFromLedger([{ key: "return_by", value: "21:00", scope: "trip" }]), { party: "", moods: [], back: "21" });
+  assert.strictEqual(F.planSummary({ party: "", moods: [], back: "21" }), "밤 9시까지");
+  assert.strictEqual(F.planSummary({ party: "solo", moods: ["rest"], back: "21" }), "혼자, 느긋한 휴식, 밤 9시까지");
+  assert.strictEqual(F.planSummary({ party: "", moods: [], back: "any" }), "내일 아무 때나");
+  assert.strictEqual(F.planSummary({ party: "", moods: [], back: "" }), "동행과 분위기를 골라 주세요.");
+});
+
+test("[ux] 귀가: 손으로 고른 칸이 있어도 말로 새로 정한 칸만 장부 값으로 바뀐다", () => {
+  const prev = { party: "", moods: [], back: "" };       // 이전 장부
+  const next = { party: "", moods: [], back: "21" };     // 말로 "밤 9시까지"
+  const local = { party: "solo", moods: ["rest"], back: "" }; // 화면에서 손으로 고른 것
+  assert.deepStrictEqual(F.mergePlan(local, prev, next), { party: "solo", moods: ["rest"], back: "21" });
+  // 장부가 안 바뀐 칸은 손으로 고른 값을 그대로 둔다
+  assert.deepStrictEqual(F.mergePlan({ party: "solo", moods: [], back: "18" }, prev, prev), { party: "solo", moods: [], back: "18" });
+});
+
 test("원장 → 조건 화면의 처음 값, 원장 값 → 화면 말", () => {
   const ledger = [{ key: "companions", value: "family" }, { key: "mood", value: ["relaxed", "view"] },
     { key: "return_by", value: null, stated_unlimited: true }];
@@ -2997,6 +3014,22 @@ test("[ux] 코스 카드: 추천 이유 한 줄과 첫 곳까지 이동 시간(�
   assert.match(ride, /fm\.route=fm\.options\[i\];current\.fallback\(\)/);
   const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
   assert.match(js, /mdl\.route = opts\.options\[Ride\.selectedIndex\(\)\]/);
+});
+
+test("[ui] 가림: 조건·설정 화면 말풍선도 접고, 캐릭터 아래에 두며, 시연 설정 손잡이 자리를 비운다", () => {
+  assert.strictEqual(F.bubbleAutoCollapses("plan"), true);
+  assert.strictEqual(F.bubbleAutoCollapses("settings"), true);
+  assert.strictEqual(F.bubbleAutoCollapses("home"), false);
+  assert.strictEqual(F.bubbleCollapsed("plan", 1000, 1000 + F.BUBBLE_MAP_MS), true);
+  assert.strictEqual(F.bubbleCollapsed("plan", 1000, 1000 + F.BUBBLE_MAP_MS - 1), false);
+  assert.strictEqual(F.isMapView("plan"), false); // 메이트 크기는 그대로(지도 화면만 xs)
+  const css = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.css"), "utf8");
+  const bubble = css.match(/\[data-view=plan\],\[data-view=settings\]\) \.gm-bubble\{([^}]*)\}/);
+  assert.ok(bubble, "조건·설정 말풍선 규칙");
+  assert.ok(/top:calc\(100% \+ 8px\)/.test(bubble[1]) && /bottom:auto/.test(bubble[1]));
+  const op = css.match(/\.tm-operator\{([^}]*)\}/)[1];
+  const pad = op.match(/padding:12px (\d+)px (\d+)px/);
+  assert.ok(pad && +pad[1] >= 140 && +pad[2] >= 48, "시연 설정 손잡이(오른쪽 아래) 자리");
 });
 
 test("B16: TV 시청 출처는 설정이 켜져 있고 동행이 없을 때만 보인다", () => {

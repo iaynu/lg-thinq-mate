@@ -136,6 +136,27 @@
     return { reason: reason, travel: min !== null ? (firstName ? "첫 곳 " + firstName + "까지 " : "첫 곳까지 ") + "약 " + min + "분" : "" };
   }
 
+  /**
+   * 말로 답해 장부가 바뀌었을 때, 화면에서 직접 고른 칸은 두고 장부에서 새로 바뀐 칸(prev → next)만 말한 값으로 바꾼다.
+   * (예: 동행을 손으로 고른 뒤 "밤 9시까지"라고 말하면 귀가 버튼만 장부 값으로 켜진다.)
+   */
+  function mergePlan(local, prev, next) {
+    var out = { party: local.party, moods: (local.moods || []).slice(), back: local.back };
+    if (next.party !== prev.party) out.party = next.party;
+    if (JSON.stringify(next.moods) !== JSON.stringify(prev.moods)) out.moods = next.moods.slice();
+    if (next.back !== prev.back) out.back = next.back;
+    return out;
+  }
+
+  /** "고른 여행" 요약 글: 동행, 분위기, 귀가 시각 순. 아무것도 안 골랐으면 안내 문장. */
+  function planSummary(p) {
+    var party = PARTY.filter(function (r) { return r[0] === p.party; })[0];
+    var back = RETURNS.filter(function (r) { return r[0] === p.back; })[0];
+    var moods = (p.moods || []).map(function (id) { return (MOODS.filter(function (r) { return r[0] === id; })[0] || [])[1]; }).filter(Boolean);
+    var parts = [party && party[1], moods.join(", "), back && back[1]].filter(Boolean);
+    return parts.length ? parts.join(", ") : "동행과 분위기를 골라 주세요.";
+  }
+
   /** 담을 수 있는 곳 수: 목적지가 있으면 목적지가 마지막 방문지로 붙어 하나 줄어든다(계약 1.5.3). */
   function pickLimit(conditions) {
     var destination = find(conditions, "destination");
@@ -809,8 +830,11 @@
   var MAP_VIEWS = ["places", "review", "course"];
   var BUBBLE_MAP_MS = 5000;
   function isMapView(view) { return MAP_VIEWS.indexOf(view) >= 0; }
+  /** 조건·설정 화면: 메이트가 오른쪽 위에 있어 말풍선이 제목을 가리므로 지도 화면처럼 몇 초 뒤 접는다(자막은 그대로). */
+  var CORNER_VIEWS = ["plan", "settings"];
+  function bubbleAutoCollapses(view) { return isMapView(view) || CORNER_VIEWS.indexOf(view) >= 0; }
   function bubbleCollapsed(view, shownAt, now) {
-    return isMapView(view) && typeof shownAt === "number" && typeof now === "number" && now - shownAt >= BUBBLE_MAP_MS;
+    return bubbleAutoCollapses(view) && typeof shownAt === "number" && typeof now === "number" && now - shownAt >= BUBBLE_MAP_MS;
   }
 
   /** 회고 보기 두 개씩 묶기(A11): 장소마다 [좋았어요]·[또 갈래요]. 값·라벨은 서버 것 그대로, 모르는 모양이면 null(예전처럼 한 줄씩). */
@@ -1456,14 +1480,14 @@
     USER_NAME: USER_NAME, userName: userName, MATES: MATES, mateForMode: mateForMode, mateFace: mateFace, floatFace: floatFace,
     mateChoice: mateChoice, greeting: greeting, ENDING: ENDING, guardView: guardView, backTarget: backTarget,
     askingKey: askingKey, planChoice: planChoice, DRIVE_HOME_NOTICE: DRIVE_HOME_NOTICE, END_TRIP_CONFIRM: END_TRIP_CONFIRM, shouldAskOnPlan: shouldAskOnPlan, backLabel: backLabel, restartWarning: restartWarning, mateHintShown: mateHintShown, MATE_HINT_MAX: MATE_HINT_MAX, stepNote: stepNote,
-    isMapView: isMapView, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
+    isMapView: isMapView, bubbleAutoCollapses: bubbleAutoCollapses, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
     showTvSource: showTvSource, DEMO_VALUE: DEMO_VALUE, regionPicked: regionPicked, regionKeepNote: regionKeepNote, sourceLabel: sourceLabel, PICKED_LABEL: PICKED_LABEL,
     CAPTION_USER_MS: CAPTION_USER_MS, CAPTION_MATE_MS: CAPTION_MATE_MS, caption: caption, bubbleShown: bubbleShown,
     TV: TV, tvView: tvView, tvAdd: tvAdd, departCheck: departCheck,
     MAX_STOPS: MAX_STOPS, PARTY: PARTY, MOODS: MOODS, moodPhoto: moodPhoto, RETURNS: RETURNS,
     toward: toward, homeTown: homeTown, driveLeg: driveLeg, legLabel: legLabel, stayMinutes: stayMinutes,
     arrivalCard: arrivalCard, newerProgress: newerProgress, voiceDepart: voiceDepart, courseVisits: courseVisits,
-    questionView: questionView, conditionText: conditionText, planPatch: planPatch, planFromLedger: planFromLedger, courseNote: courseNote,
+    questionView: questionView, conditionText: conditionText, planPatch: planPatch, planFromLedger: planFromLedger, mergePlan: mergePlan, planSummary: planSummary, courseNote: courseNote,
     pickLimit: pickLimit, togglePick: togglePick, themePages: themePages, turnPage: turnPage, isSaved: isSaved,
     tabCandidates: tabCandidates, createAutoListen: createAutoListen, questionKey: questionKey, autoListenWanted: autoListenWanted, autoListenAllowed: autoListenAllowed, AUTO_LISTEN_DELAY_MS: AUTO_LISTEN_DELAY_MS, AUTO_LISTEN_LIMIT_MS: AUTO_LISTEN_LIMIT_MS, DRIVE_LEG_MS: DRIVE_LEG_MS, driveRatio: driveRatio, driveLabel: driveLabel, driveActive: driveActive, driveKey: driveKey, replayEntry: replayEntry, patchableView: patchableView, searchCandidates: searchCandidates, searchQuery: searchQuery, regionOf: regionOf, searchCard: searchCard, searchMode: searchMode,
     searchSteps: searchSteps, tripBody: tripBody, selectAfterSearch: selectAfterSearch, noticeOf: noticeOf, SEARCH_DELAY_MS: SEARCH_DELAY_MS, SEARCH_ADD_MAX: SEARCH_ADD_MAX, coursePick: coursePick, screenVoiceUrl: screenVoiceUrl, photoFiles: photoFiles, photoFor: photoFor,
