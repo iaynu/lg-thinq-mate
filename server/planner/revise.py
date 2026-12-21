@@ -3,7 +3,7 @@
 core를 부르지 않는다(규칙 13). 변경안을 열거나 닫는 일, 승인은 M6(core)가 한다.
 - reorder: 남은 방문지(이미 들른 곳은 그대로 앞에 둔다) 순서를 뒤집어 그 순서 그대로 계산한다(plan_best fixed).
 - add_stop: 경유 후보 하나를 다음 방문 앞에 끼워 넣는다(propose_insert). 위반이 생겨도 숨기지 않고 싣는다.
-- remove_stop: 이번 범위 밖이다(INVALID_STATE).
+- remove_stop: planner/order.py(개발 A)가 한다.
 - via_options: 지금 위치에서 다음 방문지로 가는 길 주변(corridor_for)에서 최대 2곳. 들렀을 때 귀가 시각을 지키는 곳만,
   숫자(늘어나는 운전 분, 귀가 예정)는 엔진 값 그대로다.
 - 시연 전용 규칙(TRAVEL_DEMO_VIA=saved_end, 기본 꺼짐): planner/demo_via.py. 켜면 코스에 없는 찜을 끝에 넣어 본 후보가
@@ -29,7 +29,7 @@ ADD_REASON = "경유지 더하기"
 def revise_draft(op: str, itinerary: Itinerary, snapshot: ConditionLedger, place_id: Optional[str] = None, *,
                  to_rank: Optional[int] = None) -> ProposalDraft:
     """itinerary는 고칠 초안(ChangeProposal.proposed). 만들 수 없으면 ApiError다."""
-    if op in order.ORDER_OPS:  # 계약 1.6 move·fastest(개발 A, planner/order.py). 지우면 아래 INVALID_STATE로 거절된다
+    if op in order.EDIT_OPS:  # 계약 1.6 move·fastest와 remove_stop(개발 A, planner/order.py). 지우면 아래 INVALID_STATE로 거절된다
         return order.revise(op, itinerary, snapshot, place_id, to_rank)
     if op == "reorder":
         return _reorder(itinerary, snapshot)

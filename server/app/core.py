@@ -1262,8 +1262,6 @@ def _revise_target(w: Work, proposal_id: str, base_version: int, op: str,
         raise _stale(origin, current, "일정")
     if old.base_version != current or old.condition_version != record.ledger.version:
         raise ApiError(ErrorCode.PROPOSAL_NOT_OPEN, "무효가 된 변경안입니다", origin)  # 방어 분기(열린 초안은 늘 같다)
-    if op == "remove_stop":
-        raise ApiError(ErrorCode.INVALID_STATE, "방문지 빼기는 아직 할 수 없습니다", origin)
     if op == "add_stop" and len(old.proposed.stops) >= MAX_STOPS:
         raise ApiError(ErrorCode.INVALID_STATE, "방문지는 %d곳까지입니다" % MAX_STOPS, origin)
     return old, record
@@ -1331,6 +1329,30 @@ def _order_target(proposed: Itinerary, op: str, place_id: Optional[str], rank: O
     return found[0].place_id
 
 
+def _remove_target(proposed: Itinerary, place_id: Optional[str], rank: Optional[int], name: Optional[str],
+                   origin: Optional[str]) -> str:
+    """remove_stop(계약 1.5) 계산 전 검사: 뺄 곳의 place_id. place_id, rank(초안 stops 순번, 1부터), 말한 이름 중 하나로
+    남은 방문지(들르지 않은 곳)에서 찾는다. 셋 다 없으면 INVALID_STATE(계약: 409), 남은 방문지가 하나뿐이어도 INVALID_STATE,
+    찾지 못하거나 이름이 여러 곳에 맞거나 이미 들른 곳이면 VALIDATION_ERROR."""
+    left = [s for s in proposed.stops if not s.visited]
+    if place_id is None and rank is None and not (name or "").strip():
+        raise ApiError(ErrorCode.INVALID_STATE, "뺄 곳을 정해 주세요", origin)
+    if len(left) < 2:
+        raise ApiError(ErrorCode.INVALID_STATE, "남은 방문지가 하나뿐이라 뺄 수 없습니다", origin)
+    if place_id is not None:
+        found = [s for s in left if s.place_id == place_id]
+    elif rank is not None:
+        found = [proposed.stops[rank - 1]] if rank <= len(proposed.stops) else []
+        found = [s for s in found if not s.visited]
+    else:
+        said = "".join(name.split())
+        found = [s for s in left if s.place is not None and s.place.name
+                 and (said in "".join(s.place.name.split()) or "".join(s.place.name.split()) in said)]
+    if len(found) != 1:
+        raise ApiError(ErrorCode.VALIDATION_ERROR, "뺄 곳을 정할 수 없습니다", origin)
+    return found[0].place_id
+
+
 def _pick_via(options: Sequence[ViaOption], place_id: Optional[str], rank: Optional[int], name: Optional[str],
               origin: Optional[str]) -> ViaOption:
     """더할 곳. place_id 또는 rank(경유 후보 순번, 1부터), 말한 이름. 없으면 첫 후보."""
@@ -1372,6 +1394,8 @@ async def compute_revision(revise: ReviseFn, via: Optional[ViaFn], op: str, old:
         target = chosen.place_id
     elif op in ("move", "fastest"):
         target = _order_target(old.proposed, op, place_id, rank, name, to_rank, origin)
+    elif op == "remove_stop":
+        target = _remove_target(old.proposed, place_id, rank, name, origin)
     fn = functools.partial(revise, to_rank=to_rank) if op == "move" else revise
     draft = await _rest_engine(fn, op, old.proposed, snapshot, target,
                                timeout_s=max(0.0, deadline - time.monotonic()), request_id=origin)

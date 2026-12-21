@@ -543,7 +543,7 @@ def test_candidate_places_are_never_sent(monkeypatch):
     say(core, "t1", ASK)
     stored = core.store.get_trip(trip.id).candidates
     assert stored and all(c.place.name == "비밀식당" for c in stored)
-    say(core, "t2", "다시 추천해 줘")
+    say(core, "t2", "더 좋은 데 추천해 줘")  # LLM으로 가는 추천 말("다시 추천해 줘"는 2026-12-21부터 규칙)
 
     pending = s.PendingQuestion(question_id="q", kind="destination_choice", options=["비밀식당"], target_id="kakao:990",
                                 choices=[s.QuestionChoice(value="kakao:990", label="비밀식당")])

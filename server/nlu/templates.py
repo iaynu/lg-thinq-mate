@@ -71,6 +71,9 @@ _TEMPLATES: Dict[str, str] = {
     "revise.added": "{name}에 들르는 코스로 바꿨어요. 이 코스로 확정할까요?",
     # 대본 06: 경유 후보의 첫 곳을 더했고(가는 길에 한 곳 들르자) 위반이 없을 때. {home}은 새 초안의 귀가 예정(app.times.label).
     "revise.added.first": "첫 번째 추천인 {name:을} 경유지로 추가했어요. 예상 귀가 시각은 {home:이에요}. 이 코스로 출발할까요?",
+    "revise.removed": "{name:을} 뺀 코스로 바꿨어요. 이 코스로 확정할까요?",  # remove_stop(2026-12-21)
+    "revise.remove_unknown": "코스에서 뺄 곳을 찾지 못했어요. 코스에 있는 장소 이름으로 다시 말씀해 주세요.",
+    "revise.last_stop": "남은 방문지가 한 곳이라 뺄 수 없어요.",
     "revise.no_draft": "고칠 코스 초안이 없어요. 먼저 후보 번호로 코스를 만들어 주세요.",
     "revise.one_stop": "방문지가 한 곳이라 순서를 바꿀 수 없어요.",
     "revise.no_via": "가는 길에 들를 만한 곳을 찾지 못했어요.",
