@@ -133,7 +133,7 @@ def test_unified_is_one_server_with_two_pages():
     assert set(servers) == {("unified", 8000)}
     assert servers[("unified", 8000)].items() >= {"TRAVEL_DEMO_SCENARIO": "unified", "STUB_MODE": "m3,m7",
                                                   "TTS_PREGEN_TEXTS": "tts/pregen_texts_all.txt",
-                                                  "TTS_CACHE_MB": "256"}.items()
+                                                  "TTS_CACHE_MB": "384"}.items()
     assert "http://127.0.0.1:5500/travel.html?scenario=spec&api=http://127.0.0.1:8000/spec" in out
     assert "8001" not in out and out.count("-m http.server 5500 --bind") == 1
 
@@ -152,7 +152,7 @@ def test_llm_unified_is_unified_plus_llm_values():
     assert set(servers) == {("llm-unified", 8000)}
     values = servers[("llm-unified", 8000)]
     assert values.items() >= {"TRAVEL_DEMO_SCENARIO": "unified", "STUB_MODE": "m3,m7", "TTS_TIMEOUT_REST": "off",
-                              "TTS_PREGEN_TEXTS": "tts/pregen_texts_all.txt", "TTS_CACHE_MB": "256", "STT_ENGINE": "openai",
+                              "TTS_PREGEN_TEXTS": "tts/pregen_texts_all.txt", "TTS_CACHE_MB": "384", "STT_ENGINE": "openai",
                               "LLM_ENABLED": "true", "LLM_MODEL": "claude-haiku-5-5", "LLM_OUTPUT_MODE": "plain",
                               "LLM_DAILY_BUDGET_USD": "5", "LLM_KEEPWARM": "true"}.items()
     assert "http://127.0.0.1:5500/travel.html?scenario=spec&api=http://127.0.0.1:8000/spec" in out
