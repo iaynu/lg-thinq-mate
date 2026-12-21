@@ -2298,7 +2298,9 @@ test("화면 다듬기 1: 남은 거리 문구, 구간 열쇠, 차 이동 조건
   assert.strictEqual(F.driveActive(null, { index: 0, arrived: false }), false);
   assert.notStrictEqual(F.driveKey("t1", { index: 0 }), F.driveKey("t1", { index: 1 })); // 다음 구간은 처음부터
   const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
-  assert.match(code, /F\.driveRatio\(Date\.now\(\) - ui\.driveAt, F\.DRIVE_LEG_MS, reducedMotion\)/);
+  // 팀원 주행 시연 통합(#204): 차 진행률은 ride.js(Ride.progress)가 정한다. reduced-motion이면 멈춘 채 시작한다
+  assert.match(code, /var ratio = Ride\.progress\(key, reducedMotion\);/);
+  assert.match(code, /return ratio < 1 && Ride\.running\(\);/);
   assert.match(code, /mapToDraw\.model\.car = \{ leg: l\.index, t: ratio \}/);
   assert.match(code, /    syncDrive\(\);\n/.test(code) ? /syncDrive/ : /syncDrive\(\)/);
 });
@@ -3079,33 +3081,28 @@ test("PR9: [조건 고르기]에 들어오면 첫 질문을 한 번만 연다(�
 
 
 // --- 팀원 주행 시연 통합(codex/travel-mate-demo) -------------------------------------------------
-test("주행 시연: ride.js는 ?ride=1이나 controls.html에서만 켜지고, 끄면 화면을 건드리지 않는 빈 도구다", () => {
+test("주행 시연(#204, 팀원 기능이 기본): travel.html에서 늘 켜지고, 여행 시작 본문·지도·API 주소를 이렇게 정한다", () => {
   const fs = require("node:fs"), path = require("node:path"), vm = require("node:vm");
   const code = fs.readFileSync(path.join(__dirname, "ride.js"), "utf8");
-  const touched = [];
-  const doc = new Proxy({}, { get(_, key) { touched.push(key); throw new Error("document touched: " + String(key)); } });
-  for (const search of ["", "?user=성민", "?ride=0", "?from=경주&at=10:30"]) {
-    const ctx = { window: {}, location: { search, pathname: "/travel.html" }, URLSearchParams, document: doc };
-    vm.runInNewContext(code, ctx);
-    const R = ctx.window.Ride;
-    assert.strictEqual(R.on, false, search);
-    assert.strictEqual(R.reacting(), "");
-    assert.strictEqual(R.paintClock(), false);
-    assert.strictEqual(R.running(), false);
-    assert.strictEqual(JSON.stringify(R.trip()), "{}"); // 평소 여행 시작 본문은 F.tripBody 그대로
-    let drew = 0; R.draw({}, () => drew++); assert.strictEqual(drew, 1); // 지도는 원래 M.draw로 그린다
-    R.init(); R.update(); R.park();
-  }
-  assert.deepStrictEqual(touched, []);
-  const on = { window: {}, location: { search: "?ride=1", pathname: "/travel.html" }, URLSearchParams, document: doc };
-  assert.throws(() => vm.runInNewContext(code, on), /document touched/); // 켜면 패널을 만든다
+  // 주소에 아무것도 없어도 패널을 만든다(?ride 같은 켜기 스위치 없음)
+  const doc = new Proxy({}, { get(_, key) { throw new Error("document touched: " + String(key)); } });
+  assert.throws(() => vm.runInNewContext(code, { window: {}, location: { search: "", pathname: "/travel.html" }, URLSearchParams, document: doc }), /document touched/);
+  assert.ok(!/ride"\)!==|q\.get\("ride"\)/.test(code));
+  // 새 여행 주소는 받은 api를 넘긴다(시연 스크립트 ?api=… 화면에서 새 여행을 열어도 같은 서버)
+  assert.match(code, /const rideQuery=extra=>new URLSearchParams\(\{\.\.\.\(q\.get\("api"\)\?\{api:q\.get\("api"\)\}:\{\}\),\.\.\.extra\}\);/);
+  assert.equal((code.match(/rideQuery\(\{/g) || []).length, 2);
+  // 지도 iframe(8765)이 한 번 응답하지 않으면 다음 지도부터는 빈 칸으로 기다리지 않는다(깜빡임 방지)
+  assert.match(code, /if\(!frame\.ready&&mapDown\)\{/);
+  assert.match(code, /else if\(!mapDown\)setTimeout\(/);
+  assert.ok(!/animation:[^;]*infinite/.test(code)); // 반복 애니메이션 없음(#200)
   const js = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  assert.ok(!/Ride\.on\b/.test(js));
+  // 여행 시작: 지역 출발(start, 1.6.5)·spec 처리는 F.tripBody, 그 위에 주행 시연의 출발지·출발 시각(departure, 1.6.9)
   assert.match(js, /Object\.assign\(F\.tripBody\(sessionId, start, SPEC\), Ride\.trip\(\)\)/);
-  assert.match(js, /if \(Ride\.on\) Ride\.init\(/);
-  assert.match(js, /Ride\.on \? "http:\/\/127\.0\.0\.1:8013" : "http:\/\/127\.0\.0\.1:8000"/);
-  assert.match(js, /if\(Ride\.on && state\.list && L\.listIsCurrent\(state\)/);
-  assert.match(js, /Ride\.on \? btn\("코스 비교"[\s\S]*?: btn\("맞춤 코스", function \(\) \{ makeCourse\(picks\); \}/);
-  assert.match(js, /if \(Ride\.on && !Ride\.reacting\(\)\) talk\.stopSpeech\(\);/);
+  // API 기본 주소: 팀원 실행기(화면 5512)는 8013, 시연 스크립트(5500)·그 밖은 8000
+  assert.match(js, /var fallback = location\.port === "5512" \? "http:\/\/127\.0\.0\.1:8013" : "http:\/\/127\.0\.0\.1:8000";/);
+  assert.match(js, /btn\("코스 비교", function \(\) \{ ui\.tab="pick"; ui\.manualList=false; render\(\); \}/);
+  assert.ok(!js.includes('btn("맞춤 코스"'));
   const html = fs.readFileSync(path.join(__dirname, "travel.html"), "utf8");
   assert.ok(html.indexOf('src="ride.js"') > 0 && html.indexOf('src="ride.js"') < html.indexOf('src="travel.js"'));
 });

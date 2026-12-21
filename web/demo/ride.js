@@ -1,15 +1,8 @@
 /* Team travel demo adapter. Route geometry and planning times are independent. */
 window.Ride = (() => {
   const q = new URLSearchParams(location.search);
-  const controlPage=location.pathname.endsWith("/controls.html");
-  // main 통합: 주행 시연은 켠 때만 동작한다(travel.html?ride=1 또는 controls.html). 끄면 화면에 아무것도 더하지 않고
-  // (패널·스타일·BroadcastChannel·타이머·지도 iframe 없음) travel.js가 원래 길로 가게 빈 도구를 돌려준다.
-  if(!controlPage&&q.get("ride")!=="1"){
-    return {on:false,compare:null,progress:null,reacting:()=>"",init(){},draw:(data,fallback)=>fallback(),update(){},
-      paintClock:()=>false,park(){},running:()=>false,trip:()=>({})};
-  }
-  // 새 여행 주소: 주행 시연을 켠 채로, 받은 api 주소를 그대로 넘긴다
-  const rideQuery=extra=>new URLSearchParams({ride:"1",...(q.get("api")?{api:q.get("api")}:{}),...extra});
+  // main 통합: 새 여행 주소에 받은 api 주소를 그대로 넘긴다(시연 스크립트처럼 ?api=로 연 화면이 새 여행에서 서버를 잃지 않게)
+  const rideQuery=extra=>new URLSearchParams({...(q.get("api")?{api:q.get("api")}:{}),...extra});
   const origin = q.get("from") || "울산 태화강역";
   const departure = q.get("at") || "10:30";
   let model, inject, sync, clock, itinerary, view, current, frame;
@@ -169,6 +162,7 @@ window.Ride = (() => {
   if(q.has("roam"))el("Roam").checked=q.get("roam")==="1";
   if(q.has("scene"))el("Scene").value=q.get("scene");
   el("At").value = el("Clock").value = departure;
+  const controlPage=location.pathname.endsWith("/controls.html");
   const channel=new BroadcastChannel("mate-demo-5512");
   panel.hidden=false;
   if(!controlPage){
@@ -227,7 +221,7 @@ window.Ride = (() => {
     panel.onchange=()=>channel.postMessage({config:true,scene:el("Scene").value,speed:el("Speed").value,roam:el("Roam").checked});
     panel.querySelectorAll("button:not(#rideNew)").forEach(b=>b.onclick=()=>channel.postMessage({action:b.id,event:b.dataset.event,at:el("Clock").value}));
     channel.onmessage=({data})=>{if(data.status)for(const [k,v] of Object.entries(data.status))el(k).textContent=v;};
-    return {on:false};
+    return {};
   }
   if(["5","9","18","60"].includes(q.get("speed")))speed=Number(el("Speed").value=q.get("speed"));
   channel.onmessage=({data})=>{
@@ -264,7 +258,7 @@ window.Ride = (() => {
   addEventListener("message", e=>{
     if(e.origin!==qa||!frame||e.source!==frame.host.contentWindow)return;
     if(Number.isInteger(e.data?.pick)&&frame.payload.options){selectRoute(e.data.pick);return;}
-    if(e.data==="map-ready")frame.ready=true;
+    if(e.data==="map-ready"){frame.ready=true;mapDown=false;}
     if(!current||!frame.canvas.isConnected)return;
     if(e.data==="map-failed"){el("Map").textContent="기본 지도 · 카카오 연결 불가";return;}
     if(e.data!=="map-ready")return;
@@ -285,7 +279,7 @@ window.Ride = (() => {
     if(credit){credit.style.bottom="35px";credit.textContent=frame.payload.options?"코스 비교 · 장소 연결선":frame.lines?"카카오 도로 · 조회 시점 기준":frame.payload.paths.length?"방문 순서 · 실제 도로 아님":"카카오 지도";}
     frame.host.contentWindow.postMessage(frame.payload,qa);
   }
-  let folded=false;
+  let folded=false, mapDown=false;   // mapDown: 8765 지도가 한 번 응답하지 않았다(다음 지도부터 기본 지도를 바로 보인다)
   function setup(data) {
     const {canvas,model:m}=data;
     const box=canvas.parentElement, split=box.closest(".gm-main--split");
@@ -320,9 +314,14 @@ window.Ride = (() => {
       btn.style.pointerEvents="auto";btn.style.cursor="pointer";
       btn.onclick=()=>{if(frame.ready)i===2?showMap():host.contentWindow.postMessage({zoom:i?1:-1},qa);};
     });
+    if(!frame.ready&&mapDown){   // 붙지 않는 지도를 기다리며 빈 칸을 보이지 않는다. 나중에 map-ready가 오면 위 처리기가 바꾼다
+      host.style.visibility="hidden";canvas.style.visibility="visible";
+      if(credit)credit.textContent=model.ATTRIBUTION;
+    }
     if(frame.ready)showMap();
-    else setTimeout(()=>{
+    else if(!mapDown)setTimeout(()=>{
       if(frame.canvas!==canvas||frame.ready||!canvas.isConnected)return;
+      mapDown=true;
       host.style.visibility="hidden";canvas.style.visibility="visible";
       if(credit)credit.textContent=model.ATTRIBUTION;
       el("Map").textContent="기본 지도 · QA 8765 연결 확인 필요";current.fallback();
@@ -505,7 +504,7 @@ window.Ride = (() => {
     catch{msg("상황 적용 불가 · 확정 코스, 시각과 대기 중인 제안을 확인하세요.");}
     finally{button.disabled=false;}
   });
-  return {on:true,compare,reacting:()=>reaction,init,draw,progress,update,paintClock,park,running:()=>playing,
+  return {compare,reacting:()=>reaction,init,draw,progress,update,paintClock,park,running:()=>playing,
     trip:()=>({...(origin==="울산 태화강역"?{}:{start:origin}),departure})};
 })();
 

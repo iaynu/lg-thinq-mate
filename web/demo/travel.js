@@ -47,8 +47,8 @@
 
   var params = new URLSearchParams(location.search);
   function apiBase() {
-    // 주행 시연(?ride=1, demo_runtime/run.py)은 서버를 8013에 띄운다. 평소 화면은 지금처럼 8000
-    var fallback = window.Ride && Ride.on ? "http://127.0.0.1:8013" : "http://127.0.0.1:8000";
+    // 팀원 주행 시연 실행기(demo_runtime/run.py, 화면 5512)는 서버를 8013에 띄운다. 시연 스크립트(화면 5500)와 배포는 8000
+    var fallback = location.port === "5512" ? "http://127.0.0.1:8013" : "http://127.0.0.1:8000";
     var given = params.get("api");
     if (!given) return fallback;
     try {
@@ -59,7 +59,7 @@
   }
   var API = apiBase();
   var USER = F.userName(params.get("user")); // 사용자 이름 설정값(기본 "성민", 명세 0절)
-  var STORE_KEY = "mate-travel:" + API + (Ride.on ? location.search : ""); // 주행 시연은 새 여행 주소(run)마다 따로 저장
+  var STORE_KEY = "mate-travel:" + API + location.search;
   // 노트북 음성 인식: 기본은 브라우저 인식(Chrome), ?stt=server면 녹음을 서버 STT로 올린다(계약 1.5.2).
   var nativeBridge = !window.laptopBridge && !!window.mateBridge;
   var STT_SERVER = params.get("stt") === "server";
@@ -261,10 +261,9 @@
   /** 여행을 열고(이미 있으면 그대로) 첫 준비 질문(동행)을 건다. 음성으로 시작하면 질문을 읽은 뒤 듣는다. */
   /** 여행이 없으면 연다(이 세션에 진행 중 여행이 있으면 서버 것을 따른다). */
   function ensureTrip(start) {
-    // 주행 시연이면 출발지(start)·출발 시각(departure, 1.6.9)을 시연 패널 값으로 덮는다. 평소에는 Ride.trip()이 빈 값이다
+    // 출발지(start)·출발 시각(departure, 1.6.9)은 주행 시연 패널 값(Ride.trip)으로 덮는다. 지역 출발(start, 1.6.5)·spec 처리는 F.tripBody 그대로
     return active() ? Promise.resolve() : mutate("POST", "/v1/trips", Object.assign(F.tripBody(sessionId, start, SPEC), Ride.trip())).then(function (trip) {
-      if (Ride.on) refreshClockForRide();
-      openTrip(trip.id, { trip_id: trip.id, version: trip.condition_version, conditions: [] });
+      refreshClockForRide(); openTrip(trip.id, { trip_id: trip.id, version: trip.condition_version, conditions: [] });
       say("system", "여행을 시작했어요.");
     }, function (error) {
       if (error.code !== "INVALID_STATE") throw error;
@@ -578,7 +577,7 @@
 
   var PREP_KEYS = ["companions", "mood", "return_by"];
   var PREP_ASK = { companions: "누구와 함께 가세요?", mood: "오늘은 어떤 여행이 끌리세요?", return_by: "언제까지 집에 돌아오면 될까요?" };
-  var START_NAME = (Ride.on && params.get("from")) || M.START.name;
+  var START_NAME = params.get('from') || M.START.name;
 
   /** 지도 위 조건 배지(시제품 .gm-context). */
   function contextBadges() {
@@ -1041,7 +1040,7 @@
   // 지도 -----------------------------------------------------------------------
   // 지도 자료(map-data.json, 약 1MB)는 처음 한 번 읽는다. 읽기 전·실패해도 바탕색 위에 점과 선은 그린다.
   var mapData = null;
-  if (Ride.on) Ride.init(M, openPlan, (kind, params) =>
+  Ride.init(M, openPlan, (kind, params) =>
       mutate("POST", "/v1/demo/inject", {trip_id:state.trip.id,kind, params, simulated:true}).then(refreshRideClock),
       text=>{ if(text && !ui.question && !ui.listening && ui.view==="course"){
         talk.stopSpeech();talk.announce({text,rideEvent:true},"ride-"+uuid());
@@ -1078,14 +1077,14 @@
     if (ui.view !== "course" || !F.driveActive(state.itinerary, l) || !route || !mapToDraw.canvas.isConnected) { stopDrive(); return false; }
     var key = F.driveKey(state.trip && state.trip.id, l);
     if (ui.driveKey !== key) { ui.driveKey = key; ui.driveAt = Date.now(); }
-    var ratio = Ride.on ? Ride.progress(key, reducedMotion) : F.driveRatio(Date.now() - ui.driveAt, F.DRIVE_LEG_MS, reducedMotion);
+    var ratio = Ride.progress(key, reducedMotion);
     mapToDraw.model.car = { leg: l.index, t: ratio };
     drawMap();
     var small = document.querySelector(".gm-turn-road");
     if (small) small.textContent = F.driveLabel(l.home ? "귀가" : "다음 목적지", M.legKm(route, l.index), ratio);
     var bar = document.querySelector(".gm-progress");
     if (bar) { bar.setAttribute("aria-valuenow", String(Math.round(ratio * 100))); bar.firstElementChild.style.width = ratio * 100 + "%"; }
-    return ratio < 1 && (Ride.on ? Ride.running() : !reducedMotion);
+    return ratio < 1 && Ride.running();
   }
   function stopDrive() { if (driveTimer) { clearInterval(driveTimer); driveTimer = null; } }
   function syncDrive() {
@@ -1245,7 +1244,7 @@
   }
 
   function viewPlaces() {
-      if(Ride.on && state.list && L.listIsCurrent(state) && ui.tab==="pick" && !ui.manualList && !L.frontProposal(state)){
+      if(state.list && L.listIsCurrent(state) && ui.tab==="pick" && !ui.manualList && !L.frontProposal(state)){
         return Ride.compare(state.list,F.coursePick(state.list),makeCourse,photo,mapCard,mapControls,
           ()=>{ui.manualList=true;ui.tab="all";render();},()=>go("plan"));
       }
@@ -1291,8 +1290,7 @@
       : h("div", { class: "ltm-sheet__foot" },
         h("div", { class: "gm-pick-summary", role: "status" }, h("strong", {}, sum.count), h("span", {}, sum.hint)),
         current ? null : btn("추천 다시 받기", function () { act(recommend); }, { cls: "gm-secondary ltm-btn ltm-btn--lg" }),
-        Ride.on ? btn("코스 비교", function () { ui.tab="pick"; ui.manualList=false; render(); }, { cls: "gm-secondary ltm-btn ltm-btn--lg", glyph: "sparkles", disabled: !current || !list })
-          : btn("맞춤 코스", function () { makeCourse(picks); }, { cls: "gm-secondary ltm-btn ltm-btn--lg", glyph: "sparkles", disabled: !current || !list }),
+        btn("코스 비교", function () { ui.tab="pick"; ui.manualList=false; render(); }, { cls: "gm-secondary ltm-btn ltm-btn--lg", glyph: "sparkles", disabled: !current || !list }),
         primary("코스 확인하기", function () { makeCourse(state.selected); }, { disabled: !current || !state.selected.length }));
     var body = h("div", { class: "ltm-sheet__body gm-scroll" });
     function fillBody() {
@@ -2204,7 +2202,7 @@
       if (event.type === "mode.changed" && event.data.session) ui.mate = F.mateForMode(event.data.session.mode);
       // 시계 주입(kind=clock) 뒤 서버가 같은 버전의 확정 코스를 새 시각으로 다시 보낸다: 시연 시계도 다시 읽어
       // 상단 시각과 코스의 귀가 예정(예: S10 17:20)이 함께 바뀌게 한다(시각은 서버 값만 쓴다).
-      if (event.type === "itinerary.updated" && state.trip && event.data.trip_id === state.trip.id) { if (Ride.on && !Ride.reacting()) talk.stopSpeech(); readClock(); }
+      if (event.type === "itinerary.updated" && state.trip && event.data.trip_id === state.trip.id) { if(!Ride.reacting()) talk.stopSpeech(); readClock(); }
       if (!L.applyEvent(state, event)) {
         if (event.type === "mode.changed" && event.data.announce) {
           talk.announce(event.data.announce, "announce-mode-" + event.data.session.mode_version);
