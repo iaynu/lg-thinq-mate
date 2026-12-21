@@ -938,6 +938,26 @@
     if (view === "places" || !/(다음|다른|이전)\s*추천/.test(String(text || ""))) return null;
     return NOT_PLACES_VIEW;
   }
+  // --- 카카오 지도(iframe) 안전장치: 한국 밖 좌표를 보내지 않고, 타일이 안 뜨면 다시 시도한 뒤 기본 지도로 돌린다(console.html도 같은 규칙) ---
+  var KOREA = { lngMin: 124, lngMax: 132, latMin: 33, latMax: 39 };
+  var MAP_LEVEL_MIN = 1, MAP_LEVEL_MAX = 14;
+  /** [경도, 위도]가 한국 범위 안의 유한한 수인가(위·경도 순서가 바뀐 값도 걸러낸다). */
+  function koreaPoint(p) {
+    return Array.isArray(p) && isFinite(p[0]) && isFinite(p[1]) && p[0] >= KOREA.lngMin && p[0] <= KOREA.lngMax && p[1] >= KOREA.latMin && p[1] <= KOREA.latMax;
+  }
+  /** 지도 창에 보낼 값에서 한국 밖 점을 뺀다: 핀·선·우회선·도로 기하. 선은 점이 2개 미만이면 버린다. 입력은 바꾸지 않는다. */
+  function cleanMapPayload(payload) {
+    var out = Object.assign({}, payload);
+    function line(l) { return Array.isArray(l) ? l.filter(koreaPoint) : []; }
+    if (Array.isArray(payload.pins)) out.pins = payload.pins.filter(function (p) { return p && koreaPoint(p.xy); });
+    if (Array.isArray(payload.paths)) out.paths = payload.paths.map(line).filter(function (l) { return l.length > 1; });
+    if (Array.isArray(payload.detour)) out.detour = payload.detour.every(koreaPoint) ? payload.detour : null;
+    if (Array.isArray(payload.geometry)) out.geometry = payload.geometry.map(function (g) { return g ? (line(g).length > 1 ? line(g) : null) : g; });
+    return out;
+  }
+  function clampMapLevel(level, step) { return Math.min(MAP_LEVEL_MAX, Math.max(MAP_LEVEL_MIN, level + step)); }
+  /** 타일이 떴나: 떴으면 ok, 못 떴으면 지도 안에서 다시 요청(retry, 최대 2번), 그래도 안 뜨면 그대로 둔다(stay). 기본 지도로 자동 전환하지 않는다. */
+  function mapBlankAction(tilesLoaded, tries) { return tilesLoaded ? "ok" : tries < 2 ? "retry" : "stay"; }
   var BUBBLE_CORNER_MS = 2000;
   function bubbleMs(view) { return CORNER_VIEWS.indexOf(view) >= 0 ? BUBBLE_CORNER_MS : BUBBLE_MAP_MS; }
   function bubbleCollapsed(view, shownAt, now) {
@@ -1587,7 +1607,7 @@
     USER_NAME: USER_NAME, userName: userName, MATES: MATES, mateForMode: mateForMode, mateFace: mateFace, floatFace: floatFace,
     mateChoice: mateChoice, greeting: greeting, ENDING: ENDING, guardView: guardView, backTarget: backTarget,
     askingKey: askingKey, planChoice: planChoice, DRIVE_HOME_NOTICE: DRIVE_HOME_NOTICE, END_TRIP_CONFIRM: END_TRIP_CONFIRM, BUTTON_ONLY_NOTICE: BUTTON_ONLY_NOTICE, BUTTON_PICK_HINT: BUTTON_PICK_HINT, SEARCH_NOT_READY: SEARCH_NOT_READY, addStopOffReason: addStopOffReason, TV_ADDED_NOTICE: TV_ADDED_NOTICE, ALWAYS_ON_NOTE: ALWAYS_ON_NOTE, shouldAskOnPlan: shouldAskOnPlan, backLabel: backLabel, restartWarning: restartWarning, mateHintShown: mateHintShown, MATE_HINT_MAX: MATE_HINT_MAX, stepNote: stepNote,
-    isMapView: isMapView, bubbleAutoCollapses: bubbleAutoCollapses, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, bubbleMs: bubbleMs, nextRecMissNotice: nextRecMissNotice, courseTags: courseTags, etaKey: etaKey, rideSpeakOk: rideSpeakOk, roadOutcome: roadOutcome, legSeconds: legSeconds, advanceRatio: advanceRatio, ONLY_ONE_PAGE: ONLY_ONE_PAGE, NOT_PLACES_VIEW: NOT_PLACES_VIEW, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
+    isMapView: isMapView, bubbleAutoCollapses: bubbleAutoCollapses, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, bubbleMs: bubbleMs, koreaPoint: koreaPoint, cleanMapPayload: cleanMapPayload, clampMapLevel: clampMapLevel, mapBlankAction: mapBlankAction, nextRecMissNotice: nextRecMissNotice, courseTags: courseTags, etaKey: etaKey, rideSpeakOk: rideSpeakOk, roadOutcome: roadOutcome, legSeconds: legSeconds, advanceRatio: advanceRatio, ONLY_ONE_PAGE: ONLY_ONE_PAGE, NOT_PLACES_VIEW: NOT_PLACES_VIEW, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
     showTvSource: showTvSource, DEMO_VALUE: DEMO_VALUE, regionPicked: regionPicked, regionKeepNote: regionKeepNote, sourceLabel: sourceLabel, PICKED_LABEL: PICKED_LABEL,
     CAPTION_USER_MS: CAPTION_USER_MS, CAPTION_MATE_MS: CAPTION_MATE_MS, caption: caption, bubbleShown: bubbleShown,
     TV: TV, tvView: tvView, tvAdd: tvAdd, departCheck: departCheck,

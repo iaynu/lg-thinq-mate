@@ -461,6 +461,7 @@ window.Ride = (() => {
     if(e.data==="map-ready"){frame.ready=true;mapDown=false;}
     if(!current||!frame.canvas.isConnected)return;
     if(e.data==="map-failed"){frame.useCanvas();return;}
+    if(e.data==="map-blank"){frame.ready=false;frame.useCanvas();return;} // 지도는 떴는데 타일이 하얗다: 기본 지도로 돌린다
     if(e.data!=="map-ready")return;
     frame.ready=true;showMap();
     if(current.data.model.car)sync();
@@ -482,7 +483,7 @@ window.Ride = (() => {
       credit.textContent=frame.estimated?"예상 경로 · 예상 시간 기준":frame.lines||p.geometry?.[p.selected]?"카카오 도로 · 조회 시점 기준":
         p.geometry||frame.failed?"도로 확인 불가":p.options||current.data.model.route?"도로 조회 중…":"카카오 지도";
     }
-    frame.host.contentWindow.postMessage(frame.payload,qa);
+    frame.host.contentWindow.postMessage(window.MateFlow.cleanMapPayload(frame.payload),qa);
   }
   let estimateSpoken="";
   const ESTIMATE_SAY="실시간 도로 정보를 못 받아 예상 시간으로 안내할게요.";
@@ -629,7 +630,7 @@ window.Ride = (() => {
       badge.textContent=(ratio>=1?"도착 · 정차 중":playing?"이동 중":"주행 일시정지")+"  ·  "+Math.round(ratio*100)+"%"+(ratio>=1?"":playing?"  Ⅱ":"  ▶");
       badge.disabled=ratio>=1;
     }
-    lastPos=pos; if(frame.ready)frame.host.contentWindow.postMessage({pos},qa);
+    lastPos=pos; if(frame.ready&&window.MateFlow.koreaPoint(pos))frame.host.contentWindow.postMessage({pos},qa);
     if(performance.now()-lastCheck>450 || !playing){
       lastCheck=performance.now();
       inspect(pos,car);
