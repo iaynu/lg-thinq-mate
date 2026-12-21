@@ -3106,3 +3106,31 @@ test("주행 시연(#204, 팀원 기능이 기본): travel.html에서 늘 켜지
   const html = fs.readFileSync(path.join(__dirname, "travel.html"), "utf8");
   assert.ok(html.indexOf('src="ride.js"') > 0 && html.indexOf('src="ride.js"') < html.indexOf('src="travel.js"'));
 });
+
+
+test("화면 문장 소리: manifest에 그 글이 있으면 voice/ 주소, 없거나 글이 바뀌면 null(기기 목소리)", () => {
+  const JAM = "앞쪽 도로가 막혀 20분 정도 늦어질 것 같아요. 귀가 시간을 다시 계산할게요.";
+  const manifest = { [JAM]: "0123456789abcdef.mp3" };
+  assert.strictEqual(F.screenVoiceUrl(JAM, manifest), "voice/0123456789abcdef.mp3");
+  assert.strictEqual(F.screenVoiceUrl(JAM, {}), null); // 소리를 아직 안 만들었다
+  assert.strictEqual(F.screenVoiceUrl(JAM, undefined), null); // manifest.js를 못 읽었다
+  assert.strictEqual(F.screenVoiceUrl(JAM.replace("20분", "30분"), manifest), null); // 글이 바뀌었다
+  assert.strictEqual(F.screenVoiceUrl(JAM, { [JAM]: "../x.mp3" }), null); // 파일 이름 모양이 아니다
+  assert.strictEqual(F.screenVoiceUrl("toString", manifest), null);
+});
+
+test("화면 문장 소리: announce에 speech_url이 있으면 그 주소로, 없으면 기기 목소리로 읽는다", () => {
+  const spoken = [];
+  const bridge = { speak: (text, id, opts) => spoken.push([text, id, opts]), cancelSpeech: () => {} };
+  const talk = createTalk({ bridge, uuid: () => "u", sessionId: "s", observed: () => ({}), canSend: () => true,
+    canSendWords: () => true, postTurn: () => Promise.resolve(), postCancel: () => Promise.resolve(),
+    onSent() {}, onReply() {}, onNotice() {}, onChange() {}, speechUrl: (id) => "/v1/speech/" + id });
+  talk.announce({ text: "a", rideEvent: true, speech_url: "voice/0123456789abcdef.mp3" }, "ride-1");
+  talk.stopSpeech();
+  talk.announce({ text: "b", rideEvent: true, speech_url: null }, "ride-2");
+  talk.stopSpeech();
+  talk.announce({ text: "c", speech_id: "sp-1" }, "x"); // 서버 문장은 그대로
+  assert.deepStrictEqual(spoken, [["a", "ride-1", { speech_url: "voice/0123456789abcdef.mp3" }], ["b", "ride-2", undefined],
+    ["c", "x", { speech_url: "/v1/speech/sp-1" }]]);
+  talk.dispose();
+});

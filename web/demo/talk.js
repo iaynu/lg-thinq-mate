@@ -59,7 +59,8 @@
       carry = null; // 다른 소리가 나오기 시작했다: 옛 끼어들기는 지운다
       state.playing = true;
       try {
-        if (reply.speech_id && options.speechUrl) bridge.speak(text, id, { speech_url: options.speechUrl(reply.speech_id) });
+        if (reply.speech_url) bridge.speak(text, id, { speech_url: reply.speech_url }); // 화면 문장의 미리 만든 소리(voice/)
+        else if (reply.speech_id && options.speechUrl) bridge.speak(text, id, { speech_url: options.speechUrl(reply.speech_id) });
         else bridge.speak(text, id);
       } catch (error) {
         state.playing = false;
