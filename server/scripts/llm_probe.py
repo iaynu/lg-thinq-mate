@@ -66,6 +66,7 @@ from nlu.llm import (DEFAULT_MODEL, EFFORT, MAX_TOKENS, WARMUP_TEXT, error_detai
 from nlu.llm_prompt import build_prompt  # noqa: E402
 from nlu.llm_schema import llm_schema, per_intent_schema  # noqa: E402
 from schemas import UnderstandContext  # noqa: E402
+from scripts import keyenv  # noqa: E402
 
 SHORT_TOKENS = 64
 SIMPLE_SCHEMA = {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"],
@@ -617,7 +618,7 @@ def fake_create(max_branches: Optional[int] = None, max_chars: Optional[int] = N
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="LLM 400 진단(단계별 요청)")
-    parser.add_argument("--env-file", type=Path, help=".env 경로(ANTHROPIC_API_KEY·LLM_MODEL만 읽는다)")
+    parser.add_argument("--env-file", type=Path, help=".env 경로(ANTHROPIC_API_KEY·LLM_MODEL만 읽는다, 없으면 저장소 루트 .env의 키)")
     parser.add_argument("--fake", action="store_true", help="네트워크 없이 가짜 응답으로 표 모양만 보인다")
     only = parser.add_mutually_exclusive_group()
     only.add_argument("--shapes-only", action="store_true", help="A~I·갈래 줄이기를 건너뛰고 후보 모양 S1~S8만")
@@ -633,8 +634,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0 if all(r["status"] in ("200", "건너뜀") for r in rows) else 1
     if args.env_file:
         read_env_file(args.env_file)
+    keyenv.load_keys(("ANTHROPIC_API_KEY",))  # --env-file이 먼저 넣은 값은 두고, 없으면 저장소 루트 .env
     if not (os.environ.get("ANTHROPIC_API_KEY") or "").strip():
-        print("ANTHROPIC_API_KEY가 없다(.env 경로를 --env-file로 주거나 환경 변수로 넣는다)")
+        print("ANTHROPIC_API_KEY가 없다(저장소 루트 .env, --env-file, 환경 변수 중 한 곳에 넣는다)")
         return 2
     import anthropic  # 주인 PC의 run-server venv에 있다
 

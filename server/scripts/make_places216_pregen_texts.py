@@ -81,7 +81,8 @@ def main(argv: List[str]) -> int:
             for line in lines:
                 print("%s: %s" % (label, line))
         return 1
-    TARGET.write_text(text, encoding="utf-8", newline="\n")
+    with open(TARGET, "w", encoding="utf-8", newline="\n") as f:  # 3.9 write_text에는 newline이 없다
+        f.write(text)
     print("썼다: %s (%d문장)" % (TARGET, len(sentences)))
     return 0
 

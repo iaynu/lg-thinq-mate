@@ -28,6 +28,8 @@ def no_real_llm(monkeypatch):
     monkeypatch.delenv("TTS_PREGEN_DIR", raising=False)  # 셸의 미리 만든 소리 폴더가 테스트에 올라오지 않게
     monkeypatch.delenv("TTS_PREGEN_TEXTS", raising=False)
     monkeypatch.setattr(http.client.HTTPSConnection, "connect", blocked)
+    from app import envfile  # 스크립트가 읽는 저장소 루트 .env(주인의 진짜 키)가 테스트에 올라오지 않게
+    monkeypatch.setattr(envfile, "REPO_ENV", Path(__file__).resolve().parent / "no-such-repo.env")
     yield
     assert attempts == [], "테스트가 실제 API에 연결하려 했다"
 

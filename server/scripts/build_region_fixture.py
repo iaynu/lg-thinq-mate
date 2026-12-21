@@ -316,7 +316,8 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("--source가 필요합니다.")
     fixture, report = build(data, args)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(fixture["_text"] + "\n", encoding="utf-8", newline="\n")
+    with open(out, "w", encoding="utf-8", newline="\n") as f:  # 3.9 write_text에는 newline이 없다
+        f.write(fixture["_text"] + "\n")
     if args.report:
         Path(args.report).write_text(json.dumps(report, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
     print("wrote", out, "places", report["places"], "legs", report["legs"])

@@ -31,6 +31,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
+from scripts import keyenv
+
 AUDIO_EXTS = (".wav", ".mp3", ".webm")
 KEY_ENV = "OPENAI_API_KEY"
 PRICE_A_DEFAULT = 0.006  # 달러/분. stt.config.usd_per_minute 기본값(서버와 같은 추정, 확정 아님)
@@ -296,6 +298,7 @@ def main(argv: Optional[Sequence[str]] = None, engines: Optional[Dict[str, Calla
     parser.add_argument("--yes", action="store_true", help="비용 확인을 묻지 않고 진행")
     args = parser.parse_args(argv)
     environ = os.environ if env is None else env
+    keyenv.load_keys((KEY_ENV,), environ=environ)  # 저장소 루트 .env(이미 있는 값이 먼저, 값은 출력하지 않는다)
 
     audio_dir, refs_path = Path(args.audio_dir), Path(args.refs)
     if not audio_dir.is_dir() or not refs_path.is_file():

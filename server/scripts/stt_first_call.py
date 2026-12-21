@@ -16,6 +16,7 @@ import sys
 import time
 from pathlib import Path
 
+from scripts import keyenv
 from stt import config, engine, hints as hint_rules, wav as stt_wav
 
 
@@ -26,6 +27,7 @@ def main(argv=None) -> int:
     parser.add_argument("--hint", action="append", default=[], help="keywords 힌트(장소 이름, 최대 3개)")
     parser.add_argument("--show-text", action="store_true", help="받아쓴 글을 터미널에 출력한다")
     args = parser.parse_args(argv)
+    keyenv.load_keys(("OPENAI_API_KEY",))  # 저장소 루트 .env(이미 있는 환경 변수가 먼저)
 
     data = Path(args.wav).read_bytes()
     if len(data) > config.MAX_BYTES:
@@ -47,7 +49,7 @@ def main(argv=None) -> int:
         return 0
     key = config.api_key()
     if key is None:
-        print("OPENAI_API_KEY가 없다(환경 변수로만 넘긴다). 호출하지 않았다")
+        print("OPENAI_API_KEY가 없다(저장소 루트 .env 또는 환경 변수). 호출하지 않았다")
         return 2
     started = time.monotonic()
     try:
