@@ -701,7 +701,7 @@ body{margin:0;background:light-dark(#fff,#131213)}
 #lg-mate-gyeongju .gm-strand{display:block}
 #lg-mate-gyeongju [data-icon]>svg{flex:none}
 /* 시연 조작(차량 화면 밖) */
-#lg-mate-gyeongju .tm-operator{display:grid;grid-template-columns:minmax(320px,520px) minmax(0,1fr);gap:8px 14px;align-items:start;padding:12px 2px 0;font-size:13px}
+#lg-mate-gyeongju .tm-operator{display:grid;grid-template-columns:minmax(320px,520px) minmax(0,1fr);gap:8px 14px;align-items:start;padding:12px 150px 52px 2px;font-size:13px} /* 오른쪽 아래 '시연 설정' 손잡이가 대화 기록을 가리지 않게 자리를 비운다 */
 #lg-mate-gyeongju .tm-say{display:flex;gap:8px}
 #lg-mate-gyeongju .tm-say input{flex:1;min-width:0;min-height:40px;padding:0 14px;border-radius:12px;border:1px solid light-dark(#d9dde3,#2b2f36);background:transparent;color:inherit;font:inherit;font-size:14px}
 #lg-mate-gyeongju .tm-say .ltm-btn{min-height:40px}
@@ -718,6 +718,8 @@ body{margin:0;background:light-dark(#fff,#131213)}
 /* 말풍선이 지도 아래 통계 카드(방문·첫 도착·귀가)를 가리지 않게: 코스 확인·장소 단계도 캐릭터 바로 위(오른쪽 맞춤)에 둔다 */
 #lg-mate-gyeongju:is([data-view=review],[data-view=places]) .gm-bubble{right:0;left:auto;bottom:calc(100% + 8px);max-width:min(320px,40vw)}
 #lg-mate-gyeongju[data-view=course] .gm-bubble{right:0;left:auto;bottom:calc(100% + 8px);max-width:min(320px,40vw)}
+/* 여행 조건·설정 화면: 메이트가 오른쪽 위라 말풍선을 옆(제목 위)이 아니라 캐릭터 아래에 둔다(제목 '여행 조건'을 가리지 않음) */
+#lg-mate-gyeongju:is([data-view=plan],[data-view=settings]) .gm-bubble{right:0;left:auto;bottom:auto;top:calc(100% + 8px);max-width:min(320px,40vw)}
 #lg-mate-gyeongju[data-view=finish] .ltm-mate{right:60px;bottom:96px}
 /* 사진이 없는 장소: 자리 표시 */
 #lg-mate-gyeongju .tm-ph{display:grid;place-items:center;color:var(--ltm-muted);background:linear-gradient(135deg,rgba(160,107,255,.28),rgba(212,57,93,.22))}

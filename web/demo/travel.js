@@ -1775,7 +1775,7 @@
     if (!shown) bubbleSince = null;
     else if (!bubbleSince || bubbleSince.text !== last) {
       bubbleSince = { text: last, at: Date.now() };
-      if (F.isMapView(ui.view)) setTimeout(function () { if (bubbleSince && bubbleSince.text === last) renderChrome(); }, F.BUBBLE_MAP_MS + 50);
+      if (F.bubbleAutoCollapses(ui.view)) setTimeout(function () { if (bubbleSince && bubbleSince.text === last) renderChrome(); }, F.BUBBLE_MAP_MS + 50);
     }
     if (shown && bubbleSince && F.bubbleCollapsed(ui.view, bubbleSince.at, Date.now())) shown = false; // 지도 화면: 몇 초 뒤 말풍선 접기(자막은 그대로)
     if(Ride.reacting()){shown=true;last=Ride.reacting();}

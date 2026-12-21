@@ -2985,6 +2985,22 @@ test("A12: 지도 화면에서만 말풍선을 5초 뒤 접는다", () => {
   assert.strictEqual(F.bubbleCollapsed("home", 1000, 99999), false);
 });
 
+test("[ui] 가림: 조건·설정 화면 말풍선도 접고, 캐릭터 아래에 두며, 시연 설정 손잡이 자리를 비운다", () => {
+  assert.strictEqual(F.bubbleAutoCollapses("plan"), true);
+  assert.strictEqual(F.bubbleAutoCollapses("settings"), true);
+  assert.strictEqual(F.bubbleAutoCollapses("home"), false);
+  assert.strictEqual(F.bubbleCollapsed("plan", 1000, 1000 + F.BUBBLE_MAP_MS), true);
+  assert.strictEqual(F.bubbleCollapsed("plan", 1000, 1000 + F.BUBBLE_MAP_MS - 1), false);
+  assert.strictEqual(F.isMapView("plan"), false); // 메이트 크기는 그대로(지도 화면만 xs)
+  const css = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.css"), "utf8");
+  const bubble = css.match(/\[data-view=plan\],\[data-view=settings\]\) \.gm-bubble\{([^}]*)\}/);
+  assert.ok(bubble, "조건·설정 말풍선 규칙");
+  assert.ok(/top:calc\(100% \+ 8px\)/.test(bubble[1]) && /bottom:auto/.test(bubble[1]));
+  const op = css.match(/\.tm-operator\{([^}]*)\}/)[1];
+  const pad = op.match(/padding:12px (\d+)px (\d+)px/);
+  assert.ok(pad && +pad[1] >= 140 && +pad[2] >= 48, "시연 설정 손잡이(오른쪽 아래) 자리");
+});
+
 test("B16: TV 시청 출처는 설정이 켜져 있고 동행이 없을 때만 보인다", () => {
   assert.strictEqual(F.showTvSource(true, undefined), true);
   assert.strictEqual(F.showTvSource(true, "solo"), true);
