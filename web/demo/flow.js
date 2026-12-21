@@ -924,8 +924,8 @@
     return out;
   }
   function clampMapLevel(level, step) { return Math.min(MAP_LEVEL_MAX, Math.max(MAP_LEVEL_MIN, level + step)); }
-  /** 타일이 떴나: 떴으면 ok, 처음 못 떴으면 다시 그려 보고(retry), 그래도 안 뜨면 기본 지도로(fallback). */
-  function mapBlankAction(tilesLoaded, tries) { return tilesLoaded ? "ok" : tries < 1 ? "retry" : "fallback"; }
+  /** 타일이 떴나: 떴으면 ok, 못 떴으면 지도 안에서 다시 요청(retry, 최대 2번), 그래도 안 뜨면 그대로 둔다(stay). 기본 지도로 자동 전환하지 않는다. */
+  function mapBlankAction(tilesLoaded, tries) { return tilesLoaded ? "ok" : tries < 2 ? "retry" : "stay"; }
   var BUBBLE_CORNER_MS = 3000;
   function bubbleMs(view) { return CORNER_VIEWS.indexOf(view) >= 0 ? BUBBLE_CORNER_MS : BUBBLE_MAP_MS; }
   function bubbleCollapsed(view, shownAt, now) {

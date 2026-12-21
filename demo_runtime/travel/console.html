@@ -949,9 +949,14 @@ if (window.parent !== window && location.search === "?team-map") {
       tiles = false; clearTimeout(blankTimer);
       view.relayout();
       setTimeout(() => { view.relayout(); const c = view.getCenter(); if (!inKorea([c.getLng(), c.getLat()])) refit(); }, 400);
+      // 3초 뒤에도 타일이 안 떴을 수 있으면 지도 안에서 다시 요청만 한다(최대 2번). 기본 지도로 바꾸지 않는다: 이미 그려진 범위에서는 tilesloaded가 다시 안 올 수 있어 멀쩡한 지도를 바꿀 위험이 크다.
       blankTimer = setTimeout(() => {
-        if (tiles) return;
-        if (tries < 1) { refit(); watchTiles(refit, tries + 1); } else parent.postMessage("map-blank", origin);
+        if (tiles || tries >= 2) return;
+        const c = view.getCenter(), l = view.getLevel();
+        view.relayout(); view.setCenter(c);
+        view.setLevel(Math.min(14, l + 1)); view.setLevel(l); // 레벨을 올렸다 되돌려 타일을 다시 요청한다
+        refit();
+        watchTiles(refit, tries + 1);
       }, 3000);
     }
     window.addEventListener("message", e => {

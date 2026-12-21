@@ -3400,13 +3400,14 @@ test("[ui] 지도: 지도 창에 보낼 값에서 한국 밖 핀·선·우회선
   assert.deepStrictEqual(F.cleanMapPayload({ roads: false }), { roads: false });  // 핀·선이 없는 값(줌·위치만)도 통과
 });
 
-test("[ui] 지도: 확대 레벨은 1~14 안에서만 바꾸고, 타일이 안 뜨면 한 번 다시 그린 뒤 기본 지도로 돌린다", () => {
+test("[ui] 지도: 확대 레벨은 1~14 안에서만 바꾸고, 타일이 안 뜨면 지도 안에서 최대 2번 다시 요청만 한다", () => {
   assert.strictEqual(F.clampMapLevel(7, 1), 8);
   assert.strictEqual(F.clampMapLevel(1, -1), 1);
   assert.strictEqual(F.clampMapLevel(14, 1), 14);
   assert.strictEqual(F.mapBlankAction(true, 0), "ok");
   assert.strictEqual(F.mapBlankAction(false, 0), "retry");
-  assert.strictEqual(F.mapBlankAction(false, 1), "fallback");
+  assert.strictEqual(F.mapBlankAction(false, 1), "retry");
+  assert.strictEqual(F.mapBlankAction(false, 2), "stay");   // 2번 다시 해도 안 뜨면 그대로 둔다(기본 지도로 바꾸지 않는다)
 });
 
 test("[ui] 지도: ride.js·console.html이 이 안전장치를 실제로 쓴다(소스 확인)", () => {
@@ -3416,7 +3417,9 @@ test("[ui] 지도: ride.js·console.html이 이 안전장치를 실제로 쓴다
   assert.ok(ride.includes("postMessage(window.MateFlow.cleanMapPayload(frame.payload),qa)"));
   assert.ok(ride.includes("window.MateFlow.koreaPoint(pos)"));
   assert.ok(ride.includes('if(e.data==="map-blank"){frame.ready=false;frame.useCanvas();return;}'));
-  assert.ok(con.includes("const inKorea = p =>") && con.includes('parent.postMessage("map-blank", origin)'));
+  assert.ok(con.includes("const inKorea = p =>"));
+  assert.ok(!con.includes('parent.postMessage("map-blank"'));   // 자동 기본 지도 전환 없음(오탐 위험)
+  assert.ok(con.includes("view.setLevel(Math.min(14, l + 1)); view.setLevel(l);") && con.includes("if (tiles || tries >= 2) return;"));
   assert.ok(con.includes("view.relayout(); view.setCenter(c); watchTiles(") && con.includes("Math.min(14, Math.max(1, view.getLevel()+zoom))"));
   assert.ok(con.includes("watchTiles(fit);") && con.includes('sdk.event.addListener(view, "tilesloaded"'));
 });
