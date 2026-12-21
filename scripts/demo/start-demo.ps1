@@ -238,8 +238,8 @@ foreach ($name in $KeyNames) { Remove-Item -Path ("Env:" + $name) -ErrorAction S
 
 # 8) 화면 서버 창
 Remove-Item -Path Env:PORT -ErrorAction SilentlyContinue
-Write-Step ('8/9 화면 서버 창 열기: python -m http.server ' + $WebPort + ' (127.0.0.1만)')
-$webCommand = "Set-Location -LiteralPath '" + $RepoRoot + "'; & '" + $VenvPython + "' -m http.server " + $WebPort + " --bind 127.0.0.1 --directory web\demo"
+Write-Step ('8/9 화면 서버 창 열기: python scripts\demo\web_with_proxy.py --port ' + $WebPort + ' (127.0.0.1만, 화면 + /road 프록시)')
+$webCommand = "Set-Location -LiteralPath '" + $RepoRoot + "'; & '" + $VenvPython + "' scripts\demo\web_with_proxy.py --port " + $WebPort + " --bind 127.0.0.1"
 if ($DryRun) {
     Write-Dry ('새 PowerShell 창에서 실행: ' + $webCommand)
 } else {
