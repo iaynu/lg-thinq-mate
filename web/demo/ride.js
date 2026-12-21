@@ -1,6 +1,15 @@
 /* Team travel demo adapter. Route geometry and planning times are independent. */
 window.Ride = (() => {
   const q = new URLSearchParams(location.search);
+  const controlPage=location.pathname.endsWith("/controls.html");
+  // main 통합: 주행 시연은 켠 때만 동작한다(travel.html?ride=1 또는 controls.html). 끄면 화면에 아무것도 더하지 않고
+  // (패널·스타일·BroadcastChannel·타이머·지도 iframe 없음) travel.js가 원래 길로 가게 빈 도구를 돌려준다.
+  if(!controlPage&&q.get("ride")!=="1"){
+    return {on:false,compare:null,progress:null,reacting:()=>"",init(){},draw:(data,fallback)=>fallback(),update(){},
+      paintClock:()=>false,park(){},running:()=>false,trip:()=>({})};
+  }
+  // 새 여행 주소: 주행 시연을 켠 채로, 받은 api 주소를 그대로 넘긴다
+  const rideQuery=extra=>new URLSearchParams({ride:"1",...(q.get("api")?{api:q.get("api")}:{}),...extra});
   const origin = q.get("from") || "울산 태화강역";
   const departure = q.get("at") || "10:30";
   let model, inject, sync, clock, itinerary, view, current, frame;
@@ -160,7 +169,6 @@ window.Ride = (() => {
   if(q.has("roam"))el("Roam").checked=q.get("roam")==="1";
   if(q.has("scene"))el("Scene").value=q.get("scene");
   el("At").value = el("Clock").value = departure;
-  const controlPage=location.pathname.endsWith("/controls.html");
   const channel=new BroadcastChannel("mate-demo-5512");
   panel.hidden=false;
   if(!controlPage){
@@ -213,13 +221,13 @@ window.Ride = (() => {
       for(const name of Object.keys(data))el("Places").append(new Option(name,name));
       el("New").onclick=()=>{
         if(!Object.hasOwn(data,el("From").value)||!el("At").value)return msg("목록의 출발지와 시간을 선택하세요.");
-        window.open("travel.html?"+new URLSearchParams({from:el("From").value,at:el("At").value,scene:el("Scene").value,speed:el("Speed").value,run:crypto.randomUUID()}),"mateDemo");
+        window.open("travel.html?"+rideQuery({from:el("From").value,at:el("At").value,scene:el("Scene").value,speed:el("Speed").value,run:crypto.randomUUID()}),"mateDemo");
       };
     });
     panel.onchange=()=>channel.postMessage({config:true,scene:el("Scene").value,speed:el("Speed").value,roam:el("Roam").checked});
     panel.querySelectorAll("button:not(#rideNew)").forEach(b=>b.onclick=()=>channel.postMessage({action:b.id,event:b.dataset.event,at:el("Clock").value}));
     channel.onmessage=({data})=>{if(data.status)for(const [k,v] of Object.entries(data.status))el(k).textContent=v;};
-    return {};
+    return {on:false};
   }
   if(["5","9","18","60"].includes(q.get("speed")))speed=Number(el("Speed").value=q.get("speed"));
   channel.onmessage=({data})=>{
@@ -247,7 +255,7 @@ window.Ride = (() => {
       el("New").onclick=()=>{
         const from=el("From").value.trim(), at=el("At").value;
         if(!Object.hasOwn(places,from)||!at) return msg("목록의 장소와 출발 시간을 입력하세요.");
-        location.search=new URLSearchParams({from,at,scene:el("Scene").value,speed:el("Speed").value,roam:el("Roam").checked?"1":"0",run:crypto.randomUUID()});
+        location.search=rideQuery({from,at,scene:el("Scene").value,speed:el("Speed").value,roam:el("Roam").checked?"1":"0",run:crypto.randomUUID()});
       };
     });
     el("Map").textContent="일정은 시연 구간표 기준";
@@ -497,7 +505,7 @@ window.Ride = (() => {
     catch{msg("상황 적용 불가 · 확정 코스, 시각과 대기 중인 제안을 확인하세요.");}
     finally{button.disabled=false;}
   });
-  return {compare,reacting:()=>reaction,init,draw,progress,update,paintClock,park,running:()=>playing,
+  return {on:true,compare,reacting:()=>reaction,init,draw,progress,update,paintClock,park,running:()=>playing,
     trip:()=>({...(origin==="울산 태화강역"?{}:{start:origin}),departure})};
 })();
 

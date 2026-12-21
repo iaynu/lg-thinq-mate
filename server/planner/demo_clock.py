@@ -28,13 +28,20 @@ log = logging.getLogger(__name__)
 
 
 class ClockParams(BaseModel):
+    """at만 주면 시계만 옮긴다(1.6). 주행 시연(팀원 통합)은 leg(지금 달리는 구간 번호, 0 = 집 → 첫 방문지,
+    방문지 수 = 귀가 구간)와 fraction(그 구간에서 간 비율 0~1), lat·lng(지금 위치), roads(구간별 [초, 미터],
+    방문지 수 + 1개일 때만 지금 구간부터 녹화 구간으로 덮어쓴다)를 더 줄 수 있다."""
     leg: Optional[int] = Field(None, ge=0)
-    roads: Optional[list[tuple[int,int]]] = Field(None, max_length=8)
+    roads: Optional[list[tuple[int, int]]] = Field(None, max_length=8)
     fraction: float = Field(0, ge=0, le=1)
     lat: float = Field(36, ge=33, le=39)
     lng: float = Field(129, ge=125, le=131)
     model_config = ConfigDict(extra="forbid")
     at: str = Field(pattern="^" + HHMM.pattern + "$")
+
+
+# 주행 위치를 옮길 때 쓰는 지역 파일 공급자(FixtureProviders)의 기능. 다른 공급자(실제 API 등)에는 없으므로 먼저 본다.
+_RIDE_PROVIDER_ATTRS = ("clear_enroute", "set_enroute", "_key", "_legs")
 
 
 def _frozen_now(ctx: Any) -> datetime:
@@ -73,10 +80,16 @@ def move_clock(event: Dict[str, Any], itinerary: Itinerary, snapshot: ConditionL
         stops = itinerary.stops
         i = params.leg
         if i > len(stops):
-            raise ApiError(ErrorCode.VALIDATION_ERROR, "주행 구간 오류")
+            raise ApiError(ErrorCode.VALIDATION_ERROR, "주행 구간 오류(leg {}, 방문지 {}곳)".format(i, len(stops)))
+        fx = current.providers
+        if not all(hasattr(fx, name) for name in _RIDE_PROVIDER_ATTRS) or not hasattr(fx._legs, "_recorded"):
+            raise ApiError(ErrorCode.INVALID_STATE, "이 장소 공급자에서는 주행 위치를 옮길 수 없습니다(지역 파일 공급자만)")
+        missing = [s.place_id for s in stops if s.place_id not in current.places
+                   or current.places[s.place_id].location is None]
+        if missing:
+            raise ApiError(ErrorCode.INVALID_STATE, "위치를 모르는 방문지가 있어 주행 위치를 옮길 수 없습니다: " + ", ".join(missing))
         src = current.home if not i else current.places[stops[i-1].place_id].location
         dst = current.home if i == len(stops) else current.places[stops[i].place_id].location
-        fx = current.providers
         fx.clear_enroute()
         pos = dst if params.fraction == 1 else src
         if params.roads and len(params.roads)==len(stops)+1:

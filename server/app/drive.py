@@ -34,6 +34,23 @@ def set_start(trip_id: str, key: str) -> None:
     contexts.set_start(trip_id, key)
 
 
+def departure_ready() -> bool:
+    """출발 시각(계약 1.6.9 TripCreate.departure)을 쓸 수 있는가: 시연 시계(TRAVEL_SIM_START)가 있는 서버만."""
+    return travel_context.sim_from_env() is not None
+
+
+def set_departure(trip_id: str, hhmm: str) -> bool:
+    """여행 문맥을 시연 날짜의 그 시각(HH:MM)에서 시작하는 시연 시계로 새로 만든다(core가 여행을 만든 직후 부른다).
+    시연 시계가 없으면 아무것도 하지 않고 False(core가 먼저 VALIDATION_ERROR로 막는다). 출발 지역(set_start)은 그대로 쓴다."""
+    sim = travel_context.sim_from_env()
+    if sim is None:
+        return False
+    hour, minute = map(int, hhmm.split(":"))
+    sim.jump(sim.now().sim.replace(hour=hour, minute=minute, second=0, microsecond=0))
+    contexts.start(trip_id, sim)
+    return True
+
+
 def record_visit(trip_id: str, place_id: str) -> None:
     """엔진 문맥에 방문을 기록한다: visited_ids에 더하고 position을 그 장소로 옮긴다.
     문맥이 아직 없는 여행(첫 계산 전)이면 아무것도 하지 않는다(만들지 않는다). 장소를 모르면 위치는 그대로 둔다."""

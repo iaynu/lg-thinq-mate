@@ -1,4 +1,4 @@
-"""Travel 모드 스키마 원본 (contract v1.6.8 초안).
+"""Travel 모드 스키마 원본 (contract v1.6.9 초안).
 
 - 이 파일이 팀 전체 데이터 계약의 유일한 원본이다. openapi.json과 types.ts / events.ts는
   여기서 자동 생성한다. 손으로 고치지 않는다.
@@ -17,7 +17,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "1.6.8-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
+CONTRACT_VERSION = "1.6.9-draft"  # API 응답 헤더 `contract_version`에 그대로 넣는다.
 
 ID = str
 
@@ -967,13 +967,17 @@ class TurnCreate(Contract):
 
 
 class TripCreate(Contract):
-    departure: Optional[str] = Field(None, pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
+    departure: Optional[str] = Field(
+        default=None, pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$",
+        description="(1.6.9, 선택) 시연 출발 시각 \"HH:MM\". 주면 이 여행의 시연 시계를 시연 날짜의 그 시각으로 두고 시작한다"
+                    "(주행 시연용). 시연 시계(TRAVEL_SIM_START)가 없는 서버면 VALIDATION_ERROR. 없으면 지금과 같다.")
     session_id: ID
     request_id: ID
     start: Optional[str] = Field(
         default=None, min_length=1, max_length=40,
         description="출발·귀가 지역 이름(1.6.5, 선택). 지역 파일이 아는 목적지 이름(예: '양양')이면 그 지역 점에서 출발하고 "
-                    "그리로 돌아온다. 없으면 지금처럼 지역 파일의 집. 모르는 이름은 VALIDATION_ERROR.")
+                    "그리로 돌아온다. 1.6.9부터 지역 파일의 장소 이름(예: '첨성대')도 받아 그 장소 위치에서 출발·귀가한다(목적지 이름이 먼저). "
+                    "없으면 지금처럼 지역 파일의 집. 모르는 이름은 VALIDATION_ERROR.")
 
 
 class TripConditionInput(Contract):
@@ -1091,7 +1095,9 @@ class DecisionResult(Contract):
 
 
 class DemoInject(Contract):
-    trip_id: ID
+    trip_id: Optional[ID] = Field(default=None, description=(
+        "(1.6.9, 선택) 상황을 넣을 여행. 주면 그 여행에만 넣는다(모르는 여행이면 NOT_FOUND). 없으면 지금과 같이 "
+        "확정 코스가 있는 진행 중 여행 하나를 서버가 고른다(여러 개면 VALIDATION_ERROR)."))
     request_id: ID  # 두 번 탭·재전송으로 같은 상황이 두 번 들어가지 않게 한다
     kind: Literal["rain", "delay", "hours", "rest", "nearby", "clock"] = Field(description=(
         "nearby(1.5): 근처에 찜한 곳. clock(1.6): 시연 시계를 앞으로 옮긴다(params.at = \"HH:MM\", 여행 날짜 안, "

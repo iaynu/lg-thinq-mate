@@ -41,3 +41,6 @@ web/demo/assets/places/*
 
 # 시연 스크립트가 만드는 PID 기록(키 없음, 시연 때만 생김)
 scripts/demo/.demo-pids*.json
+
+# 팀원 주행 시연(demo_runtime/travel/team_demo.py)이 만드는 결과 폴더. 저장소에 올리지 않는다
+demo_runtime/outputs/

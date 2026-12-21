@@ -108,7 +108,8 @@ class TripContext:
 
 
 def start_key(name: str) -> Optional[str]:
-    """출발 지역 이름(계약 1.6.5 TripCreate.start) → 지금 지역 파일의 점 키. 파일의 목적지 이름만 받는다. 모르면 None."""
+    """출발 지역 이름(계약 1.6.5 TripCreate.start) → 지금 지역 파일의 점 키. 목적지 이름이 먼저이고, 아니면 장소 이름의
+    place_id(1.6.9, 주행 시연의 출발지 목록). 모르면 None. 장소 이름이 여럿이면 파일 순서로 처음 것."""
     data = load_fixture(fixture_name())
     return data["destinations"].get(name.strip()) or next(
         (p["place_id"] for p in data["places"] if p["name"] == name.strip()), None)

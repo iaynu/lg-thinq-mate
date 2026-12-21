@@ -3076,3 +3076,36 @@ test("PR9: [조건 고르기]에 들어오면 첫 질문을 한 번만 연다(�
   const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
   assert.ok(/function openPlan\(\)[\s\S]*?askFirstOnPlan\(\)/.test(js) && js.includes('mutate("POST", tripPath("/ask"), { key: "companions" })'));
 });
+
+
+// --- 팀원 주행 시연 통합(codex/travel-mate-demo) -------------------------------------------------
+test("주행 시연: ride.js는 ?ride=1이나 controls.html에서만 켜지고, 끄면 화면을 건드리지 않는 빈 도구다", () => {
+  const fs = require("node:fs"), path = require("node:path"), vm = require("node:vm");
+  const code = fs.readFileSync(path.join(__dirname, "ride.js"), "utf8");
+  const touched = [];
+  const doc = new Proxy({}, { get(_, key) { touched.push(key); throw new Error("document touched: " + String(key)); } });
+  for (const search of ["", "?user=성민", "?ride=0", "?from=경주&at=10:30"]) {
+    const ctx = { window: {}, location: { search, pathname: "/travel.html" }, URLSearchParams, document: doc };
+    vm.runInNewContext(code, ctx);
+    const R = ctx.window.Ride;
+    assert.strictEqual(R.on, false, search);
+    assert.strictEqual(R.reacting(), "");
+    assert.strictEqual(R.paintClock(), false);
+    assert.strictEqual(R.running(), false);
+    assert.strictEqual(JSON.stringify(R.trip()), "{}"); // 평소 여행 시작 본문은 F.tripBody 그대로
+    let drew = 0; R.draw({}, () => drew++); assert.strictEqual(drew, 1); // 지도는 원래 M.draw로 그린다
+    R.init(); R.update(); R.park();
+  }
+  assert.deepStrictEqual(touched, []);
+  const on = { window: {}, location: { search: "?ride=1", pathname: "/travel.html" }, URLSearchParams, document: doc };
+  assert.throws(() => vm.runInNewContext(code, on), /document touched/); // 켜면 패널을 만든다
+  const js = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  assert.match(js, /Object\.assign\(F\.tripBody\(sessionId, start, SPEC\), Ride\.trip\(\)\)/);
+  assert.match(js, /if \(Ride\.on\) Ride\.init\(/);
+  assert.match(js, /Ride\.on \? "http:\/\/127\.0\.0\.1:8013" : "http:\/\/127\.0\.0\.1:8000"/);
+  assert.match(js, /if\(Ride\.on && state\.list && L\.listIsCurrent\(state\)/);
+  assert.match(js, /Ride\.on \? btn\("코스 비교"[\s\S]*?: btn\("맞춤 코스", function \(\) \{ makeCourse\(picks\); \}/);
+  assert.match(js, /if \(Ride\.on && !Ride\.reacting\(\)\) talk\.stopSpeech\(\);/);
+  const html = fs.readFileSync(path.join(__dirname, "travel.html"), "utf8");
+  assert.ok(html.indexOf('src="ride.js"') > 0 && html.indexOf('src="ride.js"') < html.indexOf('src="travel.js"'));
+});
