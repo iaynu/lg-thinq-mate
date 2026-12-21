@@ -449,6 +449,7 @@
    * 진행 중 여행이 있으면 "코스를 확정하면…", 여행이 없으면 시작부터 알린다. 그 밖의 메뉴는 준비 중이다.
    */
   function railNotice(rail, tripActive) {
+    if (rail === "saved") return "여행을 시작하면 저장 장소를 볼 수 있어요.";
     if (rail === "map") return tripActive ? "코스를 확정하면 볼 수 있어요." : "여행을 시작하고 코스를 확정하면 볼 수 있어요.";
     return notReadyNotice();
   }

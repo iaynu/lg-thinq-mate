@@ -36,11 +36,14 @@ test("준비 질문이 열려 있어도 직접 누른 홈·조건 화면은 그 
   assert.strictEqual(F.viewForQuestion("home", COMPANIONS, left), "home");
   assert.strictEqual(F.viewForQuestion("plan", COMPANIONS, left), "plan");
   // 두고 온 질문이 없으면(말로 시작해 첫 질문이 왔을 때 등) 지금처럼 질문 화면으로 따라간다(대본 01).
-  assert.strictEqual(F.viewForQuestion("home", COMPANIONS, null), "setup");
-  assert.strictEqual(F.viewForQuestion("plan", MOOD, null), "setup");
+  assert.strictEqual(F.viewForQuestion("home", COMPANIONS, null), "plan");
+  assert.strictEqual(F.viewForQuestion("plan", MOOD, null), "plan");
   // 홈에 있는 동안 다른 새 질문이 오면 다시 따라간다.
-  assert.strictEqual(F.viewForQuestion("home", MOOD, left), "setup");
+  assert.strictEqual(F.viewForQuestion("home", MOOD, left), "plan");
   assert.strictEqual(F.viewForQuestion("setup", COMPANIONS, left), "setup");
+  // 화면 표에 없는 보기(오전·오후 되묻기 등)는 [조건 고르기]에 칸이 없어 질문 화면이 맡는다.
+  const unknown = { question_id: "prep:t1:return_by:2", kind: "condition_value", condition_key: "return_by", choices: [{ value: "12:00", label: "정오" }, { value: "00:00", label: "자정" }] };
+  assert.strictEqual(F.viewForQuestion("home", unknown, null), "setup");
 });
 
 test("질문 따라가기: 준비 질문이 아니거나 홈·조건·질문 화면이 아니면 화면을 바꾸지 않는다", () => {
@@ -1039,8 +1042,8 @@ test("되돌아가기: S2·여행 홈은 S1로, S1과 엔딩에는 없다, 기�
 });
 
 test("S1·S2에서도 서버 준비 질문이 오면 질문 화면으로 간다(대본 01을 어디서 말해도 이어진다), 엔딩·U3는 그대로", () => {
-  assert.strictEqual(F.viewForQuestion("hello", COMPANIONS, null), "setup");
-  assert.strictEqual(F.viewForQuestion("mates", COMPANIONS, null), "setup");
+  assert.strictEqual(F.viewForQuestion("hello", COMPANIONS, null), "plan"); // [조건 고르기] 한 화면(PR6)
+  assert.strictEqual(F.viewForQuestion("mates", COMPANIONS, null), "plan");
   assert.strictEqual(F.viewForQuestion("ending", COMPANIONS, null), "ending");
   assert.strictEqual(F.viewForQuestion("tv", COMPANIONS, null), "tv");
   // S1에서 직접 두고 온 같은 질문이면 따라가지 않는다(홈 버튼으로 S1에 온 경우).
@@ -1187,7 +1190,7 @@ test("talk.onSent: 보낸 말과 함께 입력 방식(voice·text·touch)을 넘
 test("질문 따라가기: 진행 중 여행이 없으면(tripActive=false) 준비 질문이 와도 지금 화면 그대로, 있으면 질문 화면", () => {
   assert.strictEqual(F.viewForQuestion("mates", COMPANIONS, null, false), "mates");
   assert.strictEqual(F.viewForQuestion("hello", COMPANIONS, null, false), "hello");
-  assert.strictEqual(F.viewForQuestion("mates", COMPANIONS, null, true), "setup");
+  assert.strictEqual(F.viewForQuestion("mates", COMPANIONS, null, true), "plan");
   // 여행이 없을 때 질문 화면으로 가면 guardView가 여행 홈으로 돌렸다(한 프레임 보인 화면).
   assert.strictEqual(F.guardView(F.viewForQuestion("mates", COMPANIONS, null, false), false), "mates");
 });
@@ -2060,7 +2063,9 @@ test("서버가 있어야 하는 버튼: 연결이 안 됐으면 이유를 알�
 
 test("아직 화면이 없는 메뉴: 준비 중이라고 알린다", () => {
   assert.strictEqual(L.notReadyNotice(), "아직 준비 중이에요.");
-  for (const rail of ["saved", "care", "media", "settings"]) assert.strictEqual(F.railChoice(rail, true, true), null);
+  for (const rail of ["care", "media", "settings"]) assert.strictEqual(F.railChoice(rail, true, true), null);
+  assert.deepStrictEqual(F.railChoice("saved", true, false), { mode: "travel", then: "saved" }); // 저장 장소 = 영상 찜 장소
+  assert.strictEqual(F.railChoice("saved", false, false), null);
   assert.strictEqual(F.railChoice("map", true, false), null);
   assert.notStrictEqual(F.railChoice("home", false, false), null); // 동작하던 메뉴는 그대로
   assert.notStrictEqual(F.railChoice("plan", false, false), null);
@@ -2071,7 +2076,8 @@ test("왼쪽 [지도] 메뉴: 확정 코스가 없으면 코스를 확정하라�
   assert.strictEqual(F.railChoice("map", true, false), null);
   assert.strictEqual(L.railNotice("map", true), "코스를 확정하면 볼 수 있어요.");
   assert.strictEqual(L.railNotice("map", false), "여행을 시작하고 코스를 확정하면 볼 수 있어요.");
-  for (const rail of ["saved", "care", "media", "settings"]) assert.strictEqual(L.railNotice(rail, true), "아직 준비 중이에요.");
+  for (const rail of ["care", "media", "settings"]) assert.strictEqual(L.railNotice(rail, true), "아직 준비 중이에요.");
+  assert.strictEqual(L.railNotice("saved", false), "여행을 시작하면 저장 장소를 볼 수 있어요.");
   assert.notStrictEqual(L.railNotice("map", true), L.serverNeededNotice("closed")); // 서버 필요 안내와 겹치지 않는다
   assert.notStrictEqual(F.railChoice("map", true, true), null); // 확정 코스가 있으면 그대로 지도로 간다
 });
@@ -2925,7 +2931,7 @@ test("A7: 지역에 담은 곳 수와 '그대로 있어요' 안내", () => {
 });
 
 test("A8: 출처(내가 찜함·TV 시청 기록)와 상태(후보에 담음)를 따로 부른다", () => {
-  assert.strictEqual(F.sourceLabel({ origin: "saved_exact", place: {} }), "내가 찜함");
+  assert.strictEqual(F.sourceLabel({ origin: "saved_exact", place: {} }), "영상 찜");
   assert.strictEqual(F.sourceLabel({ origin: "preference", place: { data_source: "video" } }), "TV 시청 기록");
   assert.strictEqual(F.sourceLabel({ origin: "preference", place: {} }), null);
   assert.strictEqual(F.PICKED_LABEL, "후보에 담음");
@@ -2935,7 +2941,25 @@ test("A1·A2: 홈의 작은 중복 버튼을 빼고, 음성 시작은 모두 [�
   const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
   assert.ok(!src.includes('"저장한 장소"') && !src.includes('"잠깐 쉬어가기"'), "홈 작은 버튼 두 개 제거");
   assert.ok(!src.includes('"음성으로 시작하기"') && !src.includes('"말로 답하기"'), "옛 이름이 화면 글에 없다");
-  assert.ok(src.includes('"메이트 부르기", "말로 여행을 시작해요"'));
+  // PR6: 홈 버튼은 큰 [TV에서 본 곳 보기]와 보조 [조건 고르기] 둘뿐
+  assert.ok(src.includes('"TV에서 본 곳 보기", "어제 본 영상 속 장소를 찾아요"') && src.includes('"조건 고르기", "동행·분위기·귀가 시각을 골라요"'));
+  assert.ok(!src.includes('"여행 조건 고르기"') && !src.includes('"한 화면에서 조건 고르기"') && !src.includes('"터치로 시작하기"'));
+});
+
+test("PR6: 질문 칸 강조는 열린 준비 질문(화면 표에 있는 보기)이고 지나면 사라진다, 칸 보기는 서버 보기 값으로 답한다", () => {
+  const now = 1000000;
+  assert.strictEqual(F.askingKey(COMPANIONS, now, now + 1000), "companions");
+  assert.strictEqual(F.askingKey(MOOD, now, now), "mood");
+  assert.strictEqual(F.askingKey(null, now, now), null);
+  assert.strictEqual(F.askingKey(COMPANIONS, now, now + F.QUESTION_TTL_MS), null); // 지난 질문
+  assert.strictEqual(F.askingKey({ question_id: "q", kind: "approve_proposal" }, now, now), null);
+  const unknown = { question_id: "q2", kind: "condition_value", condition_key: "return_by", choices: [{ value: "12:00", label: "정오" }] };
+  assert.strictEqual(F.askingKey(unknown, now, now), null); // 모르는 보기는 질문 화면이 맡는다
+  const qv = F.questionView(COMPANIONS);
+  assert.strictEqual(F.planChoice(qv, "solo").value, "solo");
+  assert.strictEqual(F.planChoice(qv, "couple").value, "friends"); // 화면 카드 → 서버 보기 값
+  assert.strictEqual(F.planChoice(qv, "nobody"), null); // 보기에 없으면 화면에서만 고른다
+  assert.strictEqual(F.planChoice(null, "solo"), null);
 });
 
 // --- PR4: 통일·접근성 ---------------------------------------------------------
@@ -2966,10 +2990,10 @@ test("B16: TV 시청 출처는 설정이 켜져 있고 동행이 없을 때만 �
   assert.strictEqual(F.showTvSource(false, "solo"), false);
 });
 
-test("A4·B15·B20: 찜한 장소 메뉴 이름, 시연 값 틀, 밝은 테마 노란색 대비 4.5 이상", () => {
+test("A4·B15·B20: 저장 장소 메뉴 이름, 시연 값 틀, 밝은 테마 노란색 대비 4.5 이상", () => {
   const fs = require("node:fs"), path = require("node:path");
   const html = fs.readFileSync(path.join(__dirname, "travel.html"), "utf8");
-  assert.ok(html.includes("<span>찜한 장소</span>") && !html.includes("<span>저장 장소</span>"));
+  assert.ok(html.includes("<span>저장 장소</span>") && !html.includes("<span>찜한 장소</span>"));
   assert.ok(html.includes("시연 값"));
   assert.strictEqual(F.DEMO_VALUE, "시연 값");
   const css = fs.readFileSync(path.join(__dirname, "travel.css"), "utf8");
