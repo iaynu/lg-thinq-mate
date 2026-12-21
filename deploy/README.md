@@ -43,6 +43,7 @@ docker compose logs --tail 50 server web map caddy
 `https://내도메인/travel.html?api=https://내도메인` (명세 장면은 `?scenario=spec&api=https://내도메인/spec`, 서버 음성 인식은 `&stt=server`).
 
 ## 확인한 것 / 못 한 것
+- 서버 시작 로그 `TTS 미리 만든 소리: N개 올림, 0개 없음`: `0개 없음`이면 목록(`pregen_texts_all.txt`)의 소리가 모두 올라간 것이다. `TTS_CACHE_MB`(384)가 모자라면 일부만 올라가고, 소리 폴더가 없으면 `0개 올림`이다(없는 문장은 실시간 목소리). `server/tts_pregen`을 올린 뒤 `docker compose restart server`.
 - 확인(읽기·구문): compose YAML 문법, `map_entry.py` 컴파일, Dockerfile.web의 복사 경로가 저장소에 있음, `web_with_proxy.py`가 `.env` 없이 환경 변수만으로 키를 읽음.
 - **확인 필요**(실행 금지라 못 함): `docker compose config`·빌드, Caddy 문법·인증서, WebSocket 전달, `header_up Origin` 으로 POST 403이 풀리는지, /map 으로 지도가 뜨는지, 메모리 크기.
 

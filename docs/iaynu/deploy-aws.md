@@ -116,7 +116,7 @@ docker build -f server/Dockerfile -t travel-mate-server .   # server 이미지�
 
 미리 만든 소리(`server/tts_pregen/`)는 **저장소에 없다**(`.gitignore`). 서버에서는 만들지 않고 **내 노트북에서 만들어 올린다**(만들 때 OpenAI 비용이 든다).
 
-1. 노트북 `server/`에서(개발용 가상환경): `python -m scripts.pregen_tts --run --texts tts/pregen_texts_unified.txt`. 목록 파일 `tts/pregen_texts_unified.txt`는 저장소에 이미 있다. **`--run`은 OpenAI 비용이 든다.** `--run` 없이 실행하면 어림만 보여 준다. 키는 노트북에서도 화면·기록에 남지 않게 입력한다(`scripts/demo/start-demo.ps1`의 입력 방식). 자세한 것은 `scripts/pregen_tts.py` 머리글과 `deploy.md`의 "서버 TTS 설정".
+1. 노트북 `server/`에서(개발용 가상환경): `python -m scripts.pregen_tts --run --texts tts/pregen_texts_all.txt`(서버가 읽는 목록과 같은 것). 목록 파일 `tts/pregen_texts_all.txt`는 저장소에 이미 있다. **`--run`은 OpenAI 비용이 든다.** `--run` 없이 실행하면 어림만 보여 준다. 키는 노트북에서도 화면·기록에 남지 않게 입력한다(`scripts/demo/start-demo.ps1`의 입력 방식). 자세한 것은 `scripts/pregen_tts.py` 머리글과 `deploy.md`의 "서버 TTS 설정".
 2. 만든 폴더 `server/tts_pregen`을 서버의 `lg-thinq-mate/server/` 아래로 복사한다(Lightsail 콘솔의 SSH 창에 파일 올리기 기능이 있는지 **확인 못 함**; `scp` 또는 SFTP 프로그램 사용. 서버 접속용 키 파일은 **Connect** 탭 → **Account page**의 SSH keys에서 받는다).
 3. **복사한 뒤에** 5절 이미지 빌드(또는 `docker compose up -d --build`)를 한다. server Dockerfile이 `COPY server/`로 `tts_pregen`도 이미지에 넣는다(`.dockerignore`가 막지 않는다). 이미지 안 위치는 `/srv/server/tts_pregen`이다.
 4. 소리 파일이 없으면 서버는 그 문장을 OpenAI로 만들거나(키와 한도 안에서) 브라우저 목소리로 읽는다.
@@ -153,8 +153,8 @@ nano .env.server                    # 값 채우기. 저장: Ctrl+O, Enter, 끝:
 | `STUB_MODE` | `m3,m7` | 시연 스크립트와 같은 값(`scripts/demo/start-demo.ps1`) |
 | `TTS_ENGINE` | `openai` | |
 | `TTS_PREGEN_DIR` | `/srv/server/tts_pregen` | **절대 경로.** 상대 경로는 컨테이너 작업 폴더(`/srv`) 기준이라 소리를 못 찾는다(코드 `tts/config.py`는 값을 그대로 경로로 쓴다) |
-| `TTS_PREGEN_TEXTS` | `/srv/server/tts/pregen_texts_unified.txt` | 같은 이유로 절대 경로 |
-| `TTS_CACHE_MB` | `128` | |
+| `TTS_PREGEN_TEXTS` | `/srv/server/tts/pregen_texts_all.txt` | 합친 목록(시연 스크립트 unified 계열과 같다). 같은 이유로 절대 경로 |
+| `TTS_CACHE_MB` | `384` | 합친 목록 소리는 약 5,060개·약 298MB(`start-demo.ps1` 주석). 128이나 256이면 목록 끝쪽 문장이 메모리에 안 올라 실시간 목소리로 간다. 상한 512 |
 | `TTS_TIMEOUT_REST` | `off` | 시연 스크립트와 같은 값 |
 | `OPENAI_API_KEY` | (직접 입력) | 소리·음성 인식용 |
 | `STT_ENGINE` | `openai` | 서버 음성 인식을 쓸 때. 화면 주소에 `?stt=server`도 붙인다(`web/demo/README.md`) |
@@ -286,7 +286,7 @@ QR 생성 프로그램은 이 저장소에 없다. 주소 하나를 QR로 바꾸
 | `docker build -f server/Dockerfile -t travel-mate-server .` | `server/Dockerfile`, `deploy.md` | 맞음. 단 Dockerfile은 한 번도 빌드해 보지 않았다고 `deploy.md`에 적혀 있다(확인 못 함) |
 | 컨테이너 `HOST=0.0.0.0`·`PORT=8000`, 워커 1개 | `Dockerfile`, `scripts/serve.py` | 맞음 |
 | `TTS_PREGEN_DIR=/srv/server/tts_pregen` 절대 경로 | `tts/config.py`(값을 그대로 `Path`로 씀), `Dockerfile` WORKDIR `/srv`, `COPY server/ /srv/server/` | 맞음. `deploy.md`·`start-demo.ps1`의 상대 경로(`tts_pregen`)는 노트북에서 `server/`가 작업 폴더일 때의 값이라 컨테이너(`/srv`)에서는 달라진다 |
-| `TTS_PREGEN_TEXTS=/srv/server/tts/pregen_texts_unified.txt` | `server/tts/pregen_texts_unified.txt` 존재, `pyproject.toml` package-data | 맞음 |
+| `TTS_PREGEN_TEXTS=/srv/server/tts/pregen_texts_all.txt`, `TTS_CACHE_MB=384` | `scripts/demo/start-demo.ps1`·`server/tests/test_demo_scripts.py`(unified 계열 값), `server/tts/pregen_texts_all.txt` 존재, `pyproject.toml` package-data | 맞음 |
 | 값 `STUB_MODE=m3,m7`, `TTS_TIMEOUT_REST=off`, LLM 값 | `scripts/demo/start-demo.ps1` `Set-ProfileEnv` | 맞음 |
 | `TRAVEL_DEMO_SCENARIO=unified`가 시계·데이터를 채움 | `server/app/scenario.py` | 맞음 |
 | `/spec` 경로로 명세 장면 | `server/app/main.py` `ScenarioPrefixMiddleware` | 맞음 |
