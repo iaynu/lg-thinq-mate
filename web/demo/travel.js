@@ -316,6 +316,7 @@
   /** 조건 수정 화면: 고른 값을 PATCH로 저장한 뒤 추천을 다시 부른다(PATCH는 추천을 다시 계산하지 않는다, 1.5.3). */
   function savePlan(tab) {
     var change = F.planPatch(state.ledger.conditions, ui.plan);
+    ui.planDirty = false;
     act(function () {
       var saving = change.set.length || change.remove.length
         ? mutate("PATCH", tripPath("/conditions"), { base_version: state.ledger.version, set: change.set, remove: change.remove })
@@ -506,7 +507,7 @@
   // --- 화면 이동 ------------------------------------------------------------
 
   function go(view) {
-    if (view === "plan") ui.plan = F.planFromLedger(state.ledger ? state.ledger.conditions : []);
+    if (view === "plan") { ui.plan = F.planFromLedger(state.ledger ? state.ledger.conditions : []); ui.planDirty = false; ui.planVer = state.ledger ? state.ledger.version : null; }
     // 직접 간 화면은 지금 열린 준비 질문 때문에 질문 화면으로 되돌리지 않는다(새 질문이 오면 다시 따라간다).
     ui.leftQuestionId = view !== "setup" && ui.question ? ui.question.question_id : null;
     if (F.entersThinq(ui.view, view)) ui.airOn = false; // ThinQ 화면에 들어올 때마다 공기청정기 표시를 처음으로
@@ -591,11 +592,8 @@
     var actions = going
       ? [startButton(true, "여행 이어가기", "하던 단계로 돌아가요", "navigation", resume),
         startButton(false, "여행 끝내기", "다녀온 곳을 남기고 마쳐요", "flag", endTrip)]
-      : [startButton(true, "메이트 부르기", "말로 여행을 시작해요", "mic", function () { toggleMic(); }),
-        startButton(false, "터치로 시작하기", "버튼으로 질문에 답해요", "route", function () { startTravel(false); })];
-    var quicks = h("div", { class: "gm-quicks" },
-      // 저장한 장소·잠깐 쉬어가기는 왼쪽 메뉴에 이미 있어 여기서는 뺀다(메뉴와 겹쳐 보이던 작은 버튼). 큰 버튼은 [메이트 부르기] 하나만 강조한다.
-      h("button", { type: "button", class: "gm-quick cursor-interaction", disabled: ui.busy, onclick: openPlan }, icon("sliders-horizontal"), "한 화면에서 조건 고르기"));
+      : [startButton(true, "TV에서 본 곳 보기", "어제 본 영상 속 장소를 찾아요", "tv", showTv),
+        startButton(false, "조건 고르기", "동행·분위기·귀가 시각을 골라요", "sliders-horizontal", openPlan)];
     var drive = going
       ? h("div", { class: "gm-drivecard ltm-glass" }, h("span", { class: "gm-drivecard__mark" }, icon("navigation")),
         h("div", {}, h("small", {}, "진행 중인 여행"), h("b", {}, state.itineraryVersion ? "확정 코스" : "코스를 고르는 중"),
@@ -616,7 +614,7 @@
     return h("section", { class: "ltm-main gm-home" },
       h("div", { class: "ltm-card ltm-card--hero gm-hero" },
         h("div", { class: "gm-hero__top" }, h("span", { class: "gm-slogan", role: "img", "aria-label": "Life’s Good." }), center),
-        h("div", { class: "gm-start__actions" }, actions), quicks),
+        h("div", { class: "gm-start__actions" }, actions)),
       h("div", { class: "gm-home__side" },
         mapCard({ view: "places", candidates: [], all: [], picked: [] }, [
           h("div", { class: "gm-place-now ltm-glass" }, icon("locate"), "현재 위치 ", h("b", {}, START_NAME)), drive, mapControls()]),
@@ -701,6 +699,13 @@
   }
 
   /** 왼쪽 메뉴(F.railChoice): 진행 중 여행이면 [여행 모드]·[지도]도 Travel 카드와 같은 PUT mode=travel을 먼저 거친다. */
+  /** 왼쪽 메뉴 [저장 장소]: 후보 가운데 영상에서 찜한 곳만 장소 화면의 저장 탭으로(서버가 준 값만 쓴다). 담기는 그 카드에서. */
+  function openSaved() {
+    if (!state.list) { banner("추천을 받으면 저장 장소를 볼 수 있어요."); resume(); return; }
+    ui.tab = "saved"; ui.query = ""; ui.search = null;
+    go("places");
+  }
+
   function chooseRail(rail) {
     var choice = F.railChoice(rail, active(), !!state.itineraryVersion);
     if (!choice) { banner(L.railNotice(rail, active())); return; }
@@ -709,6 +714,7 @@
       if (choice.then === "mates") go("mates");
       else if (choice.then === "plan") openPlan();
       else if (choice.then === "course") go("course");
+      else if (choice.then === "saved") openSaved();
       else resume();
     }
     if (!choice.mode) { then(); return; }
@@ -836,11 +842,9 @@
         h("h1", { "aria-label": F.greeting(USER) }, title),
         h("div", { class: "dm-row" },
           primary("TV에서 본 곳 보기", showTv, { glyph: "tv" }),
-          btn("여행 조건 고르기", function () { startTravel(false); }, { cls: "ltm-btn ltm-btn--lg", glyph: "sliders-horizontal" })),
-        // 기존 홈의 시작 버튼(음성으로 시작하기 = 3질문을 읽고 듣기, 한 화면에서 조건 고르기)도 여기서 그대로 쓴다.
-        h("div", { class: "gm-quicks dm-hello__more" },
-          h("button", { type: "button", class: "gm-quick cursor-interaction", disabled: ui.busy, onclick: function () { toggleMic(); } }, icon("mic"), "메이트 부르기"),
-          h("button", { type: "button", class: "gm-quick cursor-interaction", disabled: ui.busy, onclick: openPlan }, icon("sliders-horizontal"), "한 화면에서 조건 고르기")),
+          btn("조건 고르기", openPlan, { cls: "ltm-btn ltm-btn--lg", glyph: "sliders-horizontal" }))
+        // 음성은 하단 [메이트 부르기]가 맡는다(마이크 창만 연다).
+        ,
         h("span", { class: "dm-hello__art", "aria-hidden": "true" }, mateFigure("Travel", { move: "M02", sleep: false }))));
   }
 
@@ -946,40 +950,57 @@
 
   // 조건 한 화면(조건 수정) ---------------------------------------------------
   function viewPlan() {
-    var p = ui.plan || (ui.plan = F.planFromLedger(state.ledger ? state.ledger.conditions : []));
+    // 말·버튼으로 서버 질문에 답하면 장부(ledger)가 바뀐다: 화면에서 직접 고친 것이 없으면 장부 값으로 칸을 다시 채운다.
+    var ver = state.ledger ? state.ledger.version : null;
+    if (!ui.plan || (!ui.planDirty && ui.planVer !== ver)) { ui.plan = F.planFromLedger(state.ledger ? state.ledger.conditions : []); ui.planVer = ver; }
+    var p = ui.plan;
+    // 지금 서버가 묻는 질문 칸을 강조하고, 그 칸의 보기를 누르면 서버 질문의 답으로 보낸다(말로 답한 것과 같은 길).
+    var asking = F.askingKey(ui.question, ui.questionAt, Date.now());
+    var qv = asking ? F.questionView(ui.question) : null;
+    function pick(key, rowId, local) {
+      return function () {
+        var o = qv && asking === key ? F.planChoice(qv, rowId) : null;
+        if (o) answer(qv, o); else { ui.planDirty = true; local(); }
+      };
+    }
+    function skipButton(key) {
+      var s = qv && asking === key ? qv.options.filter(function (o) { return o.value === "skip"; })[0] : null;
+      return s ? btn("건너뛰기", function () { answer(qv, s); }, { cls: "gm-secondary ltm-btn ltm-btn--ghost ltm-btn--sm" }) : null;
+    }
+    function mark(key) { return asking === key ? "" : null; }
     function chip(row, pressed, onclick) {
       return h("button", { type: "button", class: "ltm-chip gm-who cursor-interaction", "aria-pressed": String(pressed), onclick: onclick },
         icon(row[2]), row[1]);
     }
     var people = F.PARTY.map(function (r) {
-      return chip(r, p.party === r[0], function () { p.party = p.party === r[0] ? "" : r[0]; render(); });
+      return chip(r, p.party === r[0], pick("companions", r[0], function () { p.party = p.party === r[0] ? "" : r[0]; render(); }));
     });
     var feels = F.MOODS.map(function (r) {
       var on = p.moods.indexOf(r[0]) >= 0;
-      return h("button", { type: "button", class: "gm-mood cursor-interaction", "aria-pressed": String(on), onclick: function () {
+      return h("button", { type: "button", class: "gm-mood cursor-interaction", "aria-pressed": String(on), onclick: pick("mood", r[0], function () {
         p.moods = on ? p.moods.filter(function (x) { return x !== r[0]; }) : r[0] === "any" ? ["any"]
           : p.moods.filter(function (x) { return x !== "any"; }).concat(r[0]);
         render();
-      } }, h("span", { class: "tm-mood-art", "aria-hidden": "true" }, icon(r[2], 40)),
+      }) }, h("span", { class: "tm-mood-art", "aria-hidden": "true" }, icon(r[2], 40)),
       h("img", { class: "tm-mood-photo", src: F.moodPhoto(r[0]), alt: "", loading: "lazy", onerror: function () { this.remove(); } }),
       h("span", { class: "gm-mood__tick", "aria-hidden": "true" }, icon("check")),
       h("span", { class: "gm-mood__text" }, h("b", {}, r[1]), h("small", {}, r[3])));
     });
     var backs = h("div", { class: "gm-choices" }, F.RETURNS.map(function (r) {
       return h("button", { type: "button", class: "cursor-interaction", "aria-pressed": String(p.back === r[0]),
-        onclick: function () { p.back = p.back === r[0] ? "" : r[0]; render(); } }, r[1]);
+        onclick: pick("return_by", r[0], function () { p.back = p.back === r[0] ? "" : r[0]; render(); }) }, r[1]);
     }));
     var ready = !!(p.party || p.moods.length || p.back);
     return h("section", { class: "ltm-main gm-plan" },
       h("div", { class: "ltm-sheet gm-plan__main" }, h("span", { class: "ltm-eyebrow" }, icon("compass"), "여행 모드"),
         h("h1", { class: "ltm-sheet__title" }, "어떤 여행을 떠날까요?"),
-        h("h2", { class: "gm-plan__q" }, h("i", {}, "1"), "누구와 떠나세요?"),
-        h("div", { class: "gm-whos", role: "group", "aria-label": "동행" }, people),
-        h("h2", { class: "gm-plan__q" }, h("i", {}, "2"), "어떤 분위기를 원하세요? ", h("small", {}, "여러 개 고를 수 있어요")),
-        h("div", { class: "gm-moods", role: "group", "aria-label": "분위기" }, feels)),
+        h("h2", { class: "gm-plan__q", "data-asking": mark("companions") }, h("i", {}, "1"), "누구와 떠나세요?", skipButton("companions")),
+        h("div", { class: "gm-whos", role: "group", "aria-label": "동행", "data-asking": mark("companions") }, people),
+        h("h2", { class: "gm-plan__q", "data-asking": mark("mood") }, h("i", {}, "2"), "어떤 분위기를 원하세요? ", h("small", {}, "여러 개 고를 수 있어요"), skipButton("mood")),
+        h("div", { class: "gm-moods", role: "group", "aria-label": "분위기", "data-asking": mark("mood") }, feels)),
       h("aside", { class: "ltm-sheet gm-plan__side", "aria-label": "여행 조건" },
         h("h2", { class: "ltm-sheet__title" }, "여행 조건"),
-        h("h3", {}, "언제까지 돌아올까요?"), backs,
+        h("h3", { "data-asking": mark("return_by") }, "언제까지 돌아올까요?", skipButton("return_by")), h("div", { "data-asking": mark("return_by") }, backs),
         h("div", { class: "gm-plan__sum" }, h("small", {}, "고른 여행"),
           h("b", {}, ready ? [p.party && F.PARTY.filter(function (r) { return r[0] === p.party; })[0][1],
             p.moods.map(function (id) { return F.MOODS.filter(function (r) { return r[0] === id; })[0][1]; }).join(", ")]
@@ -1779,7 +1800,7 @@
     $("gear").querySelectorAll("b").forEach(function (b) { b.setAttribute("aria-current", String(b.textContent === (driving ? "D" : "P"))); });
     $("gear").querySelector("span").textContent = driving ? "주행" : "정차";
     root.querySelectorAll("[data-rail]").forEach(function (b) {
-      if (b.dataset.rail === RAIL_FOR[ui.view]) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+      if (b.dataset.rail === (ui.view === "places" && ui.tab === "saved" ? "saved" : RAIL_FOR[ui.view])) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
     });
     var now = convoState();
     $("convo").dataset.state = now;
@@ -1799,7 +1820,8 @@
     $("drivePause").querySelector("span:first-child").replaceChildren(icon(ui.sound ? "pause" : "play"));
     $("voice").hidden = !ui.listening;
     $("voiceTitle").textContent = ui.partial ? "듣고 있어요" : "말씀해 주세요";
-    $("voiceSub").textContent = ui.partial ? "“" + ui.partial + "”" : (F.questionView(ui.question) || {}).hint || "예시처럼 말해 보세요.";
+    var homeTip = (ui.view === "hello" || ui.view === "home") && !active() ? "예: “여행 모드 시작해”" : null; // 규칙만으로 되는 말(“경주 가고 싶어”는 LLM 서버에서만 된다)
+    $("voiceSub").textContent = ui.partial ? "“" + ui.partial + "”" : (F.questionView(ui.question) || {}).hint || homeTip || "예시처럼 말해 보세요.";
     $("suggest").replaceChildren.apply($("suggest"), (canSendWords() ? ui.suggestions : []).slice(0, 3).map(function (text) {
       return h("button", { type: "button", class: "ltm-chip ltm-chip--sm cursor-interaction", onclick: function () { sendText(text); } }, "“" + text + "”");
     }));
@@ -2014,7 +2036,8 @@
     if (!q || !canSendWords()) return;
     var key = F.questionKey(q);
     var ttsId = source && (source.turnId || source.announceId) || null;
-    if (ui.autoListen && ui.view === "setup" && F.questionView(q)) { autoListen.arm(key, { prepare: true, ttsId: ttsId }); return; }
+    if ((ui.autoListen || ui.lastInput === "voice") && (ui.view === "setup" || ui.view === "plan") && // 말로 여행을 시작했으면(직전 입력이 말) 질문을 읽은 뒤 이어 듣는다
+         F.questionView(q)) { autoListen.arm(key, { prepare: true, ttsId: ttsId }); return; }
     // 주행 화면: 말로 보낸 턴의 응답에 실린 질문에만(턴 없이 오는 안내·버튼으로 만든 변경안의 확정 질문은 아니다)
     if (!(source && source.turnId)) return;
     if (F.autoListenAllowed({ enabled: AUTOLISTEN, lastInput: ui.lastInput, canSendWords: canSendWords() }) && F.autoListenWanted(q, ui.view)) {
