@@ -2978,3 +2978,23 @@ test("A4·B15·B20: 찜한 장소 메뉴 이름, 시연 값 틀, 밝은 테마 �
   const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
   assert.ok(ratio(hex, "#ffffff") >= 4.5 && ratio(hex, "#f0edf8") >= 4.5, "노란 경로색 대비 " + hex);
 });
+
+// --- PR5: 떠 있는 메이트 = 분홍 Travel Mate --------------------------------------
+
+test("PR5: 떠 있는 메이트 표정은 상태별(평소·귀 기울임·생각·말하기·졸림)이고 모자 유무로 나누지 않는다", () => {
+  assert.deepStrictEqual(F.floatFace("idle"), { move: "M01", sleep: false, listen: false });
+  assert.strictEqual(F.floatFace("listening").listen, true);
+  assert.deepStrictEqual([F.floatFace("thinking").move, F.floatFace("thinking").listen], ["M04", true]);
+  assert.strictEqual(F.floatFace("speaking").move, "M03");
+  assert.strictEqual(F.floatFace("fail").sleep, true);
+  assert.strictEqual(F.floatFace("pending").move, "M01");
+});
+
+test("PR5: travel.html에 보라 webp가 없고 travel.js가 mateFigure(Travel)로 그린다", () => {
+  const fs = require("node:fs"), path = require("node:path");
+  const html = fs.readFileSync(path.join(__dirname, "travel.html"), "utf8");
+  assert.ok(!/assets\/mate\//.test(html) && !/data-pose/.test(html));
+  assert.ok(!fs.existsSync(path.join(__dirname, "assets", "mate")));
+  const js = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  assert.ok(js.includes('mateFigure("Travel", F.floatFace("idle"))') && js.includes("setFace(floatMate, F.floatFace(now))"));
+});
