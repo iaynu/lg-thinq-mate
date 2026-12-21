@@ -1132,7 +1132,7 @@ test("U3: 장소 찾기 뒤 장면 칩과 월정교 카드. 이름은 서버 목
   assert.ok(!/\d+분|km/.test(JSON.stringify(F.tvView(1, list).offer)));
 });
 
-test("U3 [여행 후보에 넣기]: 찜 호출 없이, 여행 목록에 월정교가 있으면 장소 화면 영상 힌트 탭, 여행만 있으면 이어가기, 없으면 기존 시작", () => {
+test("U3 [여행 후보에 넣기]: 찜 호출 없이, 여행 목록에 월정교가 있으면 장소 화면 영상 찜 탭, 여행만 있으면 이어가기, 없으면 기존 시작", () => {
   const list = { candidates: [{ id: "c1", place_id: "tour-2603509", place: { name: "월정교" } }] };
   assert.deepStrictEqual(F.tvAdd(true, list, true), { go: "places", tab: "saved" });
   assert.deepStrictEqual(F.tvAdd(true, list, false), { go: "resume" }); // 조건이 바뀐 옛 목록
@@ -1495,7 +1495,7 @@ test("U4: 장소 카드 운전 분은 서버 travel_min만(area 영문 값은 �
   assert.strictEqual(F.pickSummary(2, 3).count, "2/3곳 담음");
 });
 
-test("U4: 지도 영상 힌트 점(찜·영상에서 온 곳)은 hint, 담으면 picked", () => {
+test("U4: 지도 영상 찜 점(찜·영상에서 온 곳)은 hint, 담으면 picked", () => {
   const c = (id, place_id, rank, extra) => Object.assign({ id, place_id, rank, place: { name: id } }, extra);
   const all = [c("c1", "tour-129778", 1, { origin: "saved_exact" }), c("c2", "tour-126134", 2, { place: { name: "c2", data_source: "video" } }),
     c("c3", "tour-2603509", 3, { origin: "recommended" })];
@@ -1504,11 +1504,11 @@ test("U4: 지도 영상 힌트 점(찜·영상에서 온 곳)은 hint, 담으면
   assert.deepStrictEqual(kinds(["c1"]), ["start", "picked", "hint", "cand"]);
 });
 
-test("U4·U5: 화면 문구가 명세와 같다(영상 힌트 탭·범례, 조건 화면 제목·버튼)", () => {
+test("U4·U5: 화면 문구가 명세와 같다(영상 찜 탭·범례, 조건 화면 제목·버튼)", () => {
   const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
-  ["\"영상 힌트\"", "\"어떤 여행을 떠날까요?\"", "\"맞춤 코스 만들기\"", "\"장소 직접 고르기\"", "\"찜한 장소 먼저 추천\"", "\"추천 장소\""].forEach((text) =>
+  ["\"영상 찜\"", "\"어떤 여행을 떠날까요?\"", "\"맞춤 코스 만들기\"", "\"장소 직접 고르기\"", "\"찜한 장소 먼저 추천\"", "\"추천 장소\""].forEach((text) =>
     assert.ok(src.includes(text), text));
-  assert.ok(!src.includes("\"영상 찜\""));
+  assert.ok(!src.includes("\"영상 힌트\""));
   assert.ok(!src.includes("저장하고 추천 받기"));
   // 즉흥 여행은 서버 말 규칙(prep_answers "즉흥")과 같아야 해 명세 "축제 여행"으로 바꾸지 않았다(버튼·말 동등성).
   assert.strictEqual(F.MOODS[4][1], "즉흥 여행");
@@ -2162,7 +2162,7 @@ test("서버 검색: 지역 이름은 region, 없으면 주소의 시·군에서
   assert.strictEqual(F.regionOf(null), null);
 });
 
-test("서버 검색: 결과 카드 모델(사진·분류·지역·영상 힌트·담음·막는 이유)", () => {
+test("서버 검색: 결과 카드 모델(사진·분류·지역·영상 찜·담음·막는 이유)", () => {
   const hit = HIT("P1", { photo: "P1.jpg", saved: true, place: { name: "월정교", category: "문화유적", address: "경상북도 경주시 교동" } });
   const card = F.searchCard(hit, LIST, [], 4, []);
   assert.deepStrictEqual([card.name, card.category, card.region, card.photo, card.saved, card.picked, card.blocked], ["월정교", "문화유적", "경주", "P1.jpg", true, false, null]);

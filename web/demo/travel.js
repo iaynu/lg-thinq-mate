@@ -1060,7 +1060,7 @@
     if (opts.legend) {
       legend = opts.view === "places"
         ? h("div", { class: "ltm-route-legend ltm-glass" }, h("span", {}, h("i", { class: "tm-key tm-key--start" }), "출발"),
-          h("span", {}, h("i", { class: "tm-key tm-key--hint" }), "영상 힌트"),
+          h("span", {}, h("i", { class: "tm-key tm-key--hint" }), "영상 찜"),
           h("span", {}, h("i", { class: "tm-key tm-key--cand" }), "추천 장소"), h("span", {}, h("i", { class: "tm-key tm-key--picked" }), "담은 곳"))
         : h("div", { class: "ltm-route-legend ltm-glass" }, h("span", {}, h("i", { class: "tm-key tm-key--start" }), "출발·귀가"),
           h("span", {}, h("i", { class: "tm-key " + (opts.view === "review" ? "tm-key--draft" : "tm-key--picked") }),
@@ -1221,7 +1221,7 @@
     return h("label", { class: "gm-searchfield" }, icon("search"), input);
   }
 
-  /** 서버 검색 결과 카드(사진·이름·분류·지역·영상 힌트). 담기를 막는 이유는 한 줄로 보인다. */
+  /** 서버 검색 결과 카드(사진·이름·분류·지역·영상 찜). 담기를 막는 이유는 한 줄로 보인다. */
   function searchHitCard(m, current) {
     var photoEl = m.photo
       ? h("img", { src: "assets/places/" + encodeURIComponent(m.photo), alt: m.name, onerror: function () { this.replaceWith(photo(m.placeId, m.name)); } })
@@ -1270,10 +1270,10 @@
           btn("", function () { ui.page = F.turnPage(page, pages.length, 1); render(); }, { cls: "gm-secondary ltm-btn ltm-btn--icon", glyph: "chevron-right", aria: "다음 추천", disabled: pages.length < 2 })));
     } else {
       head = h("div", { class: "gm-places-head" }, h("div", {},
-        h("span", { class: "ltm-eyebrow" }, icon(ui.tab === "saved" ? "circle-play" : "map-pin"), ui.tab === "saved" ? "영상 힌트" : "장소 탐색"),
+        h("span", { class: "ltm-eyebrow" }, icon(ui.tab === "saved" ? "circle-play" : "map-pin"), ui.tab === "saved" ? "영상 찜" : "장소 탐색"),
         h("h1", { class: "ltm-sheet__title" }, ui.tab === "saved" ? "영상에서 본 그곳, 가볼까요?" : "어디에 들러볼까요?")));
     }
-    var tabs = h("div", { class: "gm-tabs", role: "group", "aria-label": "장소 필터" }, [["all", "전체"], ["saved", "영상 힌트"], ["pick", "맞춤 추천"]].map(function (t) {
+    var tabs = h("div", { class: "gm-tabs", role: "group", "aria-label": "장소 필터" }, [["all", "전체"], ["saved", "영상 찜"], ["pick", "맞춤 추천"]].map(function (t) {
       return h("button", { type: "button", class: "cursor-interaction", "aria-pressed": String(ui.tab === t[0]),
         onclick: function () { ui.tab = t[0]; ui.query = ""; ui.search = null; render(); } }, t[0] === "saved" ? icon("circle-play") : null, t[1]);
     }));

@@ -949,7 +949,7 @@ body{margin:0;background:light-dark(#fff,#131213)}
 #lg-mate-gyeongju .dm-sheet{display:flex;flex-direction:column}
 #lg-mate-gyeongju .dm-offer .gm-tags{display:flex;gap:6px}
 #lg-mate-gyeongju[data-view=tv] .ltm-mate{right:32px;bottom:34px}
-/* U4 지도 범례 영상 힌트(map.js hint 점: 바탕은 추천 장소, 테두리는 제안 색) */
+/* U4 지도 범례 영상 찜(map.js hint 점: 바탕은 추천 장소, 테두리는 제안 색) */
 #lg-mate-gyeongju .tm-key--hint{background:var(--ltm-surface);border:2px solid var(--ltm-route-proposed)}
 #lg-mate-gyeongju .gm-place__drive{font-weight:600}
 /* U8 여행 회고 모달(S13): 서버 보기를 버튼으로, UI.html .gm-feel 모양 */
