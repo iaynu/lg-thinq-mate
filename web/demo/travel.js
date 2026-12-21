@@ -261,7 +261,7 @@
   /** 여행이 없으면 연다(이 세션에 진행 중 여행이 있으면 서버 것을 따른다). */
   function ensureTrip(start) {
     return active() ? Promise.resolve() : mutate("POST", "/v1/trips", Object.assign({session_id:sessionId}, Ride.trip())).then(function (trip) {
-      refreshClockForRide(); openTrip(trip.id, { trip_id: trip.id, version: trip.condition_version, conditions: [] });
+      Ride.origin(trip.id, http); refreshClockForRide(); openTrip(trip.id, { trip_id: trip.id, version: trip.condition_version, conditions: [] });
       say("system", "여행을 시작했어요.");
     }, function (error) {
       if (error.code !== "INVALID_STATE") throw error;
@@ -1455,7 +1455,7 @@
             : btn("다시 고르기", function () { decide(p, "reject"); }, { cls: "gm-secondary ltm-btn ltm-btn--lg", glyph: "rotate-ccw" }),
           primary("승인하고 출발", function () { approveWithCheck(p); }))),
       mapCard({ view: "review", stops: it.stops, names: state.names, pad: [60, 80, (p.via_options || []).length ? 440 : 110, 210] },
-        [viaCard(p), cmp ? versusCard(cmp, it) : routeInfo(it), mapControls()]));
+        [viaCard(p), cmp ? versusCard(cmp, it) : (window.Ride && Ride.change(p, state.itinerary, state.names)) || routeInfo(it), mapControls()]));
   }
 
   /** [승인하고 출발]: advisories가 있으면 출발 전 확인 모달(U6), 없으면 바로 승인. 모달은 안내일 뿐 게이트는 서버 그대로. */
