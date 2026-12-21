@@ -3373,3 +3373,53 @@ test("[ux] 안내 문장은 같은 경로에서 한 번만(d), 정지 문구로 
   assert.ok(js.includes("if(!frame.lines?.[car.leg]){"));
   assert.ok(js.includes("frame.lines=frame.payload.paths=window.MateFlow.roadOutcome(m.route,null,m.missing).lines;"));
 });
+
+// --- 주행 화면 지도 하얗게 빔 대응(YJ 5차): 한국 범위 검증·레벨 제한·타일 감시 -------------------------------
+test("[ui] 지도: 한국 범위([경도,위도] 124~132, 33~39) 밖·순서 바뀜·NaN 좌표는 쓰지 않는다", () => {
+  assert.strictEqual(F.koreaPoint([129.35, 35.54]), true);
+  assert.strictEqual(F.koreaPoint([35.54, 129.35]), false);   // 위·경도 순서가 바뀐 값
+  assert.strictEqual(F.koreaPoint([139.7, 35.7]), false);     // 일본 쪽
+  assert.strictEqual(F.koreaPoint([135, 40]), false);         // 동해 쪽
+  assert.strictEqual(F.koreaPoint([NaN, 35]), false);
+  assert.strictEqual(F.koreaPoint(null), false);
+  assert.strictEqual(F.koreaPoint([127]), false);
+});
+
+test("[ui] 지도: 지도 창에 보낼 값에서 한국 밖 핀·선·우회선·도로 기하를 빼고 입력은 바꾸지 않는다", () => {
+  const input = { pins: [{ xy: [129.3, 35.5], kind: "start" }, { xy: [35.5, 129.3], kind: "cand" }, { xy: [139.7, 35.7] }],
+    paths: [[[129.3, 35.5], [129.4, 35.6], [200, 35]], [[129.3, 35.5]]], detour: [[129.3, 35.5], [0, 0]],
+    geometry: [[[129.3, 35.5], [129.4, 35.6]], null, [[0, 0], [1, 1]]], roads: true, inset: 80 };
+  const snapshot = JSON.stringify(input);
+  const out = F.cleanMapPayload(input);
+  assert.strictEqual(JSON.stringify(input), snapshot);
+  assert.deepStrictEqual(out.pins.map((p) => p.kind), ["start"]);
+  assert.deepStrictEqual(out.paths, [[[129.3, 35.5], [129.4, 35.6]]]);    // 한국 밖 점을 뺀 선, 점이 1개뿐인 선은 버림
+  assert.strictEqual(out.detour, null);
+  assert.deepStrictEqual(out.geometry, [[[129.3, 35.5], [129.4, 35.6]], null, null]);
+  assert.strictEqual(out.roads, true); assert.strictEqual(out.inset, 80); // 나머지 값은 그대로
+  assert.deepStrictEqual(F.cleanMapPayload({ roads: false }), { roads: false });  // 핀·선이 없는 값(줌·위치만)도 통과
+});
+
+test("[ui] 지도: 확대 레벨은 1~14 안에서만 바꾸고, 타일이 안 뜨면 지도 안에서 최대 2번 다시 요청만 한다", () => {
+  assert.strictEqual(F.clampMapLevel(7, 1), 8);
+  assert.strictEqual(F.clampMapLevel(1, -1), 1);
+  assert.strictEqual(F.clampMapLevel(14, 1), 14);
+  assert.strictEqual(F.mapBlankAction(true, 0), "ok");
+  assert.strictEqual(F.mapBlankAction(false, 0), "retry");
+  assert.strictEqual(F.mapBlankAction(false, 1), "retry");
+  assert.strictEqual(F.mapBlankAction(false, 2), "stay");   // 2번 다시 해도 안 뜨면 그대로 둔다(기본 지도로 바꾸지 않는다)
+});
+
+test("[ui] 지도: ride.js·console.html이 이 안전장치를 실제로 쓴다(소스 확인)", () => {
+  const fs = require("node:fs"), path = require("node:path");
+  const ride = fs.readFileSync(path.join(__dirname, "ride.js"), "utf8");
+  const con = fs.readFileSync(path.join(__dirname, "..", "..", "demo_runtime", "travel", "console.html"), "utf8");
+  assert.ok(ride.includes("postMessage(window.MateFlow.cleanMapPayload(frame.payload),qa)"));
+  assert.ok(ride.includes("window.MateFlow.koreaPoint(pos)"));
+  assert.ok(ride.includes('if(e.data==="map-blank"){frame.ready=false;frame.useCanvas();return;}'));
+  assert.ok(con.includes("const inKorea = p =>"));
+  assert.ok(!con.includes('parent.postMessage("map-blank"'));   // 자동 기본 지도 전환 없음(오탐 위험)
+  assert.ok(con.includes("view.setLevel(Math.min(14, l + 1)); view.setLevel(l);") && con.includes("if (tiles || tries >= 2) return;"));
+  assert.ok(con.includes("view.relayout(); view.setCenter(c); watchTiles(") && con.includes("Math.min(14, Math.max(1, view.getLevel()+zoom))"));
+  assert.ok(con.includes("watchTiles(fit);") && con.includes('sdk.event.addListener(view, "tilesloaded"'));
+});

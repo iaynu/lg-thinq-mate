@@ -941,9 +941,30 @@ if (window.parent !== window && location.search === "?team-map") {
       node.style.cssText = "display:grid;place-items:center;width:30px;height:30px;border-radius:50%;border:2px solid white;color:white;font:bold 14px sans-serif;box-shadow:0 2px 6px #0004;background:"+color;
       return new sdk.CustomOverlay({map:view,position:coord(pos),content:node,zIndex:z});
     }
+    // [하얀 지도 대응] 한국 밖 좌표(위·경도 순서 바뀜, NaN)는 쓰지 않고, 화면 크기·확대가 바뀐 뒤 relayout하며, 타일이 안 뜨면 부모에 알려 기본 지도로 돌린다(web/demo/flow.js와 같은 규칙)
+    const inKorea = p => Array.isArray(p) && isFinite(p[0]) && isFinite(p[1]) && p[0] >= 124 && p[0] <= 132 && p[1] >= 33 && p[1] <= 39;
+    let tiles = false, blankTimer = null;
+    sdk.event.addListener(view, "tilesloaded", () => { tiles = true; });
+    function watchTiles(refit, tries = 0) {
+      tiles = false; clearTimeout(blankTimer);
+      view.relayout();
+      setTimeout(() => { view.relayout(); const c = view.getCenter(); if (!inKorea([c.getLng(), c.getLat()])) refit(); }, 400);
+      // 3초 뒤에도 타일이 안 떴을 수 있으면 지도 안에서 다시 요청만 한다(최대 2번). 기본 지도로 바꾸지 않는다: 이미 그려진 범위에서는 tilesloaded가 다시 안 올 수 있어 멀쩡한 지도를 바꿀 위험이 크다.
+      blankTimer = setTimeout(() => {
+        if (tiles || tries >= 2) return;
+        const c = view.getCenter(), l = view.getLevel();
+        view.relayout(); view.setCenter(c);
+        view.setLevel(Math.min(14, l + 1)); view.setLevel(l); // 레벨을 올렸다 되돌려 타일을 다시 요청한다
+        refit();
+        watchTiles(refit, tries + 1);
+      }, 3000);
+    }
     window.addEventListener("message", e => {
       if (e.origin !== origin || e.source !== parent || !e.data) return;
-      const {pins, paths, roads, pos, detour, inset, zoom, options, selected} = e.data;
+      const {roads, pos, inset, zoom, options, selected} = e.data;
+      const pins = Array.isArray(e.data.pins) ? e.data.pins.filter(p => p && inKorea(p.xy)) : undefined;
+      const paths = (e.data.paths || []).map(l => l.filter(inKorea)).filter(l => l.length > 1);
+      const detour = Array.isArray(e.data.detour) && e.data.detour.every(inKorea) ? e.data.detour : null;
       if ("focusPoint" in e.data || pins) {
         if(focusRing)focusRing.setMap(null);
         if(e.data.focusPoint){
@@ -952,7 +973,7 @@ if (window.parent !== window && location.search === "?team-map") {
           focusRing=new sdk.CustomOverlay({map:view,position:coord(e.data.focusPoint),content:ring,zIndex:7});
         }
       }
-      if (zoom===1 || zoom===-1) view.setLevel(view.getLevel()+zoom);
+      if (zoom===1 || zoom===-1) { const c = view.getCenter(); view.setLevel(Math.min(14, Math.max(1, view.getLevel()+zoom))); view.relayout(); view.setCenter(c); watchTiles(() => view.setCenter(c)); }
       if (pins?.length) {
         if (car) { car.setMap(null); car=null; }
         layers.forEach(l => l.setMap(null)); layers=[];
@@ -963,7 +984,7 @@ if (window.parent !== window && location.search === "?team-map") {
           for(const i of options.map((_,i)=>i).sort((a,b)=>(a===selected)-(b===selected))){
             const legs=e.data.geometry?.[i];
             if(!legs)continue;
-            const path=legs.map(coord), color=colors[i], focus=i===selected;
+            const path=legs.filter(inKorea).map(coord), color=colors[i], focus=i===selected;
             path.forEach(p=>bounds.extend(p));
             if(!focus&&!e.data.allRoutes)continue;
             if(focus)layers.push(new sdk.Polyline({map:view,path,strokeWeight:10,strokeColor:"#ffffff",strokeOpacity:.92,zIndex:2}));
@@ -985,11 +1006,12 @@ if (window.parent !== window && location.search === "?team-map") {
         }
         if (detour) layers.push(new sdk.Polyline({map:view,path:detour.map(coord),strokeWeight:4,strokeColor:"#6546cd"}));
         view.relayout();
-        if (pins.length>1) view.setBounds(bounds,140,80,108,inset||80);
-        else view.setCenter(coord(pins[0].xy));
+        const fit = () => { if (pins.length>1) view.setBounds(bounds,140,80,108,inset||80); else view.setCenter(coord(pins[0].xy)); };
+        fit();
         regroup();
+        watchTiles(fit);
       }
-      if (pos) {
+      if (pos && inKorea(pos)) {
         if (!car) car = marker(pos,"▲","#1265db",9);
         car.setPosition(coord(pos));
       }
