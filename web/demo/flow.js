@@ -907,6 +907,16 @@
   }
   function advanceRatio(ratio, dtMs, legSec) { return Math.min(1, ratio + dtMs / (1000 * legSec)); }
   // --- 카카오 지도(iframe) 안전장치: 한국 밖 좌표를 보내지 않고, 타일이 안 뜨면 다시 시도한 뒤 기본 지도로 돌린다(console.html도 같은 규칙) ---
+  /** 지도 iframe(카카오 지도 페이지)의 출처와 주소. 내 컴퓨터(localhost·127.0.0.1·파일)에서는 전과 같은 8765/8766 포트,
+   *  배포 도메인에서는 같은 출처의 /map(Caddy가 접두를 떼어 지도 서버로 전달). origin은 메시지 출처 검사·postMessage에, base는 iframe 주소에 쓴다. */
+  function mapEndpoint(loc) {
+    var host = String((loc && loc.hostname) || "");
+    if (!host || host === "localhost" || host === "127.0.0.1") {
+      var local = loc && String(loc.port) === "5513" ? "http://localhost:8766" : "http://localhost:8765";
+      return { origin: local, base: local };
+    }
+    return { origin: loc.origin, base: loc.origin + "/map" };
+  }
   var KOREA = { lngMin: 124, lngMax: 132, latMin: 33, latMax: 39 };
   var MAP_LEVEL_MIN = 1, MAP_LEVEL_MAX = 14;
   /** [경도, 위도]가 한국 범위 안의 유한한 수인가(위·경도 순서가 바뀐 값도 걸러낸다). */
@@ -1575,7 +1585,7 @@
     USER_NAME: USER_NAME, userName: userName, MATES: MATES, mateForMode: mateForMode, mateFace: mateFace, floatFace: floatFace,
     mateChoice: mateChoice, greeting: greeting, ENDING: ENDING, guardView: guardView, backTarget: backTarget,
     askingKey: askingKey, planChoice: planChoice, DRIVE_HOME_NOTICE: DRIVE_HOME_NOTICE, END_TRIP_CONFIRM: END_TRIP_CONFIRM, BUTTON_ONLY_NOTICE: BUTTON_ONLY_NOTICE, SEARCH_NOT_READY: SEARCH_NOT_READY, addStopOffReason: addStopOffReason, TV_ADDED_NOTICE: TV_ADDED_NOTICE, ALWAYS_ON_NOTE: ALWAYS_ON_NOTE, shouldAskOnPlan: shouldAskOnPlan, backLabel: backLabel, restartWarning: restartWarning, mateHintShown: mateHintShown, MATE_HINT_MAX: MATE_HINT_MAX, stepNote: stepNote,
-    isMapView: isMapView, bubbleAutoCollapses: bubbleAutoCollapses, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, bubbleMs: bubbleMs, koreaPoint: koreaPoint, cleanMapPayload: cleanMapPayload, clampMapLevel: clampMapLevel, mapBlankAction: mapBlankAction, roadOutcome: roadOutcome, legSeconds: legSeconds, advanceRatio: advanceRatio, ONLY_ONE_PAGE: ONLY_ONE_PAGE, NOT_PLACES_VIEW: NOT_PLACES_VIEW, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
+    isMapView: isMapView, bubbleAutoCollapses: bubbleAutoCollapses, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, bubbleMs: bubbleMs, koreaPoint: koreaPoint, mapEndpoint: mapEndpoint, cleanMapPayload: cleanMapPayload, clampMapLevel: clampMapLevel, mapBlankAction: mapBlankAction, roadOutcome: roadOutcome, legSeconds: legSeconds, advanceRatio: advanceRatio, ONLY_ONE_PAGE: ONLY_ONE_PAGE, NOT_PLACES_VIEW: NOT_PLACES_VIEW, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
     showTvSource: showTvSource, DEMO_VALUE: DEMO_VALUE, regionPicked: regionPicked, regionKeepNote: regionKeepNote, sourceLabel: sourceLabel, PICKED_LABEL: PICKED_LABEL,
     CAPTION_USER_MS: CAPTION_USER_MS, CAPTION_MATE_MS: CAPTION_MATE_MS, caption: caption, bubbleShown: bubbleShown,
     TV: TV, tvView: tvView, tvAdd: tvAdd, departCheck: departCheck,

@@ -3423,3 +3423,20 @@ test("[ui] 지도: ride.js·console.html이 이 안전장치를 실제로 쓴다
   assert.ok(con.includes("view.relayout(); view.setCenter(c); watchTiles(") && con.includes("Math.min(14, Math.max(1, view.getLevel()+zoom))"));
   assert.ok(con.includes("watchTiles(fit);") && con.includes('sdk.event.addListener(view, "tilesloaded"'));
 });
+
+test("[ui] 배포: 지도 iframe 주소는 localhost에선 전과 같고, 도메인에선 같은 출처의 /map", () => {
+  assert.deepStrictEqual(F.mapEndpoint({ hostname: "localhost", port: "5500", origin: "http://localhost:5500" }),
+    { origin: "http://localhost:8765", base: "http://localhost:8765" });
+  assert.deepStrictEqual(F.mapEndpoint({ hostname: "127.0.0.1", port: "5512", origin: "http://127.0.0.1:5512" }),
+    { origin: "http://localhost:8765", base: "http://localhost:8765" });
+  assert.deepStrictEqual(F.mapEndpoint({ hostname: "localhost", port: "5513", origin: "http://localhost:5513" }),
+    { origin: "http://localhost:8766", base: "http://localhost:8766" });
+  assert.deepStrictEqual(F.mapEndpoint({ hostname: "", port: "", origin: "null" }),
+    { origin: "http://localhost:8765", base: "http://localhost:8765" });
+  assert.deepStrictEqual(F.mapEndpoint({ hostname: "mate.example.com", port: "", origin: "https://mate.example.com" }),
+    { origin: "https://mate.example.com", base: "https://mate.example.com/map" });
+  const rd = require("node:fs").readFileSync(require("node:path").join(__dirname, "ride.js"), "utf8");
+  assert.ok(rd.includes("window.MateFlow.mapEndpoint(location)") && rd.includes('host.src=qaEnd.base+"/?team-map"'));
+  const con = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../demo_runtime/travel/console.html"), "utf8");
+  assert.ok(con.includes("from === location.origin"));
+});
