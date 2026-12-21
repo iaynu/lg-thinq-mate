@@ -2110,6 +2110,12 @@ class Core:
             trip = _op_start_trip(w, body.session_id, body.request_id)
             if start is not None:  # 1.6.5: 고른 지역에서 출발·귀가(엔진 문맥, 없으면 지역 파일의 집)
                 drive.set_start(trip.id, start)
+            if body.departure:
+                from travel.context import contexts, sim_from_env
+                sim = sim_from_env()
+                h, m = map(int, body.departure.split(":"))
+                sim.jump(sim.now().sim.replace(hour=h, minute=m, second=0, microsecond=0))
+                contexts.start(trip.id, sim)
             return trip
 
         return self._run(body.request_id, fingerprint("trip.create", body), op)
@@ -2316,7 +2322,7 @@ class Core:
         result = DemoInjectResult(request_id=body.request_id, kind=body.kind)
 
         def read(w: Work):
-            records = [w.trip(i) for i in self._trip_ids]
+            records = [w.trip(body.trip_id)] if body.trip_id in self._trip_ids else []
             courses = [r for r in records if _has_course(r)]
             found = [r for r in courses if _takes_situation(w, r)]
             if courses and not found:

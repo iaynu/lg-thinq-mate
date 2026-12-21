@@ -1,0 +1,1005 @@
+<!doctype html>
+<html lang="ko" data-ltm-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Travel 주행 검증 콘솔</title>
+<style>
+/* ---- LG Travel Mate 토큰 (디자인 시스템 v1.0 값 그대로) ---- */
+:root, [data-ltm-theme] {
+  --ltm-accent:#ff2e63; --ltm-accent-strong:#e6004c; --ltm-accent-deep:#a50034; --ltm-text-accent:#ff8fa8;
+  --ltm-accent-grad:linear-gradient(120deg,#ff5a7a 0%,#e6004c 45%,#a50034 100%);
+  --ltm-accent-soft:rgba(255,46,99,.12); --ltm-accent-line:rgba(255,46,99,.7); --ltm-accent-ring:0 0 0 3px rgba(255,46,99,.12); --ltm-on-accent:#fff;
+  --ltm-bg:#060708; --ltm-surface:#0f1115; --ltm-surface-2:#15181e; --ltm-surface-card:linear-gradient(180deg,#121419,#0d0f13);
+  --ltm-line:rgba(255,255,255,.07); --ltm-line-strong:rgba(255,255,255,.12);
+  --ltm-text:#f3f4f7; --ltm-muted:#8a909c; --ltm-dim:#5b616c; --ltm-inverse-bg:#f3f4f7; --ltm-inverse-text:#060708;
+  --ltm-glass-bg:rgba(16,18,23,.72); --ltm-glass-border:rgba(255,255,255,.08); --ltm-glass-shadow:none;
+  --ltm-hero-bg:radial-gradient(140% 120% at 100% 0%,rgba(255,46,99,.35),transparent 55%),linear-gradient(160deg,#1a0d13,#0e0f13);
+  --ltm-stage:radial-gradient(1200px 700px at 50% 40%,#16181d,#050506 70%);
+  --ltm-ok:#3ee08f; --ltm-ok-text:#7ff0b4; --ltm-ok-soft:rgba(62,224,143,.1);
+  --ltm-bad:#ff4d6d; --ltm-bad-text:#ff9bb0; --ltm-bad-soft:rgba(255,77,109,.12);
+  --ltm-warn:#ffd166; --ltm-warn-text:#ffd166; --ltm-warn-soft:rgba(255,209,102,.08); --ltm-warn-line:rgba(255,209,102,.45);
+  --ltm-think:#ffb35c; --ltm-think-text:#ffb35c;
+  --ltm-info:#5cd0ff; --ltm-info-text:#7fdcff; --ltm-info-soft:rgba(92,208,255,.14);
+  --ltm-unknown:#8a909c; --ltm-location:#4aa8ff; --ltm-passed:rgba(255,255,255,.22);
+  --ltm-shadow-accent:0 12px 30px rgba(230,0,76,.35); --ltm-shadow-accent-lg:0 18px 50px rgba(165,0,52,.45);
+  --ltm-bezel:0 0 0 10px #0c0d0f,0 0 0 11px #24262b,0 40px 120px rgba(0,0,0,.8);
+  --ltm-font-head:"LGEIHeadline","Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+  --ltm-font-text:"LGEIText","Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+  --ltm-fast:.15s; --ltm-base:.25s; --ltm-slow:.45s;
+}
+[data-ltm-theme="light"] {
+  --ltm-text-accent:#c6003f; --ltm-bg:#eef0f3; --ltm-surface:#fff; --ltm-surface-2:#f4f5f7; --ltm-surface-card:#fff;
+  --ltm-line:rgba(10,20,40,.07); --ltm-line-strong:rgba(10,20,40,.12);
+  --ltm-text:#14161a; --ltm-muted:#6b7280; --ltm-dim:#a1a7b0; --ltm-inverse-bg:#14161a; --ltm-inverse-text:#fff;
+  --ltm-glass-bg:rgba(255,255,255,.8); --ltm-glass-border:rgba(0,0,0,.06); --ltm-glass-shadow:0 8px 30px rgba(0,0,0,.08);
+  --ltm-hero-bg:radial-gradient(140% 120% at 100% 0%,rgba(255,46,99,.22),transparent 55%),#fff;
+  --ltm-stage:linear-gradient(180deg,#fff,#dfe3e8);
+  --ltm-ok-text:#0b8a4f; --ltm-bad-text:#c4163f; --ltm-warn-text:#9a6400; --ltm-think-text:#b35c00; --ltm-info-text:#0a76a3;
+  --ltm-passed:rgba(20,22,26,.28);
+  --ltm-bezel:0 0 0 10px #d5d9df,0 0 0 11px #c3c8cf,0 40px 120px rgba(0,0,0,.18);
+}
+@media (prefers-reduced-motion: reduce) { :root, [data-ltm-theme] { --ltm-fast:0s; --ltm-base:0s; --ltm-slow:0s; } * { animation:none !important; transition:none !important; } }
+
+/* ---- 리셋 (우선순위 0) ---- */
+:where(.ltm) *, :where(.ltm) *::before, :where(.ltm) *::after { box-sizing:border-box; }
+:where(.ltm) button { font:inherit; color:inherit; background:none; border:0; padding:0; cursor:pointer; }
+:where(.ltm) input, :where(.ltm) select { font:inherit; color:inherit; }
+:where(.ltm) ol, :where(.ltm) ul { margin:0; padding:0; list-style:none; }
+:where(.ltm) h1, :where(.ltm) h2, :where(.ltm) h3, :where(.ltm) p { margin:0; }
+html, body { margin:0; height:100%; background:var(--ltm-bg); }
+body { overflow:hidden; }
+
+/* ---- 화면 골격 ---- */
+.ltm-stage { position:fixed; inset:0; background:var(--ltm-stage); overflow:hidden; }
+.ltm-screen { width:1600px; height:900px; border-radius:34px; background:var(--ltm-bg); box-shadow:var(--ltm-bezel); color:var(--ltm-text);
+  font-family:var(--ltm-font-text); font-size:15px; display:grid; grid-template-rows:68px 1fr 104px; overflow:hidden; position:absolute; left:50%; top:50%; transform-origin:center; }
+.ltm-num { font-family:var(--ltm-font-head); font-variant-numeric:tabular-nums; letter-spacing:-.03em; }
+.ltm-topbar { display:flex; align-items:center; gap:16px; padding:0 30px; border-bottom:1px solid var(--ltm-line); }
+.ltm-topbar__clock { font-size:26px; font-weight:700; }
+.ltm-topbar__date { color:var(--ltm-muted); font-size:14px; }
+.ltm-topbar__right { margin-left:auto; display:flex; align-items:center; gap:12px; }
+.ltm-main { display:grid; grid-template-columns:340px 1fr 430px; gap:16px; padding:16px 22px 0; min-height:0; }
+.ltm-col { display:flex; flex-direction:column; gap:16px; min-height:0; overflow:auto; padding-bottom:16px; scrollbar-width:thin; }
+.ltm-dock { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:24px; padding:0 30px; border-top:1px solid var(--ltm-line); }
+.ltm-dock__side { display:flex; align-items:center; gap:12px; }
+.ltm-dock__side--end { justify-content:flex-end; }
+
+/* ---- 카드·글래스 ---- */
+.ltm-card { background:var(--ltm-surface-card); border:1px solid var(--ltm-line); border-radius:28px; padding:24px; }
+.ltm-card--hero { background:var(--ltm-hero-bg); }
+.ltm-card--map { position:relative; padding:0; overflow:hidden; min-height:0; margin-bottom:16px; }
+.ltm-card--map::after { content:""; position:absolute; inset:0; pointer-events:none; border-radius:28px; box-shadow:inset 0 0 60px rgba(0,0,0,.35); z-index:2; }
+[data-ltm-theme="light"] .ltm-card--map::after { box-shadow:inset 0 0 40px rgba(0,0,0,.08); }
+.ltm-card__title { font-family:var(--ltm-font-head); font-size:18px; font-weight:700; letter-spacing:-.04em; margin-bottom:14px; display:flex; align-items:center; gap:8px; }
+.ltm-card__title small { margin-left:auto; font-family:var(--ltm-font-text); font-size:12px; font-weight:400; color:var(--ltm-muted); letter-spacing:0; }
+.ltm-glass { background:var(--ltm-glass-bg); border:1px solid var(--ltm-glass-border); box-shadow:var(--ltm-glass-shadow);
+  backdrop-filter:blur(18px) saturate(1.4); -webkit-backdrop-filter:blur(18px) saturate(1.4); border-radius:20px; }
+.ltm-well { background:var(--ltm-surface-2); border:1px solid var(--ltm-line); border-radius:16px; padding:12px 14px; }
+.ltm-muted { color:var(--ltm-muted); }
+.ltm-caption { font-size:13px; color:var(--ltm-muted); }
+.ltm-micro { font-size:12px; color:var(--ltm-muted); }
+
+/* ---- 버튼 ---- */
+.ltm-btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:44px; padding:0 16px; border-radius:16px;
+  background:var(--ltm-surface-2); border:1px solid var(--ltm-line-strong); color:var(--ltm-text); font-size:14px; font-weight:600;
+  transition:transform var(--ltm-fast), background var(--ltm-base), border-color var(--ltm-base); white-space:nowrap; }
+.ltm-btn:active { transform:scale(.97); }
+.ltm-btn:hover { border-color:var(--ltm-accent-line); }
+.ltm-btn:focus-visible, .ltm-chip:focus-visible, .ltm-tabs__item:focus-visible, .ltm-input:focus-visible { outline:2px solid var(--ltm-accent); outline-offset:2px; }
+.ltm-btn[disabled] { opacity:.45; pointer-events:none; }
+.ltm-btn--primary { background:var(--ltm-accent-grad); border-color:transparent; color:var(--ltm-on-accent); box-shadow:var(--ltm-shadow-accent); }
+.ltm-btn--outline { background:transparent; }
+.ltm-btn--ghost { background:transparent; border-color:transparent; color:var(--ltm-muted); }
+.ltm-btn--danger { background:transparent; color:var(--ltm-bad-text); border-color:var(--ltm-bad-soft); }
+.ltm-btn--lg { border-radius:18px; font-size:15px; min-height:52px; }
+.ltm-btn--sm { min-height:44px; padding:0 12px; font-size:13px; }
+.ltm-btn--icon { width:48px; height:48px; padding:0; border-radius:16px; }
+.ltm-btn--block { width:100%; }
+.ltm-btn svg { width:18px; height:18px; flex:none; }
+.ltm-btn-row { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:10px; }
+.ltm-mic { width:78px; height:78px; border-radius:50%; background:var(--ltm-accent-grad); color:var(--ltm-on-accent); display:grid; place-items:center;
+  box-shadow:var(--ltm-shadow-accent-lg); transition:transform var(--ltm-fast); }
+.ltm-mic:active { transform:scale(.97); }
+.ltm-mic svg { width:30px; height:30px; }
+.ltm-mic[data-state="listening"] { animation:ltm-pulse 1.4s infinite; }
+@keyframes ltm-pulse { 0% { box-shadow:0 0 0 0 rgba(255,46,99,.45), var(--ltm-shadow-accent-lg); } 100% { box-shadow:0 0 0 22px rgba(255,46,99,0), var(--ltm-shadow-accent-lg); } }
+
+/* ---- 선택 ---- */
+.ltm-chip { display:inline-flex; align-items:center; gap:6px; min-height:44px; padding:0 18px; border-radius:18px; background:var(--ltm-surface-2);
+  border:1px solid var(--ltm-line-strong); font-size:14px; transition:background var(--ltm-base), border-color var(--ltm-base); }
+.ltm-chip--sm { min-height:36px; padding:0 12px; font-size:13px; border-radius:14px; }
+.ltm-chip[aria-pressed="true"] { background:var(--ltm-accent-soft); border-color:var(--ltm-accent-line); box-shadow:var(--ltm-accent-ring); color:var(--ltm-text-accent); }
+.ltm-segment { display:inline-flex; padding:4px; gap:4px; background:var(--ltm-surface-2); border:1px solid var(--ltm-line); border-radius:16px; }
+.ltm-segment button { min-width:56px; min-height:44px; padding:0 12px; border-radius:12px; font-weight:700; color:var(--ltm-muted); }
+.ltm-segment--sm button { min-height:36px; font-size:13px; }
+.ltm-wx { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:3px; align-items:end; height:46px; }
+.ltm-wx span { display:flex; flex-direction:column; justify-content:flex-end; align-items:center; gap:2px; height:100%; font-size:10px; color:var(--ltm-dim); }
+.ltm-wx i { display:block; width:100%; border-radius:3px 3px 0 0; background:var(--ltm-info); min-height:2px; }
+.ltm-wx i[data-src="injected"] { background:var(--ltm-warn); }
+.ltm-wx i[data-src="fixture"] { background:var(--ltm-unknown); }
+.ltm-wx i[data-unknown] { background:repeating-linear-gradient(45deg,var(--ltm-line-strong) 0 3px,transparent 3px 6px); height:100% !important; }
+.ltm-segment button[aria-pressed="true"] { background:var(--ltm-inverse-bg); color:var(--ltm-inverse-text); }
+.ltm-tabs { display:flex; gap:4px; padding:4px; background:var(--ltm-surface-2); border:1px solid var(--ltm-line); border-radius:16px; }
+.ltm-tabs__item { flex:1; min-height:44px; border-radius:12px; font-size:14px; font-weight:600; color:var(--ltm-muted); display:inline-flex; align-items:center; justify-content:center; gap:6px; }
+.ltm-tabs__item[aria-selected="true"] { background:var(--ltm-surface); color:var(--ltm-text); box-shadow:0 1px 0 var(--ltm-line-strong); }
+.ltm-tabs__count { min-width:20px; height:20px; padding:0 6px; border-radius:999px; font-size:11px; display:inline-grid; place-items:center; background:var(--ltm-warn); color:#1a1300; font-weight:800; }
+.ltm-tabs__count--bad { background:var(--ltm-bad); color:#fff; }
+.ltm-switch { display:inline-flex; align-items:center; gap:10px; min-height:44px; font-size:14px; color:var(--ltm-muted); }
+.ltm-switch__track { width:46px; height:26px; border-radius:999px; background:var(--ltm-surface-2); border:1px solid var(--ltm-line-strong); position:relative; transition:background var(--ltm-base); }
+.ltm-switch__track::after { content:""; position:absolute; top:3px; left:3px; width:18px; height:18px; border-radius:50%; background:var(--ltm-muted); transition:transform var(--ltm-base), background var(--ltm-base); }
+.ltm-switch[aria-checked="true"] .ltm-switch__track { background:var(--ltm-accent-soft); border-color:var(--ltm-accent-line); }
+.ltm-switch[aria-checked="true"] .ltm-switch__track::after { transform:translateX(20px); background:var(--ltm-accent); }
+.ltm-input { min-height:44px; width:100%; padding:0 14px; border-radius:16px; background:var(--ltm-surface-2); border:1px solid var(--ltm-line-strong); color:var(--ltm-text); }
+.ltm-input--sm { width:auto; min-width:0; padding:0 10px; text-align:center; }
+.ltm-field { display:grid; gap:6px; font-size:12px; color:var(--ltm-muted); }
+.ltm-search { display:flex; gap:8px; align-items:center; padding:6px 6px 6px 16px; border-radius:18px; }
+.ltm-search input { flex:1; min-height:44px; background:none; border:0; outline:none; font-size:15px; }
+.ltm-search svg { width:18px; height:18px; color:var(--ltm-muted); }
+
+/* ---- 배지·상태 ---- */
+.ltm-badge { display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 10px; border-radius:999px; font-size:12px; font-weight:700;
+  background:var(--ltm-surface-2); border:1px solid var(--ltm-line-strong); color:var(--ltm-muted); white-space:nowrap; }
+.ltm-badge--accent { background:var(--ltm-accent-soft); border-color:var(--ltm-accent-line); color:var(--ltm-text-accent); }
+.ltm-badge--ok { background:var(--ltm-ok-soft); border-color:transparent; color:var(--ltm-ok-text); }
+.ltm-badge--bad { background:var(--ltm-bad-soft); border-color:transparent; color:var(--ltm-bad-text); }
+.ltm-badge--warn { background:var(--ltm-warn-soft); border-color:var(--ltm-warn-line); color:var(--ltm-warn-text); }
+.ltm-badge--info { background:var(--ltm-info-soft); border-color:transparent; color:var(--ltm-info-text); }
+.ltm-badge--sm { height:22px; padding:0 8px; font-size:11px; }
+.ltm-dot { width:8px; height:8px; border-radius:50%; background:var(--ltm-unknown); flex:none; display:inline-block; }
+.ltm-convo { display:inline-flex; align-items:center; gap:8px; height:36px; padding:0 14px; border-radius:999px; font-size:13px; font-weight:600; }
+.ltm-convo .ltm-dot { width:10px; height:10px; }
+.ltm-convo[data-state="idle"] .ltm-dot { background:var(--ltm-unknown); }
+.ltm-convo[data-state="speaking"] .ltm-dot { background:var(--ltm-info); }
+.ltm-convo[data-state="pending"] .ltm-dot { background:transparent; border:2px solid var(--ltm-warn); }
+.ltm-convo[data-state="fail"] .ltm-dot { background:var(--ltm-bad); }
+.ltm-convo[data-state="listening"] .ltm-dot { background:var(--ltm-accent); animation:ltm-blink 1s infinite; }
+@keyframes ltm-blink { 50% { opacity:.25; } }
+.ltm-cond { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--ltm-muted); }
+.ltm-cond::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--ltm-unknown); }
+.ltm-cond[data-cond="ok"]::before { background:var(--ltm-ok); }
+.ltm-cond[data-cond="bad"] { color:var(--ltm-bad-text); }
+.ltm-cond[data-cond="bad"]::before { background:var(--ltm-bad); }
+.ltm-cond[data-cond="unknown"]::before { background:transparent; border:1.5px solid var(--ltm-unknown); }
+.ltm-cond[data-cond="na"] { text-decoration:line-through; color:var(--ltm-dim); }
+.ltm-cond[data-cond="na"]::before { background:transparent; border:1.5px dashed var(--ltm-dim); }
+.ltm-cond-bar { display:flex; flex-wrap:wrap; gap:6px 12px; }
+.ltm-plan-keep { display:inline-flex; align-items:center; gap:8px; height:36px; padding:0 14px; font-size:13px; font-weight:700; color:var(--ltm-ok-text); }
+.ltm-plan-keep::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--ltm-ok); }
+.ltm-version { display:inline-flex; align-items:center; gap:8px; height:36px; padding:0 14px; font-size:13px; font-weight:700; color:var(--ltm-warn-text); border-color:var(--ltm-warn-line) !important; }
+.ltm-alert { display:flex; gap:10px; align-items:flex-start; padding:12px 14px; border-radius:16px; font-size:13px; background:var(--ltm-surface-2); border:1px solid var(--ltm-line); }
+.ltm-alert--warn { background:var(--ltm-warn-soft); border-color:var(--ltm-warn-line); }
+.ltm-alert--bad { background:var(--ltm-bad-soft); border-color:transparent; color:var(--ltm-bad-text); }
+.ltm-alert--info { background:var(--ltm-info-soft); border-color:transparent; }
+.ltm-alert--dashed { border-style:dashed; border-color:var(--ltm-line-strong); background:transparent; }
+.ltm-toast { position:absolute; left:50%; bottom:122px; transform:translateX(-50%); padding:12px 18px; font-size:14px; z-index:50; opacity:0; pointer-events:none; transition:opacity var(--ltm-base); }
+.ltm-toast[data-show="true"] { opacity:1; }
+.ltm-progress { height:6px; border-radius:999px; background:var(--ltm-surface-2); overflow:hidden; }
+.ltm-progress > span { display:block; height:100%; width:calc(var(--ltm-value,0) * 100%); background:var(--ltm-accent-grad); border-radius:inherit; transition:width var(--ltm-slow); }
+.ltm-progress--ok > span { background:var(--ltm-ok); }
+.ltm-progress--warn > span { background:var(--ltm-warn); }
+.ltm-progress--bad > span { background:var(--ltm-bad); }
+.ltm-steps { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
+.ltm-steps__item { padding-top:8px; border-top:3px solid var(--ltm-line-strong); font-size:12px; color:var(--ltm-dim); }
+.ltm-steps__item[data-done] { border-color:var(--ltm-muted); color:var(--ltm-muted); }
+.ltm-steps__item[aria-current="step"] { border-color:var(--ltm-accent); color:var(--ltm-text-accent); font-weight:700; }
+.ltm-stat { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+.ltm-stat__item { display:grid; gap:2px; }
+.ltm-stat__label { font-size:12px; color:var(--ltm-muted); }
+.ltm-stat__value { font-size:22px; font-weight:700; }
+.ltm-kv { display:grid; grid-template-columns:auto 1fr; gap:6px 12px; font-size:13px; }
+.ltm-kv dt { color:var(--ltm-muted); } .ltm-kv dd { margin:0; text-align:right; }
+.ltm-row { display:flex; align-items:center; gap:10px; padding:10px 0; border-bottom:1px solid var(--ltm-line); font-size:14px; }
+.ltm-row:last-child { border-bottom:0; }
+
+/* ---- 시트 ---- */
+.ltm-sheet { display:flex; flex-direction:column; gap:14px; min-height:0; height:100%; padding:22px 22px 0; }
+.ltm-sheet__title { font-family:var(--ltm-font-head); font-size:28px; font-weight:700; letter-spacing:-.04em; line-height:1.2; }
+.ltm-sheet__sub { font-size:14px; color:var(--ltm-muted); }
+.ltm-sheet__body { flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column; gap:12px; padding-bottom:16px; scrollbar-width:thin; }
+.ltm-sheet__foot { border-top:1px solid var(--ltm-line); padding:14px 0 18px; display:grid; gap:10px; }
+#rightCard { padding:0; display:flex; flex-direction:column; min-height:0; margin-bottom:16px; }
+#rightCol { overflow:hidden; padding-bottom:0; }
+
+/* ---- 코스 타임라인 ---- */
+.ltm-timeline { display:grid; }
+.ltm-timeline__item { display:grid; grid-template-columns:54px 30px 1fr; gap:0 10px; position:relative; padding-bottom:16px; }
+.ltm-timeline__item::before { content:""; position:absolute; left:78px; top:30px; bottom:0; width:2px; background:var(--ltm-line-strong); }
+.ltm-timeline__item:last-child::before { display:none; }
+.ltm-timeline__time { font-size:14px; font-weight:700; padding-top:5px; text-align:right; }
+.ltm-timeline__node { width:30px; height:30px; border-radius:50%; display:grid; place-items:center; font-size:13px; font-weight:800; background:var(--ltm-surface-2); border:1px solid var(--ltm-line-strong); z-index:1; }
+.ltm-timeline__node svg { width:15px; height:15px; }
+.ltm-timeline__node--stop { background:var(--ltm-accent-grad); color:#fff; border:0; }
+.ltm-timeline__node--proposed { background:var(--ltm-warn-soft); border:1.5px dashed var(--ltm-warn); color:var(--ltm-warn-text); }
+.ltm-timeline__item[data-phase="past"] { opacity:.55; }
+.ltm-timeline__item[data-phase="past"] .ltm-timeline__node--stop { background:var(--ltm-surface-2); color:var(--ltm-muted); border:1px solid var(--ltm-line-strong); }
+.ltm-timeline__item[data-phase="now"] .ltm-timeline__node { box-shadow:0 0 0 4px var(--ltm-accent-soft), 0 0 0 6px var(--ltm-accent-line); }
+.ltm-timeline__body { display:grid; gap:4px; padding-top:4px; min-width:0; }
+.ltm-timeline__leg { font-size:12px; color:var(--ltm-muted); display:flex; gap:6px; align-items:center; }
+.ltm-timeline__leg svg { width:14px; height:14px; }
+.ltm-timeline__name { font-size:16px; font-weight:700; letter-spacing:-.02em; }
+.ltm-timeline__meta { font-size:13px; color:var(--ltm-muted); }
+.ltm-late { color:var(--ltm-think-text); font-weight:700; }
+.ltm-early { color:var(--ltm-ok-text); font-weight:700; }
+
+/* ---- 장소 ---- */
+.ltm-place { display:grid; gap:8px; padding:14px 16px; border-radius:20px; background:var(--ltm-surface-2); border:1px solid var(--ltm-line); transition:border-color var(--ltm-base), box-shadow var(--ltm-base); }
+.ltm-place[data-selected="true"] { border-color:var(--ltm-accent-line); box-shadow:var(--ltm-accent-ring); }
+.ltm-place__head { display:flex; align-items:center; gap:8px; }
+.ltm-place__name { font-weight:700; font-size:15px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ltm-place__src { font-size:12px; color:var(--ltm-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ltm-place__actions { display:flex; gap:8px; align-items:center; }
+.ltm-place__actions .ltm-btn { flex:1; }
+
+/* ---- 변경안 ---- */
+.ltm-proposal { display:grid; gap:12px; padding:16px; border-radius:20px; background:var(--ltm-warn-soft); border:1px solid var(--ltm-warn-line); }
+.ltm-proposal[data-stale="true"] { opacity:.5; }
+.ltm-proposal[data-selected="true"] { box-shadow:0 0 0 2px var(--ltm-warn-line); }
+.ltm-proposal__why { font-size:14px; font-weight:700; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.ltm-diff { display:grid; grid-template-columns:1fr auto auto; gap:6px 12px; font-size:13px; align-items:center; }
+.ltm-diff__head { font-size:11px; color:var(--ltm-muted); }
+.ltm-diff__old { color:var(--ltm-muted); text-decoration:line-through; text-align:right; }
+.ltm-diff__new { text-align:right; font-weight:700; }
+.ltm-diff__new[data-changed="true"] { color:var(--ltm-think-text); }
+.ltm-diff__name[data-added="true"]::after { content:" 추가"; font-size:11px; color:var(--ltm-warn-text); font-weight:700; }
+.ltm-keep-list { display:flex; flex-wrap:wrap; gap:6px 12px; }
+
+/* ---- 지도 위 ---- */
+#map, #fallback { position:absolute; inset:0; }
+#fallback svg { width:100%; height:100%; display:block; background:var(--ltm-surface); }
+.ltm-map-top { position:absolute; top:16px; left:16px; right:16px; display:flex; gap:10px; align-items:flex-start; z-index:5; pointer-events:none; }
+.ltm-map-top > * { pointer-events:auto; }
+.ltm-route-legend { display:flex; gap:12px; align-items:center; padding:8px 14px; font-size:12px; margin-left:auto; }
+.ltm-route-legend i { display:inline-block; width:22px; height:0; border-top:4px solid var(--ltm-accent); vertical-align:middle; margin-right:4px; border-radius:2px; }
+.ltm-route-legend i.p { border-top:3px dashed var(--ltm-warn); }
+.ltm-route-legend i.g { border-top-color:var(--ltm-passed); }
+.ltm-route-legend i.s { border-top:3px dotted var(--ltm-accent); }
+.ltm-map-ctl { position:absolute; right:16px; top:50%; transform:translateY(-50%); display:grid; gap:10px; z-index:5; }
+.ltm-map-ctl button { width:48px; height:48px; border-radius:16px; display:grid; place-items:center; }
+.ltm-map-ctl button[aria-pressed="true"] { color:var(--ltm-text-accent); border-color:var(--ltm-accent-line); box-shadow:var(--ltm-accent-ring); }
+.ltm-map-ctl svg { width:22px; height:22px; }
+.ltm-eta { position:absolute; left:16px; bottom:16px; right:84px; padding:14px 18px; display:grid; grid-template-columns:1fr auto auto; gap:6px 22px; align-items:end; z-index:5; }
+.ltm-eta__label { font-size:12px; color:var(--ltm-muted); }
+.ltm-eta__dest { font-size:18px; font-weight:700; letter-spacing:-.03em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ltm-eta__num { font-size:26px; font-weight:700; }
+.ltm-eta .ltm-progress { grid-column:1 / -1; }
+.ltm-map-note { position:absolute; left:16px; right:84px; bottom:120px; z-index:5; }
+.ltm-pin { width:34px; height:34px; border-radius:50% 50% 50% 4px; transform:rotate(-45deg); background:var(--ltm-accent-grad); border:3px solid #fff; display:grid; place-items:center;
+  box-shadow:0 6px 16px rgba(0,0,0,.35); }
+.ltm-pin > span { transform:rotate(45deg); color:#fff; font:800 13px/1 var(--ltm-font-head); }
+.ltm-pin--passed { background:#8a909c; }
+.ltm-pin--proposed { background:#ffd166; border-style:dashed; border-color:#7a5200; }
+.ltm-pin--proposed > span { color:#3d2a00; }
+.ltm-pin--home { background:#14161a; }
+.ltm-pin--home svg { transform:rotate(45deg); width:16px; height:16px; color:#fff; }
+.ltm-pin--search { width:22px; height:22px; border-width:2px; background:#4aa8ff; }
+.ltm-pin-wrap { position:relative; transform:translate(0,-4px); }
+.ltm-pin-label { position:absolute; left:50%; top:-30px; transform:translateX(-50%); white-space:nowrap; padding:3px 9px; border-radius:10px; font:700 12px var(--ltm-font-text);
+  background:rgba(16,18,23,.82); color:#f3f4f7; pointer-events:none; }
+.ltm-here { width:26px; height:26px; border-radius:50%; background:#4aa8ff; border:3px solid #fff; box-shadow:0 0 0 8px rgba(74,168,255,.25), 0 4px 10px rgba(0,0,0,.4); display:grid; place-items:center; }
+.ltm-here svg { width:14px; height:14px; color:#fff; }
+.ltm-popover { padding:14px; display:grid; gap:10px; width:250px; font-size:13px; transform:translate(-50%,calc(-100% - 14px)); }
+.ltm-popover .ltm-btn { width:100%; }
+.ltm-spark { width:100%; height:56px; display:block; }
+.ltm-hidden { display:none !important; }
+.sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
+</style>
+</head>
+<body class="ltm">
+<div class="ltm-stage" data-ltm-fit>
+<div class="ltm-screen" id="screen">
+  <header class="ltm-topbar">
+    <span class="ltm-topbar__clock ltm-num" id="clock">10:00</span>
+    <span class="ltm-topbar__date" id="date"></span>
+    <span class="ltm-badge ltm-badge--accent">Travel Mate · 검증 콘솔</span>
+    <span class="ltm-badge" id="dataBadge"></span>
+    <div class="ltm-segment ltm-segment--sm" id="dayMode" role="group" aria-label="날짜 기준">
+      <button data-day="sim" aria-pressed="true" title="12/19 토 10:00 출발, 그 시각 예상 교통. 날씨는 주입만">가상 토요일</button>
+      <button data-day="today" aria-pressed="false" title="오늘 지금 출발, 현재 교통(다중 경유지) + 기상청 실제 예보">오늘 지금</button>
+    </div>
+    <div class="ltm-topbar__right">
+      <span class="ltm-caption" id="calls"></span>
+      <span class="ltm-convo ltm-glass" id="convo" data-state="idle"><span class="ltm-dot"></span><span id="convoText">대기</span></span>
+      <button class="ltm-btn ltm-btn--icon" id="themeBtn" aria-label="화이트·다크 테마 바꾸기"></button>
+    </div>
+  </header>
+
+  <main class="ltm-main">
+    <!-- 왼쪽: 차량·일정 상태, 상황 주입 -->
+    <section class="ltm-col" aria-label="주행 상태와 상황 주입">
+      <div class="ltm-card ltm-card--hero" id="heroCard"></div>
+      <div class="ltm-card" id="etaCard"></div>
+      <div class="ltm-card" id="injectCard">
+        <h2 class="ltm-card__title">상황 주입 <small>세상의 변화만 넣는다</small></h2>
+        <div style="display:grid; gap:14px">
+          <div style="display:grid; gap:6px">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px">
+              <span class="ltm-caption" id="wxNote">목적지 강수확률</span>
+              <button class="ltm-btn ltm-btn--xs" data-act="kma" id="kmaBtn">기상청 예보 받기</button>
+            </div>
+            <div class="ltm-wx" id="wxStrip" aria-label="시간대별 강수확률"></div>
+          </div>
+          <div style="display:grid; gap:8px">
+            <div style="display:grid; grid-template-columns:1fr 1fr 64px; gap:8px">
+              <label class="ltm-field">비 시작<input class="ltm-input ltm-input--sm" id="rainStart" value="13:00" inputmode="numeric"></label>
+              <label class="ltm-field">비 끝<input class="ltm-input ltm-input--sm" id="rainEnd" value="16:00" inputmode="numeric"></label>
+              <label class="ltm-field">확률%<input class="ltm-input ltm-input--sm" id="rainProb" value="80" inputmode="numeric"></label>
+            </div>
+            <button class="ltm-btn ltm-btn--block" data-act="rain"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 16.6A5 5 0 0 0 18 7h-1.3A8 8 0 1 0 4 15.3"/><path d="M8 19v2M8 13v2M16 19v2M16 13v2M12 21v2M12 15v2"/></svg>비 예보 넣기</button>
+          </div>
+          <div style="display:grid; gap:8px">
+            <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px">
+              <label class="ltm-field">앞 km<input class="ltm-input ltm-input--sm" id="jamAhead" value="3" inputmode="decimal"></label>
+              <label class="ltm-field">반경 km<input class="ltm-input ltm-input--sm" id="jamRadius" value="3" inputmode="decimal"></label>
+              <label class="ltm-field">시속<input class="ltm-input ltm-input--sm" id="jamSpeed" value="12" inputmode="decimal"></label>
+            </div>
+            <div class="ltm-btn-row">
+              <button class="ltm-btn" data-act="congestion"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3Z"/><path d="M12 9v4M12 17h.01"/></svg>앞쪽 정체</button>
+              <button class="ltm-btn ltm-btn--outline" data-act="clear">정체 해소</button>
+            </div>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 84px; gap:8px; align-items:end">
+            <label class="ltm-field">영업 마감 장소<select class="ltm-input" id="hoursPlace"></select></label>
+            <label class="ltm-field">마감<input class="ltm-input ltm-input--sm" id="hoursClose" value="12:00" inputmode="numeric"></label>
+          </div>
+          <button class="ltm-btn ltm-btn--block" data-act="hours">영업시간 마감 넣기</button>
+          <div class="ltm-btn-row">
+            <button class="ltm-btn" data-act="rest">휴식 요청</button>
+            <button class="ltm-btn" data-act="revert">이전 코스로</button>
+          </div>
+          <p class="ltm-micro">지도 오른쪽 <b>찍기</b> 버튼을 켜고 지도를 누르면 그 자리에 경유지·정체를 넣을 수 있습니다.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 가운데: 지도 -->
+    <section class="ltm-card ltm-card--map" aria-label="지도">
+      <div id="map"></div>
+      <div id="fallback" class="ltm-hidden"></div>
+      <div class="ltm-map-top">
+        <span id="planBadge"></span>
+        <div class="ltm-route-legend ltm-glass" aria-label="범례"><span><i></i>확정</span><span><i class="p"></i>변경안</span><span><i class="s"></i>길 미조회</span><span><i class="g"></i>지나온 길</span></div>
+      </div>
+      <div class="ltm-map-ctl">
+        <button class="ltm-glass" id="followBtn" aria-pressed="true" aria-label="차 따라가기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 22 2l-9 19-2-8-8-2Z"/></svg></button>
+        <button class="ltm-glass" id="fitBtn" aria-label="전체 보기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
+        <button class="ltm-glass" id="pickBtn" aria-pressed="false" aria-label="지도 찍어 경유지·정체 넣기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg></button>
+      </div>
+      <div class="ltm-map-note ltm-hidden" id="mapNote"></div>
+      <div class="ltm-eta ltm-glass" id="etaBox"></div>
+    </section>
+
+    <!-- 오른쪽: 작업 시트 -->
+    <section class="ltm-col" id="rightCol" aria-label="작업 시트">
+      <div class="ltm-card" id="rightCard">
+        <div class="ltm-sheet">
+          <ol class="ltm-steps" id="steps"></ol>
+          <div>
+            <h2 class="ltm-sheet__title" id="sheetTitle">코스</h2>
+            <p class="ltm-sheet__sub" id="sheetSub"></p>
+          </div>
+          <div class="ltm-tabs" role="tablist" id="tabs">
+            <button class="ltm-tabs__item" role="tab" data-tab="course">코스</button>
+            <button class="ltm-tabs__item" role="tab" data-tab="add">경유지</button>
+            <button class="ltm-tabs__item" role="tab" data-tab="drafts">변경안</button>
+            <button class="ltm-tabs__item" role="tab" data-tab="history">기록</button>
+            <button class="ltm-tabs__item" role="tab" data-tab="audit">검사</button>
+          </div>
+          <div class="ltm-sheet__body" id="sheetBody" role="tabpanel"></div>
+          <div class="ltm-sheet__foot ltm-hidden" id="sheetFoot"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="ltm-dock" aria-label="시뮬레이션 진행">
+    <div class="ltm-dock__side">
+      <span class="ltm-caption">배속</span>
+      <div class="ltm-segment" id="rates" role="group" aria-label="배속"></div>
+    </div>
+    <div class="ltm-dock__side">
+      <button class="ltm-btn ltm-btn--lg" data-step="5">+5분</button>
+      <button class="ltm-mic" id="playBtn" aria-label="재생"></button>
+      <button class="ltm-btn ltm-btn--lg" data-step="30">+30분</button>
+    </div>
+    <div class="ltm-dock__side ltm-dock__side--end">
+      <button class="ltm-switch" role="switch" id="autoPause" aria-checked="true"><span class="ltm-switch__track"></span>변경안 나오면 멈춤</button>
+      <button class="ltm-btn ltm-btn--danger" id="resetBtn">처음부터</button>
+    </div>
+  </footer>
+  <div class="ltm-toast ltm-glass" id="toast" role="status" aria-live="polite"></div>
+</div>
+</div>
+
+<script>
+const KAKAO_JS_KEY = __KAKAO_JS_KEY__;
+const RATES = [1, 30, 60, 300, 900];
+const KIND = {course:"코스", reorder:"순서 변경", trim:"체류 단축", replace:"장소 대체", drop:"방문 제외", insert:"경유지 추가", revert:"이전 코스로"};
+const REASON = {course_requested:"코스 요청", user_requested:"경유지 추가 요청", rest_requested:"휴식 요청", revert_requested:"이전 코스로 요청",
+  rain_expected:"방문 시간대 비 예보", return_late:"귀가 조건 시각에 늦음", closed_at_arrival:"도착 시각에 영업 안 함", closes_before_departure:"머무는 중 영업 종료",
+  closed_today:"오늘 휴무", no_parking:"주차 불가", route_fail:"경로 조회 실패"};
+const COND_KEY = {return_by:"귀가", weather:"비", hours:"영업", parking:"주차", max_distance:"거리", crowd:"혼잡", place_type:"업종", companions:"동행", walking:"걷기"};
+const COND_STATE = {met:"ok", violated:"bad", unknown:"unknown", not_applicable:"na"};
+const COND_WORD = {met:"충족", violated:"위반", unknown:"확인 불가", not_applicable:"적용 제외"};
+const I = {
+  play:'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5Z"/></svg>',
+  pause:'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1.2"/><rect x="14" y="4" width="4" height="16" rx="1.2"/></svg>',
+  home:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1Z"/></svg>',
+  car:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17h14M6 17v2M18 17v2M3 13l2-6a2 2 0 0 1 1.9-1.4h10.2A2 2 0 0 1 19 7l2 6v4H3Z"/><circle cx="7.5" cy="13.5" r=".6"/><circle cx="16.5" cy="13.5" r=".6"/></svg>',
+  arrow:'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2 19 20l-7-4-7 4Z"/></svg>',
+  search:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>',
+  sun:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+  moon:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>',
+};
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const mins = hm => { if (!hm) return null; const [h, m] = hm.split(":").map(Number); return h * 60 + m; };
+const diffMin = (a, b) => (a && b) ? mins(a) - mins(b) : null;
+const signed = n => (n > 0 ? "+" : "") + n + "분";
+
+let S = null, track = [], paths = [], pathsN = -1, tab = "course", picks = new Map(), results = [], selectedDraft = 0, pickMode = false, follow = true, placeAt = "best";
+const memo = {};
+function paint(id, html) { if (memo[id] === html) return; memo[id] = html; document.getElementById(id).innerHTML = html; }
+
+/* ---- 화면 맞춤 ---- */
+function fit() { const s = Math.min((innerWidth - 24) / 1600, (innerHeight - 24) / 900); $("#screen").style.transform = `translate(-50%,-50%) scale(${s})`; }
+addEventListener("resize", fit); fit();
+
+/* ---- 서버 ---- */
+async function api(action, body = {}) {
+  try {
+    const r = await fetch(`/api/${action}`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+    const j = await r.json();
+    if (!j.ok) toast(j.error || "실패");
+    poll(true);
+    return j;
+  } catch (e) { toast("서버에 연결하지 못했습니다"); return {ok: false}; }
+}
+let toastTimer;
+function toast(text) { const t = $("#toast"); t.textContent = text; t.dataset.show = "true"; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.dataset.show = "false", 2600); }
+
+let polling = false;
+async function poll(once) {
+  if (polling && once) return;
+  polling = true;
+  try {
+    const r = await fetch(`/api/state?track_from=${track.length}&paths_n=${pathsN}`);
+    const s = await r.json();
+    if (s.track_n < track.length) { track = []; pathsN = -1; polling = false; return poll(once); }   // 처음부터
+    track.push(...s.track);
+    if (s.paths) { paths = s.paths; pathsN = s.paths_n; }
+    S = s; render();
+  } catch (e) { $("#convoText").textContent = "서버 연결 끊김"; $("#convo").dataset.state = "fail"; }
+  polling = false;
+  if (!once) setTimeout(poll, S && S.playing ? 350 : 800);
+}
+
+/* ---- 그리기 ---- */
+function render() {
+  const s = S;
+  $("#clock").textContent = s.clock;
+  $("#dataBadge").className = "ltm-badge " + (s.live ? "ltm-badge--info" : "ltm-badge--warn");
+  $("#dataBadge").textContent = s.live ? "실제 장소 · 카카오 길찾기" : "녹화 fixture · 더미 장소";
+  $("#calls").textContent = s.live ? `API 호출 길찾기 ${s.calls.routes} · 검색 ${s.calls.local} · 기상청 ${s.calls.kma}` : "";
+  $("#date").textContent = s.date + (s.day_mode === "today" ? " (오늘 · 실제 시각 출발)" : " (시연 가상 시각)");
+  for (const b of document.querySelectorAll("#dayMode button")) { b.setAttribute("aria-pressed", String(b.dataset.day === s.day_mode)); b.disabled = !s.live; }
+  renderWeather(s);
+  const errors = s.audit.filter(a => a.level === "error").length;
+  const convo = errors ? ["fail", `오류 ${errors}건`] : s.drafts.some(d => !d.stale) ? ["pending", "승인 대기"] :
+    s.home_done ? ["idle", "귀가 완료"] : s.playing ? ["speaking", `시뮬레이션 ${s.rate}배`] : ["idle", s.pause_reason || "일시정지"];
+  $("#convo").dataset.state = convo[0]; $("#convoText").textContent = convo[1];
+  renderHero(s); renderEta(s); renderSheet(s); renderDock(s); renderPlanBadge(s); renderEtaBox(s); renderHoursSelect(s);
+  drawMap(s);
+}
+
+function renderWeather(s) {
+  const w = s.weather || [];
+  $("#wxStrip").innerHTML = w.map(x => x.prob == null
+    ? `<span title="${x.h}시 확인 불가"><i data-unknown></i>${x.h}</span>`
+    : `<span title="${x.h}시 ${x.prob}% · ${x.source === "kma" ? "기상청" : x.source === "injected" ? "주입" : "녹화 fixture"}"><i data-src="${x.source}" style="height:${Math.max(4, x.prob * .34)}px"></i>${x.h}</span>`).join("");
+  $("#wxNote").textContent = s.weather_note + (w.some(x => x.prob == null) ? " · 빗금 = 확인 불가" : "");
+  const k = $("#kmaBtn");
+  k.disabled = !(s.has_kma && s.day_mode === "today");
+  k.title = !s.has_kma ? ".env의 KMA_SERVICE_KEY가 비어 있습니다" : s.day_mode !== "today" ? "가상 날짜는 예보 범위(약 3일) 밖이라 '오늘 지금'에서만 받습니다" : "목적지 격자 예보를 다시 받고 비 상황을 판단합니다";
+}
+
+function renderHero(s) {
+  const t = s.target || {};
+  const mode = {driving:"주행 중", dwelling:"방문 중", arrived:"도착", ready:"출발 준비", idle: s.home_done ? "귀가 완료" : "출발 전"}[s.mode] || s.mode;
+  paint("heroCard", `
+    <div style="display:flex; justify-content:space-between; align-items:center"><span class="ltm-badge ${s.mode === "driving" ? "ltm-badge--info" : ""}">${mode}</span>
+      <span class="ltm-caption">일정 v${s.version || 0}</span></div>
+    <p class="ltm-caption" style="margin-top:16px">${s.mode === "dwelling" ? "지금 머무는 곳" : "다음 목적지"}</p>
+    <p style="font-size:22px; font-weight:700; letter-spacing:-.03em; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap">${esc(t.name || (s.version ? "—" : "코스를 먼저 확정하세요"))}</p>
+    <div class="ltm-stat" style="margin-top:16px">
+      <div class="ltm-stat__item"><span class="ltm-stat__label">${s.mode === "dwelling" ? "도착" : "도착 예상"}</span><span class="ltm-stat__value ltm-num">${t.eta || "—"}</span></div>
+      <div class="ltm-stat__item"><span class="ltm-stat__label">남은 거리</span><span class="ltm-stat__value ltm-num">${t.remaining_km != null ? t.remaining_km + "<small style='font-size:13px'>km</small>" : "—"}</span></div>
+      <div class="ltm-stat__item"><span class="ltm-stat__label">속도</span><span class="ltm-stat__value ltm-num">${s.car.speed_kmh}<small style="font-size:13px">km/h</small></span></div>
+    </div>`);
+}
+
+function renderEta(s) {
+  const slack = s.slack_min;
+  const level = slack == null ? "" : slack < 0 ? "bad" : slack < 10 ? "warn" : "ok";
+  const value = slack == null ? 0 : Math.max(0, Math.min(1, slack / 180));
+  const pts = s.eta_log.map(([t, e]) => [mins(t), mins(e)]).filter(p => p[0] != null && p[1] != null);
+  let spark = "";
+  if (pts.length > 1) {
+    const x0 = pts[0][0], x1 = pts[pts.length - 1][0] || x0 + 1;
+    const ys = pts.map(p => p[1]).concat([mins(s.return_by)]);
+    const y0 = Math.min(...ys) - 5, y1 = Math.max(...ys) + 5;
+    const X = x => 4 + (x - x0) / Math.max(1, x1 - x0) * 284, Y = y => 52 - (y - y0) / Math.max(1, y1 - y0) * 48;
+    const d = pts.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("");
+    const lim = Y(mins(s.return_by));
+    spark = `<svg class="ltm-spark" viewBox="0 0 292 56" role="img" aria-label="예상 귀가 추이">
+      <line x1="0" x2="292" y1="${lim}" y2="${lim}" stroke="var(--ltm-bad)" stroke-dasharray="4 4" stroke-width="1"/>
+      <path d="${d}" fill="none" stroke="var(--ltm-accent)" stroke-width="2.2" stroke-linejoin="round"/></svg>
+      <p class="ltm-micro" style="display:flex; justify-content:space-between"><span>${s.eta_log[0][0]}</span><span>감시 ${s.eta_log.length}회 · 점선 = ${s.return_by}</span><span>${s.eta_log[s.eta_log.length - 1][0]}</span></p>`;
+  } else {
+    spark = `<p class="ltm-micro">주행을 시작하면 2분마다 지금 위치에서 예상 귀가를 다시 계산해 여기에 그립니다.</p>`;
+  }
+  paint("etaCard", `
+    <h2 class="ltm-card__title">예상 귀가 <small>조건 ${s.return_by} 전</small></h2>
+    <div style="display:flex; align-items:baseline; gap:12px"><span class="ltm-num" style="font-size:44px; font-weight:700">${s.return_eta || "—"}</span>
+      ${slack != null ? `<span class="ltm-badge ltm-badge--${level}">여유 ${slack}분</span>` : `<span class="ltm-badge">확인 불가</span>`}</div>
+    <div class="ltm-progress ltm-progress--${level || "plain"}" style="--ltm-value:${value}; margin:12px 0 14px"><span></span></div>
+    ${spark}`);
+}
+
+function renderPlanBadge(s) {
+  const live = s.drafts.filter(d => !d.stale);
+  paint("planBadge", !s.version ? `<span class="ltm-plan-keep ltm-glass" style="color:var(--ltm-muted)">확정된 코스 없음</span>` :
+    live.length ? `<span class="ltm-version ltm-glass">변경안 v${s.version + 1} · 현재 계획 v${s.version} 유지 중</span>` :
+    `<span class="ltm-plan-keep ltm-glass">확정 경로 v${s.version} 유지 중</span>`);
+}
+
+function renderEtaBox(s) {
+  const t = s.target || {};
+  const stops = s.course.length, done = s.course.filter(c => c.visited).length;
+  paint("etaBox", `
+    <div><p class="ltm-eta__label">${s.mode === "driving" ? "가는 중" : "다음"}</p><p class="ltm-eta__dest">${esc(t.name || "—")}</p></div>
+    <div><p class="ltm-eta__label">도착</p><p class="ltm-eta__num ltm-num">${t.eta || "—"}</p></div>
+    <div><p class="ltm-eta__label">누적 주행</p><p class="ltm-eta__num ltm-num">${s.odometer_km}<small style="font-size:13px">km</small></p></div>
+    <div class="ltm-progress ltm-progress--thin" style="--ltm-value:${stops ? done / stops : 0}"><span></span></div>`);
+}
+
+function renderHoursSelect(s) {
+  const opts = s.course.filter(c => !c.visited).map(c => `<option value="${esc(c.place_id)}">${esc(c.name)}</option>`).join("");
+  paint("hoursPlace", opts || `<option value="">남은 방문지 없음</option>`);
+}
+
+function renderDock(s) {
+  paint("rates", RATES.map(r => `<button type="button" data-rate="${r}" aria-pressed="${s.rate === r}">${r}×</button>`).join(""));
+  const p = $("#playBtn");
+  const html = s.playing ? I.pause : I.play;
+  if (p.dataset.icon !== String(s.playing)) { p.innerHTML = html; p.dataset.icon = String(s.playing); }
+  p.setAttribute("aria-label", s.playing ? "일시정지" : "재생");
+  p.dataset.state = s.playing ? "listening" : "idle";
+  $("#autoPause").setAttribute("aria-checked", String(s.auto_pause));
+}
+
+/* ---- 오른쪽 시트 ---- */
+function renderSheet(s) {
+  const live = s.drafts.filter(d => !d.stale);
+  const errors = s.audit.filter(a => a.level === "error").length, warns = s.audit.filter(a => a.level === "warn").length;
+  document.querySelectorAll("#tabs [data-tab]").forEach(b => {
+    b.setAttribute("aria-selected", String(b.dataset.tab === tab));
+    const label = {course:"코스", add:"경유지", drafts:"변경안", history:"기록", audit:"검사"}[b.dataset.tab];
+    const count = b.dataset.tab === "drafts" && live.length ? `<span class="ltm-tabs__count">${live.length}</span>` :
+      b.dataset.tab === "audit" && (errors || warns) ? `<span class="ltm-tabs__count ${errors ? "ltm-tabs__count--bad" : ""}">${errors || warns}</span>` : "";
+    const html = label + count;
+    if (b.dataset.html !== html) { b.innerHTML = html; b.dataset.html = html; }
+  });
+  const stage = !s.version ? (live.length ? 3 : 2) : 4;
+  paint("steps", ["조건", "장소", "코스", "주행"].map((n, i) => `<li class="ltm-steps__item" ${i + 1 < stage ? "data-done" : ""} ${i + 1 === stage ? 'aria-current="step"' : ""}>${i + 1} ${n}</li>`).join(""));
+  const titles = {
+    course: [s.version ? `코스 v${s.version}` : "코스 만들기", s.version ? "방문지별 예상 시각. 확정 때 약속한 시각과 다르면 주황으로 표시합니다." : "목적지(양평) 주변 실제 장소입니다. 2~4곳을 고르면 엔진이 순서를 정합니다."],
+    add: ["경유지 추가", s.version ? "실제 장소를 검색해 넣으면 변경안이 만들어집니다. 승인 전에는 경로가 바뀌지 않습니다." : "검색한 장소를 코스에 담을 수 있습니다."],
+    drafts: [live.length ? `변경안 ${live.length}개` : "변경안 없음", "승인하면 지금 GPS 위치에서 길을 다시 받아 달립니다."],
+    history: ["기록", "일정 버전이 언제, 왜 바뀌었는지와 사건 기록입니다."],
+    audit: [errors ? `오류 ${errors}건` : "오류 없음", "매 순간 확인하는 규칙: 0분 구간, 위치 튐, 버전 순서, 방문 순서, 지난 예상 시각."],
+  }[tab];
+  $("#sheetTitle").textContent = titles[0]; $("#sheetSub").textContent = titles[1];
+  const body = {course: courseTab, add: addTab, drafts: draftsTab, history: historyTab, audit: auditTab}[tab](s);
+  paint("sheetBody", body);
+  const foot = tab === "course" && !s.version ? `
+      <p class="ltm-caption">${picks.size ? `${picks.size}곳 선택: ${[...picks.values()].map(p => esc(p.name)).join(", ")}` : "장소를 골라 주세요."}</p>
+      <button class="ltm-btn ltm-btn--primary ltm-btn--lg ltm-btn--block" data-act="course" ${picks.size ? "" : "disabled"}>코스 변경안 만들기</button>` :
+    tab === "drafts" && live.length ? `
+      <div class="ltm-btn-row"><button class="ltm-btn ltm-btn--primary ltm-btn--lg" data-approve="${esc(live[Math.min(selectedDraft, live.length - 1)].draft_id)}">이대로 바꾸기</button>
+      <button class="ltm-btn ltm-btn--lg" data-act="decline">원래대로</button></div>` : "";
+  $("#sheetFoot").classList.toggle("ltm-hidden", !foot);
+  paint("sheetFoot", foot);
+}
+
+function placeCard(p, actions) {
+  const indoor = p.indoor === true ? "실내(업종 추정)" : p.indoor === false ? "실외(업종 추정)" : "실내 여부 확인 불가";
+  const dw = p.dwell_default ? `체류 ${p.dwell_default[0]}~${p.dwell_default[1]}분` : "체류 30분(업종 기본값 없음)";
+  return `<div class="ltm-place" data-selected="${picks.has(p.place_id)}">
+    <div class="ltm-place__head"><span class="ltm-place__name">${esc(p.name)}</span>${p.category ? `<span class="ltm-badge ltm-badge--sm">${esc(p.category)}</span>` : `<span class="ltm-badge ltm-badge--sm ltm-badge--warn">업종 모름</span>`}</div>
+    <p class="ltm-place__src">${esc(p.kakao_category || "")}${p.address ? " · " + esc(p.address) : ""}${p.dummy ? " · 팀 제작 더미" : ""}</p>
+    <div class="ltm-cond-bar"><span class="ltm-cond" data-cond="${p.indoor == null ? "unknown" : "check"}">${indoor}</span>
+      <span class="ltm-cond" data-cond="${p.hours_known ? "ok" : "unknown"}">영업시간 ${p.hours_known ? "있음" : "확인 불가"}</span>
+      <span class="ltm-cond" data-cond="${p.parking == null ? "unknown" : p.parking ? "ok" : "bad"}">주차 ${p.parking == null ? "확인 불가" : p.parking ? "가능" : "불가"}</span></div>
+    <div class="ltm-place__actions"><span class="ltm-micro" style="flex:none">${dw}</span>${actions}</div></div>`;
+}
+
+function courseTab(s) {
+  if (!s.version) {
+    const list = s.starters.map(p => placeCard(p, `<button class="ltm-btn ltm-btn--sm ${picks.has(p.place_id) ? "ltm-btn--outline" : ""}" data-pick="${esc(p.place_id)}" aria-pressed="${picks.has(p.place_id)}">${picks.has(p.place_id) ? "빼기" : "코스에 담기"}</button>`)).join("");
+    return (s.live ? "" : `<div class="ltm-alert ltm-alert--warn">카카오 키가 없어 녹화 fixture의 더미 장소로 동작합니다.</div>`) +
+      (list || `<div class="ltm-alert ltm-alert--dashed">후보가 없습니다. 경유지 탭에서 검색해 담아 주세요.</div>`);
+  }
+  let prev = "10:00";
+  const rows = [`<li class="ltm-timeline__item" data-phase="past"><span class="ltm-timeline__time ltm-num">10:00</span><span class="ltm-timeline__node">${I.home}</span><div class="ltm-timeline__body"><span class="ltm-timeline__name">집 출발</span></div></li>`];
+  s.course.forEach((c, i) => {
+    const leg = diffMin(c.arrive, prev);
+    const late = c.promised && !c.visited ? diffMin(c.arrive, c.promised) : null;
+    const lateHtml = late ? `<span class="${late > 0 ? "ltm-late" : "ltm-early"}">확정 ${c.promised} 대비 ${signed(late)}</span>` : "";
+    const checks = c.checks.filter(k => k.state !== "not_applicable" || k.key === "parking").map(k =>
+      `<span class="ltm-cond" data-cond="${COND_STATE[k.state]}" title="${esc(k.reason)}${k.evidence ? " · " + esc(k.evidence) : ""}">${COND_KEY[k.key] || k.key} ${COND_WORD[k.state]}</span>`).join("");
+    rows.push(`<li class="ltm-timeline__item" data-phase="${c.phase}">
+      <span class="ltm-timeline__time ltm-num">${c.arrive}</span><span class="ltm-timeline__node ltm-timeline__node--stop">${i + 1}</span>
+      <div class="ltm-timeline__body"><span class="ltm-timeline__leg">${I.car}${leg != null ? `이동 ${leg}분` : ""}${c.visited ? " · 방문함" : c.phase === "now" ? " · 지금" : ""}</span>
+        <span class="ltm-timeline__name">${esc(c.name)}</span>
+        <span class="ltm-timeline__meta">${c.arrive} 도착 · ${c.dwell_min ? c.dwell_min[1] : "?"}분 · ${c.depart} 출발 ${lateHtml}</span>
+        <div class="ltm-cond-bar">${checks}</div></div></li>`);
+    prev = c.depart;
+  });
+  const back = diffMin(s.return_eta, prev);
+  rows.push(`<li class="ltm-timeline__item" data-phase="${s.home_done ? "past" : "next"}"><span class="ltm-timeline__time ltm-num">${s.return_eta || "—"}</span><span class="ltm-timeline__node">${I.home}</span>
+    <div class="ltm-timeline__body"><span class="ltm-timeline__leg">${I.car}${back != null ? `이동 ${back}분` : ""}</span><span class="ltm-timeline__name">귀가</span>
+    <span class="ltm-timeline__meta">조건 ${s.return_by} 전 · ${s.slack_min != null ? `여유 ${s.slack_min}분` : "확인 불가"}</span></div></li>`);
+  return `<ol class="ltm-timeline">${rows.join("")}</ol>`;
+}
+
+function addTab(s) {
+  const q = memo.q || "";
+  const list = results.map(p => {
+    const inCourse = s.course.some(c => c.place_id === p.place_id && !c.visited);
+    const act = !s.version ? `<button class="ltm-btn ltm-btn--sm" data-pick="${esc(p.place_id)}" aria-pressed="${picks.has(p.place_id)}">${picks.has(p.place_id) ? "빼기" : "코스에 담기"}</button>`
+      : inCourse ? `<span class="ltm-badge ltm-badge--ok">일정에 있음</span>`
+      : `<button class="ltm-btn ltm-btn--sm" data-add="${esc(p.place_id)}" ${s.home_done ? "disabled" : ""}>경유지로 넣기</button>`;
+    return placeCard(p, act);
+  }).join("");
+  return `<form class="ltm-search ltm-glass" id="searchForm" role="search">${I.search}<label class="sr-only" for="q">장소 검색</label>
+      <input id="q" name="q" placeholder="예: 두물머리, 양평 카페, 휴게소" value="${esc(q)}" autocomplete="off">
+      <button class="ltm-btn ltm-btn--sm" type="submit">검색</button></form>
+    <p class="ltm-micro">${s.version ? "지금 차 위치" : "목적지(양평)"} 주변 20km에서 찾습니다. 카카오 검색에는 영업시간·주차 정보가 없어 그 조건은 "확인 불가"로 판정됩니다.</p>
+    <label class="ltm-field" style="grid-template-columns:auto 80px; align-items:center; gap:10px">체류 시간(분, 비우면 업종 기본값)<input class="ltm-input ltm-input--sm" id="dwellMin" value="${esc(memo.dwell || "")}" inputmode="numeric"></label>
+    ${s.version ? `<div style="display:flex; align-items:center; gap:10px"><span class="ltm-caption">끼울 자리</span>
+      <div class="ltm-segment ltm-segment--sm" role="group" aria-label="끼울 자리">${[["best", "가는 길에"], ["now", "지금 바로"], ["last", "마지막에"]].map(([k, n]) =>
+        `<button type="button" data-place-at="${k}" aria-pressed="${placeAt === k}">${n}</button>`).join("")}</div></div>` : ""}
+    ${list || `<div class="ltm-alert ltm-alert--dashed">검색 결과가 여기에 나옵니다. 지도 오른쪽 찍기 버튼으로 지도 위 아무 지점이나 넣을 수도 있습니다.</div>`}`;
+}
+
+function draftsTab(s) {
+  if (!s.drafts.length) return `<div class="ltm-alert ltm-alert--dashed">지금 보관 중인 변경안이 없습니다. 경유지를 넣거나 상황을 주입하면 여기에 나옵니다.</div>`;
+  const cur = Object.fromEntries(s.course.map(c => [c.place_id, c]));
+  const live = s.drafts.filter(d => !d.stale);
+  return s.drafts.map(d => {
+    const idx = live.indexOf(d);
+    const stops = d.course.stops.filter(x => !x.visited);
+    const rows = stops.map(x => {
+      const old = cur[x.place_id] && !cur[x.place_id].visited ? cur[x.place_id].arrive : null;
+      return `<span class="ltm-diff__name" data-added="${!old}">${esc(x.name || x.place_id)}</span><span class="ltm-diff__old ltm-num">${old || ""}</span><span class="ltm-diff__new ltm-num" data-changed="${old !== x.arrive}">${x.arrive}</span>`;
+    }).join("");
+    const removed = d.removed.length ? `<p class="ltm-caption">빠지는 곳: ${d.removed.map(esc).join(", ")}</p>` : "";
+    const nameOf = id => (d.course.stops.find(x => x.place_id === id) || {}).name || "";
+    const issues = d.course.issues.filter(i => i.state !== "met").map(i => `<span class="ltm-cond" data-cond="${COND_STATE[i.state]}">${i.place_id ? esc(nameOf(i.place_id)) + " " : ""}${COND_KEY[i.key] || i.key} ${COND_WORD[i.state]}</span>`).join("");
+    const keep = d.course.issues.length ? "" : `<span class="ltm-cond" data-cond="ok">모든 조건 충족 또는 적용 제외</span>`;
+    return `<div class="ltm-proposal" data-stale="${d.stale}" data-selected="${idx === selectedDraft}" data-select="${idx}">
+      <p class="ltm-proposal__why"><span class="ltm-badge ltm-badge--warn">${KIND[d.kind] || d.kind}</span>${esc(REASON[d.reason_code] || d.reason_code)}
+        ${d.stale ? `<span class="ltm-badge">지난 버전 기준 · 승인 불가</span>` : ""}</p>
+      <p class="ltm-caption">변경안 v${d.base_version + 1} · 현재 계획 v${d.base_version} 유지 중${d.age_min != null ? ` · ${d.age_min ? `${d.age_min}분 전 위치 기준` : "방금 계산"}` : ""}${d.unverified_orders ? ` · 조회 실패로 ${d.unverified_orders}개 순서 제외` : ""}</p>
+      <div class="ltm-diff"><span class="ltm-diff__head">방문지</span><span class="ltm-diff__head">지금</span><span class="ltm-diff__head">변경</span>${rows}
+        <span class="ltm-diff__name"><b>귀가</b></span><span class="ltm-diff__old ltm-num">${s.return_eta || ""}</span><span class="ltm-diff__new ltm-num" data-changed="true">${d.course.return_eta || "확인 불가"}</span></div>
+      <p class="ltm-caption">귀가 ${d.return_delta_min != null ? signed(d.return_delta_min) : "차이 확인 불가"}${d.course.return_slack_min != null ? ` · ${S.return_by}까지 여유 ${d.course.return_slack_min}분` : ""}</p>
+      ${removed}<div class="ltm-keep-list">${issues || keep}</div>
+      ${d.insert_options && d.insert_options.length ? `<p class="ltm-caption">끼운 자리 비교: ${d.insert_options.map(o =>
+        `${o.chosen ? "<b>" : ""}${esc(o.after)}→${esc(o.before)} ${o.return_eta || "확인 불가"}${o.chosen ? " (선택)</b>" : o.vs_chosen_min != null ? ` (${signed(o.vs_chosen_min)})` : ""}${o.violations ? ` 위반 ${o.violations}` : ""}`).join(" · ")}</p>` : ""}
+      ${!d.stale && live.length > 1 ? `<button class="ltm-btn ltm-btn--sm ${idx === selectedDraft ? "ltm-btn--outline" : ""}" data-select="${idx}">${idx === selectedDraft ? "이 안을 보는 중" : "지도에서 이 안 보기"}</button>` : ""}
+    </div>`;
+  }).join("");
+}
+
+function historyTab(s) {
+  const versions = s.versions.slice().reverse().map(v => `
+    <div class="ltm-well" style="display:grid; gap:6px">
+      <div style="display:flex; gap:8px; align-items:center"><span class="ltm-badge ${v.status === "confirmed" ? "ltm-badge--accent" : ""}">v${v.version}</span>
+        <b>${esc(KIND[v.kind] || "코스")}</b><span class="ltm-caption">${esc(REASON[v.reason] || v.reason || "")}</span><span class="ltm-caption" style="margin-left:auto">${v.t || ""}</span></div>
+      <p class="ltm-caption">${v.stops.map(x => `${x.visited ? "✓ " : ""}${esc(x.name)} ${x.arrive}`).join(" → ")} → 집 ${v.return_eta || "?"}</p>
+      ${v.before ? `<p class="ltm-caption">귀가 ${v.before} → ${v.return_eta || "?"} ${v.delta != null ? `(${signed(v.delta)})` : ""}${v.added.length ? ` · 추가 ${v.added.map(esc).join(", ")}` : ""}${v.removed.length ? ` · 빠짐 ${v.removed.map(esc).join(", ")}` : ""}</p>` : ""}
+    </div>`).join("");
+  const log = s.log.slice().reverse().map(e => `<li class="ltm-row"><span class="ltm-num ltm-caption" style="width:42px">${e.t}</span><span style="${["error", "route_fail", "unverified"].includes(e.kind) ? "color:var(--ltm-bad-text)" : e.kind === "inject" || e.kind === "delay_detected" ? "color:var(--ltm-think-text)" : ""}">${esc(e.text)}</span></li>`).join("");
+  return `${versions || `<div class="ltm-alert ltm-alert--dashed">아직 확정된 일정이 없습니다.</div>`}<h3 class="ltm-card__title" style="margin:8px 0 0">사건</h3><ul>${log}</ul>`;
+}
+
+function auditTab(s) {
+  const order = {error: 0, warn: 1, info: 2};
+  const rows = s.audit.slice().sort((a, b) => order[a.level] - order[b.level]).map(a =>
+    `<div class="ltm-alert ltm-alert--${a.level === "error" ? "bad" : a.level === "warn" ? "warn" : "info"}"><span class="ltm-badge ltm-badge--sm ${a.level === "error" ? "ltm-badge--bad" : a.level === "warn" ? "ltm-badge--warn" : "ltm-badge--info"}">${a.level === "error" ? "오류" : a.level === "warn" ? "경고" : "참고"}</span><span>${esc(a.text)}</span></div>`).join("");
+  return `${rows || `<div class="ltm-alert ltm-alert--info"><span class="ltm-badge ltm-badge--sm ltm-badge--ok">통과</span><span>지금까지 규칙 위반이 없습니다.</span></div>`}
+    <dl class="ltm-kv ltm-well"><dt>도로 출처</dt><dd>${s.road_source === "live" ? "카카오 길찾기(실시간+캐시)" : s.road_source === "recorded" ? "녹화 도로" : "합성 좌표선"}</dd>
+      <dt>길찾기 호출</dt><dd>${s.calls.routes}회 (새 구간 ${s.calls.fetched}개)</dd><dt>장소 검색 호출</dt><dd>${s.calls.local}회</dd>
+      <dt>궤적 점</dt><dd>${track.length}개</dd><dt>받은 도로선</dt><dd>${paths.length}개 (경로 변경 ${paths.filter(p => p.rerouted).length})</dd></dl>`;
+}
+
+/* ---- 이벤트 ---- */
+document.addEventListener("click", async e => {
+  const b = e.target.closest("button, [data-select]");
+  if (!b) return;
+  if (b.dataset.tab) { tab = b.dataset.tab; render(); return; }
+  if (b.dataset.day) { if (b.getAttribute("aria-pressed") !== "true" && confirm("날짜 기준을 바꾸면 처음부터 다시 시작합니다. 바꿀까요?")) { picks.clear(); results = []; tab = "course"; const r = await api("day", {mode: b.dataset.day}); if (r.ok) toast(b.dataset.day === "today" ? "오늘 지금 출발 · 현재 교통 · 기상청 예보" : "가상 토요일 10:00 기준"); } return; }
+  if (b.dataset.rate) return api("play", {rate: Number(b.dataset.rate)});
+  if (b.dataset.step) return api("step", {minutes: Number(b.dataset.step)});
+  if (b.dataset.pick) {
+    const id = b.dataset.pick, p = S.starters.concat(results).find(x => x.place_id === id);
+    picks.has(id) ? picks.delete(id) : picks.set(id, p); render(); return;
+  }
+  if (b.dataset.add) {
+    const dw = $("#dwellMin") && $("#dwellMin").value.trim();
+    const r = await api("add", {place_id: b.dataset.add, dwell: dw ? Number(dw) : null, placement: placeAt});
+    if (r.ok) { tab = "drafts"; selectedDraft = 0; toast("변경안을 만들었습니다. 승인 전에는 경로가 바뀌지 않습니다."); }
+    return;
+  }
+  if (b.dataset.placeAt) { placeAt = b.dataset.placeAt; render(); return; }
+  if (b.dataset.approve) { const r = await api("approve", {draft_id: b.dataset.approve}); if (r.ok) { tab = "course"; toast("승인: 지금 위치에서 길을 다시 받았습니다"); } else if (r.redraft) { tab = "drafts"; selectedDraft = 0; } return; }
+  if (b.dataset.select != null && b.dataset.select !== "-1") { selectedDraft = Number(b.dataset.select); render(); return; }
+  const act = b.dataset.act;
+  if (!act) return;
+  if (act === "course") { const r = await api("course", {place_ids: [...picks.keys()]}); if (r.ok) { picks.clear(); tab = "drafts"; selectedDraft = 0; } }
+  else if (act === "decline") { await api("decline"); tab = "course"; }
+  else if (act === "kma") { const r = await api("weather"); if (r.ok) toast("기상청 예보를 반영했습니다"); }
+  else if (act === "rain") await api("rain", {start: $("#rainStart").value, end: $("#rainEnd").value, prob: Number($("#rainProb").value)});
+  else if (act === "congestion") await api("congestion", {km_ahead: Number($("#jamAhead").value), radius_km: Number($("#jamRadius").value), speed: Number($("#jamSpeed").value)});
+  else if (act === "clear") await api("clear");
+  else if (act === "hours") { if ($("#hoursPlace").value) await api("hours", {place_id: $("#hoursPlace").value, close: $("#hoursClose").value}); }
+  else if (act === "rest" || act === "revert") { const r = await api(act); if (r.ok) { tab = "drafts"; selectedDraft = 0; } }
+  else if (act === "point") { closePop(); const r = await api("add_point", {lat: popAt.lat, lng: popAt.lng, dwell: 30, placement: placeAt}); if (r.ok && r.place) { results = [r.place, ...results]; picks.set(r.place.place_id, r.place); toast("지도 지점을 코스 후보에 담았습니다"); } else if (r.ok) { tab = "drafts"; selectedDraft = 0; } }
+  else if (act === "jamHere") { closePop(); await api("congestion", {lat: popAt.lat, lng: popAt.lng, radius_km: Number($("#jamRadius").value), speed: Number($("#jamSpeed").value)}); }
+  else if (act === "popClose") closePop();
+  if (["kma", "rain", "congestion", "hours", "jamHere"].includes(act)) { const d = S && S.drafts.filter(x => !x.stale).length; if (d) { tab = "drafts"; selectedDraft = 0; } }
+});
+document.addEventListener("submit", async e => {
+  if (e.target.id !== "searchForm") return;
+  e.preventDefault();
+  const q = $("#q").value.trim(); memo.q = q; memo.dwell = $("#dwellMin").value;
+  if (!q) return;
+  const r = await api("search", {q});
+  if (r.ok) { results = r.results; if (!r.results.length) toast("검색 결과가 없습니다"); render(); }
+});
+document.addEventListener("input", e => { if (e.target.id === "dwellMin") memo.dwell = e.target.value; });
+$("#playBtn").onclick = () => api("play", {playing: !S.playing});
+$("#autoPause").onclick = () => api("play", {auto_pause: !S.auto_pause});
+$("#resetBtn").onclick = async () => { picks.clear(); results = []; track = []; pathsN = -1; tab = "course"; await api("reset"); };
+$("#followBtn").onclick = () => { follow = !follow; $("#followBtn").setAttribute("aria-pressed", String(follow)); };
+$("#fitBtn").onclick = () => { follow = false; $("#followBtn").setAttribute("aria-pressed", "false"); fitAll(); };
+$("#pickBtn").onclick = () => { pickMode = !pickMode; $("#pickBtn").setAttribute("aria-pressed", String(pickMode)); if (!pickMode) closePop(); toast(pickMode ? "지도를 누르면 그 자리에 경유지·정체를 넣을 수 있습니다" : "찍기 끔"); };
+const theme = localStorage.getItem("ltm-theme") || "dark";
+setTheme(theme);
+function setTheme(t) { document.documentElement.dataset.ltmTheme = t; localStorage.setItem("ltm-theme", t); $("#themeBtn").innerHTML = t === "dark" ? I.sun : I.moon; memo.map = null; }
+$("#themeBtn").onclick = () => setTheme(document.documentElement.dataset.ltmTheme === "dark" ? "light" : "dark");
+
+/* ---- 지도: 카카오맵, 못 불러오면 좌표 그림 ---- */
+let map = null, K = null, layers = {lines: [], pins: [], circles: [], car: null, track: null, pop: null, search: []}, popAt = null, fitted = false;
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function loadKakao() {
+  return new Promise((resolve, reject) => {
+    if (!KAKAO_JS_KEY) return reject(new Error("카카오 JavaScript 키가 없습니다(.env의 KAKAO_JS_KEY)."));
+    const s = document.createElement("script");
+    s.src = `https://dapi.kakao.com/v2/maps/sdk.js?appkey=${encodeURIComponent(KAKAO_JS_KEY)}&autoload=false`;
+    s.onload = () => window.kakao && kakao.maps ? kakao.maps.load(resolve) : reject(new Error("SDK 응답이 이상합니다."));
+    s.onerror = () => reject(new Error("SDK를 받지 못했습니다. 카카오 개발자 앱 설정 → 플랫폼 → Web에 " + location.origin + " 이 등록돼 있는지 확인해 주세요."));
+    document.head.appendChild(s);
+  });
+}
+const LL = p => new K.LatLng(p[0], p[1]);
+function overlay(content, pos, z = 3, yAnchor = 1) { const o = new K.CustomOverlay({content, position: pos, yAnchor, zIndex: z}); o.setMap(map); return o; }
+function el(html) { const d = document.createElement("div"); d.innerHTML = html.trim(); return d.firstChild; }
+
+function drawMap(s) {
+  if (!map) { drawFallback(s); return; }
+  const draft = s.drafts.filter(d => !d.stale)[selectedDraft] || null;
+  const key = JSON.stringify([s.line, draft && draft.line, s.course.map(c => [c.place_id, c.visited]), draft && draft.course.stops.map(x => x.place_id), s.congestions, document.documentElement.dataset.ltmTheme, tab === "add" ? results.map(r => r.place_id) : []]);
+  if (memo.map !== key) {
+    memo.map = key;
+    [...layers.lines, ...layers.pins, ...layers.circles, ...layers.search].forEach(x => x.setMap(null));
+    layers.lines = []; layers.pins = []; layers.circles = []; layers.search = [];
+    const light = document.documentElement.dataset.ltmTheme === "light";
+    for (const c of s.congestions) layers.circles.push(new K.Circle({map, center: new K.LatLng(c.center.lat, c.center.lng), radius: c.radius_m, strokeWeight: 2, strokeColor: "#ff4d6d", strokeOpacity: .9, fillColor: "#ff4d6d", fillOpacity: .14}));
+    if (draft) for (const seg of draft.line) layers.lines.push(new K.Polyline({map, path: seg.points.map(LL), strokeWeight: 6, strokeColor: "#e0a100", strokeOpacity: .95, strokeStyle: "shortdash", zIndex: 2}));
+    for (const seg of s.line) layers.lines.push(new K.Polyline({map, path: seg.points.map(LL), strokeWeight: seg.road ? 6 : 4, strokeColor: "#ff2e63", strokeOpacity: seg.road ? .92 : .7, strokeStyle: seg.road ? "solid" : "shortdot", zIndex: 3}));
+    const home = el(`<div class="ltm-pin-wrap"><div class="ltm-pin ltm-pin--home">${I.home}</div><span class="ltm-pin-label">집</span></div>`);
+    layers.pins.push(overlay(home, new K.LatLng(s.home.lat, s.home.lng), 4));
+    s.course.forEach((c, i) => layers.pins.push(overlay(el(`<div class="ltm-pin-wrap"><div class="ltm-pin ${c.visited ? "ltm-pin--passed" : ""}"><span>${i + 1}</span></div><span class="ltm-pin-label">${esc(c.name)} ${c.arrive}</span></div>`), new K.LatLng(c.lat, c.lng), 5)));
+    if (draft) {
+      const known = new Set(s.course.map(c => c.place_id));
+      draft.course.stops.filter(x => !known.has(x.place_id)).forEach(x => {
+        const p = results.concat(S.starters).find(r => r.place_id === x.place_id) || null;
+        const pt = p ? [p.lat, p.lng] : null;
+        if (pt) layers.pins.push(overlay(el(`<div class="ltm-pin-wrap"><div class="ltm-pin ltm-pin--proposed"><span>?</span></div><span class="ltm-pin-label">${esc(x.name)} ${x.arrive} (변경안)</span></div>`), LL(pt), 6));
+      });
+    }
+    if (tab === "add" || !s.version) for (const r of (s.version ? results : results.concat(S.starters))) {
+      if (s.course.some(c => c.place_id === r.place_id)) continue;
+      layers.search.push(overlay(el(`<div class="ltm-pin-wrap" title="${esc(r.name)}"><div class="ltm-pin ltm-pin--search"></div></div>`), LL([r.lat, r.lng]), 2));
+    }
+  }
+  const trackPath = track.map(p => new K.LatLng(p[0], p[1]));
+  if (!layers.track) layers.track = new K.Polyline({map, path: trackPath, strokeWeight: 5, strokeColor: "#5b616c", strokeOpacity: .55, zIndex: 1});
+  else if (layers.track.getPath().length !== trackPath.length) layers.track.setPath(trackPath);
+  const carPos = new K.LatLng(s.car.lat, s.car.lng);
+  if (!layers.car) { layers.car = overlay(el(`<div class="ltm-here"><span style="display:grid">${I.arrow}</span></div>`), carPos, 9, .5); }
+  layers.car.setPosition(carPos);
+  const arrow = layers.car.getContent().firstChild; if (arrow) arrow.style.transform = `rotate(${s.car.heading}deg)`;
+  if (!fitted) { fitted = true; fitAll(); }
+  else if (follow && s.version) map.panTo(carPos);
+}
+function fitAll() {
+  if (!S) return;
+  const pts = [[S.home.lat, S.home.lng], [S.car.lat, S.car.lng], ...S.course.map(c => [c.lat, c.lng]), ...S.line.flatMap(l => l.points)];
+  if (!S.version && S.destination) pts.push([S.destination.lat, S.destination.lng], ...S.starters.map(p => [p.lat, p.lng]));
+  if (map) { const b = new K.LatLngBounds(); pts.forEach(p => b.extend(LL(p))); map.setBounds(b, 60, 90, 120, 60); }
+  else memo.fb = null;
+}
+function closePop() { if (layers.pop) { layers.pop.setMap(null); layers.pop = null; } }
+function openPop(lat, lng) {
+  closePop(); popAt = {lat, lng};
+  const html = `<div class="ltm-popover ltm-glass"><b>이 지점</b><span class="ltm-micro">${lat.toFixed(5)}, ${lng.toFixed(5)}</span>
+    <button class="ltm-btn ltm-btn--sm" data-act="point">${S && S.version ? "경유지로 넣기(체류 30분)" : "코스 후보에 담기"}</button>
+    <button class="ltm-btn ltm-btn--sm" data-act="jamHere">여기에 정체 넣기</button>
+    <button class="ltm-btn ltm-btn--sm ltm-btn--ghost" data-act="popClose">닫기</button></div>`;
+  if (map) layers.pop = overlay(el(html), new K.LatLng(lat, lng), 20, 0);
+}
+
+/* 좌표 그림(카카오맵을 못 불러올 때) */
+function drawFallback(s) {
+  const box = $("#fallback"); box.classList.remove("ltm-hidden");
+  const draft = s.drafts.filter(d => !d.stale)[selectedDraft] || null;
+  const all = [[s.home.lat, s.home.lng], ...track.map(p => [p[0], p[1]]), ...s.course.map(c => [c.lat, c.lng]), ...s.line.flatMap(l => l.points), ...(draft ? draft.line.flatMap(l => l.points) : [])];
+  if (!s.version) all.push(...s.starters.map(p => [p.lat, p.lng]));
+  const lats = all.map(p => p[0]), lngs = all.map(p => p[1]);
+  const W = box.clientWidth || 800, H = box.clientHeight || 700, pad = 70;
+  const [la0, la1, lo0, lo1] = [Math.min(...lats), Math.max(...lats), Math.min(...lngs), Math.max(...lngs)];
+  const k = Math.cos(((la0 + la1) / 2) * Math.PI / 180);
+  const sc = Math.min((W - 2 * pad) / Math.max(1e-6, (lo1 - lo0) * k), (H - 2 * pad - 80) / Math.max(1e-6, la1 - la0));
+  const X = p => pad + (p[1] - lo0) * k * sc, Y = p => pad + (la1 - p[0]) * sc;
+  box._inv = (x, y) => [la1 - (y - pad) / sc, lo0 + (x - pad) / (k * sc)];
+  const pl = (pts, attrs) => `<polyline points="${pts.map(p => X(p).toFixed(1) + "," + Y(p).toFixed(1)).join(" ")}" fill="none" ${attrs}/>`;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="경로 그림">`;
+  for (const c of s.congestions) { const p = [c.center.lat, c.center.lng]; svg += `<circle cx="${X(p)}" cy="${Y(p)}" r="${c.radius_m / 111000 * sc}" fill="rgba(255,77,109,.14)" stroke="var(--ltm-bad)"/>`; }
+  if (track.length > 1) svg += pl(track, `stroke="var(--ltm-passed)" stroke-width="5" stroke-linecap="round"`);
+  if (draft) for (const l of draft.line) svg += pl(l.points, `stroke="var(--ltm-warn)" stroke-width="4" stroke-dasharray="10 8"`);
+  for (const l of s.line) svg += pl(l.points, `stroke="var(--ltm-accent)" stroke-width="${l.road ? 5 : 3}" ${l.road ? "" : 'stroke-dasharray="2 6"'} stroke-linecap="round"`);
+  const dot = (p, label, fill) => `<circle cx="${X(p)}" cy="${Y(p)}" r="9" fill="${fill}" stroke="#fff" stroke-width="2.5"/><text x="${X(p) + 13}" y="${Y(p) + 4}" font-size="13" font-weight="700" fill="var(--ltm-text)">${esc(label)}</text>`;
+  svg += dot([s.home.lat, s.home.lng], "집", "#14161a");
+  s.course.forEach((c, i) => svg += dot([c.lat, c.lng], `${i + 1}. ${c.name} ${c.arrive}`, c.visited ? "#8a909c" : "#ff2e63"));
+  if (!s.version) s.starters.forEach(p => svg += `<circle cx="${X([p.lat, p.lng])}" cy="${Y([p.lat, p.lng])}" r="5" fill="#4aa8ff"/>`);
+  svg += `<g transform="translate(${X([s.car.lat, s.car.lng])},${Y([s.car.lat, s.car.lng])}) rotate(${s.car.heading})"><circle r="13" fill="#4aa8ff" stroke="#fff" stroke-width="3"/><path d="M0 -7 5 6 0 3 -5 6Z" fill="#fff"/></g>`;
+  if (popAt && layers.popFb) svg += `<circle cx="${X([popAt.lat, popAt.lng])}" cy="${Y([popAt.lat, popAt.lng])}" r="7" fill="none" stroke="var(--ltm-accent)" stroke-width="3"/>`;
+  box.innerHTML = svg + "</svg>" + (layers.popFb || "");
+}
+$("#fallback").addEventListener("click", e => {
+  if (!pickMode || e.target.closest(".ltm-popover")) return;
+  const r = $("#fallback").getBoundingClientRect(), sc = r.width / $("#fallback").clientWidth;
+  const [lat, lng] = $("#fallback")._inv((e.clientX - r.left) / sc, (e.clientY - r.top) / sc);
+  popAt = {lat, lng};
+  layers.popFb = `<div class="ltm-popover ltm-glass" style="position:absolute; left:${(e.clientX - r.left) / sc}px; top:${(e.clientY - r.top) / sc}px"><b>이 지점</b>
+    <button class="ltm-btn ltm-btn--sm" data-act="point">${S && S.version ? "경유지로 넣기(체류 30분)" : "코스 후보에 담기"}</button>
+    <button class="ltm-btn ltm-btn--sm" data-act="jamHere">여기에 정체 넣기</button><button class="ltm-btn ltm-btn--sm ltm-btn--ghost" data-act="popClose">닫기</button></div>`;
+  render();
+});
+const _closePop = closePop;
+closePop = function () { _closePop(); if (layers.popFb) { layers.popFb = ""; if (!map && S) render(); } };
+
+// Local team demo embeds only the map. Never read or mutate the QA journey here.
+if (window.parent !== window && location.search === "?team-map") {
+  const host = document.createElement("div");
+  host.style.cssText = "position:fixed;inset:0;z-index:99999;background:white";
+  document.body.append(host);
+  const origin = "http://localhost:5512";
+  loadKakao().then(() => {
+    const sdk = kakao.maps;
+    const coord = p => new sdk.LatLng(p[1], p[0]);
+    const view = new sdk.Map(host, {center:coord([129.35,35.54]),level:7});
+    let layers = [], car, clusters=[], comparison;
+    function regroup(){
+      clusters.forEach(l=>l.setMap(null));clusters=[];
+      if(!comparison)return;
+      const {options,selected,allRoutes}=comparison;
+      const groups=[], colors=["#7441de","#008674","#d04b17"];
+      function put(p,i){
+        const pt=view.getProjection().containerPointFromCoords(coord(p));
+        let group=groups.find(g=>Math.abs(g.pt.x-pt.x)<(g.ids.size>1?78:47)&&Math.abs(g.pt.y-pt.y)<39);
+        if(!group){group={pt,p,ids:new Set(),count:0};groups.push(group);}
+        group.ids.add(i);
+        if(i===selected)group.count++;
+      }
+      put(options[selected][0],-1);
+      options[selected].slice(1,-1).forEach(p=>put(p,selected));
+      if(allRoutes)options.forEach((path,i)=>{if(i!==selected)path.slice(1,-1).forEach(p=>put(p,i));});
+      for(const g of groups){
+        const ids=[...g.ids].sort(), first=g.ids.has(selected)?selected:ids[0];
+        const label=ids.map(i=>i<0?"출":"ABC"[i]+(i===selected&&g.count>1?"×"+g.count:"")).join(" · ");
+        const pin=marker(g.p,label,colors[first]||"#36476c",8),node=pin.getContent();
+        Object.assign(node.style,{width:"auto",minWidth:"30px",padding:label.length>1?"0 7px":"0",borderRadius:"18px",fontSize:"13px",cursor:"pointer"});
+        node.onclick=()=>{
+          if(ids.length>1||g.count>1){view.setCenter(coord(g.p));view.setLevel(Math.max(1,view.getLevel()-2));}
+          else if(first>=0)parent.postMessage({pick:first},origin);
+        };
+        clusters.push(pin);
+      }
+    }
+    sdk.event.addListener(view,"idle",regroup);
+    function marker(pos, label, color, z) {
+      const node = document.createElement("div");
+      node.textContent = label;
+      node.style.cssText = "display:grid;place-items:center;width:30px;height:30px;border-radius:50%;border:2px solid white;color:white;font:bold 14px sans-serif;box-shadow:0 2px 6px #0004;background:"+color;
+      return new sdk.CustomOverlay({map:view,position:coord(pos),content:node,zIndex:z});
+    }
+    window.addEventListener("message", e => {
+      if (e.origin !== origin || e.source !== parent || !e.data) return;
+      const {pins, paths, roads, pos, detour, inset, zoom, options, selected} = e.data;
+      if (zoom===1 || zoom===-1) view.setLevel(view.getLevel()+zoom);
+      if (pins?.length) {
+        if (car) { car.setMap(null); car=null; }
+        layers.forEach(l => l.setMap(null)); layers=[];
+        const bounds = new sdk.LatLngBounds();
+        comparison=options?.length?e.data:null;
+        if(comparison){
+          const colors=["#7441de","#008674","#d04b17"];
+          for(const i of options.map((_,i)=>i).sort((a,b)=>(a===selected)-(b===selected))){
+            const path=options[i].map(coord), color=colors[i], focus=i===selected;
+            path.forEach(p=>bounds.extend(p));
+            if(!focus&&!e.data.allRoutes)continue;
+            if(focus)layers.push(new sdk.Polyline({map:view,path,strokeWeight:10,strokeColor:"#ffffff",strokeOpacity:.92,zIndex:2}));
+            const line=new sdk.Polyline({map:view,path,strokeWeight:focus?5:3,strokeColor:color,strokeOpacity:focus?1:.46,strokeStyle:focus?"solid":"shortdash",zIndex:focus?3:1});
+            sdk.event.addListener(line,"click",()=>parent.postMessage({pick:i},origin));
+            layers.push(line);
+          }
+        }
+        for (const p of pins) {
+          bounds.extend(coord(p.xy));
+          if(comparison)continue;
+          layers.push(marker(p.xy,p.kind==="start"?"출":p.number||"★",
+            ({start:"#36476c",cand:"#58657a",hint:"#8362c4"})[p.kind]||"#ca124b",2));
+        }
+        for (const line of paths) {
+          line.forEach(p => bounds.extend(coord(p)));
+          layers.push(new sdk.Polyline({map:view,path:line.map(coord),strokeWeight:5,
+            strokeColor:"#c9194e",strokeOpacity:.9,strokeStyle:roads?"solid":"shortdash"}));
+        }
+        if (detour) layers.push(new sdk.Polyline({map:view,path:detour.map(coord),strokeWeight:4,strokeColor:"#6546cd"}));
+        view.relayout();
+        if (pins.length>1) view.setBounds(bounds,140,80,108,inset||80);
+        else view.setCenter(coord(pins[0].xy));
+        regroup();
+      }
+      if (pos) {
+        if (!car) car = marker(pos,"▲","#1265db",9);
+        car.setPosition(coord(pos));
+      }
+    });
+    new ResizeObserver(()=>view.relayout()).observe(host);
+    parent.postMessage("map-ready",origin);
+  }).catch(()=>parent.postMessage("map-failed",origin));
+} else {
+loadKakao().then(() => {
+  K = kakao.maps;
+  map = new K.Map($("#map"), {center: new K.LatLng(37.52, 127.3), level: 9});
+  map.addControl(new K.ZoomControl(), K.ControlPosition.LEFT);
+  K.event.addListener(map, "click", e => { if (pickMode) openPop(e.latLng.getLat(), e.latLng.getLng()); });
+  K.event.addListener(map, "dragstart", () => { follow = false; $("#followBtn").setAttribute("aria-pressed", "false"); });
+  memo.map = null; if (S) render();
+}).catch(err => {
+  $("#map").classList.add("ltm-hidden");
+  const note = $("#mapNote"); note.classList.remove("ltm-hidden");
+  note.innerHTML = `<div class="ltm-alert ltm-alert--warn">카카오맵을 불러오지 못해 좌표 그림으로 보여 줍니다. ${esc(err.message)}</div>`;
+  if (S) render();
+});
+poll();
+}
+</script>
+</body>
+</html>

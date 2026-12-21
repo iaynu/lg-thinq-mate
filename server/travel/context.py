@@ -109,7 +109,9 @@ class TripContext:
 
 def start_key(name: str) -> Optional[str]:
     """출발 지역 이름(계약 1.6.5 TripCreate.start) → 지금 지역 파일의 점 키. 파일의 목적지 이름만 받는다. 모르면 None."""
-    return load_fixture(fixture_name())["destinations"].get(name.strip())
+    data = load_fixture(fixture_name())
+    return data["destinations"].get(name.strip()) or next(
+        (p["place_id"] for p in data["places"] if p["name"] == name.strip()), None)
 
 
 class TripContexts:
@@ -191,7 +193,7 @@ def _fixture_context(trip_id: str, sim: Optional[SimClock], start: Optional[str]
     day = now.astimezone(KST).date()
     fixture = make_providers(day)
     home = fixture.points.get(start) if start else None   # 고른 출발 지역. 없거나 이 파일에 없는 키면 파일의 집
-    home = home or fixture.points[fixture.home]
+    home = home or next((p.location for p in fixture.places if p.place_id == start), fixture.points[fixture.home])
     return TripContext(
         trip_id=trip_id, trip_date=day, providers=fixture, sim=sim,
         home=home, position=home,

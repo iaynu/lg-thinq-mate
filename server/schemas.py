@@ -967,6 +967,7 @@ class TurnCreate(Contract):
 
 
 class TripCreate(Contract):
+    departure: Optional[str] = Field(None, pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
     session_id: ID
     request_id: ID
     start: Optional[str] = Field(
@@ -1090,6 +1091,7 @@ class DecisionResult(Contract):
 
 
 class DemoInject(Contract):
+    trip_id: ID
     request_id: ID  # 두 번 탭·재전송으로 같은 상황이 두 번 들어가지 않게 한다
     kind: Literal["rain", "delay", "hours", "rest", "nearby", "clock"] = Field(description=(
         "nearby(1.5): 근처에 찜한 곳. clock(1.6): 시연 시계를 앞으로 옮긴다(params.at = \"HH:MM\", 여행 날짜 안, "
