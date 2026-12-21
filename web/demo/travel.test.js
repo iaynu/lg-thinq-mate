@@ -3032,6 +3032,23 @@ test("[ui] 가림: 조건·설정 화면 말풍선도 접고, 캐릭터 아래�
   assert.ok(pad && +pad[1] >= 140 && +pad[2] >= 48, "시연 설정 손잡이(오른쪽 아래) 자리");
 });
 
+test("[ux][voice] 코스 카드 말로 고르기: 되는 말·안 되는 말·카드 없음·모호함", () => {
+  const names = ["취향 맞춤", "가볍게", "다채롭게"];
+  const ok = { "C 코스로 할게요": 2, "씨로 할게": 2, "세 번째": 2, "세 번째로 할게요": 2, "3번으로 할게요": 2, "다채롭게": 2, "다채롭게로 할게요": 2,
+    "a코스 선택": 0, "A 코스로 할게요": 0, "비 코스로 갈게": 1, "첫째 코스로 가자": 0, "C안으로 할래요": 2, "두 번째 코스 확인해 줘": 1, "코스 C로 할게요": 2 };
+  Object.keys(ok).forEach((t) => assert.strictEqual(F.courseFromSpeech(t, names), ok[t], t));
+  ["다채롭게 보고 싶어요", "3번 출구로 가자", "비가 와요", "C 코스는 어때요?", "C 코스 알려줘", "D 코스로 할게요", "에이비씨", "9시 전에 돌아오게 바꿔줘",
+    "혼자 가요", "죽녹원 빼줘", "네 확정해주세요", "", "A 코스랑 C 코스 중에 C로 할게요", "A코스랑 B코스 중 고민"]
+    .forEach((t) => assert.strictEqual(F.courseFromSpeech(t, names), -1, t));
+  assert.strictEqual(F.courseFromSpeech("C 코스로 할게요", []), -1);          // 카드가 없으면 통과(가로채지 않음)
+  assert.strictEqual(F.courseFromSpeech("C 코스로 할게요", ["취향 맞춤", "가볍게"]), -1); // 없는 카드 C
+  const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  assert.match(js, /if \(ui\.view !== "places"\) return false;/);
+  assert.match(js, /return i >= 0 && Ride\.pickCourse\(i\);/);
+  const ride = require("node:fs").readFileSync(require("node:path").join(__dirname, "ride.js"), "utf8");
+  assert.match(ride, /pick:i=>\{if\(!cards\[i\]\|\|next\.hidden\)return false;selectRoute\(i\);next\.onclick\(\);return true;\}/); // [코스 확인]과 같은 길
+});
+
 test("B16: TV 시청 출처는 설정이 켜져 있고 동행이 없을 때만 보인다", () => {
   assert.strictEqual(F.showTvSource(true, undefined), true);
   assert.strictEqual(F.showTvSource(true, "solo"), true);

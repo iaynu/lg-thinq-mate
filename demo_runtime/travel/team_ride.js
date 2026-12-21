@@ -151,7 +151,7 @@ window.Ride = (() => {
       return legs?.length&&legs.every(Boolean)?legs:null;
     });
   }
-  let selected=0,previousList,selectRoute,allRoutes=false;
+  let selected=0,previousList,selectRoute,allRoutes=false,shown=null;   // shown: 지금 떠 있는 코스 비교 카드(말로 고르기용)
   function compare(list,picks,choose,photo,mapCard,controls,preview,manual,settings){
     const fit=list.candidates.filter(c=>c.place&&!c.checks.some(k=>k.state==="violated"));
     const favorite=picks.map(id=>fit.find(c=>c.id===id)).filter(Boolean);
@@ -279,6 +279,7 @@ window.Ride = (() => {
       choose(groups[selected].items.map(c=>c.id));
     };
     if(!groups.length){menu.querySelector("h2").textContent="추천 가능한 코스가 없어요";next.hidden=true;}
+    shown={names:groups.map(g=>g.name),root,next,pick:i=>{if(!cards[i]||next.hidden)return false;selectRoute(i);next.onclick();return true;}};
     selectRoute=i=>{
       if(!cards[i])return;
       selected=i;cards.forEach((c,n)=>c.setAttribute("aria-pressed",String(n===i)));
@@ -976,7 +977,9 @@ window.Ride = (() => {
     }
     return box;
   }
-  return {compare,selectedIndex:()=>selected,change,reacting:()=>reaction,init,draw,progress,update,paintClock,park,running:()=>playing,
+  return {compare,selectedIndex:()=>selected,change,
+    courseCards:()=>shown&&shown.root.isConnected&&!shown.next.hidden?shown.names:[],pickCourse:i=>!!shown&&shown.root.isConnected&&shown.pick(i),
+    reacting:()=>reaction,init,draw,progress,update,paintClock,park,running:()=>playing,
     trip:()=>({...(origin==="울산 태화강역"||custom?{}:{start:origin}),departure}),
     // 자유 주소 출발지는 여행을 만든 직후 서버에 좌표를 알린다(코스를 만들기 전에만 받는다). 실패하면 알린다.
     origin:(tripId,http)=>{
