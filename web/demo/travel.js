@@ -527,7 +527,7 @@
   // --- 화면 이동 ------------------------------------------------------------
 
   function go(view) {
-    if (view === "plan") { ui.plan = F.planFromLedger(state.ledger ? state.ledger.conditions : []); ui.planDirty = false; ui.planVer = state.ledger ? state.ledger.version : null; }
+    if (view === "plan") { ui.plan = F.planFromLedger(state.ledger ? state.ledger.conditions : []); ui.planBase = F.planFromLedger(state.ledger ? state.ledger.conditions : []); ui.planDirty = false; ui.planVer = state.ledger ? state.ledger.version : null; }
     // 직접 간 화면은 지금 열린 준비 질문 때문에 질문 화면으로 되돌리지 않는다(새 질문이 오면 다시 따라간다).
     ui.leftQuestionId = view !== "setup" && ui.question ? ui.question.question_id : null;
     if (F.entersThinq(ui.view, view)) ui.airOn = false; // ThinQ 화면에 들어올 때마다 공기청정기 표시를 처음으로
@@ -972,7 +972,12 @@
   function viewPlan() {
     // 말·버튼으로 서버 질문에 답하면 장부(ledger)가 바뀐다: 화면에서 직접 고친 것이 없으면 장부 값으로 칸을 다시 채운다.
     var ver = state.ledger ? state.ledger.version : null;
-    if (!ui.plan || (!ui.planDirty && ui.planVer !== ver)) { ui.plan = F.planFromLedger(state.ledger ? state.ledger.conditions : []); ui.planVer = ver; }
+    if (!ui.plan || ui.planVer !== ver) {
+      var fresh = F.planFromLedger(state.ledger ? state.ledger.conditions : []);
+      // 손으로 고친 칸이 있어도, 말로 새로 정한 칸(장부에서 바뀐 칸)은 그 값으로 켠다
+      ui.plan = ui.plan && ui.planDirty && ui.planBase ? F.mergePlan(ui.plan, ui.planBase, fresh) : fresh;
+      ui.planBase = fresh; ui.planVer = ver;
+    }
     var p = ui.plan;
     // 지금 서버가 묻는 질문 칸을 강조하고, 그 칸의 보기를 누르면 서버 질문의 답으로 보낸다(말로 답한 것과 같은 길).
     var asking = F.askingKey(ui.question, ui.questionAt, Date.now());
@@ -1022,9 +1027,7 @@
         h("h2", { class: "ltm-sheet__title" }, "여행 조건"),
         h("h3", { "data-asking": mark("return_by") }, "언제까지 돌아올까요?", skipButton("return_by")), h("div", { "data-asking": mark("return_by") }, backs),
         h("div", { class: "gm-plan__sum" }, h("small", {}, "고른 여행"),
-          h("b", {}, ready ? [p.party && F.PARTY.filter(function (r) { return r[0] === p.party; })[0][1],
-            p.moods.map(function (id) { return F.MOODS.filter(function (r) { return r[0] === id; })[0][1]; }).join(", ")]
-            .filter(Boolean).join(", ") || "귀가 시각만 정했어요" : "동행과 분위기를 골라 주세요.")),
+          h("b", {}, F.planSummary(p))),
         // 명세 S6: [맞춤 코스 만들기] = 저장하고 맞춤 추천 탭(S5), [장소 직접 고르기] = 저장하고 전체 탭. 고른 것이 없으면 둘 다 막는다.
         // "찜한 장소 먼저 추천"은 서버가 늘 하는 일이라 켬으로 보이기만 한다(끄는 서버 값이 없다).
         h("div", { class: "gm-switch", role: "switch", "aria-checked": "true", "aria-disabled": "true" },
