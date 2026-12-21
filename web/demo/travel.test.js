@@ -2217,7 +2217,7 @@ test("서버 검색: Candidate.notice 줄과 화면 연결(입력이 있을 때�
   assert.match(code, /if \(!q\) \{ ui\.search = null; searchSeq\+\+; return; \}/);
   assert.match(code, /include_place_ids: ids/);
   assert.match(code, /tripPath\("\/destination"\)/);
-  assert.match(code, /F\.tripBody\(sessionId, start, SPEC\)/);
+  assert.match(code, /Object\.assign\(\{session_id:sessionId\}, Ride\.trip\(\)\)/);
   assert.match(code, /oninput: function \(\) \{ ui\.query = input\.value; onChange\(\); scheduleSearch\(onChange\); \}/);
   // 기본 추천(recommend)은 include_place_ids를 보내지 않는다: 정상 경로 불변
   assert.match(code, /mutate\("POST", tripPath\("\/recommend"\), \{ base_version: state\.ledger\.version \}, function/);
@@ -2298,7 +2298,7 @@ test("화면 다듬기 1: 남은 거리 문구, 구간 열쇠, 차 이동 조건
   assert.strictEqual(F.driveActive(null, { index: 0, arrived: false }), false);
   assert.notStrictEqual(F.driveKey("t1", { index: 0 }), F.driveKey("t1", { index: 1 })); // 다음 구간은 처음부터
   const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
-  assert.match(code, /F\.driveRatio\(Date\.now\(\) - ui\.driveAt, F\.DRIVE_LEG_MS, reducedMotion\)/);
+  assert.match(code, /Ride\.progress\(key, reducedMotion\)/);
   assert.match(code, /mapToDraw\.model\.car = \{ leg: l\.index, t: ratio \}/);
   assert.match(code, /    syncDrive\(\);\n/.test(code) ? /syncDrive/ : /syncDrive\(\)/);
 });
@@ -3020,7 +3020,7 @@ test("PR5: travel.html에 보라 webp가 없고 travel.js가 mateFigure(Travel)�
   assert.ok(!/assets\/mate\//.test(html) && !/data-pose/.test(html));
   assert.ok(!fs.existsSync(path.join(__dirname, "assets", "mate")));
   const js = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
-  assert.ok(js.includes('mateFigure("Travel", F.floatFace("idle"))') && js.includes("setFace(floatMate, F.floatFace(now))"));
+  assert.ok(js.includes('mateFigure("Travel", F.floatFace("idle"))') && js.includes('setFace(floatMate, F.floatFace(Ride.reacting()?"speaking":now))'));
 });
 
 // --- PR7: 주행 화면 [홈으로]·[여행 끝내기] -------------------------------------

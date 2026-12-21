@@ -12,8 +12,8 @@ window.Ride = (() => {
     <label>출발 시각<input type="time" id="rideAt"></label>
     <button id="rideNew">새 여행 시작</button><button id="ridePlan">조건 설정 열기</button>
     <label>자동 시연<select id="rideScene"><option value="delay">교통 정체</option><option value="rain">갑작스러운 비</option><option value="hours">조기 마감</option><option value="nearby">근처 찜</option><option value="rest">휴식 제안</option><option value="">자유 주행</option></select></label>
-    <label>지도 위 메이트 이동<input id="rideRoam" type="checkbox" checked style="width:20px;height:20px"></label><small id="rideMap">지도 연결 중</small>
-    <section hidden><b>지도 이동</b><button id="rideRoad">현재 도로 조회</button>
+    <label>메이트 위치 안내<input id="rideRoam" type="checkbox" checked style="width:20px;height:20px"></label><small id="rideMap">지도 연결 중</small>
+    <section hidden><b>지도 이동</b>
     <button id="ridePlay">재생</button><button id="rideSkip">구간 +20%</button>
     <select id="rideSpeed"><option value="9">구간 9초</option><option value="5">구간 5초</option><option value="18">구간 18초</option><option value="60">구간 60초</option></select>
     <small id="rideInfo"></small><button id="rideWeather">목적지 기상청 예보</button>
@@ -74,18 +74,17 @@ window.Ride = (() => {
   @keyframes rideIn{from{opacity:0;transform:translateY(14px) scale(.97)}}
   }
   `;
-  let speak, reaction="", reactionTimer;
+  let focusPoint=null, speak, reaction="", reactionTimer;
   const reduced=matchMedia("(prefers-reduced-motion: reduce)");
   const badge=document.createElement("button");
   badge.id="ride-state";badge.onclick=()=>el("Play").click();
   function motion(){
     const mate=document.getElementById("mate");
     if(!mate)return;
-    const roam=view==="course"&&el("Roam").checked&&!reduced.matches;
-    const step=ratio<.24?0:ratio<.55?1:ratio<.84?2:3;
-    const [x,y]=roam?(reaction?[-235,-145]:[[0,0],[-114,-170],[-360,-65],[-180,-105]][step]):[0,0];
-    mate.style.translate=x+"px "+y+"px";
-    mate.style.scale=reaction&&!reduced.matches?"1.13":"1";
+    const point=view==="course"&&reaction&&el("Roam").checked?focusPoint:null;
+    if(frame?.ready)frame.host.contentWindow.postMessage({focusPoint:point},qa);
+    mate.style.translate="none";
+    mate.style.scale=point&&!reduced.matches?"1.055":"1";
   }
   panel.querySelector("#rideRoam").onchange=motion;
   function react(kind){
@@ -94,11 +93,49 @@ window.Ride = (() => {
       hours:"다음 방문지가 일찍 문을 닫아요. 방문 시간을 다시 확인할게요.",
       rest:"잠시 쉬어 갈 만한 곳을 찾아볼게요.",nearby:"찜한 장소에 들를 시간이 있는지 확인할게요."};
     if(!lines[kind]||view!=="course")return;
+    const target=kind==="nearby"?visits[nearby]:visits[itinerary?.stops[legIndex]?.place_id];
+    focusPoint=target&&(kind==="nearby"||kind==="hours"||(kind==="rain"&&target.indoor===false))?[target.point.lng,target.point.lat]:null;
     clearTimeout(reactionTimer);reaction=lines[kind];motion();speak(reaction);
     reactionTimer=setTimeout(()=>{reaction="";motion();speak("");},4600);
   }
+  // Coordinates are directional. Share requests only within this demo tab.
+  const legsCache=new Map(), comparisons=new Map();
+  function roadsFor(routes){
+    const signature=JSON.stringify(routes);
+    const cached=comparisons.get(signature);
+    if(cached&&Date.now()-cached.at<120000)return cached.job;
+    const job=compareRoads(routes);
+    comparisons.set(signature,{job,at:Date.now()});
+    return job;
+  }
+  async function compareRoads(routes){
+    const work=new Map();
+    const keys=routes.map(route=>route?.slice(1).map((point,j)=>{
+      const key=JSON.stringify([route[j],point]);
+      const cached=legsCache.get(key);
+      if(!cached||Date.now()-cached.at>120000)work.set(key,null);
+      return key;
+    }));
+    const queue=[...work.keys()];
+    async function worker(){
+      while(queue.length){
+        const key=queue.shift();
+        try{
+          const response=await fetch("/road",{method:"POST",body:key,signal:AbortSignal.timeout(15000)});
+          const leg=(await response.json())?.[0];
+          if(!response.ok||!(leg?.seconds>0&&leg.meters>0&&leg.path?.length>1))throw Error();
+          legsCache.set(key,{at:Date.now(),leg});
+        }catch{legsCache.delete(key);}
+      }
+    }
+    await Promise.all([worker(),worker()]);
+    return keys.map(ids=>{
+      const legs=ids?.map(k=>legsCache.get(k)?.leg);
+      return legs?.length&&legs.every(Boolean)?legs:null;
+    });
+  }
   let selected=0,previousList,selectRoute,allRoutes=false;
-  function compare(list,picks,choose,photo,mapCard,controls,manual,settings){
+  function compare(list,picks,choose,photo,mapCard,controls,preview,manual,settings){
     const fit=list.candidates.filter(c=>c.place&&!c.checks.some(k=>k.state==="violated"));
     const favorite=picks.map(id=>fit.find(c=>c.id===id)).filter(Boolean);
     const close=fit.filter(c=>Number.isFinite(c.travel_min)).sort((a,b)=>a.travel_min-b.travel_min||a.rank-b.rank);
@@ -136,11 +173,60 @@ window.Ride = (() => {
       btn.append(photo(first.place_id,first.place.name),info);menu.append(btn);
       btn.onclick=()=>selectRoute(i);return btn;
     });
+    const metrics=cards.map(card=>{
+      const node=document.createElement("small");node.style.cssText="display:block;font-size:15px;margin-top:6px;font-weight:600";
+      node.textContent="일정 계산 중…";card.lastChild.append(node);return node;
+    });
+    const liveValues=cards.map(card=>{
+      const row=document.createElement("small");
+      row.style.cssText="display:block;font-size:15px;font-weight:700;margin-top:3px";
+      card.lastChild.append(row);return row;
+    });
+    let compared=[];
+    if(groups.length)preview(groups.map(g=>g.items.map(c=>c.place_id))).catch(()=>[]).then(results=>{
+      if(!root.isConnected)return;
+      groups.forEach((g,i)=>{
+        const result=results[i];
+        if(!result){metrics[i].textContent="운전·귀가 시각 확인 불가";return;}
+        const ordered=result.order.map(id=>g.items.find(c=>c.place_id===id));
+        if(ordered.every(Boolean)){
+          options[i]=[model.START.xy,...ordered.map(c=>model.placeXY(c.place_id,c.place)),model.START.xy];
+          cards[i].title=ordered.map(c=>c.place.name).join(" → ");
+          cards[i].querySelector("span").textContent=ordered.map(c=>c.place.name).join(" · ");
+          cards[i].firstChild.replaceWith(photo(ordered[0].place_id,ordered[0].place.name));
+        }
+        const labels={hours:"영업시간",return_by:"귀가",weather:"날씨",arrive_by:"도착"};
+        const warn=result.warnings.map(k=>labels[k]||"조건").join("·");
+        metrics[i].textContent="운전 "+result.drive+"분 · "+result.eta+" 귀가"+(warn?" · "+warn+" 주의":result.unknown?" · 확인 필요":"");
+      });
+
+      const routes=options.map((route,i)=>results[i]?route:null);
+
+      async function display(job){
+        liveValues.forEach(row=>row.textContent="도로 조회 중…");
+        compared=await job;
+        if(!root.isConnected)return;
+        compared.forEach((legs,i)=>{
+          liveValues[i].textContent=legs?"현재 교통 · 운전 "+Math.ceil(legs.reduce((t,l)=>t+l.seconds,0)/60)+"분":"도로 확인 불가";
+          metrics[i].textContent="시연 · "+metrics[i].textContent.replace(/^시연 · /,"");
+        });
+        if(frame?.payload.options===options){
+          frame.payload.geometry=compared.map(legs=>legs?.flatMap(l=>l.path)||null);
+          if(frame.ready)showMap();
+        }
+      }
+      display(roadsFor(routes));
+      if(frame?.ready&&frame.payload.options===options)showMap();
+    });
     const footer=document.createElement("footer");
     footer.innerHTML="<button>조건 수정</button><button>직접 담기</button><button>코스 확인</button>";
     footer.children[0].onclick=settings;footer.children[1].onclick=manual;
     const next=footer.lastChild;
-    next.onclick=()=>choose(groups[selected].items.map(c=>c.id));
+    next.onclick=()=>{
+      road=compared[selected]||null;
+      roadKey=road?JSON.stringify(options[selected]):null;
+      choose(groups[selected].items.map(c=>c.id));
+    };
     if(!groups.length){menu.querySelector("h2").textContent="추천 가능한 코스가 없어요";next.hidden=true;}
     selectRoute=i=>{
       if(!cards[i])return;
@@ -261,7 +347,7 @@ window.Ride = (() => {
     if(e.data==="map-failed"){el("Map").textContent="기본 지도 · 카카오 연결 불가";return;}
     if(e.data!=="map-ready")return;
     frame.ready=true;showMap();
-    draw(current.data,current.fallback);
+    if(current.data.model.car)sync();
   });
   const garage=document.createElement("div");
   garage.style.cssText="position:fixed;left:-3000px;top:0;width:1400px;height:700px;visibility:hidden";
@@ -274,7 +360,12 @@ window.Ride = (() => {
     frame.host.style.visibility="visible";
     frame.canvas.style.visibility="hidden";
     const credit=frame.canvas.parentElement.querySelector(".gm-attribution");
-    if(credit){credit.style.bottom="35px";credit.textContent=frame.payload.options?"코스 비교 · 장소 연결선":frame.lines?"카카오 도로 · 조회 시점 기준":frame.payload.paths.length?"방문 순서 · 실제 도로 아님":"카카오 지도";}
+    if(credit){
+      credit.style.bottom="35px";
+      const p=frame.payload;
+      credit.textContent=frame.lines||p.geometry?.[p.selected]?"카카오 도로 · 조회 시점 기준":
+        p.geometry||frame.failed?"도로 확인 불가":p.options||current.data.model.route?"도로 조회 중…":"카카오 지도";
+    }
     frame.host.contentWindow.postMessage(frame.payload,qa);
   }
   let folded=false;
@@ -293,7 +384,22 @@ window.Ride = (() => {
       canvas.after(host);
     }
     const lines=road && JSON.stringify(m.route)===roadKey ? road.map(l=>l.path) : null;
-    frame={canvas,host,ready:canReuse&&frame.ready,lines,payload:{options:m.options,selected,allRoutes,pins:m.pins,paths:lines||(m.route?[m.route]:[]),roads:!!lines,detour:m.detour}};
+    frame={canvas,host,ready:canReuse&&frame.ready,lines,payload:{options:m.options,selected,allRoutes,pins:m.pins,paths:lines||[],roads:!!lines}};
+    if(m.route&&!lines){
+      const target=frame;
+      const id=JSON.stringify(m.route);
+      const request=m.missing?Promise.resolve([null]):roadsFor([m.route]);
+      request.then(([legs])=>{
+        if(frame!==target||!canvas.isConnected)return;
+        if(legs){
+          road=legs;roadKey=id;
+          frame.lines=frame.payload.paths=legs.map(l=>l.path);
+          frame.payload.roads=true;
+        }else frame.failed=true;
+        if(frame.ready)showMap();
+        if(view==="course")sync();
+      });
+    }
     if(split?.querySelector(".gm-places,.gm-review")){
       const toggle=split.querySelector(".ride-toggle")||document.createElement("button");
       toggle.className="ride-toggle";split.append(toggle);
@@ -330,6 +436,12 @@ window.Ride = (() => {
     return path.at(-1);
   }
   function draw(data,fallback){
+    const original=fallback;
+    fallback=()=>{
+      const m=data.model, saved=[m.route,m.car,m.detour];
+      m.route=m.car=m.detour=null;
+      try{original();}finally{[m.route,m.car,m.detour]=saved;}
+    };
     current={data,fallback};
 
     if(!data.canvas.isConnected)return;
@@ -337,12 +449,19 @@ window.Ride = (() => {
     if(!frame.ready && data.canvas.style.visibility==="visible")fallback();
     const {route,car}=data.model;
     if(!car || !route?.[car.leg+1]){if(view==="course"){pause();badge.disabled=true;badge.className="done";badge.textContent="도착 · 정차 중";data.canvas.parentElement.append(badge);}return;}
-    const pos=frame.lines?.[car.leg]?onPath(frame.lines[car.leg],car.t):model.carAt(route,car.leg,car.t).xy;
+    if(!frame.lines?.[car.leg]){
+      lastPos=null;
+      if(frame.failed)pause();
+      badge.textContent=frame.failed?"도로 확인 불가 · 정차 중":"도로 조회 중…";
+      data.canvas.parentElement.append(badge);
+      return;
+    }
+    const pos=onPath(frame.lines[car.leg],car.t);
     if(view==="course"){
       if(badge.parentElement!==data.canvas.parentElement)data.canvas.parentElement.append(badge);
       badge.className=ratio>=1?"done":playing?"moving":"";
       badge.textContent=(ratio>=1?"도착 · 정차 중":playing?"이동 중":"일시정지")+"  ·  "+Math.round(ratio*100)+"%"+(ratio>=1?"":playing?"  Ⅱ":"  ▶");
-      badge.disabled=ratio>=1;motion();
+      badge.disabled=ratio>=1;
     }
     lastPos=pos; if(frame.ready)frame.host.contentWindow.postMessage({pos},qa);
     if(performance.now()-lastCheck>450 || !playing){
@@ -447,7 +566,8 @@ window.Ride = (() => {
       playing=!reduced;el("Play").textContent=playing?"정지":"재생";last=performance.now();
     }
     const now=performance.now();
-    if(playing&&!busy)ratio=Math.min(1,ratio+(now-last)/(1000*speed));
+    if(!ratio&&roadKey===JSON.stringify(current?.data.model.route)&&road?.[index])endMin=startMin+Math.ceil(road[index].seconds/60);
+    if(playing&&!busy&&frame?.lines?.[index]&&frame.canvas.isConnected)ratio=Math.min(1,ratio+(now-last)/(1000*speed));
     last=now;
     if(ratio>=1)pause();
     paintClock();
@@ -468,22 +588,7 @@ window.Ride = (() => {
     if(playing){pause();checkpoint(true);}else{if(ratio>=1)return;playing=true;last=performance.now();el("Play").textContent="정지";}
     sync();
   };
-  el("Skip").onclick=()=>{if(busy)return;pause();ratio=Math.min(1,ratio+.2);sync();};
-  el("Road").onclick=async()=>{
-    const route=current?.data.model.route;
-    if(!route||current.data.model.missing)return msg("좌표가 있는 코스를 먼저 확정하세요.");
-    const id=JSON.stringify(route);msg("카카오 도로 조회 중…");el("Road").disabled=true;
-    try {
-      const legs=await fetch("/road",{method:"POST",body:id}).then(r=>r.json());
-      if(!legs||legs.length!==route.length-1)throw Error();
-      if(id!==JSON.stringify(current.data.model.route))return msg("경로가 변경됐습니다. 다시 조회하세요.");
-      road=legs;roadKey=id;
-      if(ratio<1)retarget(nowMin()+Math.ceil(legs[legIndex].seconds*(1-ratio)/60)-endMin);
-      setup(current.data);sync();
-      msg("현재 교통 기준 전체 운전 "+Math.ceil(legs.reduce((s,l)=>s+l.seconds,0)/60)+"분 · 체류 제외");
-    }catch{msg("도로 조회 불가 · 일정은 유지됩니다.");}
-    finally{el("Road").disabled=false;}
-  };
+  el("Skip").onclick=()=>{if(busy||!frame?.lines)return;pause();ratio=Math.min(1,ratio+.2);sync();};
   panel.querySelectorAll("[data-event]").forEach(button=>button.onclick=async()=>{
     pause();
     const kind=button.dataset.event;

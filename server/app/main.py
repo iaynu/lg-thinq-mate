@@ -320,6 +320,39 @@ async def create_trip(body: TripCreate):
     return core.create_trip(body)
 
 
+@app.post("/v1/trips/{trip_id}/preview")
+def preview_courses(trip_id: str, groups: list[list[str]]):
+    """Compare up to three drafts without opening proposals or changing course_drafted."""
+    from planner import Call, region_extra
+    from app.errors import ApiError
+    from math import ceil
+
+    if len(groups) > 3 or any(not 1 <= len(g) <= 4 or len(set(g)) != len(g) for g in groups):
+        from fastapi import HTTPException
+        raise HTTPException(422, "코스는 최대 3개, 방문지는 코스당 1~4곳입니다.")
+    call = Call(core.get_ledger(trip_id))
+    results = []
+    for group in groups:
+        try:
+            with call.errors():
+                stops = [region_extra.stop_input(p) for p in call.find(group)]
+                plan = call.engine.plan_best(stops, call.position, call.ctx.home,
+                                             call.snapshot, "preview", 1).itinerary
+                if not plan.return_eta:
+                    results.append(None)
+                    continue
+                elapsed = plan.return_eta - call.snapshot.now
+                dwell = sum((s.depart - s.arrive).total_seconds() for s in plan.stops)
+                results.append(dict(order=[s.place_id for s in plan.stops],
+                                    drive=ceil((elapsed.total_seconds()-dwell)/60),
+                                    eta=plan.return_eta.strftime("%H:%M"),
+                                    warnings=sorted({c.key for c in plan.checks if c.state=="violated"}),
+                                    unknown=any(c.state=="unknown" for c in plan.checks)))
+        except ApiError:
+            results.append(None)
+    return results
+
+
 @app.get("/v1/trips/{trip_id}/conditions", response_model=ConditionLedger)
 async def get_conditions(trip_id: str):
     return core.get_ledger(trip_id)

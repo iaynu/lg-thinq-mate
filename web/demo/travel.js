@@ -1243,7 +1243,7 @@
 
   function viewPlaces() {
       if(state.list && L.listIsCurrent(state) && ui.tab==="pick" && !ui.manualList && !L.frontProposal(state)){
-        return Ride.compare(state.list,F.coursePick(state.list),makeCourse,photo,mapCard,mapControls,
+        return Ride.compare(state.list,F.coursePick(state.list),makeCourse,photo,mapCard,mapControls,groups=>http("POST",tripPath("/preview"),groups),
           ()=>{ui.manualList=true;ui.tab="all";render();},()=>go("plan"));
       }
     var list = state.list;

@@ -903,7 +903,7 @@ if (window.parent !== window && location.search === "?team-map") {
     const sdk = kakao.maps;
     const coord = p => new sdk.LatLng(p[1], p[0]);
     const view = new sdk.Map(host, {center:coord([129.35,35.54]),level:7});
-    let layers = [], car, clusters=[], comparison;
+    let layers = [], car, focusRing, clusters=[], comparison;
     function regroup(){
       clusters.forEach(l=>l.setMap(null));clusters=[];
       if(!comparison)return;
@@ -941,6 +941,14 @@ if (window.parent !== window && location.search === "?team-map") {
     window.addEventListener("message", e => {
       if (e.origin !== origin || e.source !== parent || !e.data) return;
       const {pins, paths, roads, pos, detour, inset, zoom, options, selected} = e.data;
+      if ("focusPoint" in e.data || pins) {
+        if(focusRing)focusRing.setMap(null);
+        if(e.data.focusPoint){
+          const ring=document.createElement("div");
+          ring.style.cssText="width:52px;height:52px;border:4px solid #803be4;border-radius:50%;box-shadow:0 0 0 4px white;pointer-events:none";
+          focusRing=new sdk.CustomOverlay({map:view,position:coord(e.data.focusPoint),content:ring,zIndex:7});
+        }
+      }
       if (zoom===1 || zoom===-1) view.setLevel(view.getLevel()+zoom);
       if (pins?.length) {
         if (car) { car.setMap(null); car=null; }
@@ -950,11 +958,13 @@ if (window.parent !== window && location.search === "?team-map") {
         if(comparison){
           const colors=["#7441de","#008674","#d04b17"];
           for(const i of options.map((_,i)=>i).sort((a,b)=>(a===selected)-(b===selected))){
-            const path=options[i].map(coord), color=colors[i], focus=i===selected;
+            const legs=e.data.geometry?.[i];
+            if(!legs)continue;
+            const path=legs.map(coord), color=colors[i], focus=i===selected;
             path.forEach(p=>bounds.extend(p));
             if(!focus&&!e.data.allRoutes)continue;
             if(focus)layers.push(new sdk.Polyline({map:view,path,strokeWeight:10,strokeColor:"#ffffff",strokeOpacity:.92,zIndex:2}));
-            const line=new sdk.Polyline({map:view,path,strokeWeight:focus?5:3,strokeColor:color,strokeOpacity:focus?1:.46,strokeStyle:focus?"solid":"shortdash",zIndex:focus?3:1});
+            const line=new sdk.Polyline({map:view,path,strokeWeight:focus?5:3,strokeColor:color,strokeOpacity:focus?1:.46,strokeStyle:focus&&(!e.data.geometry||e.data.geometry[i])?"solid":"shortdash",zIndex:focus?3:1});
             sdk.event.addListener(line,"click",()=>parent.postMessage({pick:i},origin));
             layers.push(line);
           }
