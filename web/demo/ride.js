@@ -472,18 +472,20 @@ window.Ride = (() => {
     if(frame?.host.isConnected && garage.moveBefore)garage.moveBefore(frame.host,null);
   }
   function showMap(){
-    el("Map").textContent=frame.lines?"카카오 도로 · 다음 동기화부터 교통 반영":"카카오 지도 · 일정은 예상 시간 기준";
+    el("Map").textContent=frame.estimated?"예상 경로 · 예상 시간 기준":frame.lines?"카카오 도로 · 다음 동기화부터 교통 반영":"카카오 지도 · 일정은 예상 시간 기준";
     frame.host.style.visibility="visible";
     frame.canvas.style.visibility="hidden";
     const credit=frame.canvas.parentElement.querySelector(".gm-attribution");
     if(credit){
       credit.style.bottom="35px";
       const p=frame.payload;
-      credit.textContent=frame.lines||p.geometry?.[p.selected]?"카카오 도로 · 조회 시점 기준":
+      credit.textContent=frame.estimated?"예상 경로 · 예상 시간 기준":frame.lines||p.geometry?.[p.selected]?"카카오 도로 · 조회 시점 기준":
         p.geometry||frame.failed?"도로 확인 불가":p.options||current.data.model.route?"도로 조회 중…":"카카오 지도";
     }
     frame.host.contentWindow.postMessage(frame.payload,qa);
   }
+  let estimateSpoken="";
+  const ESTIMATE_SAY="실시간 도로 정보를 못 받아 예상 시간으로 안내할게요.";
   let folded=false, mapDown=false;   // mapDown: 8765 지도가 한 번 응답하지 않았다(다음 지도부터 기본 지도를 바로 보인다)
   function setup(data) {
     const {canvas,model:m}=data;
@@ -521,6 +523,14 @@ window.Ride = (() => {
             road=legs;roadKey=id;
             frame.lines=frame.payload.paths=legs.map(l=>l.path);
             frame.payload.roads=true;
+            if(view==="course"&&wantPlay&&ratio<1){
+              playing=true;last=performance.now();el("Play").textContent="정지";
+            }
+          }else if(window.MateFlow.roadOutcome(m.route,null,m.missing).kind==="estimate"){
+            // 도로 조회가 안 되면(키 없음·쿼터·네트워크) 멈추지 않고 방문지를 직선으로 이은 예상 경로로 계속 간다. 시간은 이미 있는 예상 시간(legPlanMin)을 쓴다.
+            frame.lines=frame.payload.paths=window.MateFlow.roadOutcome(m.route,null,m.missing).lines;
+            frame.payload.roads=false;frame.estimated=true;
+            if(estimateSpoken!==id){estimateSpoken=id;msg("시연 · 도로 조회 실패, 예상 시간으로 진행");speak(ESTIMATE_SAY);}
             if(view==="course"&&wantPlay&&ratio<1){
               playing=true;last=performance.now();el("Play").textContent="정지";
             }
@@ -811,7 +821,7 @@ window.Ride = (() => {
     busy=true;
     try{
       if(nowMin()>Math.max(syncedMinute,minutes(clock?.now)??startMin)){
-        const roads=frame?.lines?road.map(l=>[l.seconds,l.meters]):undefined;
+        const roads=frame?.lines&&road&&!frame.estimated?road.map(l=>[l.seconds,l.meters]):undefined;
         await inject("clock",{at,leg:legIndex,fraction,lat,lng,roads});
         if(before!==key)return;
         syncedMinute=minutes("2000-01-01T"+at);
@@ -855,8 +865,8 @@ window.Ride = (() => {
   // 시연 구간 길이 = 실제 운전 분 × 배율(초). 도로 조회값이 있으면 그것을, 없으면 일정표 시간을 쓴다.
   // 짧은 구간도 상황 판단이 보이도록 8초, 긴 구간도 지루하지 않도록 90초로 제한한다.
   function legSeconds(index){
-    const driveMin=road?.[index]?.seconds>0&&roadKey===JSON.stringify(current?.data.model.route)?road[index].seconds/60:Math.max(1,legPlanMin||10);
-    return Math.min(90,Math.max(8,driveMin*speed));
+    const roadSec=road?.[index]?.seconds>0&&roadKey===JSON.stringify(current?.data.model.route)?road[index].seconds:0;
+    return window.MateFlow.legSeconds(roadSec,legPlanMin,speed);
   }
   let legPlanMin=0;
   function progress(k,reduced){
@@ -877,7 +887,7 @@ window.Ride = (() => {
     if(!ratio&&roadKey===JSON.stringify(current?.data.model.route)&&road?.[index])endMin=startMin+Math.ceil(road[index].seconds/60);
     if(playing&&!busy&&frame?.lines?.[index]&&frame.canvas.isConnected){
       const before=ratio;
-      ratio=Math.min(1,ratio+(now-last)/(1000*legSeconds(index)));
+      ratio=window.MateFlow.advanceRatio(ratio,now-last,legSeconds(index));
       driven+=(ratio-before)*(road?.[index]?.seconds>0&&roadKey===JSON.stringify(current?.data.model.route)?road[index].seconds/60:Math.max(1,legPlanMin||10));
     }
     last=now;

@@ -3306,3 +3306,70 @@ test("[ui] YJ4: 코스 카드·지도 줄에 개발 용어('구간표')를 내�
   assert.ok(!js.includes("구간표 기준") && !js.includes("시연 구간표 ·"));
   assert.ok(js.includes('"예상 시간 기준 · "') && js.includes("실시간 도로를 못 받아 예상 시간 기준"));
 });
+
+test("[ux] 도로 조회가 실패해도 주행이 멈추지 않고 예상 경로·예상 시간으로 계속 간다(5500 /road 실패 대비)", () => {
+  const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "ride.js"), "utf8");
+  // 실패(legs 없음)이면 방문지를 직선으로 이은 구간을 만들어 차가 움직이게 한다. 좌표가 없는 코스(missing)만 멈춘다
+  assert.ok(js.includes('}else if(window.MateFlow.roadOutcome(m.route,null,m.missing).kind==="estimate"){'));
+  assert.ok(js.includes("frame.lines=frame.payload.paths=window.MateFlow.roadOutcome(m.route,null,m.missing).lines;"));
+  assert.ok(js.includes("frame.payload.roads=false;frame.estimated=true;"));
+  assert.ok(js.includes("}else frame.failed=true;"));
+  // 안내: 한 번만, 쉬운 말로
+  assert.ok(js.includes('const ESTIMATE_SAY="실시간 도로 정보를 못 받아 예상 시간으로 안내할게요.";'));
+  assert.ok(js.includes("if(estimateSpoken!==id){estimateSpoken=id;"));
+  // 예상 경로의 길이·시간은 서버에 도로 값으로 보내지 않는다
+  assert.ok(js.includes("frame?.lines&&road&&!frame.estimated?road.map("));
+  assert.ok(js.includes('frame.estimated?"예상 경로 · 예상 시간 기준"'));
+});
+
+// --- #231 보강: 도로 조회 실패 분기를 순수 함수로 검증(ride.js는 이 함수를 그대로 쓴다) ---------------
+const ROUTE = [[127.0, 37.5], [127.1, 37.6], [127.2, 37.7]];
+
+test("[ux] 도로 실패(legs 없음·null): 직선 예상 경로를 만들고 멈추지 않는다(c)", () => {
+  const out = F.roadOutcome(ROUTE, null, false);
+  assert.strictEqual(out.kind, "estimate");
+  assert.deepStrictEqual(out.lines, [[ROUTE[0], ROUTE[1]], [ROUTE[1], ROUTE[2]]]); // 구간마다 시작→끝 2점
+  assert.strictEqual(F.roadOutcome(ROUTE, undefined, false).kind, "estimate");
+});
+
+test("[ux] 좌표가 없는 코스(missing)나 점이 부족한 경로는 예전처럼 멈춘다(예상 경로를 만들지 않는다)", () => {
+  assert.strictEqual(F.roadOutcome(ROUTE, null, true).kind, "failed");
+  assert.strictEqual(F.roadOutcome([ROUTE[0]], null, false).kind, "failed");
+  assert.strictEqual(F.roadOutcome(null, null, false).kind, "failed");
+  assert.strictEqual(F.roadOutcome(ROUTE, null, true).lines, null);
+});
+
+test("[ux] 정상 경로 회귀: 도로가 오면 새 분기는 쓰이지 않고 도로 선을 그대로 쓴다(2)", () => {
+  const legs = [{ path: [[127.0, 37.5], [127.03, 37.52], [127.1, 37.6]], seconds: 600, meters: 9000 },
+    { path: [[127.1, 37.6], [127.2, 37.7]], seconds: 500, meters: 8000 }];
+  const out = F.roadOutcome(ROUTE, legs, false);
+  assert.strictEqual(out.kind, "road");
+  assert.deepStrictEqual(out.lines, [legs[0].path, legs[1].path]);
+  // ride.js의 분기 순서: 도로(legs)가 먼저, 예상 경로는 그 다음 else-if, 그 밖은 failed
+  const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "ride.js"), "utf8");
+  assert.ok(js.indexOf("if(legs){") > 0 && js.indexOf("if(legs){") < js.indexOf('roadOutcome(m.route,null,m.missing).kind==="estimate"'));
+  assert.ok(js.indexOf('roadOutcome(m.route,null,m.missing).kind==="estimate"') < js.indexOf("}else frame.failed=true;"));
+});
+
+test("[ux] 도로 실패 때 차 진행(b): 도로 시간이 없으면 예상 시간(legPlanMin) 기준으로 ratio가 오른다, 도로 시간이 있으면 그대로", () => {
+  assert.strictEqual(F.legSeconds(0, 20, 1), 20);            // 도로 없음 → 예상 20분 = 20초(시연 속도 1)
+  assert.strictEqual(F.legSeconds(undefined, 0, 1), 10);     // 예상 시간도 없으면 10
+  assert.strictEqual(F.legSeconds(0, 500, 1), 90);           // 상한 90초
+  assert.strictEqual(F.legSeconds(0, 1, 1), 8);              // 하한 8초
+  assert.strictEqual(F.legSeconds(600, 20, 1), 10);          // 도로 600초 = 10분 → 10초(정상 경로는 예전과 같은 값)
+  let ratio = 0;
+  const legSec = F.legSeconds(0, 20, 1);
+  for (let i = 0; i < 10; i++) ratio = F.advanceRatio(ratio, 1000, legSec);
+  assert.ok(Math.abs(ratio - 0.5) < 1e-9);                   // 10초 뒤 절반
+  for (let i = 0; i < 20; i++) ratio = F.advanceRatio(ratio, 1000, legSec);
+  assert.strictEqual(ratio, 1);                              // 1을 넘지 않는다
+});
+
+test("[ux] 안내 문장은 같은 경로에서 한 번만(d), 정지 문구로 가지 않는다(a)", () => {
+  const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "ride.js"), "utf8");
+  assert.strictEqual((js.match(/speak\(ESTIMATE_SAY\)/g) || []).length, 1);
+  assert.ok(js.includes("if(estimateSpoken!==id){estimateSpoken=id;"));       // 같은 경로 id면 다시 말하지 않는다
+  // 예상 경로가 생기면 frame.lines가 채워져 '정차 중 · 도로 다시 조회'(frame.lines?.[car.leg] 없음 분기)로 가지 않는다
+  assert.ok(js.includes("if(!frame.lines?.[car.leg]){"));
+  assert.ok(js.includes("frame.lines=frame.payload.paths=window.MateFlow.roadOutcome(m.route,null,m.missing).lines;"));
+});
