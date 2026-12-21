@@ -3306,3 +3306,18 @@ test("[ui] YJ4: 코스 카드·지도 줄에 개발 용어('구간표')를 내�
   assert.ok(!js.includes("구간표 기준") && !js.includes("시연 구간표 ·"));
   assert.ok(js.includes('"예상 시간 기준 · "') && js.includes("실시간 도로를 못 받아 예상 시간 기준"));
 });
+
+test("[ux] 도로 조회가 실패해도 주행이 멈추지 않고 예상 경로·예상 시간으로 계속 간다(5500 /road 실패 대비)", () => {
+  const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "ride.js"), "utf8");
+  // 실패(legs 없음)이면 방문지를 직선으로 이은 구간을 만들어 차가 움직이게 한다. 좌표가 없는 코스(missing)만 멈춘다
+  assert.ok(js.includes("}else if(!m.missing&&m.route?.length>1){"));
+  assert.ok(js.includes("frame.lines=frame.payload.paths=m.route.slice(1).map((p,i)=>[m.route[i],p]);"));
+  assert.ok(js.includes("frame.payload.roads=false;frame.estimated=true;"));
+  assert.ok(js.includes("}else frame.failed=true;"));
+  // 안내: 한 번만, 쉬운 말로
+  assert.ok(js.includes('const ESTIMATE_SAY="실시간 도로 정보를 못 받아 예상 시간으로 안내할게요.";'));
+  assert.ok(js.includes("if(estimateSpoken!==id){estimateSpoken=id;"));
+  // 예상 경로의 길이·시간은 서버에 도로 값으로 보내지 않는다
+  assert.ok(js.includes("frame?.lines&&road&&!frame.estimated?road.map("));
+  assert.ok(js.includes('frame.estimated?"예상 경로 · 예상 시간 기준"'));
+});
