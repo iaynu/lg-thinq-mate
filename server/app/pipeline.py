@@ -26,6 +26,7 @@
 import asyncio
 import importlib
 import logging
+import re
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -45,7 +46,7 @@ from app.core import (
     END_CONFIRM_PREFIX, LEAVE_PREFIX, leave_travel_step, mode_switch_question, resume_template,
     DIRECT_PREFIX, RATING_PREFIX, later_plan,
 )
-from app.course_speech import spoken_place_name
+from app.course_speech import clock_label, spoken_place_name
 from nlu.understand import goes_as_is, goes_with_this_course
 from app.drive import DRIVE_TEMPLATE_IDS, plan as drive_plan
 from app import rest
@@ -55,6 +56,7 @@ from app.screen import SCREEN_TEMPLATE_IDS, plan as screen_plan
 from app.errors import ApiError
 from app.times import (AFTER_ASKED, ORDER, TimeIssue, already_passed, ledger_order_violation, meridiem_of, readback,
                        resolve_items, with_yo)
+from app.times import label as time_label
 from app.fixtures import load
 from schemas import (
     TIME_CONDITION_KEYS, AnswerSlots, Candidate, ChangeProposal, ConditionCheck, ConditionLedger, ErrorCode, Intent,
@@ -124,6 +126,9 @@ STALE_CLOSED = "error.proposal_stale"         # 답하려던 질문의 변경안
 # 추천 응답은 모두 질문 없는 문장이다: "나머지도 들려 드릴까요?"·"조건을 바꿔 볼까요?"의 답을 처리할 곳이
 # 아직 없다(나머지 읽어 주기를 구현하면 질문 있는 문장을 더한다). 숫자는 넣지 않는다.
 ALREADY_SET = "ack.already_set"              # 바뀌는 것이 없는 변경: "이미 그렇게 되어 있어요."
+# 같은 귀가 시각을 다시 말했는데 지금 코스(걸린 초안·열린 변경안·확정 일정)의 귀가 예정이 그 시각을 넘는다.
+# "이미 그렇게 되어 있어요"는 틀린 말이라 원장 값과 코스 귀가 시각(M5 값)을 함께 말한다. 아무것도 바꾸지 않는다.
+ALREADY_SET_LATE = "ack.already_set.late"
 REC_MANY = "rec.many.noq"                    # 후보 2개 이상: 상위 2개(질문 없음)
 REC_MANY_CLOSED = "rec.many.closed"
 REC_ONE = "rec.one"                          # 후보 1개
@@ -184,6 +189,7 @@ TEMPLATE_IDS = (CLARIFY_UNKNOWN, NEED_TRIP, NOT_READY, SORRY_RETRY, CLARIFY_REPE
                 COURSE_FAILED, COURSE_TOO_MANY,
                 TRAVEL_ONLY, ACK_START_TRAVEL, ACK_END_TRIP, *ACK_MODE.values(),
                 *DESTINATION_TEMPLATE_IDS, *ACK.values(), ACK_APPROVED_COURSE, REC_THEME, *CONDITION_TEMPLATE_IDS,
+                ALREADY_SET_LATE,
                 ASK_MODE_SWITCH, ACK_TRIP_KEPT,
                 *RESUME_IDS, *LEAVE_ASK.values(), *LEAVE_KEPT.values(), ASK_END_AGAIN, CLARIFY_UNSUPPORTED,
                 QUESTION_GONE, *TIME_TEMPLATE_IDS, *DRIVE_TEMPLATE_IDS, *SCREEN_TEMPLATE_IDS, *REST_TEMPLATE_IDS,
@@ -963,7 +969,8 @@ def _conditions(intent: Intent, ctx: TurnContext) -> Plan:
             return recommend_after_prep(ctx)
         if following is not None:
             return prep.chain(Plan(prep.PREP_SET), ctx.trip.id, following, prep.flow_of(ctx.pending_question).again)
-        return Plan(ALREADY_SET)
+        late = _course_runs_late(ctx, said_keys)
+        return late if late is not None else Plan(ALREADY_SET)
     if changed and intent.confidence < MIN_CONFIDENCE_CHANGE:
         # 조건이 실린 추천 요청은 읽기 기준(0.5)이 아니라 상태 변경 기준(0.7)을 넘어야 조건을 바꾼다.
         return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
@@ -1017,6 +1024,38 @@ def _conditions(intent: Intent, ctx: TurnContext) -> Plan:
                 respond=lambda chained: _read_back(
                     _recommend_reply(chained, changed, closed, apply, answered, lead_theme and not past),
                     told, others, past))
+
+
+def _shown_course(ctx: TurnContext) -> Any:
+    """지금 보고 있는 코스: 걸린 승인 질문의 변경안, 없으면 가장 나중에 열린 변경안, 없으면 확정 일정(없으면 None)."""
+    asked = ctx.pending_question
+    if asked is not None and asked.proposal_id:
+        for p in ctx.open_proposals:
+            if p.id == asked.proposal_id:
+                return p.proposed
+    if ctx.open_proposals:
+        return ctx.open_proposals[-1].proposed
+    return ctx.itinerary
+
+
+def _course_runs_late(ctx: TurnContext, said_keys: set) -> Optional[Plan]:
+    """귀가 시각을 같은 값으로 다시 말했는데 지금 코스의 귀가 예정(return_eta)이 원장 시각(due_at)을 넘으면
+    ALREADY_SET 대신 그 사실을 말하는 Plan. 아니면 None(기존 "이미 그렇게 되어 있어요"). 상태는 바꾸지 않는다.
+    due_at이 없는 옛 원장은 그 코스의 귀가 검사(checks)가 violated인지로 본다. 시각은 원장 값과 M5 값만 쓴다."""
+    if "return_by" not in said_keys or ctx.basis is None:
+        return None
+    limit = next((c for c in ctx.basis.ledger.conditions if c.key == "return_by"), None)
+    course = _shown_course(ctx)
+    if (limit is None or course is None or course.return_eta is None or not isinstance(limit.value, str)
+            or not re.fullmatch(r"\d{2}:\d{2}", limit.value)):
+        return None
+    if limit.due_at is not None:
+        late = course.return_eta > limit.due_at
+    else:
+        late = any(c.key == "return_by" and c.state == "violated" for c in course.checks)
+    if not late:
+        return None
+    return Plan(ALREADY_SET_LATE, values={"limit": time_label(limit.value), "eta": clock_label(course.return_eta)})
 
 
 def _resume_prep(plan: Plan, ctx: TurnContext, following: Optional[str], plain: bool) -> Optional[Plan]:

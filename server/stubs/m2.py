@@ -64,6 +64,7 @@ TEMPLATES = {
     "clarify.decision": "어떻게 할지 확실히 알아듣지 못했어요. 한 번 더 말씀해 주세요.",
     # 조건 변경·추천(stub은 값을 끼우지 않는다)
     "ack.already_set": "이미 그렇게 되어 있어요.",
+    "ack.already_set.late": "지금 코스는 돌아오는 시각을 넘어요.",
     "rec.engine_failed": "추천을 가져오지 못했어요. 잠시 뒤 다시 요청해 주세요.",
     "rec.many.noq": "추천 후보를 찾았어요.",
     "rec.top": "추천 후보를 찾았어요.",

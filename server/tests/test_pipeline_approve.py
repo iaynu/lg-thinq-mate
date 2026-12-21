@@ -448,7 +448,7 @@ def test_every_pipeline_template_renders_in_both_m2(module):
         rendered = m2.render(template_id, {"first": "A", "second": "B", "name": "C",
                                            "readback": "도착은 오후 3시까지", "theme": "D",
                                            "place": "G", "eta": "오후 5시", "direct": "오후 5시", "drive": "10",
-                                           "stay": "20", "wait": "5"})
+                                           "stay": "20", "wait": "5", "limit": "오후 4시"})
         text = rendered.text if isinstance(rendered, s.TurnReply) else rendered
         assert text, template_id
     if module == "stub":
