@@ -1056,7 +1056,7 @@
   var mapData = null;
   Ride.init(M, openPlan, (kind, params) =>
       mutate("POST", "/v1/demo/inject", {trip_id:state.trip.id,kind, params, simulated:true}).then(refreshRideClock),
-      text=>{ if(text && !ui.question && !ui.listening && ui.view==="course"){
+      text=>{ if(F.rideSpeakOk(ui.view, !!ui.question, !!ui.listening, text)){
         talk.stopSpeech();talk.announce({text,rideEvent:true,speech_url:F.screenVoiceUrl(text,window.MateScreenVoice)},"ride-"+uuid());
       } renderChrome(); });
   function refreshRideClock(result) { refreshClockForRide(); return result; }
@@ -1900,7 +1900,7 @@
     });
     var now = convoState();
     $("convo").dataset.state = now;
-    $("convo").querySelector(".ltm-convo__text").textContent = CONVO_TEXT[now];
+    $("convo").querySelector(".ltm-convo__text").textContent = now === "idle" && !canSendWords() ? F.BUTTON_PICK_HINT : CONVO_TEXT[now];
     setStrand(now);
     paintMate(now);
     paintCaption(now);
@@ -2123,9 +2123,9 @@
   /** 화면 동작(ui_action): 서버가 통과시킨 이름만 실행한다(계약 1.5). */
   function runUiAction(action) {
     if (!action) return;
-    if (ui.view !== "places") { if (/^(next|prev)_recommendation$/.test(action.action)) say("system", F.NOT_PLACES_VIEW); return; } // 추천 목록이 아니면 이유를 알린다(YJ3-5)
+    if (ui.view !== "places") { if (/^(next|prev)_recommendation$/.test(action.action)) say("mate", F.NOT_PLACES_VIEW); return; } // 추천 목록이 아니면 이유를 알린다(YJ3-5)
     var count = F.themePages(state.list).length;
-    if (count <= 1 && /^(next|prev)_recommendation$/.test(action.action)) { say("system", F.ONLY_ONE_PAGE); return; } // 넘길 쪽이 없으면 화면이 그대로인 이유를 알린다(YJ3-5)
+    if (count <= 1 && /^(next|prev)_recommendation$/.test(action.action)) { say("mate", F.ONLY_ONE_PAGE); return; } // 넘길 쪽이 없으면 화면이 그대로인 이유를 알린다(YJ3-5)
     if (action.action === "next_recommendation") { ui.tab = "pick"; ui.page = F.turnPage(ui.page, count, 1); }
     else if (action.action === "prev_recommendation") { ui.tab = "pick"; ui.page = F.turnPage(ui.page, count, -1); }
     else if (action.action === "show_all_places") ui.tab = "all";
@@ -2188,6 +2188,8 @@
         ui.userTouch = inputMode === "touch"; // 보기 버튼 터치는 자막에 사용자 말로 띄우지 않는다(기록에는 남긴다)
         if (ui.rating && !ui.rating.said) ui.rating.awaiting = true; // 회고 모달이 열린 동안 보낸 답(U8)
         say("me", text); // 자막을 플레이어로 되돌리는 때는 paintCaption이 정한다
+        var miss = F.nextRecMissNotice(text, ui.view); // 서버가 "할 수 없어요"만 답하는 화면에서는 이유를 화면이 한 줄 덧붙인다(서버 응답은 그대로)
+        if (miss) setTimeout(function () { say("mate", miss); }, 900);
       },
       onReply: function (reply, source) {
         if(reply.rideEvent){ say("mate",reply.text);return; }
