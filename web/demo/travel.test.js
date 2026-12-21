@@ -3494,3 +3494,23 @@ test("[ui] 배포: 지도 iframe 주소는 localhost에선 전과 같고, 도메
   const con = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../demo_runtime/travel/console.html"), "utf8");
   assert.ok(con.includes("from === location.origin"));
 });
+
+test("[voice] 도착 안내 문장: 장소 데이터 전체가 소리 목록에 있고, 화면과 같은 규칙으로 만든다", () => {
+  const fs = require("node:fs"), path = require("node:path");
+  const A = require("../../scripts/arrival_texts.js");
+  const L = require("./logic.js");
+  // 규칙: 꼬리표를 떼고 "<이름>에 도착했어요."(화면 stopName → F.arrivalSay와 같은 함수)
+  assert.strictEqual(A.arrivalSentence("안동 하회마을 [유네스코 세계유산]"), "안동 하회마을에 도착했어요.");
+  assert.strictEqual(A.arrivalSentence("대왕암공원"), F.arrivalSay("대왕암공원"));
+  const js = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  assert.ok(js.includes("return L.stripPlaceTag((stop.place && stop.place.name)"));
+  assert.ok(js.includes("F.arrivalSay(l.home ? START_NAME : stopName(l.stop))"));
+  // 데이터의 모든 장소(216·64·16곳)와 출발지 이름이 목록에 있다
+  const all = A.arrivalTexts();
+  assert.ok(all.length >= 216);
+  assert.deepStrictEqual(A.missing(), []);
+  const list = fs.readFileSync(path.join(__dirname, "../../server/tts/pregen_texts_screen.txt"), "utf8");
+  for (const name of ["대왕암공원", "성심당 본점", "울산 태화강역"]) assert.ok(list.includes(name + "에 도착했어요."), name);
+  assert.ok(!/\[[^\]]*\]에 도착했어요\./.test(list), "꼬리표 붙은 문장은 목록에 없다");
+  assert.ok(L.stripPlaceTag("A [x]") === "A");
+});

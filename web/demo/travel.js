@@ -1349,7 +1349,7 @@
   }
 
   function stopName(stop) {
-    return (stop.place && stop.place.name) || state.names[stop.place_id] || L.UNKNOWN_NAME;
+    return L.stripPlaceTag((stop.place && stop.place.name) || state.names[stop.place_id] || L.UNKNOWN_NAME);
   }
 
   /** 방문지 줄. 칸은 F.stopCells(빼기를 못 하면 번호·사진·글 세 칸, .gm-stop--plain). onRemove가 없으면 빼기 칸이 없다. */
