@@ -123,7 +123,7 @@ docker build -f server/Dockerfile -t travel-mate-server .   # server 이미지�
 
 ### 시나리오 데이터
 
-시연 데이터(216곳 `places216.json`, 16곳 `demo16.json` 등)는 `server/travel/fixtures/`에 있어 이미지(wheel)에 들어간다. `TRAVEL_DEMO_SCENARIO=unified`는 216곳을 기본 경로로, 명세 장면(16곳 기반)을 `/spec` 아래로 낸다(`server/app/scenario.py`). 따로 올릴 데이터는 없다.
+시연 데이터(216곳 `places216.json`, 16곳 `demo16.json` 등)는 `server/travel/fixtures/`에 있어 이미지의 `/srv/server/travel/fixtures/`에 소스 그대로 들어간다(wheel로 설치하지 않는다. wheel에는 `aliases/place_aliases.json` 같은 하위 폴더 데이터가 빠진다). `TRAVEL_DEMO_SCENARIO=unified`는 216곳을 기본 경로로, 명세 장면(16곳 기반)을 `/spec` 아래로 낸다(`server/app/scenario.py`). 따로 올릴 데이터는 없다.
 
 ## 6. 설정 파일(.env)과 서버 실행
 
