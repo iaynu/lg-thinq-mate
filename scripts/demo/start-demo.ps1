@@ -84,8 +84,9 @@ function Set-ProfileEnv([string]$name) {
     $values['STUB_MODE'] = 'm3,m7'
     $values['TTS_ENGINE'] = 'openai'
     $values['TTS_PREGEN_DIR'] = 'tts_pregen'
-    # 합친 목록의 소리 3,587개는 약 211MB라 128MB로는 2,224개만 올라간다. unified 계열은 256MB(전부 올라가고 메모리 약 +227MB)
-    $values['TTS_CACHE_MB'] = $(if ($name -in @('unified', 'llm-unified')) { '256' } else { '128' })
+    # 합친 목록의 소리는 3,587개(약 211MB)에 #206의 귀가 경우별 문장 1,473개를 더해 약 5,060개, 약 298MB다(파일당 평균 약 59KB).
+    # 256MB면 목록 끝쪽(새 문장)이 빠진다. unified 계열은 384MB(전부 올라가고 메모리 약 +320MB, 256MB 때보다 약 +90MB). 상한은 512
+    $values['TTS_CACHE_MB'] = $(if ($name -in @('unified', 'llm-unified')) { '384' } else { '128' })
     # 시연: 소리 시간 초과가 이어져도 쉬지 않는다(쉬면 30초 동안 새 안내가 모두 브라우저 목소리가 된다)
     $values['TTS_TIMEOUT_REST'] = 'off'
     if ($name -in @('llm', 'llm-unified')) {

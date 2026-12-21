@@ -99,7 +99,7 @@ $env:STUB_MODE = 'm3,m7'
 $env:TTS_ENGINE = 'openai'
 $env:TTS_PREGEN_DIR = 'tts_pregen'
 $env:TTS_PREGEN_TEXTS = 'tts/pregen_texts_all.txt'
-$env:TTS_CACHE_MB = '256'
+$env:TTS_CACHE_MB = '384'
 $env:TTS_TIMEOUT_REST = 'off'
 $env:STT_ENGINE = 'openai'
 $env:LLM_ENABLED = 'true'
@@ -117,4 +117,4 @@ python -m scripts.serve
 3. 두 번째 PowerShell 창에서 화면 서버: `cd C:\Users\user\orca\lg-thinq-mate` → `python -m http.server 5500 --bind 127.0.0.1 --directory web\demo`
 4. 브라우저 탭 두 개를 직접 연다: `http://127.0.0.1:5500/travel.html`(216곳), `http://127.0.0.1:5500/travel.html?scenario=spec&api=http://127.0.0.1:8000/spec`(spec).
 
-로그 확인은 위와 같다(`LLM 켜짐, claude-haiku-5-5, 출력 plain`). 끄는 법: 서버 창에서 Ctrl+C 후 `start-demo-unified.bat`으로 다시 켠다.
+로그 확인은 위와 같다(`LLM 켜짐, claude-haiku-5-5, 출력 plain`). 소리는 `TTS 미리 만든 소리: N개 올림, 0개 없음`이어야 한다. `TTS_CACHE_MB`는 384다(합친 목록 약 5,060개·약 298MB가 모두 올라간다. 서버 메모리는 소리만 약 +320MB, 256일 때보다 약 +90MB. 소리를 올리는 데 드는 시작 시간은 재 보지 않았다). 256으로 두면 "… TTS_CACHE_MB(256MB)를 넘어 올리지 못했다" 줄이 뜨고 목록 끝쪽 문장이 실시간 소리로 간다. 끄는 법: 서버 창에서 Ctrl+C 후 `start-demo-unified.bat`으로 다시 켠다.
