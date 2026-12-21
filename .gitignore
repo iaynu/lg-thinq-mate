@@ -2,6 +2,8 @@
 .env
 .env.*
 !.env.example
+# 키를 잠시 적어 두는 파일(주인 PC). 실수로 올라가지 않게
+key.txt
 
 # 의존성 / 캐시
 node_modules/
@@ -41,3 +43,6 @@ web/demo/assets/places/*
 
 # 시연 스크립트가 만드는 PID 기록(키 없음, 시연 때만 생김)
 scripts/demo/.demo-pids*.json
+
+# 팀원 주행 시연(demo_runtime/travel/team_demo.py)이 만드는 결과 폴더. 저장소에 올리지 않는다
+demo_runtime/outputs/

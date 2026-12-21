@@ -132,6 +132,9 @@ async def lifespan(_app: FastAPI):
     # LLM(nlu.llm): LLM_ENABLED이고 ANTHROPIC_API_KEY가 있을 때만 클라이언트를 하나 만든다. 로그는 "LLM 꺼짐"/"LLM 켜짐, 모델, 출력 설정"(LLM_OUTPUT_MODE).
     # 켜졌으면 뒤에서 예열 호출을 한 번 한다(시작을 막지 않는다. 실패해도 서버는 그대로 뜬다).
     # 클라이언트는 이것 하나를 꺼질 때까지 쓴다. LLM_KEEPWARM이 참이면 쉬는 동안 연결을 데운다(실패는 버린다).
+    # 키 상태 요약 한 줄(이름별 설정됨/없음, 값은 싣지 않는다). 빠진 키를 시작 로그에서 바로 보게 한다
+    from app import envfile
+    logging.getLogger("app.keys").warning(envfile.status())
     from nlu import llm as nlu_llm
     nlu_llm.start()
     if nlu_llm.state().enabled:  # 실제로 쓰는 제한 시간 한 줄(환경 변수로 바꿨으면 그 값, M2 한도에 맞춰 줄인 값)

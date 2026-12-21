@@ -2105,11 +2105,16 @@ class Core:
         start = drive.start_key(body.start) if body.start is not None else None
         if body.start is not None and start is None:
             raise ApiError(ErrorCode.VALIDATION_ERROR, "출발 지역을 찾을 수 없습니다: " + body.start, body.request_id)
+        if body.departure is not None and not drive.departure_ready():
+            raise ApiError(ErrorCode.VALIDATION_ERROR, "출발 시각(departure)은 시연 시계(TRAVEL_SIM_START)가 있는 서버에서만 "
+                                                       "쓸 수 있습니다", body.request_id)
 
         def op(w: Work) -> Trip:
             trip = _op_start_trip(w, body.session_id, body.request_id)
             if start is not None:  # 1.6.5: 고른 지역에서 출발·귀가(엔진 문맥, 없으면 지역 파일의 집)
                 drive.set_start(trip.id, start)
+            if body.departure is not None:  # 1.6.9: 주행 시연의 출발 시각(시연 시계를 그 시각으로 두고 문맥을 만든다)
+                drive.set_departure(trip.id, body.departure)
             return trip
 
         return self._run(body.request_id, fingerprint("trip.create", body), op)
@@ -2316,7 +2321,10 @@ class Core:
         result = DemoInjectResult(request_id=body.request_id, kind=body.kind)
 
         def read(w: Work):
-            records = [w.trip(i) for i in self._trip_ids]
+            if body.trip_id is not None and body.trip_id not in self._trip_ids:
+                raise ApiError(ErrorCode.NOT_FOUND, "여행을 찾을 수 없습니다: " + body.trip_id, body.request_id)
+            ids = [body.trip_id] if body.trip_id is not None else list(self._trip_ids)  # 1.6.9: 없으면 지금처럼 모든 여행
+            records = [r for r in (w.trip(i) for i in ids) if r is not None]
             courses = [r for r in records if _has_course(r)]
             found = [r for r in courses if _takes_situation(w, r)]
             if courses and not found:

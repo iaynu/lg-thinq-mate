@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Travel Mate Core API",
-    "version": "1.6.8-draft"
+    "version": "1.6.9-draft"
   },
   "paths": {
     "/v1/contents": {
@@ -4023,6 +4023,18 @@
       },
       "DemoInject": {
         "properties": {
+          "trip_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trip Id",
+            "description": "(1.6.9, 선택) 상황을 넣을 여행. 주면 그 여행에만 넣는다(모르는 여행이면 NOT_FOUND). 없으면 지금과 같이 확정 코스가 있는 진행 중 여행 하나를 서버가 고른다(여러 개면 VALIDATION_ERROR)."
+          },
           "request_id": {
             "type": "string",
             "title": "Request Id"
@@ -6541,6 +6553,19 @@
       },
       "TripCreate": {
         "properties": {
+          "departure": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Departure",
+            "description": "(1.6.9, 선택) 시연 출발 시각 \"HH:MM\". 주면 이 여행의 시연 시계를 시연 날짜의 그 시각으로 두고 시작한다(주행 시연용). 시연 시계(TRAVEL_SIM_START)가 없는 서버면 VALIDATION_ERROR. 없으면 지금과 같다."
+          },
           "session_id": {
             "type": "string",
             "title": "Session Id"
@@ -6561,7 +6586,7 @@
               }
             ],
             "title": "Start",
-            "description": "출발·귀가 지역 이름(1.6.5, 선택). 지역 파일이 아는 목적지 이름(예: '양양')이면 그 지역 점에서 출발하고 그리로 돌아온다. 없으면 지금처럼 지역 파일의 집. 모르는 이름은 VALIDATION_ERROR."
+            "description": "출발·귀가 지역 이름(1.6.5, 선택). 지역 파일이 아는 목적지 이름(예: '양양')이면 그 지역 점에서 출발하고 그리로 돌아온다. 1.6.9부터 지역 파일의 장소 이름(예: '첨성대')도 받아 그 장소 위치에서 출발·귀가한다(목적지 이름이 먼저). 없으면 지금처럼 지역 파일의 집. 모르는 이름은 VALIDATION_ERROR."
           }
         },
         "additionalProperties": false,
