@@ -115,7 +115,16 @@ def events_ts() -> str:
 
 def build() -> Dict[str, str]:
     """파일 이름 → 내용."""
-    openapi = app.openapi()
+    # Python 3.14의 HTTP 422 문구 변경이 배포 명세에 영향을 주지 않도록 한다.
+    # 앱이 캐시한 원본은 변경하지 않고 422의 기본 설명만 통일한다.
+    from copy import deepcopy
+    openapi = deepcopy(app.openapi())
+    for path in openapi["paths"].values():
+        for operation in path.values():
+            if isinstance(operation, dict):
+                response = operation.get("responses", {}).get("422", {})
+                if response.get("description") == "Unprocessable Content":
+                    response["description"] = "Unprocessable Entity"
     return {
         "openapi.json": json.dumps(openapi, ensure_ascii=False, indent=2) + "\n",
         "types.ts": types_ts(openapi),
