@@ -272,7 +272,19 @@
   /** 홈의 [한 화면에서 조건 고르기]: 여행을 열고 조건 한 화면으로. */
   function openPlan() {
     if (needsServer()) return;
-    act(function () { return ensureTrip().then(function () { go("plan"); }); });
+    act(function () { return ensureTrip().then(function () { go("plan"); return askFirstOnPlan(); }); });
+  }
+
+  /** [조건 고르기]에 들어오면 서버의 첫 질문(동행)을 열어 메이트가 읽어 주게 한다(startTravel과 같은 호출). 이미 질문·답이 있으면 묻지 않는다. */
+  function askFirstOnPlan() {
+    var id = state.trip && state.trip.id;
+    var companions = condition("companions");
+    if (!F.shouldAskOnPlan({ tripId: id, question: ui.question, hasCompanions: !!companions, hasList: !!state.list, askedFor: ui.planAskedFor })) return Promise.resolve();
+    ui.planAskedFor = id;
+    return mutate("POST", tripPath("/ask"), { key: "companions" }).then(function (result) {
+      if (result && result.reply) talk.announce(result.reply, "ask-" + uuid());
+      if (!ui.sound) banner("소리가 꺼져 있어서 메이트가 읽어 주지 않아요. 위쪽 [음성 안내 켬]을 눌러 주세요.");
+    });
   }
 
   function startTravel(byVoice) {
