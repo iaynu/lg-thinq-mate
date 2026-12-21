@@ -64,6 +64,9 @@ window.Ride = (() => {
   .route-choice i{font:700 16px sans-serif;border-radius:50%;background:var(--route);color:white;padding:6px 9px}
   .route-choice span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:17px;margin-top:7px}
   .route-choice div{min-width:0}
+  .route-choice small.route-why{display:block;margin-top:5px;font-size:15px;color:inherit;opacity:.9;white-space:normal}
+  .route-choice small.route-min{display:block;margin-top:2px;font-size:14px;opacity:.75;white-space:normal}
+  .route-choice small:empty{display:none}
   .route-menu footer{display:flex;gap:10px;margin-top:8px}
   .route-menu footer button{padding:16px;font-weight:700;font-size:17px}
   .route-menu footer button:last-child{flex:1;background:#8150df;color:white}
@@ -131,9 +134,11 @@ window.Ride = (() => {
       const btn=document.createElement("button");btn.className="route-choice";
       btn.style.setProperty("--route",["#8355ee","#008674","#d04b17"][i]);
       const first=items[0], info=document.createElement("div");
-      info.innerHTML="<strong><i>"+"ABC"[i]+"</i>"+name+"</strong><span></span>";
+      info.innerHTML="<strong><i>"+"ABC"[i]+"</i>"+name+"</strong><span></span><small class=\"route-why\"></small><small class=\"route-min\"></small>";
       const names=items.map(c=>c.place.name);
-      info.lastChild.textContent=names.length>2?names.slice(0,2).join(" · ")+" 외 "+(names.length-2)+"곳":names.join(" · ");
+      info.querySelector("span").textContent=names.length>2?names.slice(0,2).join(" · ")+" 외 "+(names.length-2)+"곳":names.join(" · ");
+      const note=window.MateFlow?.courseNote?.(name,items)||{reason:"",travel:""};   // 추천 이유 한 줄·이동 시간(서버 travel_min 그대로, 없으면 비움)
+      info.querySelector(".route-why").textContent=note.reason;info.querySelector(".route-min").textContent=note.travel;
       btn.title=names.join(" · ");btn.setAttribute("aria-pressed",String(i===selected));
       btn.append(photo(first.place_id,first.place.name),info);menu.append(btn);
       btn.onclick=()=>selectRoute(i);return btn;
@@ -151,6 +156,9 @@ window.Ride = (() => {
       if(frame?.canvas===map.querySelector("canvas")&&frame.payload.options){
         frame.payload.selected=i;if(frame.ready)showMap();
       }
+      // 기본 지도(8765 지도가 없을 때): 고른 코스의 연결선으로 바꿔 그린다(전에는 카드를 골라도 기본 지도가 그대로였다)
+      const fm=current?.data?.model;
+      if(fm?.options?.[i]&&!frame?.ready&&current.data.canvas.isConnected){fm.route=fm.options[i];current.fallback();}
     };
     selectRoute(selected);menu.append(footer);root.append(menu,map);return root;
   }
@@ -504,7 +512,7 @@ window.Ride = (() => {
     catch{msg("상황 적용 불가 · 확정 코스, 시각과 대기 중인 제안을 확인하세요.");}
     finally{button.disabled=false;}
   });
-  return {compare,reacting:()=>reaction,init,draw,progress,update,paintClock,park,running:()=>playing,
+  return {compare,selectedIndex:()=>selected,reacting:()=>reaction,init,draw,progress,update,paintClock,park,running:()=>playing,
     trip:()=>({...(origin==="울산 태화강역"?{}:{start:origin}),departure})};
 })();
 

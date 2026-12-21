@@ -2985,6 +2985,20 @@ test("A12: 지도 화면에서만 말풍선을 5초 뒤 접는다", () => {
   assert.strictEqual(F.bubbleCollapsed("home", 1000, 99999), false);
 });
 
+test("[ux] 코스 카드: 추천 이유 한 줄과 첫 곳까지 이동 시간(서버 travel_min 그대로, 없으면 비움)", () => {
+  const items = [{ travel_min: 24.4, origin: "preference", place: { name: "월정교" } }, { travel_min: 40, place: { name: "대릉원" } }];
+  assert.deepStrictEqual(F.courseNote("가볍게", items), { reason: "가까운 곳부터 가볍게 둘러봐요", travel: "첫 곳 월정교까지 약 24분" });
+  assert.strictEqual(F.courseNote("취향 맞춤", [{ origin: "saved_exact", place: { name: "월정교" }, travel_min: 10 }]).reason, "고른 곳 위주로 짰어요 · 영상 찜한 곳 포함");
+  assert.deepStrictEqual(F.courseNote("다채롭게", [{ place: { name: "A" } }]), { reason: "서로 다른 종류를 섞었어요", travel: "" }); // 칸이 없으면 지어내지 않는다
+  assert.deepStrictEqual(F.courseNote("모르는 이름", []), { reason: "", travel: "" });
+  const ride = require("node:fs").readFileSync(require("node:path").join(__dirname, "ride.js"), "utf8");
+  assert.match(ride, /window\.MateFlow\?\.courseNote\?\.\(name,items\)/);
+  // 기본 지도(8765 지도가 없을 때)도 카드를 고르면 고른 코스 선으로 다시 그린다
+  assert.match(ride, /fm\.route=fm\.options\[i\];current\.fallback\(\)/);
+  const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  assert.match(js, /mdl\.route = opts\.options\[Ride\.selectedIndex\(\)\]/);
+});
+
 test("B16: TV 시청 출처는 설정이 켜져 있고 동행이 없을 때만 보인다", () => {
   assert.strictEqual(F.showTvSource(true, undefined), true);
   assert.strictEqual(F.showTvSource(true, "solo"), true);
