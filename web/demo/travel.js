@@ -395,6 +395,12 @@
     });
   }
 
+  /** 주행 화면의 [여행 끝내기]: 결과를 말해 주는 확인을 거쳐 기존 끝내기 흐름(POST /end → 회고)으로. */
+  function confirmEndTrip() {
+    if (typeof window.confirm === "function" && !window.confirm(F.END_TRIP_CONFIRM)) return;
+    endTrip();
+  }
+
   function endTrip() {
     talk.stopSpeech(); // 버튼으로 끝낼 때만 읽던 소리를 멈춘다. 말 종료·세션 따라가기는 서버 회고 질문 소리를 끊지 않는다
     act(function () {
@@ -1531,7 +1537,7 @@
       h("button", { type: "button", class: "dm-option__pick cursor-interaction", "aria-pressed": String(view.pick === "direct"), onclick: function () { restPick("direct"); } },
         h("span", { class: "dm-option__home" }, icon("house")), h("h2", {}, F.REST.directTitle)),
       timeLine(view.direct.eta), stateLine(view.direct.state, view.direct.note), h("p", {}, F.REST.noExtra),
-      view.direct.version ? h("span", { class: "ltm-plan-keep" }, icon("circle-check"), "확정 경로 v" + view.direct.version) : null);
+      view.direct.version ? h("span", { class: "ltm-plan-keep" }, icon("circle-check"), "확정 코스") : null);
     var cafeCard;
     if (view.via) {
       var v = view.via;
@@ -1611,11 +1617,12 @@
           h("div", {}, h("strong", { class: "ltm-turn__dist gm-turn-metres" }, target),
             h("small", { class: "gm-turn-road" }, l.arrived ? "도착" : l.home ? "귀가" : "다음 목적지"))) : null,
         h("div", { class: "gm-nav-status" },
-          h("span", { class: "ltm-plan-keep ltm-glass" }, icon("circle-check"), "확정 경로 v" + (state.itineraryVersion || 1) + " 안내 중"),
+          h("span", { class: "ltm-plan-keep ltm-glass" }, icon("circle-check"), "확정 코스 안내 중"),
           // 시연용 [도착]: 서버는 도착을 판정하지 않는다. 화면만 도착 카드로 바꾼다(대본 08).
           it && !l.arrived ? btn("도착", function () { arrive(l); }, { cls: "ltm-btn ltm-btn--sm ltm-glass", glyph: "map-pin", disabled: !active(), aria: target + " 도착(시연용)" }) : null,
           btn("장소 다시 보기", function () { go("places"); }, { cls: "ltm-btn ltm-btn--sm ltm-glass", disabled: !state.list }),
-          btn("여행 끝내기", endTrip, { cls: "ltm-btn ltm-btn--sm ltm-glass", glyph: "flag", disabled: !active() })),
+          // 하단 [여행 끝내기]와 같은 이름·같은 동작(확인창을 거친다). 눈에 띄게 키운다.
+          btn("여행 끝내기", confirmEndTrip, { cls: "ltm-btn ltm-glass gm-end-chip", glyph: "flag", disabled: !active() })),
         h("div", { class: "gm-nav-bottom-row" }, eta)]));
   }
 
@@ -1636,7 +1643,8 @@
         })) : h("p", { class: "gm-empty" }, "방문 기록이 없어요.")),
         // 시연 마지막 장면(S15 엔딩)으로 가는 버튼. 조작 키 E(글 입력 중이 아닐 때)로도 간다.
         // [마치기] = S14 ThinQ 제안(명세 순서 S13 → S14 → S15). 조작 키 E는 바로 엔딩.
-        h("div", { class: "ltm-sheet__foot" }, btn("처음으로", restart, { cls: "ltm-btn ltm-btn--lg", glyph: "rotate-ccw" }),
+        h("div", { class: "ltm-sheet__foot" }, btn("홈으로", function () { go("mates"); }, { cls: "ltm-btn ltm-btn--lg", glyph: "house" }),
+          btn("처음으로", restart, { cls: "ltm-btn ltm-btn--lg", glyph: "rotate-ccw" }),
           primary("마치기", function () { go("thinqOffer"); }, { glyph: "sparkles" }))));
   }
 
@@ -1793,7 +1801,10 @@
     });
     $("back").hidden = !F.backTarget(ui.view) || moving();
     var backText = F.backLabel(ui.view);
+    if (moving()) backText = "홈으로"; // 주행 화면: 되돌아가기 대신 [홈으로](여행은 끝나지 않는다)
     if (backText) { $("back").querySelector("span").textContent = backText; $("back").setAttribute("aria-label", backText); }
+    $("back").hidden = !F.backTarget(ui.view);
+    $("driveEnd").disabled = !active();
     $("brand").hidden = !$("back").hidden;
     $("modeFlag").hidden = !active();
     var driving = moving() && !leg().arrived; // 도착 카드가 떠 있으면 P 정차로 보인다(배치는 주행 화면 그대로)
@@ -2245,6 +2256,7 @@
     };
     ["onpointerup", "onpointerleave", "onpointercancel"].forEach(function (name) { $("bot")[name] = function () { clearTimeout(pressTimer); }; });
     $("drivePause").onclick = function () { $("sound").onclick(); };
+    $("driveEnd").onclick = confirmEndTrip;
     var car = { temp: 22, seat: 0, playing: false };
     function paintCar() {
       $("temp").textContent = $("tempStill").textContent = car.temp.toFixed(1) + "°";
@@ -2266,6 +2278,7 @@
     $("voiceStop").onclick = function () { bridge.stopListening(); };
     $("back").replaceChildren(icon("arrow-left"), h("span", {}, "되돌아가기"));
     $("back").onclick = function () {
+      if (moving()) { banner(F.DRIVE_HOME_NOTICE); go("home"); return; } // 안내 상태·여행은 그대로 둔다
       go(F.backTarget(ui.view) || "mates");
     };
     $("restart").onclick = function () {

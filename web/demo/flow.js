@@ -721,6 +721,10 @@
     return BACK[view] || "mates";
   }
 
+  /** 주행 화면의 [홈으로]를 눌렀을 때 알려 줄 말(여행은 끝나지 않는다)과 [여행 끝내기] 확인창 문구(결과를 말해 준다). */
+  var DRIVE_HOME_NOTICE = "여행은 계속 진행돼요. 홈에서 [이어가기]로 돌아올 수 있어요.";
+  var END_TRIP_CONFIRM = "여행을 끝낼까요? 안내가 멈추고 회고로 넘어가요.";
+
   /** 되돌아가기 버튼에 함께 보이는 목적지 이름(A9). 목적지가 없는 화면은 null. */
   var VIEW_NAME = { mates: "메이트 고르기", hello: "인사", tv: "TV에서 본 곳", home: "여행 홈", setup: "질문", plan: "조건 고르기",
     places: "장소 고르기", review: "코스 확인", course: "코스", finish: "마무리", thinqOffer: "마무리", thinq: "메이트 고르기" };
@@ -1341,7 +1345,7 @@
     var viaChecks = p && p.proposed && hasReturnCheck(p.proposed.checks) ? p.proposed.checks : p && p.violations;
     var model = {
       stage: stage, pick: r.pick || null,
-      chips: { confirmed: o.version ? "확정 경로 v" + o.version : null, here: o.here ? o.here + REST.stopped : null, pending: !!p },
+      chips: { confirmed: o.version ? "확정 코스" : null, here: o.here ? o.here + REST.stopped : null, pending: !!p },
       cafe: { placeId: r.placeId, name: (d && d.name) || r.name || null, blurb: REST.blurb[r.placeId] || null, kept: !p && restStays(r) },
       hope: o.hope || null,
       direct: {
@@ -1417,7 +1421,7 @@
     placeMeta: placeMeta, pickSummary: pickSummary, railChoice: railChoice, captionExpiresIn: captionExpiresIn,
     USER_NAME: USER_NAME, userName: userName, MATES: MATES, mateForMode: mateForMode, mateFace: mateFace, floatFace: floatFace,
     mateChoice: mateChoice, greeting: greeting, ENDING: ENDING, guardView: guardView, backTarget: backTarget,
-    askingKey: askingKey, planChoice: planChoice, backLabel: backLabel, restartWarning: restartWarning, mateHintShown: mateHintShown, MATE_HINT_MAX: MATE_HINT_MAX, stepNote: stepNote,
+    askingKey: askingKey, planChoice: planChoice, DRIVE_HOME_NOTICE: DRIVE_HOME_NOTICE, END_TRIP_CONFIRM: END_TRIP_CONFIRM, backLabel: backLabel, restartWarning: restartWarning, mateHintShown: mateHintShown, MATE_HINT_MAX: MATE_HINT_MAX, stepNote: stepNote,
     isMapView: isMapView, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
     showTvSource: showTvSource, DEMO_VALUE: DEMO_VALUE, regionPicked: regionPicked, regionKeepNote: regionKeepNote, sourceLabel: sourceLabel, PICKED_LABEL: PICKED_LABEL,
     CAPTION_USER_MS: CAPTION_USER_MS, CAPTION_MATE_MS: CAPTION_MATE_MS, caption: caption, bubbleShown: bubbleShown,
