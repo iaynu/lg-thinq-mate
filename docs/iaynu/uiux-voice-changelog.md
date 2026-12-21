@@ -2,7 +2,7 @@
 
 주인 결정(12/21 밤): 앞으로 주인은 **UI(모양)·UX(흐름)·음성(말 흐름)** 세 부분만 고친다. 기능(규칙·경로·코스·추천·계약·승인 게이트)은 건드리지 않는다. 이 문서는 그 수정을 따로 적어 두어, 규칙 담당 팀원이 main에 병합한 뒤 **충돌과 누락 없이** 그 위에 합치기 위한 기록이다.
 
-- 기준: `origin/main` (e4f452f, #210 병합 직후). `git log`와 각 커밋의 바뀐 파일로 확인했다.
+- 기준: `origin/main` (e575fb0, #220 병합 직후; 2026-12-21 갱신). 앞서 e4f452f(#210 직후) 기준이었다. `git log`와 각 커밋의 바뀐 파일로 확인했다.
 - 모르는 것·눈으로 못 본 것은 **확인 필요**로 적었다.
 
 ## 1. 규칙(약속)
@@ -32,6 +32,12 @@
 | #203 | ui·ux | `flow.js` `map.js` `travel.css` `travel.js` 시험·README | "영상 힌트" → "영상 찜" 이름 통일(탭·윗줄·범례·검색 글자) | 아니오 | 없음 |
 | #208 | voice | `web/demo/flow.js` `talk.js` `travel.html` `travel.js` 시험·README `voice/manifest.js`, **server**: `scripts/screen_voice.py` `tests/test_screen_voice.py` `tts/pregen_texts_screen.txt` `pyproject.toml`, `.gitignore` | 주행 반응 문장을 미리 만든 소리(`voice/`)로 재생, 없으면 기기 목소리 | **예(도구·목록·패키지 파일만, 서버 동작 코드 없음)** | 소리 5개 |
 | #210 | voice | `web/demo/voice/*.mp3` 5개, `voice/manifest.js` | 화면 문장 미리 만든 소리 5개와 manifest | 아니오 | 소리 5개 |
+| #212 | ui | `flow.js` `travel.css` `travel.js` `travel.test.js` | 조건·설정 화면 말풍선이 제목을 가리지 않게(메이트 아래, 5초 뒤 접음), 시연 설정 손잡이가 대화 기록을 가리지 않게 | 아니오 | 없음 |
+| #213 | ux | `flow.js` `travel.js` `travel.test.js` | 귀가 시각: 고른 여행 요약에 시각을 적고, 손으로 고른 뒤 말로 정한 귀가 버튼도 켬(`planSummary` `mergePlan`) | 아니오 | 없음 |
+| #215 | ux | `flow.js` `ride.js` `travel.js` `travel.test.js` | 코스 카드에 이유·이동 시간 한 줄(`courseNote`, 서버 `travel_min` 그대로), 기본 지도도 고른 코스 선으로 그림 | 아니오 | 없음 |
+| #216 | ux·voice | `flow.js` `ride.js` `talk.js` `travel.js` `demo.test.js` `travel.test.js` | 코스 카드가 떠 있을 때 "C 코스로 할게요" 등을 화면이 알아보고 [코스 확인]과 같은 길로 보냄(`courseFromSpeech`, talk `intercept`) | 아니오 | 코스 선택 말 |
+| #219 | ui·ux | `flow.js` `icons.js` `travel.css` `travel.js` 시험·README | 꺼진 마이크·경유지·검색 표시와 이유, 찜 스위치 자물쇠, 차량 화면 안 확인 창, "ThinQ Mate" 이름 통일, TV 후보 안내 | 아니오 | 마지막 화면 문구 |
+| #220 | voice·ux | `flow.js` `travel.js` 시험, **server**: `tts/pregen_texts_screen.txt` `scripts/screen_voice.py` `tests/test_screen_voice.py` | 도착 카드 소리 안내, 경유지 넣은 뒤 문장, 분위기 여러 개 선택, 소리 목록 +53줄 | **예(도구·목록·시험 파일만, 서버 동작 코드 없음)** | 도착 소리(파일은 주인이 생성 전: 기기 목소리) |
 
 ### 이 기록에 넣지 않은 PR(화면·대본 부분만 따로 표시)
 
@@ -40,6 +46,8 @@
 | #204 | 팀원 주행 시연 통합(서버·계약·`demo_runtime` 대량 변경). 주인 수정 아님 | 그 위에 `ride.js`와 `travel.js`가 연결됨. `d4de8a4`에서 `ride.js`·`travel.js`·시험·README·docs 3개가 바뀜 → 3절 핫스팟의 `ride.js` |
 | #205 | 대본 문서만 | docs 5개 + `web/demo/README.md`: 대본을 팀원 화면(S5 코스 비교, 자동 교통 정체)에 맞춤 |
 | #202 | 실험 도구, 화면 무관 | 없음 |
+| #214 #217 | 규칙 파트의 말 이해(`nlu`) 보강: "9시 전에 돌아오게 바꿔줘", 첫 초안 승인 질문의 "이대로 출발하자". 주인 수정 아님 | 없음. YJ 시험 말 백로그 일부가 이로써 해결(5절) |
+| #218 | 팀원 Travel 시연 기본 시나리오·비교 카드·자유 출발지. 서버(`app/core.py` `app/main.py` `planner`)와 `demo_runtime` 변경, **`web/demo/ride.js`를 크게 바꿈**(600줄)·`travel.js` 6줄. 주인 수정 아님 | 우리의 `ride.js` 변경(#215·#216: `courseNote` 연결, `selectRoute` 기본 지도 선, `courseCards` `pickCourse` `selectedIndex`)이 #218 병합 뒤에도 남아 있음을 확인(main 위에서 `node --test` 276 통과) |
 | 5329244(#161) | QA 재검사 6건(web만), 시기가 오래됨 | `flow.js` `logic.js` `travel.css` `travel.js` — 동의 탭 동안 기억, 말풍선 위치 등. 확인 필요: 이번 합치기 범위에 넣을지 |
 
 ## 3. 합칠 때 충돌이 날 곳(핫스팟)
@@ -52,10 +60,12 @@
 | `web/demo/flow.js` | `viewForQuestion`(plan/setup 판정), `askingKey` `planChoice` `shouldAskOnPlan`, `sourceLabel` `PICKED_LABEL` `showTvSource`, `bubbleCollapsed` `isMapView`, `ratingGroups`, `floatFace`, `DRIVE_HOME_NOTICE` `END_TRIP_CONFIRM`, `restartWarning` `backLabel`, `isSaved` 검색 글자, `railChoice("saved")` | #186~#203 |
 | `web/demo/travel.css` | `[data-asking]`(고정 테두리, `animation:none`), `.gm-tag--picked`, `.gm-demo-tag`, `.gm-rating--rows`, 주행 버튼 크기·`driveEnd`, 메이트 `bottom:50px`(지도 화면), `xs` 메이트, 노랑 대비 | #193 #196 #198 #199 #200 |
 | `web/demo/travel.html` | `driveEnd` 버튼, 날씨 "시연 값", 왼쪽 메뉴 "저장 장소", 메이트 `img` 7개 삭제 | #193 #196 #198 #199 |
-| `web/demo/talk.js` | `reply.speech_url`을 받아 `bridge.speak(..., {speech_url})` | #208 |
-| `web/demo/ride.js` | 팀원 주행 연결(`?ride=1`일 때만). 주인 수정은 없으나 `travel.js`와 맞닿음 | #204 |
+| `web/demo/talk.js` | `reply.speech_url`을 받아 `bridge.speak(..., {speech_url})`, `send()`의 `options.intercept`(화면이 먼저 알아본 글·말은 서버로 턴을 보내지 않음, 버튼은 제외) | #208 #216 |
+| `web/demo/ride.js` | 팀원 시연 파일(#204, #218이 크게 바꿈). **우리 수정이 들어간 곳**: `compare()`의 카드 정보(`route-why` `route-min`, `courseNote`), `selectRoute`의 기본 지도 선 갱신, `shown` `courseCards` `pickCourse` `selectedIndex`(말로 코스 고르기) | #215 #216 (팀 변경 #204 #218) |
 | `web/demo/voice/manifest.js` + `voice/*.mp3` | 화면 문장 → 소리 파일 연결 | #208 #210 |
 | `web/demo/logic.js` | `railNotice("saved")` 문구 | #198 |
+| `web/demo/icons.js` | `lock` 아이콘 추가 | #219 |
+| `web/demo/demo.test.js` | talk `intercept` 시험 | #216 |
 | `web/demo/travel.test.js` | 위 모든 PR의 시험(가장 충돌이 잦음, 줄 끝은 CRLF) | 전부 |
 
 **규칙 파트가 건드릴 가능성이 높은 곳(서버, 우리는 읽기만)**
@@ -72,7 +82,7 @@
 1. 규칙 파트가 main에 병합된 것을 확인한다(`git log origin/main`).
 2. main에서 새 브랜치: `git switch -c integrate/uiux-after-rules origin/main`.
 3. 2절 표를 위에서 아래(PR 번호 순)로 하나씩 다시 적용한다. cherry-pick할 커밋은 다음 순서다:
-   `11c2d3e`(#186) → `9642895`(#189) → `57b5eda`(#193) → `7918243`(#196) → `7cbfe54`(#198) → `85ac957`(#199) → `66ba8df`(#200) → `e8c0892`(#201) → `775e9f7`(#203) → `f194dae`(#208) → `e4f452f`(#210).
+   `11c2d3e`(#186) → `9642895`(#189) → `57b5eda`(#193) → `7918243`(#196) → `7cbfe54`(#198) → `85ac957`(#199) → `66ba8df`(#200) → `e8c0892`(#201) → `775e9f7`(#203) → `f194dae`(#208) → `e4f452f`(#210) → `fc0e6b6`(#212) → `fc3d671`(#213) → `2d61a78`(#215) → `0123f9a`(#216) → `8e28d8e`(#219) → `e575fb0`(#220). (#218의 `ride.js` 큰 변경 뒤에 #215·#216이 이미 합쳐져 있으니 `ride.js`가 충돌하면 #218을 기준으로 위 핫스팟의 이름을 다시 적용한다.)
    (이미 main에 병합됐다면 규칙 파트 병합이 이들보다 **나중**일 때만 의미가 있다. 이미 포함돼 있으면 3은 건너뛰고 4부터 한다. **확인 필요**: 규칙 파트의 기준 커밋)
 4. 충돌이 나면 3절 핫스팟의 이름으로 찾아, 규칙 파트의 새 값(서버 응답 칸·문장)을 살리고 우리 화면 동작을 그 위에 다시 얹는다. 시험 파일은 양쪽을 모두 살린다.
 5. 확인할 시험(모두 통과해야 함):
@@ -89,6 +99,21 @@
 7. 끝나면 이 문서 2절에 합친 PR 번호를 적는다.
 
 ## 5. 미해결 피드백 목록(백로그)
+
+> **처리 상태(2026-12-21, #220 병합 뒤)**: 아래 표의 해결된 줄은 PR 번호를 적었다. "눈 확인 필요" = 시험은 통과했으나 브라우저·실제 소리로 보지 않음.
+> | 피드백 | 상태 |
+> | --- | --- |
+> | "C 코스로 할게요" | 해결(화면) #216 · 눈 확인 필요 |
+> | "9시 전에 돌아오게 바꿔줘" | 해결(규칙 파트) #214 |
+> | "좋아, 이대로 출발하자" | 해결(규칙 파트) #217 |
+> | 귀가 시간 버튼 불·요약 | 해결(화면) #213 · 눈 확인 필요 |
+> | 말풍선이 '여행 조건' 제목을 가림, '시연 설정'이 대화 기록을 가림 | 해결 #212 · 눈 확인 필요 |
+> | 코스 카드 이유·이동 시간, 카드 고르면 지도 선(기본 지도) | 해결 #215 · 추천 이유는 화면 묶음 규칙 문장(서버에 후보별 이유 칸 없음) · 눈 확인 필요 |
+> | 지도 타일이 일부만 뜸 | 미해결(8765 팀 지도 쪽, 확인 필요) |
+> | 꺼진 말로 요청하기·경유지 추가·찜 스위치·confirm 창·이름 통일·TV 후보 안내 | 해결 #219 · 눈 확인 필요 |
+> | 도착 안내 소리, 경유지 넣은 뒤 문장 | 해결(화면) #220 · 소리 파일 생성은 주인 몫 |
+> | 분위기 여러 개가 하나만 | 해결(화면) #220(서버 질문은 보기 하나만 받음) |
+> | 분위기 질문에 "바다 보고 싶어요"/카드 이름, "휴게소 들러줘", "다음 추천 보여줘", 해운대 도착 뒤 다음 목적지 전환, C 코스에 죽녹원이 들어가 귀가 초과, 동의 화면 첫 시도 오저장, 시연 [도착] 버튼 숨김 | 미해결(규칙 파트 또는 주인 결정) |
 
 YJ 사용 시험 결과를 영역별로 나눴다. 표시: ○ 가능 / ✕ 불가 / △ 일부·확인 필요. **UI·UX·음성**은 이번 규칙(화면·문장·소리만)으로 고칠 수 있는가, **규칙**은 서버 규칙 변경이 필요한가, **소리 생성**은 미리 만든 소리를 새로 만들어야 하는가.
 
