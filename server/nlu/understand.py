@@ -274,9 +274,10 @@ async def understand(text: str, ctx: UnderstandContext) -> Intent:
     if intent is not None:
         return intent
     asked = ctx.pending_question.kind if ctx.pending_question is not None else None
-    if ctx.open_proposals and asked in (None, "approve_proposal"):
-        # 열린 코스 초안이 있을 때의 "황리단길도 넣어 줘"(규칙 놓침 3단계, 2026-12-21). 버튼으로 만든 초안은 세션 질문이
-        # 없을 수 있다. 다른 질문(준비 질문 등)이 걸려 있으면 그 질문의 몫이다
+    if any(p.trigger == "user" for p in ctx.open_proposals) and asked in (None, "approve_proposal"):
+        # 열린 코스 초안(trigger user)이 있을 때의 "황리단길도 넣어 줘"(규칙 놓침 3단계, 2026-12-21). 버튼으로 만든 초안은 세션
+        # 질문이 없을 수 있다. 다른 질문(준비 질문 등)이 걸려 있으면 그 질문의 몫이다. 카페 휴식안(rest)·상황안만 열려 있으면
+        # 보지 않는다(고칠 초안이 없다: app/revise.py _target은 사용자 초안만 고친다)
         named = named_add_stop(text) or named_remove_stop(text)  # 빼기(remove_stop)도 같은 조건(2026-12-21)
         if named is not None:
             return _rule(IntentType.EDIT_PLAN, named)
