@@ -831,7 +831,7 @@
       title: "출발 전에 확인해 주세요",
       items: items.map(function (a) { return { glyph: ADVISORY_GLYPH[a.kind], text: a.text }; }),
       note: items.map(function (a) { return typeof a.note === "string" ? a.note.trim() : ""; }).filter(Boolean)[0] || null,
-      edit: "다시 설정", confirm: "그래도 확정",
+      edit: "닫고 코스 보기", confirm: "그래도 확정",
     };
   }
 

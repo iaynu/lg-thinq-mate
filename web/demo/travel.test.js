@@ -1157,7 +1157,7 @@ test("U6: rain 안내면 모달. 문장·단서는 서버 text·note 그대로(�
     title: "출발 전에 확인해 주세요",
     items: [{ glyph: "cloud-rain", text: "월정교에 도착할 때 비 예보가 있어요." }],
     note: "날씨는 시연 예시이고, 실시간 교통은 반영하지 않았어요.",
-    edit: "다시 설정", confirm: "그래도 확정",
+    edit: "닫고 코스 보기", confirm: "그래도 확정",
   });
   // note가 없으면(simulated여도) 단서 줄 없음. 서버가 다른 문장을 주면 그 문장 그대로.
   assert.strictEqual(F.departCheck({ advisories: [{ kind: "rain", text: "비 예보가 있어요.", simulated: true }] }).note, null);
