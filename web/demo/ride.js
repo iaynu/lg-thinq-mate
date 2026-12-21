@@ -117,6 +117,8 @@ window.Ride = (() => {
     if(!lines[kind]||view!=="course")return;
     const target=kind==="nearby"?visits[nearby]:visits[itinerary?.stops[legIndex]?.place_id];
     focusPoint=target&&(kind==="nearby"||kind==="hours"||(kind==="rain"&&target.indoor===false))?[target.point.lng,target.point.lat]:null;
+    const said=text||(kind==="delay"&&minutes!==20?lines.delay.replace("20분",minutes+"분"):lines[kind]);
+    if(reaction===said&&reactionTimer)return; // 같은 문장이 반응 시간(4.6초) 안에 다시 오면 기록에 두 번 남기지 않는다(YJ3-4)
     clearTimeout(reactionTimer);reaction=text||(kind==="delay"&&minutes!==20?lines.delay.replace("20분",minutes+"분"):lines[kind]);motion();speak(reaction);
     reactionTimer=setTimeout(()=>{reaction="";motion();speak("");},4600);
   }

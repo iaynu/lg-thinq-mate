@@ -2124,6 +2124,7 @@
   function runUiAction(action) {
     if (!action || ui.view !== "places") return;
     var count = F.themePages(state.list).length;
+    if (count <= 1 && /^(next|prev)_recommendation$/.test(action.action)) { say("system", F.ONLY_ONE_PAGE); return; } // 넘길 쪽이 없으면 화면이 그대로인 이유를 알린다(YJ3-5)
     if (action.action === "next_recommendation") { ui.tab = "pick"; ui.page = F.turnPage(ui.page, count, 1); }
     else if (action.action === "prev_recommendation") { ui.tab = "pick"; ui.page = F.turnPage(ui.page, count, -1); }
     else if (action.action === "show_all_places") ui.tab = "all";

@@ -3281,3 +3281,15 @@ test("[ui] YJ3-1: 조건·설정 말풍선은 3초 뒤 접고, 펼쳐진 동안�
   assert.match(css, /\[data-view=settings\]\) \.gm-bubble\{[^}]*pointer-events:none/);
   assert.strictEqual(F.bubbleMs("settings"), 3000);
 });
+
+test("[ux] YJ3-5: '다음 추천'인데 넘길 쪽이 하나뿐이면 화면이 그대로인 이유를 알린다", () => {
+  const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  assert.ok(js.includes('if (count <= 1 && /^(next|prev)_recommendation$/.test(action.action)) { say("system", F.ONLY_ONE_PAGE); return; }'));
+  assert.match(F.ONLY_ONE_PAGE, /다른 후보 보여 줘/);
+  assert.strictEqual(F.themePages({ candidates: [{}, {}] }).length, 1);
+});
+
+test("[ui] YJ3-4: 같은 반응 문장이 반응 시간 안에 다시 오면 기록에 두 번 남기지 않는다", () => {
+  const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "ride.js"), "utf8");
+  assert.ok(js.includes("if(reaction===said&&reactionTimer)return;"));
+});
