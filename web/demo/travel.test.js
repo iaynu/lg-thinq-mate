@@ -142,6 +142,23 @@ test("조건 수정: 귀가 시각의 여유(margin)는 그대로 둔다", () =>
   assert.strictEqual(F.planPatch(had, { party: "", moods: [], back: "21" }).set[0].margin_min, 20);
 });
 
+test("[ux] 귀가: 서버가 저장한 \"21:00\"은 '밤 9시까지' 버튼을 켜고, 요약에 귀가 시각이 들어간다", () => {
+  assert.deepStrictEqual(F.planFromLedger([{ key: "return_by", value: "21:00", scope: "trip" }]), { party: "", moods: [], back: "21" });
+  assert.strictEqual(F.planSummary({ party: "", moods: [], back: "21" }), "밤 9시까지");
+  assert.strictEqual(F.planSummary({ party: "solo", moods: ["rest"], back: "21" }), "혼자, 느긋한 휴식, 밤 9시까지");
+  assert.strictEqual(F.planSummary({ party: "", moods: [], back: "any" }), "내일 아무 때나");
+  assert.strictEqual(F.planSummary({ party: "", moods: [], back: "" }), "동행과 분위기를 골라 주세요.");
+});
+
+test("[ux] 귀가: 손으로 고른 칸이 있어도 말로 새로 정한 칸만 장부 값으로 바뀐다", () => {
+  const prev = { party: "", moods: [], back: "" };       // 이전 장부
+  const next = { party: "", moods: [], back: "21" };     // 말로 "밤 9시까지"
+  const local = { party: "solo", moods: ["rest"], back: "" }; // 화면에서 손으로 고른 것
+  assert.deepStrictEqual(F.mergePlan(local, prev, next), { party: "solo", moods: ["rest"], back: "21" });
+  // 장부가 안 바뀐 칸은 손으로 고른 값을 그대로 둔다
+  assert.deepStrictEqual(F.mergePlan({ party: "solo", moods: [], back: "18" }, prev, prev), { party: "solo", moods: [], back: "18" });
+});
+
 test("원장 → 조건 화면의 처음 값, 원장 값 → 화면 말", () => {
   const ledger = [{ key: "companions", value: "family" }, { key: "mood", value: ["relaxed", "view"] },
     { key: "return_by", value: null, stated_unlimited: true }];
