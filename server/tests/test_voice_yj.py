@@ -4,7 +4,8 @@
    (화면이 질문을 서버에 열어 주는 일은 #201).
 2. "C 코스로 할게요": A·B·C 묶음은 화면(web/demo/ride.js compare)만 안다. 규칙이 아니다(보류, 지금 동작을 고정한다).
 3. "9시 전에 돌아오게 바꿔줘": 귀가 시각 변경으로 읽는다.
-4. "좋아, 이대로 출발하자": "이대로"는 새 안과 지금 일정 가운데 어느 쪽인지 갈려 승인으로 읽지 않는다(보류, 지금 동작을 고정).
+4. "좋아, 이대로 출발하자": 주인 결정(2026-12-21)으로 걸린 승인 질문의 승인 답이다. 확정본 없는 첫 초안이고 열린 변경안이
+   그 하나뿐일 때만 승인으로 남는다(파이프라인 되묻기, 범위 안·밖 시험은 tests/test_approve_as_is.py).
 """
 
 import asyncio
@@ -88,7 +89,7 @@ def test_spoken_return_change_updates_the_stored_return_time(http):
     assert kept(voice, "return_by") == ("21:00", "trip")
 
 
-# --- 4. 확정 질문 뒤 "이대로 출발하자"(보류) ------------------------------------------------
+# --- 4. 확정 질문 뒤 "이대로 출발하자"(주인 결정, tests/test_approve_as_is.py) ------------------------
 
 
 APPROVE_Q = s.PendingQuestion(question_id="approve:p1", kind="approve_proposal", proposal_id="p1")
@@ -96,10 +97,16 @@ OPEN = [s.ProposalSummary(id="p1", trigger="user", reason="r")]
 
 
 @pytest.mark.parametrize("said", ["좋아, 이대로 출발하자", "좋아 이대로 가자", "이대로 출발하자"])
-def test_this_way_go_is_not_approval(said):
-    """승인 게이트 가까운 말: "이대로"가 가리키는 쪽이 갈려 승인으로 읽지 않는다(되묻거나 규칙 밖)."""
+def test_this_way_go_answers_the_approval_question(said):
+    """걸린 승인 질문의 승인 답이다. 첫 초안인지·다른 변경안이 열려 있는지는 파이프라인이 보고 되묻는다."""
     intent = run(said, APPROVE_Q, OPEN)
-    assert intent.type != s.IntentType.APPROVE
+    assert (intent.type, intent.slots, intent.confidence, intent.source) == (
+        s.IntentType.APPROVE, {"proposal_id": "p1"}, 1.0, "rule")
+
+
+@pytest.mark.parametrize("said", ["좋아, 이대로 출발하자", "이대로 출발하자"])
+def test_this_way_go_without_the_question_is_not_approval(said):
+    assert run(said, None, OPEN).type != s.IntentType.APPROVE
 
 
 @pytest.mark.parametrize("said", ["좋아", "네 확정해주세요", "이 코스로 출발하자"])

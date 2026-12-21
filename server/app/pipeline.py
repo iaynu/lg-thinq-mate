@@ -46,7 +46,7 @@ from app.core import (
     DIRECT_PREFIX, RATING_PREFIX, later_plan,
 )
 from app.course_speech import spoken_place_name
-from nlu.understand import goes_with_this_course
+from nlu.understand import goes_as_is, goes_with_this_course
 from app.drive import DRIVE_TEMPLATE_IDS, plan as drive_plan
 from app import rest
 from app.rest import REST_TEMPLATE_IDS
@@ -515,6 +515,21 @@ def _saw_current_list(ctx: TurnContext) -> bool:
             and ctx.list_condition_version == ctx.basis.condition_version)
 
 
+def go_phrase_needs_asking(text: str, target: Optional[ChangeProposal], open_proposals: Sequence[ChangeProposal],
+                           pending: Optional[PendingQuestion]) -> bool:
+    """승인으로 읽힌 출발 말을 승인하지 않고 되물어야 하는가(질문은 그대로 남고, 다음 "응"은 승인된다).
+    - "이 코스로 출발해줘"(대본 07, nlu/rules.py APPROVE_COURSE): 확정본이 없는 첫 초안에만 승인이다. 확정본이 있으면(비
+      변경안, 확정 뒤 고친 안 등) "이 코스"가 지금 일정일 수 있다.
+    - "이대로 출발하자"(nlu/rules.py APPROVE_AS_IS, 주인 결정 2026-12-21): 더 좁다. 첫 초안이고 열린 변경안이 그 하나뿐일
+      때만 승인이다. 다른 변경안이 같이 열려 있으면 "이대로"가 어느 쪽인지 갈린다.
+    - "우산 챙겼어 이대로 가자"(명세 S8, nlu/spec_phrases.py): 첫 초안의 날씨 재확인 질문에만 승인이다."""
+    if not first_draft(target) and (goes_with_this_course(text) or goes_as_is(text)):
+        return True
+    if goes_as_is(text) and [p.id for p in open_proposals] != [target.id if target else None]:
+        return True
+    return says_this_way(text) and not (first_draft(target) and rest.asked_advisory(pending))
+
+
 def _decision(intent: Intent, ctx: TurnContext) -> Plan:
     """승인·거절·보류. 대상은 approval.resolve_decision_target이 정하고, 게이트(ops.decide)는 반영 때 부른다."""
     decision = {IntentType.APPROVE: "approve", IntentType.REJECT: "reject", IntentType.HOLD: "hold"}[intent.type]
@@ -524,11 +539,7 @@ def _decision(intent: Intent, ctx: TurnContext) -> Plan:
         template_id, values = ACK[decision], {}
         if decision == "approve":
             target = next((p for p in ctx.open_proposals if p.id == value), None)
-            if (not first_draft(target) and goes_with_this_course(ctx.turn.text or "")) or (  # "이대로 가자"(명세 S8)는
-                    says_this_way(ctx.turn.text or "")  # 첫 초안의 날씨 재확인 질문에만 승인이다
-                    and not (first_draft(target) and rest.asked_advisory(ctx.pending_question))):
-                # "이 코스로 출발해줘"(대본 07)는 확정본이 없는 첫 초안에만 승인이다. 확정본이 있으면(비 변경안, 확정 뒤
-                # 고친 안 등) "이 코스"가 지금 일정일 수 있어 되묻는다(질문은 그대로, 다음 "응"은 승인된다).
+            if go_phrase_needs_asking(ctx.turn.text or "", target, ctx.open_proposals, ctx.pending_question):
                 return Plan(CLARIFY_DECISION, pending_question=KEEP, outcome="clarified")
             advisory = rest.advisory_question(target, ctx.pending_question)
             if advisory is not None:  # 승인 전 안내가 있는 안의 말 승인: 안내를 읽고 같은 안을 다시 묻는다(명세 S8)

@@ -187,6 +187,11 @@ def goes_with_this_course(text: str) -> bool:
     return not is_question(text) and any(n in rules.APPROVE_COURSE for n in variants(text))
 
 
+def goes_as_is(text: str) -> bool:
+    """"이대로 출발하자"(nlu/rules.py APPROVE_AS_IS) 모양의 말인가. 물음은 아니다. 문맥은 보지 않는다."""
+    return not is_question(text) and any(n in rules.APPROVE_AS_IS for n in variants(text))
+
+
 # 정규화 확장(flex_variants)으로만 맞은 말이 될 수 없는 의도: 되돌리기 어렵거나 승인 기준에 닿는 것.
 # 승인·종료·출발은 닫힌 문구(variants)로만 읽는다. 새 승인 문구를 정규화로 늘리지 않는다.
 FLEX_BLOCKED = (IntentType.APPROVE, IntentType.END_TRIP, IntentType.DEPART)
@@ -226,6 +231,11 @@ def _understand_rules(text: str, ctx: UnderstandContext, norms) -> Optional[Inte
     picked = _pick(norms, ctx)  # 여러 곳 고르기(주행·목적지 말보다 먼저. "가자"는 맞지 않는다)
     if picked is not None:
         return picked
+    asked = ctx.pending_question
+    if asked is not None and asked.kind == "approve_proposal" and goes_as_is(text):
+        # "좋아, 이대로 출발하자": 걸린 승인 질문의 승인 답. 첫 초안이 아니거나 다른 변경안이 같이 열려 있으면 파이프라인이
+        # 되묻는다(app/pipeline.py _decision). 주행 규칙(GO_WHILE_ASKED)보다 먼저 본다.
+        return _answer("yes", asked)
     driving = drive.match(norms, ctx)  # ⑧ 주행: 다음 목적지로 가자·들렀다 가자·다음에 갈게
     if driving is not None:
         return driving
