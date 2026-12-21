@@ -28,6 +28,10 @@ TEMPLATES = {
     "error.proposal_not_open": "그 변경안은 이미 처리됐어요.",
     "error.invalid_state": "지금은 그 요청을 할 수 없어요.",
     "ack.start_travel": "누구와 함께 가세요?",
+    "ack.start_travel.region": "어느 지역으로 가세요?",
+    "dest.set.ask_companions": "목적지를 저장했어요. 누구와 함께 가세요?",
+    "dest.set.ask_mood": "목적지를 저장했어요. 오늘은 어떤 여행이 끌리세요?",
+    "dest.set.ask_return_by": "목적지를 저장했어요. 언제까지 집에 돌아오면 될까요?",
     "ack.end_trip": "여행을 마칠게요.",
     "ack.screen": "알겠어요.",  # ⑥ 화면 동작
     "error.screen_unavailable": "지금 화면에서는 할 수 없어요.",

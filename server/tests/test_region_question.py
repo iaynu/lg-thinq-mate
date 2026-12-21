@@ -11,7 +11,7 @@ region_first 표시가 있는 지역 파일(places216)에서만 첫 준비 질�
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main, prep
+from app import main, prep, scenario
 from test_ask_questions import ask, press
 from test_destination_voice import Voice, stored, waiting
 from travel import region_first
@@ -132,9 +132,39 @@ def test_known_answers_are_skipped_after_the_region(http):
     assert (reply.template_id, reply.pending_question.condition_key) == ("dest.set.ask_mood", "mood")
 
 
-def test_order_and_text_are_unchanged_without_the_region_flag(monkeypatch):
+@pytest.fixture
+def no_profile(monkeypatch):
+    monkeypatch.delenv(prep.REGION_QUESTION_ENV, raising=False)
+    monkeypatch.setattr(scenario, "_active_overlays", {})
+
+
+def test_order_and_text_are_unchanged_without_the_region_flag(monkeypatch, no_profile):
     monkeypatch.setenv("TRAVEL_FIXTURE", "demo16.json")
     assert prep.order() == prep.ORDER and prep.text("destination") == "어디로 가세요?"
     assert [c.value for c in prep.question("t1", "destination").choices] == ["none"]
     monkeypatch.setenv("TRAVEL_FIXTURE", PLACES216)
     assert prep.order() == ("destination",) + prep.ORDER and prep.text("destination") == "어느 지역으로 가세요?"
+
+
+def test_switch_turns_it_on_or_off_and_the_unified_profile_keeps_script_01(monkeypatch, no_profile):
+    """비우면 216곳 시연은 켜고 통합 프로필(덧씌우기가 있는 서버)은 끈다. on|off가 둘 다 이긴다. 표시 없는 파일은 늘 끔."""
+    monkeypatch.setenv("TRAVEL_FIXTURE", PLACES216)
+    assert prep.region_mode()
+    monkeypatch.setattr(scenario, "_active_overlays", {"/spec": {"TRAVEL_FIXTURE": "demo16-spec.json"}})
+    assert not prep.region_mode() and prep.order() == prep.ORDER
+    monkeypatch.setenv(prep.REGION_QUESTION_ENV, "on")
+    assert prep.region_mode()
+    monkeypatch.setattr(scenario, "_active_overlays", {})
+    monkeypatch.setenv(prep.REGION_QUESTION_ENV, "off")
+    assert not prep.region_mode() and prep.text("destination") == "어디로 가세요?"
+    monkeypatch.setenv(prep.REGION_QUESTION_ENV, "on")
+    monkeypatch.setenv("TRAVEL_FIXTURE", "demo16.json")
+    assert not prep.region_mode()
+
+
+@pytest.mark.parametrize("said", ["끝내자", "이제 끝내자"])
+def test_end_words_are_not_read_as_a_region(http, said):
+    voice = at_region(http)
+    reply = voice.say(said)
+    assert reply.template_id not in ("dest.set.ask_companions", "dest.not_found"), reply.template_id
+    assert "destination" not in stored(voice)[1]

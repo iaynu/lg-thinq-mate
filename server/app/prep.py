@@ -18,10 +18,13 @@
   "어느 지역으로 가세요?"(목적지 질문, REGION_TEXT)다. 보기는 "정해진 곳 없어요"(none)와 지역 이름 전부(값 = 이름)라
   보기 버튼과 말("경주", "경주 가자")이 같은 목적지 저장 길을 탄다. 지역으로 답하면 도착 시각을 묻지 않고 ORDER(동행
   → 분위기 → 귀가 시각)를 잇는다. "처음부터 다시"(POST /ask key 없음)도 지역부터 묻는다. 지역 파일에 표시가 없으면
-  (spec·demo16·places64) 예전 순서 그대로다.
+  (spec·demo16 등) 예전 순서 그대로다.
+  켜고 끄기: TRAVEL_REGION_QUESTION=on|off. 비우면 216곳 시연(places216 프로필)은 켜고, 통합 프로필(unified·llm-unified)은
+  끈다(통합 시연의 확정 대본 01 "누구와 함께 가세요?"를 지킨다, test_wake_start).
 """
 
 import importlib
+import os
 from dataclasses import dataclass, replace
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -82,9 +85,18 @@ class Flow:
 END = "end"  # next_key 결과: 더 물을 것이 없다(바로 추천)
 
 
+REGION_QUESTION_ENV = "TRAVEL_REGION_QUESTION"  # on|off. 비우면 통합 프로필이 아닐 때만 켠다
+
+
 def region_mode() -> bool:
-    """지역 먼저 묻기가 켜졌나(지금 지역 파일에 region_first 표시가 있을 때만)."""
-    return region_first.enabled()
+    """지역 먼저 묻기가 켜졌나. 지금 지역 파일에 region_first 표시가 있어야 하고, 스위치(on|off)를 따른다.
+    스위치가 비었으면 통합 프로필로 시작한 서버(app/scenario.unified_active)에서는 끈다."""
+    if not region_first.enabled():
+        return False
+    flag = os.environ.get(REGION_QUESTION_ENV, "").strip().lower()
+    if flag in ("on", "off"):
+        return flag == "on"
+    return not importlib.import_module("app.scenario").unified_active()
 
 
 def order() -> Tuple[str, ...]:

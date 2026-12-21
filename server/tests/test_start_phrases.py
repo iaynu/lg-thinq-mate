@@ -75,10 +75,10 @@ def test_spoken_new_start_phrase_opens_a_trip_and_again_is_already_set(http, tex
     """말 턴에서 여행을 열고 동행 질문을 건다. 이미 여행 중에 다시 말하면 "이미 그렇게 되어 있어요"이고 질문은 그대로다."""
     voice = Voice(http)
     reply = voice.say(text)
-    assert reply.template_id == "ack.start_travel"
+    assert reply.template_id == "ack.start_travel.region"  # 216곳 시연: 지역 먼저 묻기(app/prep.py)
     trip_id = main.core.get_session(voice.session).active_trip_id
-    assert waiting(voice).question_id == "prep:%s:companions" % trip_id
+    assert waiting(voice).question_id == "prep:%s:destination" % trip_id
     again = voice.say(text)
     assert again.template_id == "ack.already_set"
     assert main.core.get_session(voice.session).active_trip_id == trip_id
-    assert waiting(voice).question_id == "prep:%s:companions" % trip_id
+    assert waiting(voice).question_id == "prep:%s:destination" % trip_id
