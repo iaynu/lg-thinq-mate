@@ -3061,3 +3061,18 @@ test("PR8: 질문 따라가기는 한 번 따라가면 그 화면에서 멈춘�
     }
   }
 });
+
+// --- PR9: [조건 고르기] 진입 시 첫 질문 열기 -------------------------------------
+
+test("PR9: [조건 고르기]에 들어오면 첫 질문을 한 번만 연다(열린 질문·답·후보·이미 물은 여행이면 안 연다)", () => {
+  const base = { tripId: "t1", question: null, hasCompanions: false, hasList: false, askedFor: null };
+  assert.strictEqual(F.shouldAskOnPlan(base), true);
+  assert.strictEqual(F.shouldAskOnPlan(Object.assign({}, base, { question: COMPANIONS })), false);
+  assert.strictEqual(F.shouldAskOnPlan(Object.assign({}, base, { hasCompanions: true })), false);
+  assert.strictEqual(F.shouldAskOnPlan(Object.assign({}, base, { hasList: true })), false);
+  assert.strictEqual(F.shouldAskOnPlan(Object.assign({}, base, { askedFor: "t1" })), false); // 같은 여행에서 두 번째는 안 나간다
+  assert.strictEqual(F.shouldAskOnPlan(Object.assign({}, base, { askedFor: "t0" })), true); // 새 여행이면 다시
+  assert.strictEqual(F.shouldAskOnPlan(Object.assign({}, base, { tripId: null })), false);
+  const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  assert.ok(/function openPlan\(\)[\s\S]*?askFirstOnPlan\(\)/.test(js) && js.includes('mutate("POST", tripPath("/ask"), { key: "companions" })'));
+});

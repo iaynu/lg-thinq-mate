@@ -746,6 +746,16 @@
     return !(isFinite(n) && n >= MATE_HINT_MAX);
   }
 
+  /**
+   * [조건 고르기]에 들어갔을 때 서버의 첫 질문(동행)을 열어 메이트가 읽게 할지(PR9).
+   * 열린 질문이 있거나, 이미 답한 칸·받은 후보가 있거나, 이 여행에서 이미 한 번 물었으면 다시 묻지 않는다(중복 요청 방지).
+   * s = { tripId, question, hasCompanions, hasList, askedFor }
+   */
+  function shouldAskOnPlan(s) {
+    if (!s || !s.tripId) return false;
+    return !s.question && !s.hasCompanions && !s.hasList && s.askedFor !== s.tripId;
+  }
+
   /** 단계 표시(A6): 질문에 답하지 않고 건너뛴 '조건' 단계는 완료로 보이되 "자동으로 골랐어요"를 붙인다. 아니면 null. */
   function stepNote(index, current, prepAnswered) {
     return index === 0 && index < current && !prepAnswered ? "자동으로 골랐어요" : null;
@@ -1421,7 +1431,7 @@
     placeMeta: placeMeta, pickSummary: pickSummary, railChoice: railChoice, captionExpiresIn: captionExpiresIn,
     USER_NAME: USER_NAME, userName: userName, MATES: MATES, mateForMode: mateForMode, mateFace: mateFace, floatFace: floatFace,
     mateChoice: mateChoice, greeting: greeting, ENDING: ENDING, guardView: guardView, backTarget: backTarget,
-    askingKey: askingKey, planChoice: planChoice, DRIVE_HOME_NOTICE: DRIVE_HOME_NOTICE, END_TRIP_CONFIRM: END_TRIP_CONFIRM, backLabel: backLabel, restartWarning: restartWarning, mateHintShown: mateHintShown, MATE_HINT_MAX: MATE_HINT_MAX, stepNote: stepNote,
+    askingKey: askingKey, planChoice: planChoice, DRIVE_HOME_NOTICE: DRIVE_HOME_NOTICE, END_TRIP_CONFIRM: END_TRIP_CONFIRM, shouldAskOnPlan: shouldAskOnPlan, backLabel: backLabel, restartWarning: restartWarning, mateHintShown: mateHintShown, MATE_HINT_MAX: MATE_HINT_MAX, stepNote: stepNote,
     isMapView: isMapView, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
     showTvSource: showTvSource, DEMO_VALUE: DEMO_VALUE, regionPicked: regionPicked, regionKeepNote: regionKeepNote, sourceLabel: sourceLabel, PICKED_LABEL: PICKED_LABEL,
     CAPTION_USER_MS: CAPTION_USER_MS, CAPTION_MATE_MS: CAPTION_MATE_MS, caption: caption, bubbleShown: bubbleShown,
