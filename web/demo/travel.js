@@ -1043,7 +1043,7 @@
   Ride.init(M, openPlan, (kind, params) =>
       mutate("POST", "/v1/demo/inject", {trip_id:state.trip.id,kind, params, simulated:true}).then(refreshRideClock),
       text=>{ if(text && !ui.question && !ui.listening && ui.view==="course"){
-        talk.stopSpeech();talk.announce({text,rideEvent:true},"ride-"+uuid());
+        talk.stopSpeech();talk.announce({text,rideEvent:true,speech_url:F.screenVoiceUrl(text,window.MateScreenVoice)},"ride-"+uuid());
       } renderChrome(); });
   function refreshRideClock(result) { refreshClockForRide(); return result; }
   function refreshClockForRide() { http("GET", "/v1/demo/clock?session_id="+encodeURIComponent(sessionId)).then(c=>{
