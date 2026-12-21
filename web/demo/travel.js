@@ -1054,6 +1054,7 @@
   var mapToDraw = null; // 이번 render()가 만든 지도 칸과 그릴 것
   function mapCard(opts, overlays) {
     var mdl = M.model(opts); mdl.options=opts.options;
+    if (opts.options && !mdl.route && opts.options[Ride.selectedIndex()]) mdl.route = opts.options[Ride.selectedIndex()]; // 기본 지도도 고른 코스를 선으로 그린다
     mdl.pad = opts.pad || null;
     var canvas = h("canvas", { class: "gm-map", role: "img", "aria-label": opts.view === "places"
       ? "출발지와 후보 장소 지도" : "출발지와 방문 순서를 이은 지도" });

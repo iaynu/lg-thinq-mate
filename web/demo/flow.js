@@ -121,6 +121,22 @@
   }
 
   /**
+   * 코스 카드(ride.js compare)에 붙일 한 줄: 왜 이 묶음인지(화면이 묶은 규칙 그대로)와 첫 곳까지 이동 시간(서버 travel_min 그대로).
+   * items: 서버 후보(place, travel_min, origin). 서버 칸이 없으면 그 줄만 비운다(값을 지어내지 않는다).
+   */
+  var COURSE_REASON = { "취향 맞춤": "고른 곳 위주로 짰어요", "가볍게": "가까운 곳부터 가볍게 둘러봐요", "다채롭게": "서로 다른 종류를 섞었어요" };
+  function courseNote(name, items) {
+    var list = items || [];
+    var first = list[0];
+    var min = first && typeof first.travel_min === "number" && isFinite(first.travel_min) ? Math.round(first.travel_min) : null;
+    var firstName = first && first.place && first.place.name ? first.place.name : "";
+    var saved = list.some(function (c) { return c && c.origin === "saved_exact"; });
+    var reason = COURSE_REASON[name] || "";
+    if (reason && saved) reason += " · 영상 찜한 곳 포함";
+    return { reason: reason, travel: min !== null ? (firstName ? "첫 곳 " + firstName + "까지 " : "첫 곳까지 ") + "약 " + min + "분" : "" };
+  }
+
+  /**
    * 말로 답해 장부가 바뀌었을 때, 화면에서 직접 고른 칸은 두고 장부에서 새로 바뀐 칸(prev → next)만 말한 값으로 바꾼다.
    * (예: 동행을 손으로 고른 뒤 "밤 9시까지"라고 말하면 귀가 버튼만 장부 값으로 켜진다.)
    */
@@ -1471,7 +1487,7 @@
     MAX_STOPS: MAX_STOPS, PARTY: PARTY, MOODS: MOODS, moodPhoto: moodPhoto, RETURNS: RETURNS,
     toward: toward, homeTown: homeTown, driveLeg: driveLeg, legLabel: legLabel, stayMinutes: stayMinutes,
     arrivalCard: arrivalCard, newerProgress: newerProgress, voiceDepart: voiceDepart, courseVisits: courseVisits,
-    questionView: questionView, conditionText: conditionText, planPatch: planPatch, planFromLedger: planFromLedger, mergePlan: mergePlan, planSummary: planSummary,
+    questionView: questionView, conditionText: conditionText, planPatch: planPatch, planFromLedger: planFromLedger, mergePlan: mergePlan, planSummary: planSummary, courseNote: courseNote,
     pickLimit: pickLimit, togglePick: togglePick, themePages: themePages, turnPage: turnPage, isSaved: isSaved,
     tabCandidates: tabCandidates, createAutoListen: createAutoListen, questionKey: questionKey, autoListenWanted: autoListenWanted, autoListenAllowed: autoListenAllowed, AUTO_LISTEN_DELAY_MS: AUTO_LISTEN_DELAY_MS, AUTO_LISTEN_LIMIT_MS: AUTO_LISTEN_LIMIT_MS, DRIVE_LEG_MS: DRIVE_LEG_MS, driveRatio: driveRatio, driveLabel: driveLabel, driveActive: driveActive, driveKey: driveKey, replayEntry: replayEntry, patchableView: patchableView, searchCandidates: searchCandidates, searchQuery: searchQuery, regionOf: regionOf, searchCard: searchCard, searchMode: searchMode,
     searchSteps: searchSteps, tripBody: tripBody, selectAfterSearch: selectAfterSearch, noticeOf: noticeOf, SEARCH_DELAY_MS: SEARCH_DELAY_MS, SEARCH_ADD_MAX: SEARCH_ADD_MAX, coursePick: coursePick, screenVoiceUrl: screenVoiceUrl, photoFiles: photoFiles, photoFor: photoFor,
