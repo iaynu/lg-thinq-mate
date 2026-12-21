@@ -454,7 +454,7 @@ window.Ride = (() => {
     });
     el("Map").textContent="일정은 예상 시간 기준";
   }
-  const qa = location.port==="5513"?"http://localhost:8766":"http://localhost:8765";
+  const qaEnd = window.MateFlow.mapEndpoint(location), qa = qaEnd.origin;   // 배포 도메인에서는 같은 도메인의 /map
   addEventListener("message", e=>{
     if(e.origin!==qa||!frame||e.source!==frame.host.contentWindow)return;
     if(Number.isInteger(e.data?.pick)&&frame.payload.options){selectRoute(e.data.pick);return;}
@@ -499,7 +499,7 @@ window.Ride = (() => {
     if(canReuse)box.moveBefore(host,canvas.nextSibling);
     else{
       host.className="gm-map";host.title="카카오 지도";
-      host.style.cssText="border:0;visibility:hidden";host.src=qa+"/?team-map";
+      host.style.cssText="border:0;visibility:hidden";host.src=qaEnd.base+"/?team-map";
       canvas.after(host);
     }
     const lines=road && JSON.stringify(m.route)===roadKey ? road.map(l=>l.path) : null;
