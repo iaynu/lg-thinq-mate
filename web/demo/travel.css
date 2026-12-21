@@ -727,7 +727,7 @@ body{margin:0;background:light-dark(#fff,#131213)}
 #lg-mate-gyeongju:is([data-view=review],[data-view=places]) .gm-bubble{right:0;left:auto;bottom:calc(100% + 8px);max-width:min(320px,40vw)}
 #lg-mate-gyeongju[data-view=course] .gm-bubble{right:0;left:auto;bottom:calc(100% + 8px);max-width:min(320px,40vw)}
 /* 여행 조건·설정 화면: 메이트가 오른쪽 위라 말풍선을 옆(제목 위)이 아니라 캐릭터 아래에 둔다(제목 '여행 조건'을 가리지 않음) */
-#lg-mate-gyeongju:is([data-view=plan],[data-view=settings]) .gm-bubble{right:0;left:auto;bottom:auto;top:calc(100% + 8px);max-width:min(320px,40vw)}
+#lg-mate-gyeongju:is([data-view=plan],[data-view=settings]) .gm-bubble{right:0;left:auto;bottom:auto;top:calc(100% + 8px);max-width:min(260px,32vw);font-size:14px;pointer-events:none}
 #lg-mate-gyeongju[data-view=finish] .ltm-mate{right:60px;bottom:96px}
 /* 사진이 없는 장소: 자리 표시 */
 #lg-mate-gyeongju .tm-ph{display:grid;place-items:center;color:var(--ltm-muted);background:linear-gradient(135deg,rgba(160,107,255,.28),rgba(212,57,93,.22))}

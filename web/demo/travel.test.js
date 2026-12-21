@@ -1981,8 +1981,8 @@ test("기분 카드는 사진을 못 읽으면 사진을 떼고 그라데이션 
 
 test("안내 다시 켜기 단추는 중지와 다른 아이콘(play)이다", () => {
   const view = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
-  assert.ok(view.includes('replaceChildren(icon(ui.sound ? "pause" : "play"))'));
-  assert.ok(view.includes('ui.sound ? "안내 일시정지" : "안내 다시 켜기"'));
+  assert.ok(view.includes('replaceChildren(icon(ui.sound ? "volume-x" : "play"))'));
+  assert.ok(view.includes('ui.sound ? "안내 멈춤" : "안내 다시 켜기"'));
   assert.match(require("node:fs").readFileSync(require("node:path").join(__dirname, "icons.js"), "utf8"), /"play":\[/);
 });
 
@@ -3054,8 +3054,12 @@ test("[ui] 가림: 조건·설정 화면 말풍선도 접고, 캐릭터 아래�
   assert.strictEqual(F.bubbleAutoCollapses("plan"), true);
   assert.strictEqual(F.bubbleAutoCollapses("settings"), true);
   assert.strictEqual(F.bubbleAutoCollapses("home"), false);
-  assert.strictEqual(F.bubbleCollapsed("plan", 1000, 1000 + F.BUBBLE_MAP_MS), true);
-  assert.strictEqual(F.bubbleCollapsed("plan", 1000, 1000 + F.BUBBLE_MAP_MS - 1), false);
+  // 조건·설정은 선택 버튼이 아래에 있어 3초, 지도 화면은 5초
+  assert.strictEqual(F.bubbleMs("plan"), 3000);
+  assert.strictEqual(F.bubbleMs("places"), F.BUBBLE_MAP_MS);
+  assert.strictEqual(F.bubbleCollapsed("plan", 1000, 1000 + F.bubbleMs("plan")), true);
+  assert.strictEqual(F.bubbleCollapsed("plan", 1000, 1000 + F.bubbleMs("plan") - 1), false);
+  assert.strictEqual(F.bubbleCollapsed("places", 1000, 1000 + F.BUBBLE_MAP_MS - 1), false);
   assert.strictEqual(F.isMapView("plan"), false); // 메이트 크기는 그대로(지도 화면만 xs)
   const css = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.css"), "utf8");
   const bubble = css.match(/\[data-view=plan\],\[data-view=settings\]\) \.gm-bubble\{([^}]*)\}/);
@@ -3252,4 +3256,28 @@ test("화면 문장 소리: announce에 speech_url이 있으면 그 주소로, �
   assert.deepStrictEqual(spoken, [["a", "ride-1", { speech_url: "voice/0123456789abcdef.mp3" }], ["b", "ride-2", undefined],
     ["c", "x", { speech_url: "/v1/speech/sp-1" }]]);
   talk.dispose();
+});
+
+test("[ui] YJ3-3: '일시정지'가 둘이던 것을 나눔: 음성은 '안내 멈춤'(스피커 끔 아이콘), 주행은 '주행 일시정지'", () => {
+  const fs = require("node:fs"), path = require("node:path");
+  const read = (n) => fs.readFileSync(path.join(__dirname, n), "utf8");
+  assert.ok(read("travel.html").includes('data-icon="volume-x"></span><span>안내 멈춤'));
+  assert.ok(!read("travel.js").includes('"안내 일시정지"'));
+  assert.ok(read("ride.js").includes('"주행 일시정지"'));
+  assert.ok(!/[^가-힣]"일시정지"\)/.test(read("ride.js")));
+});
+
+test("[ux] YJ3-2: 조건 화면에서 버튼으로 답하면 요약을 한 번 보여 주고 [추천 코스 보기]로 넘어간다(말로 답하면 예전처럼 바로 간다)", () => {
+  const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  assert.ok(js.includes('if (ui.view === "plan") ui.planHold = true;'));
+  assert.ok(js.includes('if (ui.view === "plan" && ui.planHold) ui.planReady = true;'));
+  assert.ok(js.includes('else if (["home", "setup", "plan"].indexOf(ui.view) >= 0) ui.view = "places";')); // 말·그 밖의 화면은 그대로
+  assert.ok(js.includes('ui.planReady && state.list ? primary("추천 코스 보기"'));
+  assert.ok(js.includes("ui.planHold = false; ui.planReady = false;")); // 화면을 떠나면 대기를 푼다
+});
+
+test("[ui] YJ3-1: 조건·설정 말풍선은 3초 뒤 접고, 펼쳐진 동안에도 아래 버튼 클릭을 막지 않는다", () => {
+  const css = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.css"), "utf8");
+  assert.match(css, /\[data-view=settings\]\) \.gm-bubble\{[^}]*pointer-events:none/);
+  assert.strictEqual(F.bubbleMs("settings"), 3000);
 });

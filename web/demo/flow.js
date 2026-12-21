@@ -891,8 +891,11 @@
   /** 조건·설정 화면: 메이트가 오른쪽 위에 있어 말풍선이 제목을 가리므로 지도 화면처럼 몇 초 뒤 접는다(자막은 그대로). */
   var CORNER_VIEWS = ["plan", "settings"];
   function bubbleAutoCollapses(view) { return isMapView(view) || CORNER_VIEWS.indexOf(view) >= 0; }
+  /** 조건·설정 화면은 말풍선 아래에 선택 버튼(귀가 시각 등)이 있어 더 빨리 접는다. */
+  var BUBBLE_CORNER_MS = 3000;
+  function bubbleMs(view) { return CORNER_VIEWS.indexOf(view) >= 0 ? BUBBLE_CORNER_MS : BUBBLE_MAP_MS; }
   function bubbleCollapsed(view, shownAt, now) {
-    return bubbleAutoCollapses(view) && typeof shownAt === "number" && typeof now === "number" && now - shownAt >= BUBBLE_MAP_MS;
+    return bubbleAutoCollapses(view) && typeof shownAt === "number" && typeof now === "number" && now - shownAt >= bubbleMs(view);
   }
 
   /** 회고 보기 두 개씩 묶기(A11): 장소마다 [좋았어요]·[또 갈래요]. 값·라벨은 서버 것 그대로, 모르는 모양이면 null(예전처럼 한 줄씩). */
@@ -1538,7 +1541,7 @@
     USER_NAME: USER_NAME, userName: userName, MATES: MATES, mateForMode: mateForMode, mateFace: mateFace, floatFace: floatFace,
     mateChoice: mateChoice, greeting: greeting, ENDING: ENDING, guardView: guardView, backTarget: backTarget,
     askingKey: askingKey, planChoice: planChoice, DRIVE_HOME_NOTICE: DRIVE_HOME_NOTICE, END_TRIP_CONFIRM: END_TRIP_CONFIRM, BUTTON_ONLY_NOTICE: BUTTON_ONLY_NOTICE, SEARCH_NOT_READY: SEARCH_NOT_READY, addStopOffReason: addStopOffReason, TV_ADDED_NOTICE: TV_ADDED_NOTICE, ALWAYS_ON_NOTE: ALWAYS_ON_NOTE, shouldAskOnPlan: shouldAskOnPlan, backLabel: backLabel, restartWarning: restartWarning, mateHintShown: mateHintShown, MATE_HINT_MAX: MATE_HINT_MAX, stepNote: stepNote,
-    isMapView: isMapView, bubbleAutoCollapses: bubbleAutoCollapses, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
+    isMapView: isMapView, bubbleAutoCollapses: bubbleAutoCollapses, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, bubbleMs: bubbleMs, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
     showTvSource: showTvSource, DEMO_VALUE: DEMO_VALUE, regionPicked: regionPicked, regionKeepNote: regionKeepNote, sourceLabel: sourceLabel, PICKED_LABEL: PICKED_LABEL,
     CAPTION_USER_MS: CAPTION_USER_MS, CAPTION_MATE_MS: CAPTION_MATE_MS, caption: caption, bubbleShown: bubbleShown,
     TV: TV, tvView: tvView, tvAdd: tvAdd, departCheck: departCheck,
