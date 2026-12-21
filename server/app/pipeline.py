@@ -474,6 +474,9 @@ def _answer(intent: Intent, ctx: TurnContext) -> Plan:
                 else {"key": question.condition_key, "value": value, "meridiem": meridiem_of(value)})
         return _conditions(intent.model_copy(update={"type": IntentType.SET_CONDITION,
                                                      "slots": {"conditions": [item]}}), ctx)
+    if question.kind == "destination" and value != "none":
+        # 지역 보기(지역 먼저 묻기, app/prep.py): 값이 지역 이름이다. 말 답 "경주"와 같은 목적지 저장 길을 탄다.
+        return _destination(intent.model_copy(update={"type": IntentType.SET_DESTINATION, "slots": {"place": value}}), ctx)
     if question.kind == "destination":  # 준비 질문 "어디로 가세요?"의 "정해진 곳 없어요"(app/prep.py)
         return importlib.import_module("app.prep").no_destination(ctx)
     if question.kind == "other" and question.question_id.startswith(DIRECT_PREFIX):  # 직행 확인(명세 S12)

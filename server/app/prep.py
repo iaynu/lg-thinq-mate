@@ -14,6 +14,11 @@
   도착 시각을 이미 받았으므로 건너뛴다). "정해진 곳 없어요"(none)는 원장을 그대로 두고 ORDER의 첫 질문으로 간다.
 - 시각 답("3시까지", "오후 두 시")은 이미 있는 condition_value 길(nlu._typed_answer → 조건 변경)이 받는다.
   날짜 없는 시각은 지금 이후 처음 오는 그 시각이다(app/times.py).
+- 지역 먼저 묻기(216곳 지역 파일, travel/region_first.py가 켜졌을 때만. 주인 결정 2026-12-21): 첫 질문이
+  "어느 지역으로 가세요?"(목적지 질문, REGION_TEXT)다. 보기는 "정해진 곳 없어요"(none)와 지역 이름 전부(값 = 이름)라
+  보기 버튼과 말("경주", "경주 가자")이 같은 목적지 저장 길을 탄다. 지역으로 답하면 도착 시각을 묻지 않고 ORDER(동행
+  → 분위기 → 귀가 시각)를 잇는다. "처음부터 다시"(POST /ask key 없음)도 지역부터 묻는다. 지역 파일에 표시가 없으면
+  (spec·demo16·places64) 예전 순서 그대로다.
 """
 
 import importlib
@@ -21,6 +26,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from schemas import PendingQuestion, QuestionChoice, TripConditionInput
+from travel import region_first
 
 # 준비 질문 키 → (질문 종류, 조건 키, 묻는 말, 보기). 보기 값 unlimited·skip·none은 약속한 값(PendingQuestion.choices).
 # 동행·무드 보기 값은 계약 1.5.1에서 확정했다(schemas.PrepQuestionKey 설명, 개발 C 엔진과 같은 값):
@@ -38,6 +44,10 @@ PREP_QUESTIONS: Dict[str, Tuple[str, Optional[str], str, List[Tuple[str, str]]]]
 }
 
 ORDER: Tuple[str, ...] = ("companions", "mood", "return_by")  # ★ 준비 질문 순서(시작·처음부터 다시·음성 답이 같이 쓴다)
+REGION_KEY = "destination"         # 지역 먼저 묻기에서 ORDER 앞에 오는 질문(목적지 질문을 지역 보기로)
+REGION_TEXT = "어느 지역으로 가세요?"
+START_REGION = "ack.start_travel.region"    # 지역 먼저 묻기의 여행 시작 문장(= REGION_TEXT)
+DEST_ASK_PREFIX = "dest.set.ask_"           # 지역으로 답한 뒤 다음 준비 질문을 잇는 문장("dest.set.ask_companions" 등)
 AFTER_DESTINATION = "arrive_by"   # 목적지 질문에 장소로 답한 뒤의 질문(목적지 우선 흐름)
 TIME_KEYS = ("arrive_by", "return_by")  # 둘 중 하나를 받았으면 보통 흐름은 귀가 시각을 다시 묻지 않는다
 AGAIN = "again"                   # "처음부터 다시" 흐름의 표시(question_id 끝)
@@ -55,7 +65,9 @@ ASK_PREFIX = ".ask_"
 CHAIN_BASES = (PREP_SET, PREP_SKIP, NO_DEST, "cond.applied", "cond.applied.time", "cond.applied.time_all",
                "cond.applied.time.past", "cond.applied.time_all.past")
 CHAIN_IDS = tuple(base + ASK_PREFIX + key for base in CHAIN_BASES for key in ORDER)
-TEMPLATE_IDS = (START_PLAIN, DEST_ASK_ARRIVE, DEST_WHICH, NO_DEST, PREP_SET, PREP_SKIP, *CHAIN_IDS)
+DEST_CHAIN_IDS = tuple(DEST_ASK_PREFIX + key for key in ORDER)
+TEMPLATE_IDS = (START_PLAIN, START_REGION, DEST_ASK_ARRIVE, DEST_WHICH, NO_DEST, PREP_SET, PREP_SKIP, *CHAIN_IDS,
+                *DEST_CHAIN_IDS)
 WHICH_MAX = 3  # 되물을 때 읽어 주는 목적지 수
 
 
@@ -70,16 +82,28 @@ class Flow:
 END = "end"  # next_key 결과: 더 물을 것이 없다(바로 추천)
 
 
+def region_mode() -> bool:
+    """지역 먼저 묻기가 켜졌나(지금 지역 파일에 region_first 표시가 있을 때만)."""
+    return region_first.enabled()
+
+
+def order() -> Tuple[str, ...]:
+    """이 지역 파일의 준비 질문 순서. 지역 먼저 묻기면 지역 질문이 맨 앞이다."""
+    return ((REGION_KEY,) + ORDER) if region_mode() else ORDER
+
+
 def question(trip_id: str, key: str, again: bool = False) -> PendingQuestion:
     """준비 질문 하나. 버튼(POST /ask)과 음성이 같은 모양을 쓴다."""
     kind, condition_key, _text, choices = PREP_QUESTIONS[key]
+    if key == REGION_KEY and region_mode():  # 지역 보기: 값과 글이 모두 지역 이름(말 답 "경주"와 같은 값)
+        choices = list(choices) + [(name, name) for name in region_first.region_names()]
     question_id = "prep:%s:%s" % (trip_id, key) + (":" + AGAIN if again else "")
     return PendingQuestion(question_id=question_id, kind=kind, condition_key=condition_key,
                            choices=[QuestionChoice(value=value, label=label) for value, label in choices])
 
 
 def text(key: str) -> str:
-    return PREP_QUESTIONS[key][2]
+    return REGION_TEXT if key == REGION_KEY and region_mode() else PREP_QUESTIONS[key][2]
 
 
 def flow_of(asked: Optional[PendingQuestion]) -> Optional[Flow]:
@@ -110,7 +134,7 @@ def next_key(answered: str, known: set, again: bool) -> str:
     """answered에 답한 뒤 물을 다음 준비 질문 키, 없으면 END. 보통 흐름은 원장에 있는 키(known)를 건너뛴다.
     목적지 우선 흐름: destination → arrive_by → ORDER(귀가 시각 제외)."""
     if answered == "destination":
-        return AFTER_DESTINATION
+        return first_key(known, again) if region_mode() else AFTER_DESTINATION
     if answered == "arrive_by":
         rest = tuple(k for k in ORDER if k != "return_by")
     elif answered in ORDER:
@@ -148,10 +172,11 @@ def _pipeline() -> Any:
 
 
 def start_travel(trip_id: str, apply: Any) -> Any:
-    """새 여행 시작 응답: ORDER의 첫 질문(동행)을 건다. 새 여행의 원장은 비어 있어 건너뛸 것이 없다."""
+    """새 여행 시작 응답: 첫 질문(동행, 지역 먼저 묻기면 지역)을 건다. 새 여행의 원장은 비어 있어 건너뛸 것이 없다."""
     p = _pipeline()
-    return p.Plan(p.ACK_START_TRAVEL, pending_question=question(trip_id, ORDER[0]),
-                  template_without_question=START_PLAIN, apply=apply)
+    first = order()[0]
+    return p.Plan(START_REGION if first == REGION_KEY else p.ACK_START_TRAVEL,
+                  pending_question=question(trip_id, first), template_without_question=START_PLAIN, apply=apply)
 
 
 def asked_destination(ctx: Any) -> bool:
@@ -166,6 +191,12 @@ def after_destination(plan: Any, ctx: Any, sets: Sequence[TripConditionInput]) -
     if not asked_destination(ctx) or sets or plan.template_id != p.DEST_SET or ctx.trip is None:
         return plan
     flow = flow_of(ctx.pending_question)
+    if region_mode():  # 지역 먼저 묻기: 도착 시각 대신 ORDER의 다음 질문(아는 답은 건너뛴다)
+        key = next_key(REGION_KEY, known_keys(ctx.basis.ledger.conditions), flow.again)
+        if key == END:
+            return plan
+        return replace(plan, template_id=DEST_ASK_PREFIX + key, template_without_question=plan.template_id,
+                       pending_question=question(ctx.trip.id, key, flow.again))
     return replace(plan, template_id=DEST_ASK_ARRIVE, template_without_question=plan.template_id,
                    pending_question=question(ctx.trip.id, AFTER_DESTINATION, flow.again))
 
