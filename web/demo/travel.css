@@ -1028,5 +1028,7 @@ body{margin:0;background:light-dark(#fff,#131213)}
 
 /* 같은 화면을 다시 그릴 때는 등장 애니메이션을 다시 재생하지 않는다(질문 단계가 바뀔 때 깜빡임). 처음 들어올 때만 재생한다. */
 #lg-mate-gyeongju #content[data-replay=off] .gm-ask,#lg-mate-gyeongju #content[data-replay=off] .gm-ask-log,#lg-mate-gyeongju #content[data-replay=off] .gm-ask-options>*,#lg-mate-gyeongju #content[data-replay=off] .ltm-sheet{animation:none}
+/* 말로 시작한 준비 질문: 지금 묻는 칸을 강조한다([조건 고르기] 한 화면) */
+#lg-mate-gyeongju [data-asking]{outline:2px solid var(--ltm-accent);outline-offset:4px;border-radius:14px;animation:ltm-breathe 1.2s ease-in-out infinite alternate}
 /* 떠 있는 메이트가 지도 아래쪽 저작권 글씨(.gm-attribution)를 가리지 않게 지도 화면에서는 조금 위로 */
 #lg-mate-gyeongju:is([data-view=places],[data-view=review],[data-view=course]) .ltm-mate{bottom:50px}

@@ -496,7 +496,25 @@
     var prep = !!q && q.kind === "condition_value" && ["companions", "mood", "return_by"].indexOf(q.condition_key) >= 0;
     if (!prep || ["mates", "home", "hello", "plan", "setup"].indexOf(view) < 0) return view;
     if (leftId && q.question_id === leftId) return view;
-    return "setup";
+    // 서버 보기가 화면 표에 다 있으면 [조건 고르기] 한 화면에서 질문 칸을 강조하며 보인다(askingKey). 모르는 보기(오전·오후 되묻기 등)는 질문 화면.
+    var qv = questionView(q);
+    return qv && qv.ask ? "plan" : "setup";
+  }
+
+  /** 지금 [조건 고르기]에서 강조할 질문 칸(companions·mood·return_by). 질문이 없거나 지났거나 모르는 보기면 null. */
+  function askingKey(question, questionAt, now) {
+    if (!question || question.kind !== "condition_value") return null;
+    var qv = questionView(question);
+    if (!qv || !qv.ask || PREP_KEYS_ORDER.indexOf(question.condition_key) < 0) return null;
+    if (typeof questionAt === "number" && typeof now === "number" && now - questionAt >= QUESTION_TTL_MS) return null;
+    return question.condition_key;
+  }
+  var PREP_KEYS_ORDER = ["companions", "mood", "return_by"];
+
+  /** 칸의 보기 한 개를 눌렀을 때 서버 질문의 답으로 보낼 보기(없으면 null = 화면에서만 고르기). rowId = PARTY·MOODS·RETURNS의 첫 칸. */
+  function planChoice(questionView_, rowId) {
+    var found = ((questionView_ && questionView_.options) || []).filter(function (o) { return o.id === rowId; })[0];
+    return found || null;
   }
 
   /** 응답의 질문이 변경안을 가리키면(pending_question.proposal_id) 코스 화면으로, 아니면 지금 화면 그대로. */
@@ -677,6 +695,7 @@
     if (rail === "home") return { mode: null, then: "mates" };
     if (rail === "plan") return tripActive ? { mode: "travel", then: "resume" } : { mode: null, then: "plan" };
     if (rail === "map" && tripActive && hasCourse) return { mode: "travel", then: "course" };
+    if (rail === "saved" && tripActive) return { mode: "travel", then: "saved" }; // 저장 장소 = 영상 찜 장소(장소 화면의 저장 탭)
     return null;
   }
 
@@ -742,7 +761,7 @@
   /** 장소 카드의 출처(A8): 내가 찜함 / TV 시청 기록. 상태(후보에 담음)와 따로 보인다. */
   function sourceLabel(c) {
     if (!c) return null;
-    if (c.origin === "saved_exact" || c.saved) return "내가 찜함";
+    if (c.origin === "saved_exact" || c.saved) return "영상 찜";
     if (c.place && c.place.data_source === "video") return "TV 시청 기록";
     return null;
   }
@@ -1398,7 +1417,7 @@
     placeMeta: placeMeta, pickSummary: pickSummary, railChoice: railChoice, captionExpiresIn: captionExpiresIn,
     USER_NAME: USER_NAME, userName: userName, MATES: MATES, mateForMode: mateForMode, mateFace: mateFace, floatFace: floatFace,
     mateChoice: mateChoice, greeting: greeting, ENDING: ENDING, guardView: guardView, backTarget: backTarget,
-    backLabel: backLabel, restartWarning: restartWarning, mateHintShown: mateHintShown, MATE_HINT_MAX: MATE_HINT_MAX, stepNote: stepNote,
+    askingKey: askingKey, planChoice: planChoice, backLabel: backLabel, restartWarning: restartWarning, mateHintShown: mateHintShown, MATE_HINT_MAX: MATE_HINT_MAX, stepNote: stepNote,
     isMapView: isMapView, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
     showTvSource: showTvSource, DEMO_VALUE: DEMO_VALUE, regionPicked: regionPicked, regionKeepNote: regionKeepNote, sourceLabel: sourceLabel, PICKED_LABEL: PICKED_LABEL,
     CAPTION_USER_MS: CAPTION_USER_MS, CAPTION_MATE_MS: CAPTION_MATE_MS, caption: caption, bubbleShown: bubbleShown,
