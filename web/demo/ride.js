@@ -117,6 +117,8 @@ window.Ride = (() => {
     if(!lines[kind]||view!=="course")return;
     const target=kind==="nearby"?visits[nearby]:visits[itinerary?.stops[legIndex]?.place_id];
     focusPoint=target&&(kind==="nearby"||kind==="hours"||(kind==="rain"&&target.indoor===false))?[target.point.lng,target.point.lat]:null;
+    const said=text||(kind==="delay"&&minutes!==20?lines.delay.replace("20분",minutes+"분"):lines[kind]);
+    if(reaction===said&&reactionTimer)return; // 같은 문장이 반응 시간(4.6초) 안에 다시 오면 기록에 두 번 남기지 않는다(YJ3-4)
     clearTimeout(reactionTimer);reaction=text||(kind==="delay"&&minutes!==20?lines.delay.replace("20분",minutes+"분"):lines[kind]);motion();speak(reaction);
     reactionTimer=setTimeout(()=>{reaction="";motion();speak("");},4600);
   }
@@ -729,6 +731,7 @@ window.Ride = (() => {
     const h=Math.floor(min/60)%24, m=min%60;
     return (h<12?"오전 ":"오후 ")+(h%12||12)+"시"+(m?" "+m+"분":"");
   }
+  const autoSpoken=new Set();
   let spokenLeg="", driven=0, restOffered=false;
   const offeredNear=new Set();
   // 근처 찜·휴식 제안. 연속 운전이 기준을 넘었거나 3km 안에 일정에 없는 찜이 있을 때만, 둘이 겹치면 찜 제안으로 합쳐 한 번만 보낸다.
@@ -839,7 +842,8 @@ window.Ride = (() => {
           await inject("delay",params);sent=Math.max(0,ratio-.24);
           report([{kind:"delay",minutes:params.minutes,wait:visits[stop?.place_id]?.name||"방문지"}],etaBefore);
         }else{
-          react(kind);
+          const once=key+"|"+legIndex+"|"+kind; // 기본 시연 순서는 같은 구간에서 같은 상황을 한 번만 말한다(YJ3-4). 수동 버튼은 그대로
+          if(!autoSpoken.has(once)){autoSpoken.add(once);react(kind);}
           await inject(kind,params);
           if(kind==="delay"){retarget(params.minutes);sent=Math.max(0,ratio-.24);}
           if(kind==="rain")rain=true;
