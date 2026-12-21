@@ -1,0 +1,45 @@
+# 한 도메인(https)에 서버 컨테이너 3개 + Caddy. 설명: deploy/README.md, docs/iaynu/deploy-aws.md
+# 저장소 루트에서 `docker compose -f deploy/docker-compose.yml up -d --build` (또는 deploy/ 안에서 `docker compose up -d --build`).
+# 키 값은 이 저장소에 없다. 서버 안에서 deploy/.env.server · .env.web · .env.map 을 직접 만든다(deploy/README.md).
+# server는 반드시 1개·워커 1개다(여행·승인 상태가 프로세스 메모리). replicas·scale을 늘리지 않는다.
+services:
+  server:            # /v1/*, /spec/* (FastAPI, 8000)
+    build: { context: .., dockerfile: server/Dockerfile }
+    image: travel-mate-server
+    env_file: .env.server        # OPENAI_API_KEY, ANTHROPIC_API_KEY 등(값은 서버 안에서만)
+    volumes:
+      - ../server/tts_pregen:/srv/server/tts_pregen:ro   # 미리 만든 소리(저장소에 없음, 주인이 서버로 올린다)
+    expose: ["8000"]
+    restart: unless-stopped
+
+  web:               # 화면(web/demo) + /road /forecast /geocode /place (scripts/demo/web_with_proxy.py, 5500)
+    build: { context: .., dockerfile: deploy/Dockerfile.web }
+    image: travel-mate-web
+    env_file: .env.web           # KAKAO_REST_API_KEY (KMA_SERVICE_KEY는 쓸 때만)
+    command: ["python", "scripts/demo/web_with_proxy.py", "--port", "5500", "--bind", "0.0.0.0"]
+    expose: ["5500"]
+    restart: unless-stopped
+
+  map:               # 카카오 지도 페이지(travel.console) → Caddy가 /map 으로 낸다
+    image: travel-mate-web       # web과 같은 이미지(빌드는 web이 한다)
+    depends_on: [web]
+    env_file: .env.map           # KAKAO_JS_KEY
+    command: ["python", "deploy/map_entry.py"]
+    expose: ["8775"]
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    depends_on: [server, web, map]
+    environment:
+      MATE_DOMAIN: ${MATE_DOMAIN:?deploy/.env 에 MATE_DOMAIN=도메인 을 적는다}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:
