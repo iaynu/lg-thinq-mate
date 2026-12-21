@@ -15,7 +15,7 @@ import uuid
 from contextlib import asynccontextmanager
 from typing import Annotated, Any, Dict, List, Optional, Sequence, Set
 
-from fastapi import FastAPI, Form, Query, Request, Response, UploadFile
+from fastapi import Body, FastAPI, Form, Query, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.exceptions import HTTPException
@@ -323,6 +323,80 @@ async def create_trip(body: TripCreate):
     return core.create_trip(body)
 
 
+@app.post("/v1/trips/{trip_id}/preview", include_in_schema=False)
+def preview_courses(trip_id: str, body: Any = Body(...)):
+    """Compare up to three drafts without opening proposals or changing course_drafted.
+    body는 방문지 묶음 목록이거나 {groups, roads}다. roads가 있으면 먼저 구간표에 기록한 뒤 계산한다."""
+    if isinstance(body, dict):
+        groups = body.get("groups")
+        if body.get("roads"):
+            _record_roads(trip_id, body["roads"])
+    else:
+        groups = body
+    if not isinstance(groups, list) or any(not isinstance(g, list) or not all(isinstance(i, str) for i in g) for g in groups):
+        from fastapi import HTTPException
+        raise HTTPException(422, "코스 묶음 형식이 올바르지 않습니다.")
+    from planner import Call, region_extra
+    from app.errors import ApiError
+    from math import ceil
+
+    if len(groups) > 3 or any(not 1 <= len(g) <= 4 or len(set(g)) != len(g) for g in groups):
+        from fastapi import HTTPException
+        raise HTTPException(422, "코스는 최대 3개, 방문지는 코스당 1~4곳입니다.")
+    call = Call(core.get_ledger(trip_id))
+    results = []
+    for group in groups:
+        try:
+            with call.errors():
+                stops = [region_extra.stop_input(p) for p in call.find(group)]
+                plan = call.engine.plan_best(stops, call.position, call.ctx.home,
+                                             call.snapshot, "preview", 1).itinerary
+                if not plan.return_eta:
+                    results.append(None)
+                    continue
+                elapsed = plan.return_eta - call.snapshot.now
+                dwell = sum((s.depart - s.arrive).total_seconds() for s in plan.stops)
+                results.append(dict(order=[s.place_id for s in plan.stops],
+                                    drive=ceil((elapsed.total_seconds()-dwell)/60),
+                                    eta=plan.return_eta.strftime("%H:%M"),
+                                    warnings=sorted({c.key for c in plan.checks if c.state=="violated"}),
+                                    unknown=any(c.state=="unknown" for c in plan.checks)))
+        except ApiError:
+            results.append(None)
+    return results
+
+
+def _record_roads(trip_id: str, legs: list) -> int:
+    """실도로 구간 시간 기록(시연). 지도에서 받은 구간 시간(초)·거리(m)를 이 여행의 구간표에 써서
+    코스 비교·확정·ETA가 같은 숫자를 쓰게 한다. 장소는 place_id 또는 "home"으로만 받는다."""
+    from fastapi import HTTPException
+    from travel.context import contexts
+
+    if not isinstance(legs, list) or len(legs) > 16 or any(not isinstance(g, dict) for g in legs):
+        raise HTTPException(422, "구간은 16개까지, 각 구간은 객체여야 합니다.")
+    ctx = contexts.get(trip_id)
+    fx = ctx.providers
+
+    def point(ref):
+        if ref == "home":
+            return ctx.home
+        place = ctx.places.get(ref) if isinstance(ref, str) else None
+        if place is None:
+            raise HTTPException(422, "알 수 없는 장소입니다.")
+        return place.location
+
+    pairs = []
+    for leg in legs:
+        seconds, meters = leg.get("seconds"), leg.get("meters")
+        if not (isinstance(seconds, (int, float)) and isinstance(meters, (int, float))
+                and 0 < seconds < 86400 and 0 < meters < 2_000_000):
+            raise HTTPException(422, "구간 시간·거리가 올바르지 않습니다.")
+        pairs.append((f"{fx._key(point(leg.get('from')))}>{fx._key(point(leg.get('to')))}", int(seconds), int(meters)))
+    for pair, seconds, meters in pairs:
+        fx._legs._recorded[pair] = {"s": seconds, "m": meters}
+    return len(pairs)
+
+
 @app.get("/v1/trips/{trip_id}/conditions", response_model=ConditionLedger)
 async def get_conditions(trip_id: str):
     return core.get_ledger(trip_id)
@@ -596,6 +670,37 @@ async def eval_text_turn(request: Request, body: EvalTextTurn):
 
 
 # --- 상황 주입 --------------------------------------------------------------
+
+
+@app.put("/v1/demo/origin", include_in_schema=False)
+def set_demo_origin(body: Any = Body(...)):
+    """시연: 여행의 출발·귀가 지점을 좌표로 바꾼다(자유 주소 검색). 코스를 만들기 전에만 받는다(여행 도중 집이 바뀌지 않게).
+    본문 {trip_id, lat, lng}. 한국 범위 밖 좌표·모르는 여행·이미 코스를 만든 여행은 거절한다."""
+    from fastapi import HTTPException
+    from travel.context import contexts
+    from travel.engine.schemas import GeoPoint
+
+    if not isinstance(body, dict):
+        raise HTTPException(422, "본문 형식이 올바르지 않습니다.")
+    trip_id, lat, lng = body.get("trip_id"), body.get("lat"), body.get("lng")
+    if not isinstance(trip_id, str) or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (lat, lng)) \
+            or not (33 < lat < 39 and 125 < lng < 131):
+        raise HTTPException(422, "여행과 한국 안의 좌표가 필요합니다.")
+    ctx = contexts.get(trip_id)
+    if ctx.course_drafted:
+        raise HTTPException(409, "코스를 만든 뒤에는 출발지를 바꿀 수 없습니다.")
+    point = GeoPoint(lat=lat, lng=lng)
+    fx = ctx.providers
+    # 지역 파일이 모르는 지점이라 구간표에 이름(키)을 붙인다. 이 지점이 낀 구간만 직선거리 추정식으로 채우고
+    # (실도로 시간이 기록되면 그 값이 먼저다), 기존 구간·다른 규칙은 바꾸지 않는다.
+    key = "custom-origin"
+    fx.points[key] = point
+    keep = fx._legs._only
+    fx._legs._locate = fx._loc
+    fx._legs._only = lambda a, b: key in (a, b) or (keep is not None and keep(a, b))
+    fx._legs._estimated = {k: v for k, v in fx._legs._estimated.items() if key not in k.split(">")}
+    contexts.update(trip_id, home=point, position=point)
+    return {"trip_id": trip_id, "lat": lat, "lng": lng}
 
 
 @app.post("/v1/demo/inject", response_model=DemoInjectResult)

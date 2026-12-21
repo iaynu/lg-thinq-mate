@@ -1445,13 +1445,16 @@ def _op_apply_situation(w: Work, record: TripRecord, origin: str) -> None:
     _close_open_proposals(w, record.trip.id, "stale", origin)
 
 
-def _op_retime(w: Work, record: TripRecord, version: int, retimed: Optional[Dict[str, Any]], origin: str) -> None:
+def _op_retime(w: Work, record: TripRecord, version: int, retimed: Optional[Dict[str, Any]], origin: str,
+               keep_dwell_from_new: bool = False) -> None:
     """시연 시계를 옮긴 뒤(1.6 kind=clock) 확정본의 시각만 바꾼다: 같은 버전, 같은 방문지·순서, 방문 표시는 저장된 값
     그대로. 계획 변경이 아니라 ETA 갱신이라 승인 게이트를 거치지 않는다(버전을 올리지 않는다). 계산이 읽은 확정 버전이
     지금과 다르거나 방문지가 다르면 아무것도 하지 않는다.
 
     M5 결과는 통째로 받지 않는다: 저장된 확정본에 시각 칸(방문지별 arrive·depart, return_eta)과 checks,
-    condition_version만 옮겨 담는다. 장소·순서·머무름·버전·상태·방문 표시·route_ref는 저장된 값 그대로다."""
+    condition_version만 옮겨 담는다. 장소·순서·머무름·버전·상태·방문 표시·route_ref는 저장된 값 그대로다.
+    예외: 방문지 대기 증가(keep_dwell_from_new)는 늘어난 머무는 시간을 새 값으로 받는다. 안 그러면 다음에 시각을 다시 매길 때
+    저장된 옛 머무름으로 계산해 늘어난 대기가 귀가 예정에서 사라진다."""
     if retimed is None or record.trip.status != "active" or record.trip.itinerary_version != version:
         return
     stored = record.itineraries.get(version)
@@ -1459,7 +1462,8 @@ def _op_retime(w: Work, record: TripRecord, version: int, retimed: Optional[Dict
     if stored is None or [s.place_id for s in new.stops] != [s.place_id for s in stored.stops]:
         return
     new = stored.model_copy(update={
-        "stops": [old.model_copy(update={"arrive": stop.arrive, "depart": stop.depart})
+        "stops": [old.model_copy(update={"arrive": stop.arrive, "depart": stop.depart,
+                                         **({"dwell": stop.dwell} if keep_dwell_from_new else {})})
                   for stop, old in zip(new.stops, stored.stops)],
         "return_eta": new.return_eta, "checks": new.checks, "condition_version": new.condition_version})
     record.itineraries[version] = new
@@ -2354,7 +2358,8 @@ class Core:
         trip_id, current, snapshot = target
         try:
             calc = move_clock if body.kind == "clock" else replan
-            return await self._apply_situation(body, fp, result, calc, trip_id, current, snapshot)
+            return await self._apply_situation(body, fp, result, calc, trip_id, current, snapshot,
+                                               retime=move_clock if body.kind == "delay" else None)
         finally:
             with self.store.transaction():  # 성공하면 이미 풀었다. 실패·취소면 여기서 푼다
                 w = self._work()
@@ -2365,9 +2370,23 @@ class Core:
                     self._commit(w)
 
     async def _apply_situation(self, body: DemoInject, fp: str, result: DemoInjectResult, replan: ReplanFn,
-                               trip_id: str, current: Itinerary, snapshot: ConditionLedger) -> DemoInjectResult:
+                               trip_id: str, current: Itinerary, snapshot: ConditionLedger,
+                               retime: Optional[ReplanFn] = None) -> DemoInjectResult:
         event = {"kind": body.kind, "params": body.params, "current": current}
         draft = None
+        retimed = None
+        if retime is not None and body.kind == "delay" and (body.params or {}).get("place_id") is not None:
+            # 방문지 대기 증가: 늘어난 머무는 시간을 확정본에 먼저 반영하고, 변경안은 그 늘어난 코스를 기준으로 계산한다.
+            # 값이 틀리면(코스에 없는 곳 등) 아무것도 반영하지 않고 오류로 끝낸다.
+            try:
+                found = await call_engine(retime, event, current, snapshot, timeout_s=self.engine_timeout_s)
+            except ApiError as error:
+                error.request_id = body.request_id
+                raise
+            retimed = (found or {}).get("itinerary")
+            if retimed is not None:
+                current = Itinerary.model_validate(retimed)
+                event = {**event, "current": current}
         try:
             draft = await call_engine(replan, event, current, snapshot, timeout_s=self.engine_timeout_s)  # 잠금 밖
         except asyncio.TimeoutError:
@@ -2381,6 +2400,15 @@ class Core:
                     self._situation_applied(trip_id, body.request_id)
                 error.request_id = body.request_id
                 raise
+
+        if retime is not None and body.kind == "delay" and retimed is None and (body.params or {}).get("place_id") is None:
+            # 지연이 반영된 뒤 확정본 시각만 다시 매긴다(ETA 갱신, 승인 게이트 없음). 실패해도 상황 반영은 그대로 한다.
+            try:
+                found = await call_engine(retime, {"kind": "delay", "params": body.params, "current": current},
+                                          current, snapshot, timeout_s=self.engine_timeout_s)
+                retimed = (found or {}).get("itinerary")
+            except Exception:  # noqa: BLE001  시각 갱신은 덧붙이는 일이라 어떤 실패도 주입을 막지 않는다
+                log.warning("지연 반영 뒤 확정본 시각을 다시 매기지 못했습니다", exc_info=True)
 
         def op(w: Work) -> DemoInjectResult:
             record = _require_trip(w, trip_id, body.request_id)
@@ -2397,6 +2425,11 @@ class Core:
                 # 주입으로 연 카페 안은 세션 질문을 걸지 않는다(주인 결정, PR #116 검토 1번). 화면이 새 안을 보여 준 뒤의
                 # "응"은 승인이 아니라 열린 안 1개의 재확인("…그래도 이 코스로 확정할까요?")으로 가고, 그다음 "응"이 승인이다.
                 _op_open_situation(w, trip_id, current.version, body.kind, draft, body.request_id, announce=announce)
+            if retimed is not None:
+                fresh = w.trip(trip_id)  # 변경안을 연 뒤의 기록을 새로 읽는다(앞서 쥔 객체로 덮어쓰지 않는다)
+                if fresh is not None:
+                    _op_retime(w, fresh, current.version, retimed, body.request_id,
+                               keep_dwell_from_new=(body.params or {}).get("place_id") is not None)
             return result
 
         return self._run(body.request_id, fp, op)

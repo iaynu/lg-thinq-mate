@@ -95,13 +95,16 @@ def prepare():
                 delay = round(delay * (1-params.fraction) / max(.001,1-previous))
         fx._previous_fraction = params.fraction if params.fraction < 1 else 0
         return {"sim": frozen_clock(at), "position": pos, "head_delay_s":delay}''')
+    anchor = '@app.get("/v1/trips/{trip_id}/conditions"'
+    preview = (HERE / "preview_endpoint.txt").read_text(encoding="utf8")
+    edit("server/app/main.py", anchor, preview + anchor)
     js = "web/travel.js"
     (OUT / "web/controls.html").write_text('<!doctype html><html lang="ko"><meta charset="utf-8"><title>Travel Mate 시연 설정</title><body><script src="ride.js"></script></body></html>',encoding="utf8")
     edit(js, 'function () { makeCourse(picks); }',
          'function () { ui.tab="pick"; ui.manualList=false; render(); }')
     edit(js, 'function viewPlaces() {', '''function viewPlaces() {
       if(state.list && L.listIsCurrent(state) && ui.tab==="pick" && !ui.manualList && !L.frontProposal(state)){
-        return Ride.compare(state.list,F.coursePick(state.list),makeCourse,photo,mapCard,mapControls,
+        return Ride.compare(state.list,F.coursePick(state.list),makeCourse,photo,mapCard,mapControls,groups=>http("POST",tripPath("/preview"),groups),
           ()=>{ui.manualList=true;ui.tab="all";render();},()=>go("plan"));
       }''')
     edit(js, 'function savePlan(tab) {', 'function savePlan(tab) { ui.manualList=false;')

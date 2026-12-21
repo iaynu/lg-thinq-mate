@@ -5,6 +5,7 @@ core를 부르지 않는다(규칙 13). 저장과 승인 확정은 하지 않는
 
 from collections import Counter
 from datetime import datetime, timedelta
+from math import ceil
 from typing import Any, AsyncIterator, Dict, List, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, model_validator
@@ -55,6 +56,8 @@ class _Rain(_Params):
 
 class _Delay(_Params):
     minutes: StrictInt = Field(ge=1, le=24 * 60)
+    # 있으면 도로 지연이 아니라 그 방문지에서 기다리는 시간이 minutes분 늘었다는 뜻이다(확정본 그 방문지의 머무는 시간에 더한다).
+    place_id: Optional[str] = None
 
 
 class _Hours(_Params):
@@ -128,8 +131,20 @@ def replan(
     else:
         raise ApiError(ErrorCode.VALIDATION_ERROR, "모르는 상황입니다: " + str(kind))
     diff = {} if current is None else draft.diff.model_dump(mode="json")
+    if diff:   # 화면 비교용: 지금부터 남은 운전 시간(분)의 전후. 엔진이 계산한 코스에서 읽을 뿐 새 값을 만들지 않는다
+        diff["drive_before_min"] = _drive_min(course, call.snapshot.now)
+        diff["drive_after_min"] = _drive_min(draft.itinerary, call.snapshot.now)
     return {"proposed": to_itinerary(draft.itinerary, snapshot, call.places), "reason": reason, "diff": diff,
             "violations": []}  # 위반은 M6가 proposed.checks에서 뽑는다
+
+
+def _drive_min(course: Any, now: Any) -> Optional[int]:
+    """지금부터 귀가까지 남은 시간에서 아직 안 들른 방문지의 머무는 시간을 뺀 운전 분(올림). 귀가 시각을 모르면 None."""
+    if course.return_eta is None:
+        return None
+    left = [s for s in course.stops if not s.visited]
+    dwell = sum((s.depart - s.arrive).total_seconds() for s in left)
+    return max(0, ceil(((course.return_eta - now).total_seconds() - dwell) / 60))
 
 
 def _inject(kind: str, raw: Any, itinerary: Itinerary, snapshot: ConditionLedger) -> None:
@@ -146,7 +161,9 @@ def _inject(kind: str, raw: Any, itinerary: Itinerary, snapshot: ConditionLedger
         raise ApiError(ErrorCode.VALIDATION_ERROR, "상황 주입 params가 올바르지 않습니다({}): {}".format(kind, fields)) from exc
 
     if kind == "delay":
-        contexts.update(snapshot.trip_id, head_delay_s=params.minutes * 60)
+        if params.place_id is None:
+            contexts.update(snapshot.trip_id, head_delay_s=params.minutes * 60)
+        # place_id가 있으면 대기 증가다: 확정본의 머무는 시간에 더하는 일은 demo_clock이 먼저 했고, 도로 지연은 건드리지 않는다
     elif kind == "hours":
         call.find([params.place_id])
         close = _closing_at(params.close, call.ctx.places[params.place_id], call.ctx, call.snapshot.now)  # 원래 영업시간

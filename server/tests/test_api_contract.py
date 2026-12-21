@@ -76,7 +76,9 @@ CASES = [
      {"content": b"RIFF....WAVE", "headers": {"Content-Type": "audio/wav"}}, 200, s.SttResult),
 ]
 # 선언만 하고 아직 늘 404인 주소(1.5.2). tests/test_contract_152.py가 본다.
-NOT_YET = [("GET", "/v1/speech/{speech_id}")]
+NOT_YET = [("GET", "/v1/speech/{speech_id}"),
+           # 주행 시연 전용(계약 밖, openapi에도 싣지 않는다)
+           ("POST", "/v1/trips/{trip_id}/preview"), ("PUT", "/v1/demo/origin")]
 
 
 def world():

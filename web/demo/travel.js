@@ -263,7 +263,7 @@
   function ensureTrip(start) {
     // 출발지(start)·출발 시각(departure, 1.6.9)은 주행 시연 패널 값(Ride.trip)으로 덮는다. 지역 출발(start, 1.6.5)·spec 처리는 F.tripBody 그대로
     return active() ? Promise.resolve() : mutate("POST", "/v1/trips", Object.assign(F.tripBody(sessionId, start, SPEC), Ride.trip())).then(function (trip) {
-      refreshClockForRide(); openTrip(trip.id, { trip_id: trip.id, version: trip.condition_version, conditions: [] });
+      Ride.origin(trip.id, http); refreshClockForRide(); openTrip(trip.id, { trip_id: trip.id, version: trip.condition_version, conditions: [] });
       say("system", "여행을 시작했어요.");
     }, function (error) {
       if (error.code !== "INVALID_STATE") throw error;
@@ -1249,7 +1249,7 @@
 
   function viewPlaces() {
       if(state.list && L.listIsCurrent(state) && ui.tab==="pick" && !ui.manualList && !L.frontProposal(state)){
-        return Ride.compare(state.list,F.coursePick(state.list),makeCourse,photo,mapCard,mapControls,
+        return Ride.compare(state.list,F.coursePick(state.list),makeCourse,photo,mapCard,mapControls,groups=>http("POST",tripPath("/preview"),groups),
           ()=>{ui.manualList=true;ui.tab="all";render();},()=>go("plan"));
       }
     var list = state.list;
@@ -1461,7 +1461,7 @@
             : btn("다시 고르기", function () { decide(p, "reject"); }, { cls: "gm-secondary ltm-btn ltm-btn--lg", glyph: "rotate-ccw" }),
           primary("승인하고 출발", function () { approveWithCheck(p); }))),
       mapCard({ view: "review", stops: it.stops, names: state.names, pad: [60, 80, (p.via_options || []).length ? 440 : 110, 210] },
-        [viaCard(p), cmp ? versusCard(cmp, it) : routeInfo(it), mapControls()]));
+        [viaCard(p), cmp ? versusCard(cmp, it) : (window.Ride && Ride.change(p, state.itinerary, state.names)) || routeInfo(it), mapControls()]));
   }
 
   /** [승인하고 출발]: advisories가 있으면 출발 전 확인 모달(U6), 없으면 바로 승인. 모달은 안내일 뿐 게이트는 서버 그대로. */
