@@ -109,3 +109,28 @@ def test_main_table_does_not_write_a_file(tmp_path):
     assert not out.exists()
     assert E.main(["--write", "--places", "spec", "--time-step", "60", "--out", str(out)]) == 0
     assert out.is_file() and out.read_text(encoding="utf-8").startswith("# 미리 만들 소리 문장 열거")
+
+
+# 명세 카페 장면(S10~S11): 주행 시연(#204)으로 귀가 구간이 움직였을 때의 값(docs/iaynu/spec-align.md 8-6 경우별 표)
+RIDE_CASES = [
+    # 정체가 남음(귀가 17:40): 카페 18:15, 대기 뒤 18:35
+    "바로 가면 오후 5시 40분에 도착해요.", "들르면 오후 6시 15분에 도착해요.",
+    "카페에 들르면 이동에 10분, 머무는 데 20분, 대기 5분이라 오후 6시 15분 도착이에요.",
+    "그러면 오후 6시 35분 도착이에요.", "오후 5시 40분에 도착해요.",
+    # 귀가 구간을 끝까지(귀가 16:00): 카페 18:55(이동 150분), 대기 뒤 19:15
+    "바로 가면 오후 4시에 도착해요.", "들르면 오후 6시 55분에 도착해요.",
+    "카페에 들르면 이동에 150분, 머무는 데 20분, 대기 5분이라 오후 6시 55분 도착이에요.",
+    "그러면 오후 7시 15분 도착이에요.", "오후 4시에 도착해요.",
+    # 귀가 구간 중간(분이 아무 값): 시각 하나만 든 문장은 1분 간격
+    "바로 가면 오후 4시 43분에 도착해요.", "들르면 오후 7시 37분에 도착해요.", "그러면 오후 7시 57분 도착이에요.",
+    "오후 4시 43분에 도착해요.",
+]
+
+
+def test_spec_cafe_scene_lists_the_times_of_every_ride_case():
+    made = E.rest_scene_sentences()
+    assert all(s in made for s in RIDE_CASES), [s for s in RIDE_CASES if s not in made]
+    listed = {t for _, t in pregen.text_sentences(pregen.read_texts(E.SERVER / "tts" / "pregen_texts_all.txt"))}
+    assert all(s in listed for s in RIDE_CASES), [s for s in RIDE_CASES if s not in listed]
+    # 비교 문장은 10분 간격 조합만(분 조합 전부는 너무 많다): 이동 13분 같은 값은 넣지 않는다
+    assert not any("이동에 13분" in s for s in made)
