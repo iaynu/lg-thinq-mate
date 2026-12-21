@@ -133,7 +133,7 @@
     var saved = list.some(function (c) { return c && c.origin === "saved_exact"; });
     var reason = COURSE_REASON[name] || "";
     if (reason && saved) reason += " · 영상 찜한 곳 포함";
-    return { reason: reason, travel: min !== null ? (firstName ? "첫 곳 " + firstName + "까지 " : "첫 곳까지 ") + "약 " + min + "분" : "" };
+    return { reason: reason, travel: min !== null ? (firstName ? "첫 곳 " + firstName.replace(/\s*\[[^\]]*\]\s*$/, "").trim() + "까지 " : "첫 곳까지 ") + "약 " + min + "분" : "" };
   }
 
   /**

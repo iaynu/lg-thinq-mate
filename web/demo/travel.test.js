@@ -3530,3 +3530,19 @@ test("[voice] 도착 안내 문장: 장소 데이터 전체가 소리 목록에 
   assert.ok(!/\[[^\]]*\]에 도착했어요\./.test(list), "꼬리표 붙은 문장은 목록에 없다");
   assert.ok(L.stripPlaceTag("A [x]") === "A");
 });
+
+test("YJ6-2: 장소 이름 표시 자리마다 끝의 [꼬리표]를 뺀다(원본 이름·사진 찾기는 그대로)", () => {
+  const note = F.courseNote("a", [{ travel_min: 12, place: { name: "안동 하회마을 [유네스코 세계유산]" } }]);
+  assert.equal(note.travel, "첫 곳 안동 하회마을까지 약 12분");
+  assert.equal(F.courseNote("a", [{ travel_min: 5, place: { name: "월정교" } }]).travel, "첫 곳 월정교까지 약 5분");
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  for (const piece of [
+    "L.stripPlaceTag((c.place && c.place.name) || L.UNKNOWN_NAME)",
+    "place.name ? L.stripPlaceTag(place.name) : L.UNKNOWN_NAME",
+    "L.stripPlaceTag(v.name || state.names[v.place_id] || L.UNKNOWN_NAME)",
+    "m.name ? L.stripPlaceTag(m.name) : L.UNKNOWN_NAME",
+    "L.stripPlaceTag(m.offer.name)",
+    "L.stripPlaceTag((opt && opt.name) || state.names[placeId] || \"\")",
+  ]) assert.ok(src.includes(piece), piece);
+  assert.ok(!/h\("b", \{ class: "ltm-place__name" \}, place\.name \|\| /.test(src));
+});

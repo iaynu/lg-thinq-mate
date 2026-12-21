@@ -631,7 +631,7 @@
     var minis = state.list && state.list.candidates.length
       ? h("section", { class: "gm-home__places", "aria-label": "추천 장소" }, h("h2", {}, "이런 곳은 어때요?"),
         h("ul", { class: "gm-minis" }, state.list.candidates.slice(0, 3).map(function (c) {
-          var name = (c.place && c.place.name) || L.UNKNOWN_NAME;
+          var name = L.stripPlaceTag((c.place && c.place.name) || L.UNKNOWN_NAME);
           return h("li", {}, h("button", { type: "button", class: "gm-mini cursor-interaction", onclick: function () { go("places"); } },
             photo(c.place_id, name), h("span", { class: "gm-tags" }, placeTags(c)),
             h("span", { class: "gm-mini__text" }, h("b", {}, name), h("small", {}, (c.place && c.place.category) || "추천"))));
@@ -843,7 +843,7 @@
     var offer = m.offer
       ? h("div", { class: "dm-offer ltm-glass" },
         h("span", { class: "gm-tags" }, h("span", { class: "gm-tag gm-tag--tv" }, icon("tv"), "TV에서 본 곳"), h("span", { class: "gm-tag" }, "시연 예시")),
-        h("h2", {}, m.offer.name), h("p", {}, m.offer.plain),
+        h("h2", {}, L.stripPlaceTag(m.offer.name)), h("p", {}, m.offer.plain),
         h("div", { class: "dm-row" },
           btn("다음에 볼게요", function () { startTravel(false); }, { cls: "ltm-btn ltm-btn--lg" }),
           primary("여행 후보에 넣기", addFromTv, { glyph: "plus" })))
@@ -1158,14 +1158,14 @@
           photo(c.place_id, place.name), h("b", { class: "tm-rank", "aria-label": c.rank + "번" }, c.rank),
           h("span", { class: "gm-place__text" },
             h("span", { class: "gm-tags" }, placeTags(c)),
-            h("b", { class: "ltm-place__name" }, place.name || L.UNKNOWN_NAME),
+            h("b", { class: "ltm-place__name" }, place.name ? L.stripPlaceTag(place.name) : L.UNKNOWN_NAME),
             SHOW_DRIVE && F.placeMeta(c) ? h("span", { class: "ltm-place__meta gm-place__drive" }, F.placeMeta(c)) : null,
             why.good ? h("span", { class: "ltm-place__meta" }, why.good) : null,
             why.bad ? h("span", { class: "ltm-place__desc tm-bad" }, why.bad) : null,
             F.noticeOf(c) ? h("span", { class: "ltm-place__desc tm-bad gm-notice" }, icon("triangle-alert"), F.noticeOf(c)) : null)),
         h("button", { type: "button", class: "gm-place__add ltm-btn cursor-interaction", "aria-pressed": String(picked),
           disabled: ui.busy || !current || (!picked && state.selected.length >= limit),
-          "aria-label": (place.name || "") + (picked ? " 담기 취소" : " 코스에 담기"),
+          "aria-label": L.stripPlaceTag(place.name || "") + (picked ? " 담기 취소" : " 코스에 담기"),
           onclick: function () {
             var next = F.togglePick(state.selected, c.id, limit);
             state.selected = next.selected;
@@ -1227,7 +1227,7 @@
           ui.searchAdded = ids;
           var picked = F.selectAfterSearch(state.selected, state.list, ids, F.pickLimit(state.ledger.conditions));
           state.selected = picked.selected;
-          banner(picked.missing.length ? "고른 곳 중 일부를 코스 후보에 넣지 못했어요." : m.name + "을(를) 담았어요. [코스 확인하기]를 눌러 주세요." + (keepNote ? " " + keepNote : ""));
+          banner(picked.missing.length ? "고른 곳 중 일부를 코스 후보에 넣지 못했어요." : L.stripPlaceTag(m.name) + "을(를) 담았어요. [코스 확인하기]를 눌러 주세요." + (keepNote ? " " + keepNote : ""));
           go("places");
         });
       });
@@ -1254,10 +1254,10 @@
     return h("li", { class: "gm-place", "data-search": m.placeId, "data-picked": m.picked ? "" : null },
       h("div", { class: "gm-place__row" },
         h("div", { class: "gm-place__main" }, photoEl,
-          h("span", { class: "gm-place__text" }, h("span", { class: "gm-tags" }, tags), h("b", { class: "ltm-place__name" }, m.name || L.UNKNOWN_NAME),
+          h("span", { class: "gm-place__text" }, h("span", { class: "gm-tags" }, tags), h("b", { class: "ltm-place__name" }, m.name ? L.stripPlaceTag(m.name) : L.UNKNOWN_NAME),
             m.blocked ? h("span", { class: "ltm-place__desc tm-bad" }, m.blocked) : null)),
         h("button", { type: "button", class: "gm-place__add ltm-btn cursor-interaction", "aria-pressed": String(m.picked),
-          disabled: ui.busy || !!m.blocked && !m.picked, "aria-label": m.name + (m.picked ? " 담기 취소" : " 코스에 담기"),
+          disabled: ui.busy || !!m.blocked && !m.picked, "aria-label": L.stripPlaceTag(m.name) + (m.picked ? " 담기 취소" : " 코스에 담기"),
           onclick: function () {
             if (m.picked) { state.selected = state.selected.filter(function (id) { return id !== m.candidateId; }); banner(""); render(); return; }
             addFromSearch(m);
@@ -1397,7 +1397,7 @@
   function revise(p, op, placeId) {
     var body = { base_version: p.base_version, op: op };
     if (op !== "fastest") body.place_id = placeId || null; // fastest는 인자가 없다(넣으면 422, 계약 1.6)
-    var before = op === "fastest" ? F.stopNames(p.proposed, state.names) : null;
+    var before = op === "fastest" ? F.stopNames(p.proposed, state.names).map(function (n) { return n && L.stripPlaceTag(n); }) : null;
     act(function () {
       return mutate("POST", "/v1/proposals/" + encodeURIComponent(p.id) + "/revise", body).then(function (result) {
         L.closeProposal(state, p.id);
@@ -1406,7 +1406,7 @@
         ui.fastFrom = before ? { to: result.proposal.id, names: before } : null; // S7 비교 표: 누르기 전 순서(직접 바꾼 순서)
         if (op === "add_stop") { // 경유지를 넣었어요 + 귀가 시각을 소리로(값이 없으면 말하지 않는다)
           var opt = (p.via_options || []).filter(function (v) { return v.place_id === placeId; })[0];
-          var added = (opt && opt.name) || state.names[placeId] || "";
+          var added = L.stripPlaceTag((opt && opt.name) || state.names[placeId] || "");
           setTimeout(function () { speakScreen(F.viaAddedSay(added, result.proposal.proposed && result.proposal.proposed.return_eta)); }, 0);
         }
       }, function (error) {
@@ -1422,7 +1422,7 @@
     var full = p.proposed.stops.length >= F.MAX_STOPS;
     return h("section", { class: "gm-via ltm-glass", "aria-label": "경유지 추천" }, h("h2", { class: "gm-via-title" }, "가는 길에 들러볼까요?"),
       h("ul", { class: "gm-via-list" }, options.slice(0, 3).map(function (v) {
-        var name = v.name || state.names[v.place_id] || L.UNKNOWN_NAME;
+        var name = L.stripPlaceTag(v.name || state.names[v.place_id] || L.UNKNOWN_NAME);
         return h("li", {}, photo(v.place_id, name),
           h("div", {}, h("b", {}, name), h("small", {}, "운전 +" + v.extra_drive_min + "분" + (v.return_eta ? " · 귀가 " + L.clockText(v.return_eta) : ""))),
           btn("추가", function () { revise(p, "add_stop", v.place_id); }, { cls: "ltm-btn ltm-btn--sm ltm-btn--outline", glyph: "plus", disabled: full, aria: name + " 경유지로 추가" }));
