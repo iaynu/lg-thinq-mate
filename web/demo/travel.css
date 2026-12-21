@@ -49,7 +49,7 @@ body{margin:0;background:light-dark(#fff,#131213);color:light-dark(#242022,#f5ef
  --ltm-stage-bg:linear-gradient(180deg,#fff,#d9d4ea);
  --ltm-ok-text:#0a7443;--ltm-bad-text:#c4163f;--ltm-warn-text:#875800;--ltm-think-text:#a35400;--ltm-info-text:#086a93;
  --ltm-map-land:#f0edf8;--ltm-map-road:#fff;--ltm-map-road-case:#d6d0e6;--ltm-map-minor:#f9f7fd;--ltm-map-water:#c2cdf0;--ltm-map-park:#d9e8db;--ltm-map-label:#625b78;--ltm-map-label-bg:rgba(255,255,255,.86);
- --ltm-route:#6a35d9;--ltm-route-glow:rgba(106,53,217,.35);--ltm-route-past:rgba(10,20,40,.22);--ltm-route-proposed:#e0a100;
+ --ltm-route:#6a35d9;--ltm-route-glow:rgba(106,53,217,.35);--ltm-route-past:rgba(10,20,40,.22);--ltm-route-proposed:#8f5a00;
  --ltm-bezel:0 0 0 10px #0c0d0f,0 0 0 11px #24262b,0 40px 120px rgba(0,0,0,.35);
  --gm-solid-glass:rgba(255,255,255,.97);
  --gm-hero-muted:#473f63;
@@ -496,6 +496,11 @@ body{margin:0;background:light-dark(#fff,#131213);color:light-dark(#242022,#f5ef
 #lg-mate-gyeongju .gm-bot{height:var(--mate-w)}
 #lg-mate-gyeongju .ltm-mate[data-size=md]{--mate-w:210px}
 #lg-mate-gyeongju .ltm-mate[data-size=sm]{--mate-w:148px}
+#lg-mate-gyeongju .ltm-mate[data-size=xs]{--mate-w:112px}
+#lg-mate-gyeongju .gm-demo-tag{margin-left:4px;font-size:10px;opacity:.8}
+#lg-mate-gyeongju .gm-rating--rows{display:grid;gap:10px}
+#lg-mate-gyeongju .gm-rating__row{display:flex;align-items:center;gap:10px}
+#lg-mate-gyeongju .gm-rating__row b{flex:1;min-width:0}
 #lg-mate-gyeongju .ltm-mate__figure{width:100%;margin:0}
 #lg-mate-gyeongju .ltm-mate__shadow{bottom:3%;left:22%;width:56%;height:6%}
 #lg-mate-gyeongju .ltm-mate__halo{inset:4%}

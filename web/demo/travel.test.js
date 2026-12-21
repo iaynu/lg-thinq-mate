@@ -1384,7 +1384,7 @@ test("U9: 명세 문구 그대로, 가전 4종(시연 값), 안내 '시연용 �
   assert.deepStrictEqual([F.THINQ.call, F.THINQ.skip], ["ThinQ Mate 부르기", "괜찮아요"]);
   const m = F.thinqView(false);
   assert.strictEqual(m.title, "집은 이렇게 지내고 있어요.");
-  assert.strictEqual(m.note, "시연용 상태예요. 실제 가전과 연결되어 있지 않아요.");
+  assert.strictEqual(m.note, "시연용 고정 값이에요(출처 확인 불가). 실제 가전과 연결되어 있지 않아요.");
   assert.deepStrictEqual(m.appliances.map((a) => [a.name, a.detail, a.now]), [
     ["냉장고", "냉장 3° · 냉동 -18°", "정상"], ["세탁기", "표준 코스 12분 남음", "작동 중"],
     ["에어컨", "꺼짐", "대기"], ["공기청정기", "실내 공기 보통", "대기"],
@@ -2936,4 +2936,45 @@ test("A1·A2: 홈의 작은 중복 버튼을 빼고, 음성 시작은 모두 [�
   assert.ok(!src.includes('"저장한 장소"') && !src.includes('"잠깐 쉬어가기"'), "홈 작은 버튼 두 개 제거");
   assert.ok(!src.includes('"음성으로 시작하기"') && !src.includes('"말로 답하기"'), "옛 이름이 화면 글에 없다");
   assert.ok(src.includes('"메이트 부르기", "말로 여행을 시작해요"'));
+});
+
+// --- PR4: 통일·접근성 ---------------------------------------------------------
+
+test("A11: 회고 보기를 장소마다 [좋았어요]·[또 갈래요] 두 개로 묶고, 값·라벨은 서버 것 그대로", () => {
+  const m = F.ratingView(RATING_Q, RATING_ASK, VISITS, { "tour-b": "대릉원" }, VISITED);
+  const g = F.ratingGroups(m.options);
+  assert.deepStrictEqual(g.map((x) => x.name), ["월정교", "대릉원"]);
+  assert.strictEqual(g[0].again.value, "again:tour-c");
+  assert.strictEqual(g[0].good.label, "월정교 · 좋았어요");
+  assert.strictEqual(g[1].again, null);
+  assert.deepStrictEqual(F.RATING_SHORT, { good: "좋았어요", again: "또 갈래요" });
+  assert.strictEqual(F.ratingGroups([{ value: "x", label: "?" }]), null);
+});
+
+test("A12: 지도 화면에서만 말풍선을 5초 뒤 접는다", () => {
+  assert.strictEqual(F.isMapView("places"), true);
+  assert.strictEqual(F.isMapView("home"), false);
+  assert.strictEqual(F.bubbleCollapsed("course", 1000, 1000 + F.BUBBLE_MAP_MS - 1), false);
+  assert.strictEqual(F.bubbleCollapsed("course", 1000, 1000 + F.BUBBLE_MAP_MS), true);
+  assert.strictEqual(F.bubbleCollapsed("home", 1000, 99999), false);
+});
+
+test("B16: TV 시청 출처는 설정이 켜져 있고 동행이 없을 때만 보인다", () => {
+  assert.strictEqual(F.showTvSource(true, undefined), true);
+  assert.strictEqual(F.showTvSource(true, "solo"), true);
+  assert.strictEqual(F.showTvSource(true, "friends"), false);
+  assert.strictEqual(F.showTvSource(false, "solo"), false);
+});
+
+test("A4·B15·B20: 찜한 장소 메뉴 이름, 시연 값 틀, 밝은 테마 노란색 대비 4.5 이상", () => {
+  const fs = require("node:fs"), path = require("node:path");
+  const html = fs.readFileSync(path.join(__dirname, "travel.html"), "utf8");
+  assert.ok(html.includes("<span>찜한 장소</span>") && !html.includes("<span>저장 장소</span>"));
+  assert.ok(html.includes("시연 값"));
+  assert.strictEqual(F.DEMO_VALUE, "시연 값");
+  const css = fs.readFileSync(path.join(__dirname, "travel.css"), "utf8");
+  const hex = /\[data-ltm-theme="light"\][\s\S]*?--ltm-route-proposed:(#[0-9a-f]{6})/.exec(css)[1];
+  const lum = (h) => { const v = [1, 3, 5].map((i) => parseInt(h.substr(i, 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4))); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+  const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+  assert.ok(ratio(hex, "#ffffff") >= 4.5 && ratio(hex, "#f0edf8") >= 4.5, "노란 경로색 대비 " + hex);
 });
