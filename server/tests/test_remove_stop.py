@@ -204,3 +204,25 @@ def test_saying_other_candidates_recomputes_the_list_and_opens_nothing(http):
     with main.core.store.transaction():
         listed = main.core.store.get_trip(demo.trip_id)
     assert listed.trip.list_version > first["list_version"]
+
+
+# --- 열린 변경안 종류(2026-12-21 점검 보고 중간 위험 2) ---------------------------------------------------
+
+
+@pytest.mark.parametrize("trigger", ["rest", "rain", "delay", "revert"])
+@pytest.mark.parametrize("text", ["카페는 빼고 가자", "카페도 넣어 줘", "대릉원 빼 줘", "황리단길도 넣어 줘"])
+def test_named_edits_are_not_read_when_only_a_situation_proposal_is_open(trigger, text):
+    """카페 휴식안·상황안만 열려 있으면 이름 말한 더하기·빼기를 보지 않는다(이전처럼 되묻기·다음 단계)."""
+    only = [s.ProposalSummary(id="p1", trigger=trigger, reason="r")]
+    context = s.UnderstandContext(session_id="s", trip_id="t", mode="travel", pending_question=APPROVE, open_proposals=only)
+    assert run_full(text, context) != "edit_plan"
+
+
+@pytest.mark.parametrize("text, slots", [("카페는 빼고 가자", {"op": "remove_stop", "place": "카페"}),
+                                         ("황리단길도 넣어 줘", {"op": "add_stop", "place": "황리단길"})])
+def test_named_edits_still_read_when_a_user_draft_is_open_beside_a_situation_proposal(text, slots):
+    both = [s.ProposalSummary(id="p0", trigger="rest", reason="r"), s.ProposalSummary(id="p1", trigger="user", reason="r")]
+    intent = read(text, s.UnderstandContext(session_id="s", trip_id="t", mode="travel", pending_question=APPROVE,
+                                            open_proposals=both))
+    assert (intent.type, intent.slots) == (s.IntentType.EDIT_PLAN, slots)
+
