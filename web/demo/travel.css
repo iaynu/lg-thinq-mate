@@ -148,6 +148,8 @@ body{margin:0;background:light-dark(#fff,#131213);color:light-dark(#242022,#f5ef
 #lg-mate-gyeongju .ltm-steps__item{padding-top:9px;border-top:3px solid var(--ltm-line-strong);font-size:13px;color:var(--ltm-muted)}
 #lg-mate-gyeongju .ltm-steps__item b{font-family:var(--ltm-font-head);margin-right:5px}
 #lg-mate-gyeongju .ltm-steps__item[data-done]{border-top-color:var(--ltm-accent-line)}
+#lg-mate-gyeongju .ltm-steps__item small{display:block;margin-top:2px;font-size:12px;color:var(--ltm-muted)}
+#lg-mate-gyeongju .gm-tag--picked{background:var(--ltm-accent-soft,var(--ltm-glass-bg));border-color:var(--ltm-accent-line)}
 #lg-mate-gyeongju .ltm-steps__item[aria-current=step]{border-top-color:var(--ltm-accent);color:var(--ltm-text);font-weight:600}
 #lg-mate-gyeongju .ltm-progress{position:relative;height:6px;border-radius:var(--ltm-r-pill);background:var(--ltm-line-strong);overflow:hidden}
 #lg-mate-gyeongju .ltm-progress>*{display:block;height:100%;width:var(--ltm-value,0%);border-radius:inherit;background:var(--ltm-accent-grad)}

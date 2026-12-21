@@ -690,6 +690,52 @@
     return BACK[view] || "mates";
   }
 
+  /** 되돌아가기 버튼에 함께 보이는 목적지 이름(A9). 목적지가 없는 화면은 null. */
+  var VIEW_NAME = { mates: "메이트 고르기", hello: "인사", tv: "TV에서 본 곳", home: "여행 홈", setup: "질문", plan: "조건 고르기",
+    places: "장소 고르기", review: "코스 확인", course: "코스", finish: "마무리", thinqOffer: "마무리", thinq: "메이트 고르기" };
+  function backLabel(view) {
+    var to = backTarget(view);
+    return to ? "되돌아가기 · " + (VIEW_NAME[to] || "") : null;
+  }
+
+  /** [처음부터]를 누를 때 확인창에 띄울 경고(A9). 진행 중인 여행이 없으면 null(바로 처음부터). */
+  function restartWarning(tripActive, hasCourse) {
+    if (!tripActive) return null;
+    return hasCourse ? "처음부터 다시 하면 지금 짠 코스가 지워져요. 계속할까요?" : "처음부터 다시 하면 지금까지 고른 조건과 장소가 지워져요. 계속할까요?";
+  }
+
+  /** 메이트 고르기 화면의 "눌러서 메이트 바꾸기" 안내는 처음 몇 번만(A3). count = 메이트를 골라 본 횟수. */
+  var MATE_HINT_MAX = 3;
+  function mateHintShown(count) {
+    var n = Number(count);
+    return !(isFinite(n) && n >= MATE_HINT_MAX);
+  }
+
+  /** 단계 표시(A6): 질문에 답하지 않고 건너뛴 '조건' 단계는 완료로 보이되 "자동으로 골랐어요"를 붙인다. 아니면 null. */
+  function stepNote(index, current, prepAnswered) {
+    return index === 0 && index < current && !prepAnswered ? "자동으로 골랐어요" : null;
+  }
+
+  /** 지역 버튼(A7): 이 지역에 이미 담은 곳 수와, 다른 지역으로 옮길 때의 안내. */
+  function regionPicked(list, selected, region) {
+    if (!list || !region) return 0;
+    return (list.candidates || []).filter(function (c) {
+      return (selected || []).indexOf(c.id) >= 0 && regionOf(c.place) === region;
+    }).length;
+  }
+  function regionKeepNote(prevRegion, count) {
+    return prevRegion && count > 0 ? prevRegion + "에 담은 " + count + "곳은 그대로 있어요." : null;
+  }
+
+  /** 장소 카드의 출처(A8): 내가 찜함 / TV 시청 기록. 상태(후보에 담음)와 따로 보인다. */
+  function sourceLabel(c) {
+    if (!c) return null;
+    if (c.origin === "saved_exact" || c.saved) return "내가 찜함";
+    if (c.place && c.place.data_source === "video") return "TV 시청 기록";
+    return null;
+  }
+  var PICKED_LABEL = "후보에 담음";
+
   var CAPTION_USER_MS = 4000; // 사용자가 말을 마친 뒤 메이트가 답하기 전까지 자막에 남기는 시간
   var CAPTION_MATE_MS = 6000; // 소리를 껐을 때 메이트 말을 자막에 남기는 시간(읽는 소리가 없어 '말하는 중'이 오지 않는다)
 
@@ -1309,6 +1355,8 @@
     placeMeta: placeMeta, pickSummary: pickSummary, railChoice: railChoice, captionExpiresIn: captionExpiresIn,
     USER_NAME: USER_NAME, userName: userName, MATES: MATES, mateForMode: mateForMode, mateFace: mateFace,
     mateChoice: mateChoice, greeting: greeting, ENDING: ENDING, guardView: guardView, backTarget: backTarget,
+    backLabel: backLabel, restartWarning: restartWarning, mateHintShown: mateHintShown, MATE_HINT_MAX: MATE_HINT_MAX, stepNote: stepNote,
+    regionPicked: regionPicked, regionKeepNote: regionKeepNote, sourceLabel: sourceLabel, PICKED_LABEL: PICKED_LABEL,
     CAPTION_USER_MS: CAPTION_USER_MS, CAPTION_MATE_MS: CAPTION_MATE_MS, caption: caption, bubbleShown: bubbleShown,
     TV: TV, tvView: tvView, tvAdd: tvAdd, departCheck: departCheck,
     MAX_STOPS: MAX_STOPS, PARTY: PARTY, MOODS: MOODS, moodPhoto: moodPhoto, RETURNS: RETURNS,

@@ -2886,3 +2886,54 @@ test("지도 216곳: 먼 지역 핀도 칸 안에 맞고, 담은 곳이 한 지�
   const m = MAP.model({ view: "places", candidates: cand, picked: ["a"] });
   assert.strictEqual(m.region.length, 2);
 });
+
+// --- PR3: 흐름·표시(A1~A9) ---------------------------------------------------
+
+test("A9: 되돌아가기에 목적지 이름이 붙고, 맨 앞 화면은 없다. [처음부터] 경고는 여행이 있을 때만", () => {
+  assert.strictEqual(F.backLabel("places"), "되돌아가기 · 조건 고르기");
+  assert.strictEqual(F.backLabel("review"), "되돌아가기 · 장소 고르기");
+  assert.strictEqual(F.backLabel("mates"), null);
+  assert.strictEqual(F.restartWarning(false, false), null);
+  assert.match(F.restartWarning(true, true), /코스가 지워져요/);
+  assert.match(F.restartWarning(true, false), /조건과 장소가 지워져요/);
+});
+
+test("A3: '눌러서 메이트 바꾸기' 안내는 처음 3번까지만", () => {
+  assert.strictEqual(F.mateHintShown(0), true);
+  assert.strictEqual(F.mateHintShown(2), true);
+  assert.strictEqual(F.mateHintShown(3), false);
+  assert.strictEqual(F.mateHintShown("x"), true);
+});
+
+test("A6: 질문에 답하지 않고 건너뛴 조건 단계만 '자동으로 골랐어요'", () => {
+  assert.strictEqual(F.stepNote(0, 1, false), "자동으로 골랐어요");
+  assert.strictEqual(F.stepNote(0, 1, true), null);
+  assert.strictEqual(F.stepNote(0, 0, false), null);
+  assert.strictEqual(F.stepNote(1, 2, false), null);
+});
+
+test("A7: 지역에 담은 곳 수와 '그대로 있어요' 안내", () => {
+  const list = { candidates: [
+    { id: "a", place: { name: "A", region: "경주" } }, { id: "b", place: { name: "B", address: "경북 경주시 x" } },
+    { id: "c", place: { name: "C", region: "울산" } } ] };
+  assert.strictEqual(F.regionPicked(list, ["a", "b", "c"], "경주"), 2);
+  assert.strictEqual(F.regionPicked(list, [], "경주"), 0);
+  assert.strictEqual(F.regionPicked(null, ["a"], "경주"), 0);
+  assert.strictEqual(F.regionKeepNote("경주", 3), "경주에 담은 3곳은 그대로 있어요.");
+  assert.strictEqual(F.regionKeepNote("경주", 0), null);
+  assert.strictEqual(F.regionKeepNote(null, 3), null);
+});
+
+test("A8: 출처(내가 찜함·TV 시청 기록)와 상태(후보에 담음)를 따로 부른다", () => {
+  assert.strictEqual(F.sourceLabel({ origin: "saved_exact", place: {} }), "내가 찜함");
+  assert.strictEqual(F.sourceLabel({ origin: "preference", place: { data_source: "video" } }), "TV 시청 기록");
+  assert.strictEqual(F.sourceLabel({ origin: "preference", place: {} }), null);
+  assert.strictEqual(F.PICKED_LABEL, "후보에 담음");
+});
+
+test("A1·A2: 홈의 작은 중복 버튼을 빼고, 음성 시작은 모두 [메이트 부르기]로 마이크 창을 연다", () => {
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  assert.ok(!src.includes('"저장한 장소"') && !src.includes('"잠깐 쉬어가기"'), "홈 작은 버튼 두 개 제거");
+  assert.ok(!src.includes('"음성으로 시작하기"') && !src.includes('"말로 답하기"'), "옛 이름이 화면 글에 없다");
+  assert.ok(src.includes('"메이트 부르기", "말로 여행을 시작해요"'));
+});
