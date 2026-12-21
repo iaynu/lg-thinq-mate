@@ -181,7 +181,7 @@
     if (!words.length) return all;
     return all.filter(function (c) {
       var place = c.place || {};
-      var hay = [place.name, place.category, c.theme, AREA_LABEL[c.area], place.address, place.region, isSaved(c) ? "영상 힌트" : ""].join(" ").toLowerCase();
+      var hay = [place.name, place.category, c.theme, AREA_LABEL[c.area], place.address, place.region, isSaved(c) ? "영상 찜" : ""].join(" ").toLowerCase();
       return words.every(function (w) { return hay.indexOf(w) >= 0; });
     });
   }
@@ -927,7 +927,7 @@
 
   /**
    * U3 [여행 후보에 넣기]: 찜 호출 없이 다음 화면. 진행 중 여행의 지금 목록에 그 장소가 있으면 장소 화면(S4)의
-   * '영상 힌트' 탭, 여행은 있지만 목록에 없으면 이어가기(resume), 여행이 없으면 기존 시작 경로(start = 여행 조건 고르기).
+   * '영상 찜' 탭, 여행은 있지만 목록에 없으면 이어가기(resume), 여행이 없으면 기존 시작 경로(start = 여행 조건 고르기).
    */
   function tvAdd(tripActive, list, listCurrent, placeId) {
     if (!tripActive) return { go: "start" };
