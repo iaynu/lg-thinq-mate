@@ -645,7 +645,7 @@ window.Ride = (() => {
     }
     nearby=Object.keys(visits).find(id=>{
       const p=visits[id];
-      return p.saved&&!stops.some(s=>s.place_id===id)&&Math.hypot((p.point.lng-pos[0])*91,(p.point.lat-pos[1])*111)<=3;
+      return p.saved&&p.set===visits[stops[0]?.place_id]?.set&&!stops.some(s=>s.place_id===id)&&Math.hypot((p.point.lng-pos[0])*91,(p.point.lat-pos[1])*111)<=3;
     });
     if(nearby)notes.push("약 3km 내 찜 · "+visits[nearby].name+" (영업·우회 확인 필요)");
     stops.slice(car.leg).forEach(s=>{

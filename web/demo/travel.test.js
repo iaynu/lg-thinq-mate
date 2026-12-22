@@ -249,11 +249,11 @@ test("대본 03·05: 문화와 산책은 culture 한 값, 경주 쪽(day)에 rai
   assert.deepStrictEqual(F.tabCandidates(plain, "pick", 0).map((c) => c.id), ["a", "b"]);
 });
 
-test("코스 초안 방문지 줄: 서버가 빼기를 받지 않아 [x 빼기]·끌기 칸 없이 번호·사진·글 세 칸", () => {
-  assert.strictEqual(F.CAN_REMOVE_STOP, false);
-  assert.deepStrictEqual(F.stopCells(F.CAN_REMOVE_STOP), ["node", "photo", "text"]);
-  assert.deepStrictEqual(F.stopCells(true), ["node", "photo", "text", "remove", "drag"]);
-  // 화면 칸 수와 CSS 열 수가 같아야 줄이 깨지지 않는다(.gm-stop 5열, .gm-stop--plain 3열)
+test("코스 초안 방문지 줄: 번호·사진·글·[x 빼기] 네 칸, 끌기 손잡이는 없다", () => {
+  assert.strictEqual(F.CAN_REMOVE_STOP, true);
+  assert.deepStrictEqual(F.stopCells(false), ["node", "photo", "text"]);
+  assert.deepStrictEqual(F.stopCells(true), ["node", "photo", "text", "remove"]);
+  // 화면 칸 수와 CSS 열 수가 같아야 줄이 깨지지 않는다(.gm-stop 4열, .gm-stop--plain 3열)
   const css = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.css"), "utf8");
   const cols = (selector) => {
     const m = css.match(new RegExp(selector.replace(/[.-]/g, "\\$&") + "\\{[^}]*grid-template-columns:([^;}]+)"));
@@ -264,7 +264,8 @@ test("코스 초안 방문지 줄: 서버가 빼기를 받지 않아 [x 빼기]�
   assert.strictEqual(cols("#lg-mate-gyeongju .gm-stop--plain"), F.stopCells(false).length);
   // 화면: 빼기를 못 하면 remove_stop을 보내는 함수를 넘기지 않고, 경유지 추가·승인·다시 고르기는 그대로 있다
   const view = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
-  assert.match(view, /stopRows\(it, F\.CAN_REMOVE_STOP \? function/);
+  assert.match(view, /stopRows\(it, F\.CAN_REMOVE_STOP && F\.canEditStops\(p\) \? function/);
+  assert.deepStrictEqual(["user", "delay", "rain", "hours", "nearby", "rest"].map((t) => F.canEditStops({ trigger: t })), [true, true, true, true, true, false]);
   assert.match(view, /"gm-stop" \+ \(onRemove \? "" : " gm-stop--plain"\)/);
   for (const kept of ["revise(p, \"add_stop\", null)", "decide(p, \"approve\")", "decide(p, \"reject\")"]) assert.ok(view.includes(kept), kept);
 });
@@ -2140,6 +2141,7 @@ test("[ui][ux] 꺼진 것 표시·확인 창·이름·후보 안내", () => {
   // 2. 경유지 추가·검색 꺼짐 이유
   assert.strictEqual(F.addStopOffReason(false, true, 4), "경유지는 최대 4곳까지 넣을 수 있어요.");
   assert.strictEqual(F.addStopOffReason(false, false, 1), "지금 넣을 수 있는 경유 후보가 없어요.");
+  assert.strictEqual(F.addStopOffReason(false, false, 3), "지금 조건으로는 더 넣을 곳이 없어요. 한 곳을 빼면 다시 찾아볼게요.");
   assert.strictEqual(F.addStopOffReason(true, false, 1), "");
   assert.strictEqual(F.addStopOffReason(false, true, 1), "");
   assert.match(F.SEARCH_NOT_READY, /준비 중/);

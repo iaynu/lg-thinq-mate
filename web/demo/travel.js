@@ -1367,9 +1367,8 @@
         },
         remove: function () {
           return h("button", { type: "button", class: "gm-stop__btn cursor-interaction", "aria-label": name + " 빼기",
-            disabled: ui.busy || itinerary.stops.length < 2, onclick: function () { onRemove(stop); } }, icon("x"));
+            disabled: ui.busy || stop.visited || itinerary.stops.filter(function (s) { return !s.visited; }).length < 2, onclick: function () { onRemove(stop); } }, icon("x"));
         },
-        drag: function () { return h("span", { class: "gm-stop__btn gm-stop__drag", "aria-hidden": "true" }, icon("grip-vertical")); },
       };
       return h("li", { class: "gm-stop" + (onRemove ? "" : " gm-stop--plain") }, cells.map(function (cell) { return parts[cell](); }));
     }));
@@ -1470,8 +1469,8 @@
         shell("gm-searchfield", [icon("search"), h("span", {}, "목적지나 경유지 검색")], "목적지나 경유지 검색", function () { banner(F.SEARCH_NOT_READY); }),
         h("div", { class: "ltm-sheet__body gm-scroll" },
           h("p", { class: "gm-endpoint" }, icon("house"), h("b", {}, START_NAME), h("span", {}, "출발")),
-          // [x 빼기]는 서버가 remove_stop을 받을 때까지 그리지 않는다(F.CAN_REMOVE_STOP, 409 INVALID_STATE).
-          stopRows(it, F.CAN_REMOVE_STOP ? function (stop) { revise(p, "remove_stop", stop.place_id); } : null),
+          // [x 빼기]: 서버가 새 초안을 계산해 돌려준다(remove_stop). 자리가 나면 경유 후보도 다시 온다.
+          stopRows(it, F.CAN_REMOVE_STOP && F.canEditStops(p) ? function (stop) { revise(p, "remove_stop", stop.place_id); } : null),
           h("button", { type: "button", class: "gm-addstop cursor-interaction", disabled: ui.busy || !canAdd, "data-off": !canAdd ? "" : null,
             onclick: function () { revise(p, "add_stop", null); } }, icon("plus"), "경유지 추가 (최대 " + F.MAX_STOPS + "곳)"),
           !canAdd && F.addStopOffReason(ui.busy, (p.via_options || []).length > 0, it.stops.length)
