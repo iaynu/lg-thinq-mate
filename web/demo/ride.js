@@ -243,7 +243,7 @@ window.Ride = (() => {
         const warn=result.warnings.map(k=>labels[k]||"조건").join("·");
         metrics[i].textContent=(realRoads?"":"예상 시간 기준 · ")+"운전 "+result.drive+"분 · "+arrival(result)+" 귀가"+(result.late_min?" · "+result.late_min+"분 초과":"")+(warn?" · "+warn+" 주의":result.unknown?" · 확인 필요":"");
       });
-      const valid=results.map((r,i)=>r?{i,drive:r.drive,eta:r.return_at||r.eta,warnings:r.warnings}:null).filter(Boolean);
+      const valid=results.map((r,i)=>r?{i,drive:r.drive,eta:r.eta,warnings:r.warnings}:null).filter(Boolean);
       cards.forEach(card=>card.querySelector("[data-tag]")?.remove());
       if(valid.length>1){
         const tagged=window.MateFlow.courseTags(valid);   // 귀가 주의 코스에는 "가장 일찍 귀가"를 붙이지 않는다
