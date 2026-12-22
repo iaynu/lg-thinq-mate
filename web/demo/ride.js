@@ -949,7 +949,7 @@ window.Ride = (() => {
     const params={clock:{at},delay:{minutes:20},rain:{start:now,end:"23:59",prob:90},
       hours:{place_id:stop?.place_id,close:now},rest:{},nearby:nearby?{place_id:nearby}:{}}[kind];
     button.disabled=true;
-    try{await inject(kind,params);react(kind);if(kind==="delay")retarget(params.minutes);if(kind==="clock"){syncedMinute=minutes("2000-01-01T"+at);const delta=syncedMinute-nowMin();startMin+=delta;endMin+=delta;paintClock();}if(kind==="rain")rain=true;msg(button.textContent+" 반영 · 변경안은 화면에서 확인하세요.");}
+    try{await inject(kind,params);react(kind);if(kind==="delay")retarget(params.minutes);if(kind==="clock"){syncedMinute=minutes("2000-01-01T"+at);const delta=syncedMinute-nowMin();startMin+=delta;endMin+=delta;paintClock();}if(kind==="rain")rain=true;let opened=true;if(kind==="rain"){opened=false;for(let i=0;i<8&&view==="course"&&!opened;i++)await new Promise(r=>setTimeout(r,300));opened=view!=="course";}msg(button.textContent+(opened?" 반영 · 변경안은 화면에서 확인하세요.":" 반영 · 바뀐 일정은 없어요(남은 야외 방문지가 없거나 비 조건을 붙이지 못했어요)."));}
     catch{msg("상황 적용 불가 · 확정 코스, 시각과 대기 중인 제안을 확인하세요.");}
     finally{button.disabled=false;}
   }

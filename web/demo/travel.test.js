@@ -3572,3 +3572,10 @@ test("YJ7: 조건 화면 카드 스위치는 조건 카드 안에서만 줄여 �
   assert.ok(css.includes(".gm-plan__side .gm-switch{margin-top:10px;min-height:56px;padding:8px 18px}"));
   assert.ok(css.includes("gap:16px;width:100%;min-height:76px"));
 });
+
+test("비 90% 버튼: 변경안이 열렸을 때만 '변경안은 화면에서 확인하세요', 아니면 바뀐 일정이 없다고 말한다", () => {
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "ride.js"), "utf8");
+  assert.ok(src.includes('opened=view!=="course"'));
+  assert.ok(src.includes('opened?" 반영 · 변경안은 화면에서 확인하세요."'));
+  assert.ok(src.includes("바뀐 일정은 없어요"));
+});
