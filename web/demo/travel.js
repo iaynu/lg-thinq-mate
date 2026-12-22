@@ -1812,12 +1812,39 @@
           onclick: function () { sendRating(view, o); } }, o.label);
       }));
     }
-    return h("div", { class: "gm-rating gm-rating--rows", role: "group", "aria-label": "답 보기" }, groups.map(function (g) {
-      return h("div", { class: "gm-rating__row" }, h("b", {}, g.name), ["good", "again"].filter(function (k) { return g[k]; }).map(function (k) {
-        return h("button", { type: "button", class: "gm-feel cursor-interaction", disabled: ui.busy, "aria-pressed": "false", "aria-label": g[k].label,
-          onclick: function () { sendRating(view, g[k]); } }, F.RATING_SHORT[k]);
-      }));
+    // 장소마다 별 5개. 별 4 = [좋았어요], 별 5 = [또 갈래요]로 서버에 보낸다. 별 1~3은 화면 표시만(저장 없음).
+    return h("div", { class: "gm-rating gm-rating--rows", role: "group", "aria-label": "장소별 별점" }, groups.map(function (g) {
+      var n = (ui.stars && ui.stars[g.placeId]) || 0;
+      var stars = [];
+      for (var i = 1; i <= F.STAR_COUNT; i++) stars.push((function (k) {
+        return h("button", { type: "button", class: "gm-star cursor-interaction" + (k <= n ? " gm-star--on" : ""), disabled: ui.busy, "data-star": String(k),
+          "aria-pressed": String(k <= n), "aria-label": g.name + " 별 " + k + "개", onclick: function () { rateStar(view, g.placeId, k); } }, icon("star", 28));
+      })(i));
+      return h("div", { class: "gm-rating__row" }, h("b", {}, g.name), h("span", { class: "gm-stars" }, stars),
+        h("span", { class: "gm-rating__stars-text", "aria-live": "polite" }, F.starText(n, g)));
     }));
+  }
+
+  /** 별 누르기·말("별 4개")의 같은 길: 별을 칠하고, 서버에 보낼 값(별 4·5)이면 [좋았어요]·[또 갈래요]와 같이 보낸다. */
+  function rateStar(view, placeId, n) {
+    var groups = F.ratingGroups(view.options) || [];
+    var g = groups.filter(function (x) { return x.placeId === placeId; })[0];
+    if (!g) return false;
+    ui.stars = ui.stars || {};
+    ui.stars[placeId] = n;
+    var option = F.starOption(g, n);
+    if (option) sendRating(view, option); // 보내면 sendRating이 다시 그린다
+    else render();
+    return true;
+  }
+  /** 회고 질문이 떠 있을 때 말로 "별 N개"라고 하면 아직 별이 없는 첫 장소에 매긴다(서버로 보내지 않는 말이므로 화면이 먼저 알아본다). */
+  function ratingSpeech(text) {
+    var n = F.starsFromSpeech(text);
+    if (!n || !F.ratingAllowed(ui.view)) return false;
+    var view = F.ratingView(ui.question, ui.questionAsk, state.summary && state.summary.visits, state.names, state.itinerary);
+    var groups = view && F.ratingGroups(view.options);
+    var target = F.starTarget(groups, ui.stars);
+    return target ? rateStar(view, target, n) : false;
   }
 
   function sendRating(view, option) {
@@ -1838,7 +1865,7 @@
 
   function ratingModal() {
     var view = F.ratingView(ui.question, ui.questionAsk, state.summary && state.summary.visits, state.names, state.itinerary);
-    if (view && (!ui.rating || ui.rating.id !== view.questionId)) ui.rating = { id: view.questionId, sent: null, said: null };
+    if (view && (!ui.rating || ui.rating.id !== view.questionId)) { ui.rating = { id: view.questionId, sent: null, said: null }; ui.stars = {}; }
     // 질문이 없어졌는데 버튼으로 보낸 답도 서버 문장도 없으면(말로 답하기 전 만료 등) 모달을 닫는다.
     if (!view && ui.rating && !ui.rating.said && ui.rating.sent === null) ui.rating = null;
     if (!view && !ui.rating) return null;
@@ -1855,7 +1882,7 @@
         view.title ? h("h2", { id: "gm-dialog-title" }, view.title) : h("h2", { id: "gm-dialog-title", class: "gm-sr" }, "여행 회고"),
         view.places.length ? h("p", { class: "gm-dialog__sub" }, "오늘 들른 곳 · " + view.places.join(" · ")) : null,
         ratingChoices(view),
-        h("p", { class: "gm-dialog__note" }, canSendWords() ? view.hint : "버튼으로 골라 주세요."),
+        h("p", { class: "gm-dialog__note" }, F.ratingGroups(view.options) ? "별 4개는 좋았어요, 별 5개는 또 갈래요로 기억해요." + (canSendWords() ? " " + view.hint : "") : canSendWords() ? view.hint : "버튼으로 골라 주세요."),
         h("div", { class: "gm-dialog__actions" + (view.later ? "" : " gm-dialog__actions--one") },
           view.later ? btn(view.later.label, function () { sendRating(view, view.later); }, { cls: "ltm-btn ltm-btn--lg ltm-btn--ghost" }) : null,
           btn(ui.listening ? "듣고 있어요" : "메이트 부르기", toggleMic, { cls: "ltm-btn ltm-btn--lg ltm-btn--outline", glyph: "mic", disabled: !canSendWords(), pressed: String(ui.listening) }))];
@@ -2225,6 +2252,7 @@
       canSendWords: canSendWords,
       // 코스 비교 카드가 떠 있을 때 "C 코스로 할게요" 같은 말은 화면이 먼저 알아보고 [코스 확인]과 같은 길로 보낸다(카드가 없으면 가로채지 않는다)
       intercept: function (text) {
+        if (ratingSpeech(text)) return true; // 회고 별점("별 4개")은 버튼과 같은 길
         if (ui.view !== "places") return false;
         var names = Ride.courseCards();
         var i = F.courseFromSpeech(text, names);

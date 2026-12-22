@@ -1062,6 +1062,12 @@ body{margin:0;background:light-dark(#fff,#131213)}
   font-size: 20px;
 }
 #lg-mate-gyeongju .gm-adjust-choice strong { white-space: nowrap; }
+#lg-mate-gyeongju .gm-stars{display:inline-flex;gap:2px}
+#lg-mate-gyeongju .gm-star{display:grid;place-items:center;width:48px;height:48px;border-radius:12px;color:var(--ltm-line-strong,#999)}
+#lg-mate-gyeongju .gm-star svg{width:28px;height:28px}
+#lg-mate-gyeongju .gm-star--on{color:#e8a200}
+#lg-mate-gyeongju .gm-star--on svg{fill:currentColor}
+#lg-mate-gyeongju .gm-rating__stars-text{min-width:120px;font-size:15px;font-weight:600}
 #lg-mate-gyeongju .gm-care,#lg-mate-gyeongju .gm-content{display:grid;gap:40px;align-items:center;padding:40px 44px}
 #lg-mate-gyeongju .gm-care{grid-template-columns:240px 1fr 220px}
 #lg-mate-gyeongju .gm-content{grid-template-columns:1fr 220px}

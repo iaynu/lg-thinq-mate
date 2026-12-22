@@ -3754,6 +3754,31 @@ test("S1 제목: 216곳 화면은 '오늘은 어떤 메이트가 필요하세요
   assert.deepStrictEqual(F.MATES.map((m) => m[2]), ["음악을 듣고 싶을 때", "잠깐 쉬고 싶을 때", "집 안 가전이 궁금할 때", "가볍게 떠나고 싶을 때"]); // 카드 설명은 그대로
 });
 
+test("별점: 말 \"별 4개\"·\"네 점\"만 별 수로 읽고 그 밖의 말은 0", () => {
+  const ok = { "별 4개": 4, "4점": 4, "네 점": 4, "별점 5점": 5, "별 다섯 개요": 5, "별 한 개": 1, "별 3개예요": 3, "오 점": 5 };
+  for (const [text, n] of Object.entries(ok)) assert.strictEqual(F.starsFromSpeech(text), n, text);
+  for (const text of ["월정교 좋았어", "나중에 할게요", "별 6개", "별 0개", "네", "4", "별", "별 4개 주고 싶은데 잘 모르겠어"]) assert.strictEqual(F.starsFromSpeech(text), 0, text);
+});
+
+test("별점: 별 4 = 좋았어요, 별 5 = 또 갈래요, 별 1~3·값 없는 장소는 표시만", () => {
+  const g = F.ratingGroups(F.ratingView(RATING_Q, RATING_ASK, VISITS, { "tour-b": "대릉원" }, VISITED).options);
+  assert.strictEqual(F.starOption(g[0], 4).value, "good:tour-c");
+  assert.strictEqual(F.starOption(g[0], 5).value, "again:tour-c");
+  for (const n of [1, 2, 3]) assert.strictEqual(F.starOption(g[0], n), null);
+  assert.strictEqual(F.starOption(g[1], 5), null); // 대릉원에는 again 보기가 없다
+  assert.strictEqual(F.starText(4, g[0]), "별 4개 · 좋았어요");
+  assert.strictEqual(F.starText(2, g[0]), "별 2개");
+  assert.strictEqual(F.starText(0, g[0]), "");
+});
+
+test("별점: 말로는 아직 별이 없는 첫 장소에 매긴다", () => {
+  const g = F.ratingGroups(F.ratingView(RATING_Q, RATING_ASK, VISITS, { "tour-b": "대릉원" }, VISITED).options);
+  assert.strictEqual(F.starTarget(g, {}), g[0].placeId);
+  assert.strictEqual(F.starTarget(g, { [g[0].placeId]: 2 }), g[1].placeId);
+  assert.strictEqual(F.starTarget(g, { [g[0].placeId]: 2, [g[1].placeId]: 3 }), g[0].placeId);
+  assert.strictEqual(F.starTarget(null, {}), null);
+});
+
 test("Care·Content 카드는 216곳 화면에서 자기 화면으로, /spec은 예전 그대로 S1에 머문다", () => {
   assert.deepStrictEqual(F.mateChoice("Care", false, false), { mode: "care", view: "care" });
   assert.deepStrictEqual(F.mateChoice("Content", true, false), { mode: "content", view: "content" });
