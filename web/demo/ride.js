@@ -67,7 +67,7 @@ window.Ride = (() => {
   #ride-state:before{content:"";width:10px;height:10px;border-radius:50%;background:#ffc963}
   #ride-state.moving:before{background:#60edc6;box-shadow:0 0 0 5px #60edc622}
   #ride-state.done:before{background:#a89bff}
-  #lg-mate-gyeongju .route-menu{display:flex;flex-direction:column;gap:14px;justify-content:center}
+  #lg-mate-gyeongju .route-menu{display:flex;flex-direction:column;gap:10px;justify-content:center}
   .route-menu h2{margin:0 0 4px;font-size:28px;letter-spacing:-1px}
   .route-menu button{cursor:pointer;color:inherit;font:inherit;border:0;border-radius:20px;background:#85809825}
   .route-menu button.route-choice{display:grid;grid-template-columns:124px 1fr;gap:18px;align-items:center;padding:9px;text-align:left;border:2px solid transparent;transition:background .22s,transform .22s}
@@ -1131,7 +1131,9 @@ window.Ride = (() => {
       ["방문",now.stops.length+"곳",p.proposed.stops.length+"곳"],
       ["조건 위반",count(now,"violated")+"건",count(p.proposed,"violated")+"건"],
       ["확인 필요",count(now,"unknown")+"건",count(p.proposed,"unknown")+"건"]];
-    const added=(d.added_place_ids||[]).map(name), removed=(d.removed_place_ids||[]).map(name);
+    // 추가·제외도 "지금 코스"(확정)와 견준다. diff는 직전 변경안 기준이라, 변경안을 한 번 고치면 앞서 바뀐 곳이 빠진다.
+    const ids=course=>course.stops.map(x=>x.place_id), lacks=(a,b)=>ids(a).filter(id=>!ids(b).includes(id));
+    const added=lacks(p.proposed,now).map(name), removed=lacks(now,p.proposed).map(name);
     const box=document.createElement("div");box.className="gm-route-info ltm-glass";box.dataset.rideChange="";
     box.style.cssText="padding:12px 16px;font-size:15px;line-height:1.5";
     const head=document.createElement("b");head.textContent="변경 전후 비교";head.style.cssText="display:block;font-size:16px;margin-bottom:6px";
