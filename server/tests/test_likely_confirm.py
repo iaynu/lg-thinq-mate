@@ -13,7 +13,7 @@ import nlu
 import schemas as s
 from app import clock, likely
 from app.core import PENDING_QUESTION_TTL_S, shutdown_engine_pool
-from app.pipeline import CLARIFY_UNKNOWN, QUESTION_GONE, Pipeline
+from app.pipeline import CLARIFY_REPEAT, CLARIFY_UNKNOWN, QUESTION_GONE, Pipeline
 from gate_helpers import fresh_core, plan
 from nlu import llm as L
 from test_eval_danger_gate import ask_approval
@@ -158,6 +158,26 @@ def test_with_an_open_proposal_the_old_clarify_keeps_the_approval_question():
     assert reply.template_id == CLARIFY_UNKNOWN
     assert reply.pending_question.kind == "approve_proposal" and reply.pending_question.proposal_id == proposal.id
     assert state(core, trip) == before
+
+
+@pytest.mark.parametrize("certainty", ["likely", "clear"])
+def test_likely_ask_status_passes_the_read_bar_and_changes_nothing(certainty):
+    """상태 묻기(ask_status)는 읽기라 기준 0.5: likely(0.6)도 "잘 못 알아들었어요"로 떨어지지 않는다. 확인 질문도 없다."""
+    core, trip = fresh_core()
+    before = state(core, trip)
+    install(FakeClient(ok(I.ASK_STATUS, {"what": "conditions"}, certainty=certainty)))
+    reply = turn(core, VAGUE)
+    assert reply.template_id not in (CLARIFY_UNKNOWN, CLARIFY_REPEAT)
+    assert reply.pending_question is None
+    assert state(core, trip) == before
+
+
+def test_unsure_ask_status_is_still_asked_again():
+    core, trip = fresh_core()
+    before = state(core, trip)
+    install(FakeClient(ok(I.ASK_STATUS, {"what": "conditions"}, certainty="unsure")))
+    reply = turn(core, VAGUE)
+    assert reply.template_id == CLARIFY_REPEAT and state(core, trip) == before
 
 
 @pytest.mark.parametrize("certainty", ["unsure", "clear"])
