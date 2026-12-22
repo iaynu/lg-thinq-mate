@@ -3626,3 +3626,15 @@ test("메이트 캐릭터: 떠 있는 메이트와 창은 지금 모드의 캐�
   assert.strictEqual((src.match(/dialogMate\(/g) || []).length, 5); // 정의 1 + 창 4곳
   assert.ok(!/gm-dialog__mate[^\n]*mateFigure\("Travel"/.test(src));
 });
+
+test("코스를 바꿔 볼 때: 코스 비교 중에는 한 코스의 도로선(paths)을 지도에 보내지 않아 이전 코스 선이 남지 않는다", () => {
+  const a = [[129.3, 35.5], [129.2, 35.8]], b = [[129.3, 35.5], [129.4, 35.6]];
+  const cmp = F.cleanMapPayload({ options: [a, b], selected: 1, geometry: [a, b], paths: [a], pins: [], roads: true });
+  assert.deepStrictEqual(cmp.paths, []); // 처음 코스(A)의 선을 더 보내지 않는다
+  assert.deepStrictEqual(cmp.geometry, [a, b]); // 선택은 geometry[selected]로만 그린다
+  const single = F.cleanMapPayload({ paths: [a, b], pins: [] });
+  assert.strictEqual(single.paths.length, 2); // 코스 비교가 아니면(주행) 예전 그대로
+  const fs = require("node:fs"), path = require("node:path");
+  const html = fs.readFileSync(path.join(__dirname, "..", "..", "demo_runtime", "travel", "console.html"), "utf8");
+  assert.ok(html.includes("for (const line of comparison ? [] : paths)"));
+});

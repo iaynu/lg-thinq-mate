@@ -977,6 +977,8 @@
     function line(l) { return Array.isArray(l) ? l.filter(koreaPoint) : []; }
     if (Array.isArray(payload.pins)) out.pins = payload.pins.filter(function (p) { return p && koreaPoint(p.xy); });
     if (Array.isArray(payload.paths)) out.paths = payload.paths.map(line).filter(function (l) { return l.length > 1; });
+    // 코스 비교(options)에서는 고른 코스의 선을 geometry로 그린다. 한 코스의 도로선(paths)을 같이 보내면 코스를 바꿔도 처음 코스의 선이 남는다.
+    if (Array.isArray(payload.options) && payload.options.length) out.paths = [];
     if (Array.isArray(payload.detour)) out.detour = payload.detour.every(koreaPoint) ? payload.detour : null;
     if (Array.isArray(payload.geometry)) out.geometry = payload.geometry.map(function (g) { return g ? (line(g).length > 1 ? line(g) : null) : g; });
     return out;
