@@ -92,6 +92,7 @@
     rest: saved.rest || null,              // S10~S12: 귀가 길 카페 장면 기록(F.restTrack). 서버 값만 담는다
     fastFrom: saved.fastFrom || null,      // S7: [빠른 순서 적용하기]로 연 초안 {to: 새 초안 ID, names: 누르기 전 순서의 이름}
     rating: null,                          // U8: {id: 띄운 회고 질문 ID, sent: 버튼으로 보낸 값, said: 답한 뒤 서버 문장 {saved, text}}
+    careSel: "rest", resting: false, playing: -1, // Care·Content 화면 모의 상태(서버에 보내지 않는다)
     airOn: false,                          // U9: ThinQ 모의의 공기청정기 표시(화면 상태만, 서버에 보내지 않는다)
     clock: null,                           // 시연 시계(GET /v1/demo/clock + 받은 때). 없으면 기기 시각
     question: saved.question || null,   // 서버가 기다리는 질문(PendingQuestion)
@@ -478,8 +479,9 @@
     return http("GET", "/v1/sessions/" + encodeURIComponent(sessionId)).then(function (session) {
       if (session && session.mode) {
         ui.mate = F.mateForMode(session.mode); // 메이트 표시는 서버 모드를 따른다
-        var next = F.viewForMode(ui.view, session.mode); // 말로 부른 ThinQ Mate도 버튼과 같이 ThinQ 화면으로
+        var next = F.viewForMode(ui.view, session.mode, SPEC); // 말로 부른 ThinQ·Care·Content Mate도 버튼과 같이 그 화면으로
         if (F.entersThinq(ui.view, next)) ui.airOn = false;
+        if (F.entersMateScreen(ui.view, next)) resetMateScreen();
         ui.view = next;
       }
       var waiting = session && L.knownQuestion(session.pending_question);
@@ -542,6 +544,7 @@
     ui.leftQuestionId = view !== "setup" && ui.question ? ui.question.question_id : null;
     ui.planHold = false; ui.planReady = false; // 조건 화면을 떠나면 [추천 코스 보기] 대기를 푼다
     if (F.entersThinq(ui.view, view)) ui.airOn = false; // ThinQ 화면에 들어올 때마다 공기청정기 표시를 처음으로
+    if (F.entersMateScreen(ui.view, view)) resetMateScreen();
     ui.view = view;
     render();
   }
@@ -717,7 +720,7 @@
 
   function chooseMate(key) {
     mateHintBump();
-    var choice = F.mateChoice(key, active());
+    var choice = F.mateChoice(key, active(), SPEC);
     if (!choice.mode) {
       ui.mate = key;
       go(choice.view);
@@ -778,6 +781,44 @@
           primary(F.THINQ.call, function () { chooseMate("ThinQ"); }, { glyph: "house-plug" }),
           btn(F.THINQ.skip, showEnding, { cls: "ltm-btn ltm-btn--lg" })),
         h("span", { class: "dm-hello__art", "aria-hidden": "true", style: "--ltm-mate-tint:" + tint("ThinQ") }, mateFigure("ThinQ", { move: "M05", sleep: false }))));
+  }
+
+  // Care·Content 메이트 화면(216곳 화면만). 화면 모의: 서버를 부르지 않고 소리·타이머도 없다. 메이트 모드 전환은 S1 카드(PUT mode)가 이미 했다.
+  function resetMateScreen() { ui.careSel = "rest"; ui.resting = false; ui.playing = -1; }
+
+  function viewCare() {
+    var m = F.careView(ui.careSel, ui.resting);
+    var cur = F.CARE.filter(function (c) { return c.key === ui.careSel; })[0] || F.CARE[0];
+    return h("section", { class: "ltm-main ltm-main--focus" },
+      h("div", { class: "ltm-card gm-care" },
+        h("nav", { class: "gm-care__menu", "aria-label": "Care Mate 메뉴" }, m.items.map(function (c) {
+          return h("button", { type: "button", class: "gm-care__item cursor-interaction", "data-care": c.key, "aria-current": c.selected ? "true" : null,
+            onclick: function () { ui.careSel = c.key; ui.resting = false; render(); } },
+            icon(c.glyph, 24), h("span", {}, h("b", {}, c.name), h("small", {}, c.minutes + "분")));
+        })),
+        h("div", { class: "gm-care__main" },
+          h("span", { class: "ltm-eyebrow" }, icon("heart-pulse"), m.eyebrow),
+          h("h1", {}, m.title), h("p", {}, m.body),
+          primary(m.button, function () { ui.resting = true; render(); }, { glyph: cur.glyph }),
+          h("p", { class: "gm-care__state", role: "status" }, m.resting ? m.resting + " · " + m.note : "")),
+        h("span", { class: "gm-care__art", "aria-hidden": "true", style: "--ltm-mate-tint:" + tint("Care") }, mateFigure("Care", F.mateFace("Care", false)))));
+  }
+
+  function viewContent() {
+    var m = F.contentView(ui.playing);
+    return h("section", { class: "ltm-main ltm-main--focus" },
+      h("div", { class: "ltm-card gm-content" },
+        h("div", { class: "gm-content__main" },
+          h("span", { class: "ltm-eyebrow" }, icon("music"), m.eyebrow),
+          h("h1", {}, m.title),
+          h("ul", { class: "gm-tracks" }, m.tracks.map(function (t, i) {
+            return h("li", {}, h("button", { type: "button", class: "gm-track cursor-interaction", "data-track": String(i), "aria-pressed": t.playing ? "true" : "false",
+              onclick: function () { ui.playing = i; render(); } },
+              h("span", { class: "gm-track__art" }, icon(t.playing ? "pause" : "play", 24)),
+              h("span", {}, h("b", {}, t.title), h("small", {}, t.playing ? "재생 중 · " + t.sub : t.sub))));
+          })),
+          h("p", { class: "gm-content__note" }, m.note)),
+        h("span", { class: "gm-content__art", "aria-hidden": "true", style: "--ltm-mate-tint:" + tint("Content") }, mateFigure("Content", F.mateFace("Content", false)))));
   }
 
   function viewThinq() {
@@ -1929,7 +1970,7 @@
   }
 
   var RAIL_FOR = { mates: "home", hello: "plan", tv: "plan", home: "home", setup: "plan", plan: "plan", places: "plan", review: "plan", course: "map", finish: "plan",
-    thinqOffer: "plan", thinq: "home" };
+    thinqOffer: "plan", thinq: "home", care: "home", content: "home" };
 
   function renderChrome() {
     root.dataset.view = ui.view;
@@ -1947,7 +1988,8 @@
     $("back").hidden = !F.backTarget(ui.view);
     $("driveEnd").disabled = !active();
     $("brand").hidden = !$("back").hidden;
-    $("modeFlag").hidden = !active();
+    $("modeFlag").hidden = !active() && ui.view !== "care" && ui.view !== "content";
+    $("modeFlag").textContent = ui.view === "care" ? "Care Mate" : ui.view === "content" ? "Content Mate" : "Travel Mate";
     setGear(moving() && !leg().arrived && Ride.running());
     root.querySelectorAll("[data-rail]").forEach(function (b) {
       if (b.dataset.rail === (ui.view === "places" && ui.tab === "saved" ? "saved" : RAIL_FOR[ui.view])) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
@@ -1981,7 +2023,7 @@
   }
 
   var VIEWS = { mates: viewMates, hello: viewHello, tv: viewTv, ending: viewEnding, home: viewHome, setup: viewSetup, plan: viewPlan, places: viewPlaces, review: viewReview, course: viewCourse, finish: viewFinish,
-    thinqOffer: viewThinqOffer, thinq: viewThinq };
+    thinqOffer: viewThinqOffer, thinq: viewThinq, care: viewCare, content: viewContent };
 
   /**
    * 질문 화면에서 단계가 바뀔 때: 틀(.gm-setup)과 움직이지 않는 단계 표시·아래 줄은 그대로 두고 질문 부분만 바꾼다.

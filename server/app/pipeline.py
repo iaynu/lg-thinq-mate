@@ -49,7 +49,7 @@ from app.core import (
 from app.course_speech import clock_label, spoken_place_name
 from nlu.understand import goes_as_is, goes_with_this_course
 from app.drive import DRIVE_TEMPLATE_IDS, plan as drive_plan
-from app import rest
+from app import likely, rest
 from app.rest import REST_TEMPLATE_IDS
 from nlu.spec_phrases import says_this_way
 from app.screen import SCREEN_TEMPLATE_IDS, plan as screen_plan
@@ -193,6 +193,7 @@ TEMPLATE_IDS = ("rest.service_area_unavailable", CLARIFY_UNKNOWN, NEED_TRIP, NOT
                 ASK_MODE_SWITCH, ACK_TRIP_KEPT,
                 *RESUME_IDS, *LEAVE_ASK.values(), *LEAVE_KEPT.values(), ASK_END_AGAIN, CLARIFY_UNSUPPORTED,
                 QUESTION_GONE, *TIME_TEMPLATE_IDS, *DRIVE_TEMPLATE_IDS, *SCREEN_TEMPLATE_IDS, *REST_TEMPLATE_IDS,
+                *likely.TEMPLATE_IDS,
                 *importlib.import_module("app.prep").TEMPLATE_IDS)  # 파이프라인이 쓰는 모든 템플릿 ID
 
 # 규칙이 아닌 출처(LLM·폴백)의 의도가 고를 수 있는 되묻기 문장. 이 밖의 ID(ack.end_trip 등)는 clarify.unknown으로 바꾼다
@@ -205,7 +206,7 @@ MIN_CONFIDENCE_CHANGE = 0.7   # 그 밖의 상태 변경(보류, 조건, 번호 
 # 거절. LLM clear(0.8)의 거절이 확인 없이 변경안을 닫지 않게 한다(주인 결정 2026-12-20, 말 이해 ③).
 # 규칙의 닫힌 말("아니", 1.0)은 지나가고, 미달이면 한 번 되묻는다(CLARIFY_DECISION, 질문은 그대로).
 MIN_CONFIDENCE_REJECT = 0.9
-MIN_CONFIDENCE_READ = 0.5     # 읽기(추천 요청, 자세히, 비슷한 곳, 쉬기)
+MIN_CONFIDENCE_READ = 0.5     # 읽기(추천 요청, 자세히, 비슷한 곳, 쉬기, 상태 묻기)
 MIN_CONFIDENCE_END = 0.9      # 여행 종료(말로 하는 end_trip, mode_switch의 end). 되돌릴 수 없어 승인과 같은 기준
 # 말로 하는 end_trip을 종료 재확인 질문으로 받는 가장 낮은 확신도. 이보다 낮으면(LLM unsure 0.3) "잘 못 알아들었어요",
 # 이상이고 MIN_CONFIDENCE_END 미만이면(LLM likely 0.6·clear 0.8) 종료 재확인 질문을 건다.
@@ -213,7 +214,9 @@ MIN_CONFIDENCE_END_ASK = 0.5
 # 출발(depart). 주행을 시작하고 방문 표시를 남겨 되돌리기 어렵다: 승인·종료와 같은 기준. 규칙의 닫힌 말("출발해" 등, 1.0)과
 # 버튼은 지나가고, LLM의 depart(clear 0.8 이하)는 실행하지 않고 되묻는다(주인 결정 2026-12-16, 출발 확인 질문은 시연 뒤).
 MIN_CONFIDENCE_DEPART = 0.9
-READ_INTENTS = (IntentType.RECOMMEND, IntentType.MORE_DETAILS, IntentType.FIND_SIMILAR, IntentType.REQUEST_REST)
+# ask_status(조건·찜·코스를 묻는 말)는 아무것도 바꾸지 않으므로 읽기 기준을 쓴다(2026-12-22, LLM likely도 받는다)
+READ_INTENTS = (IntentType.RECOMMEND, IntentType.MORE_DETAILS, IntentType.FIND_SIMILAR, IntentType.REQUEST_REST,
+                IntentType.ASK_STATUS)
 
 # 반영(commit_turn) 중 오류를 말로 바꾸는 표. 아무것도 반영하지 않고 한 번 말한다. (템플릿, 직전 질문 유지)
 SPOKEN_ERRORS = {
@@ -344,6 +347,8 @@ def route(intent: Intent, ctx: TurnContext) -> Plan:
     if intent.type in DECISION_INTENTS:
         return _decision(intent, ctx)
     if intent.confidence < min_confidence(intent.type) and not _end_to_confirm(intent):
+        if likely.revivable(intent, ctx, min_confidence(intent.type)):  # 말 이해 ④: 그럴듯한 추측은 확인 질문으로
+            return likely.ask(intent, ctx)
         if intent.type in READ_INTENTS:
             return Plan(CLARIFY_REPEAT, pending_question=KEEP, outcome="clarified")
         return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
@@ -489,6 +494,8 @@ def _answer(intent: Intent, ctx: TurnContext) -> Plan:
         return rest.answer_direct(ctx, seen, value)
     if question.kind == "rating" and question.question_id.startswith(RATING_PREFIX):  # 회고(명세 S13)
         return rest.answer_rating(seen, value)
+    if question.kind == "other" and question.question_id.startswith(likely.LIKELY_PREFIX):  # 말 이해 ④ 확인 질문
+        return likely.answer(question, value, ctx)
     return Plan(NOT_READY, pending_question=KEEP)  # 다른 종류의 답은 서버 ③
 
 

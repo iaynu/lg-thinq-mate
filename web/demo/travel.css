@@ -1068,3 +1068,22 @@ body{margin:0;background:light-dark(#fff,#131213)}
 #lg-mate-gyeongju .gm-star--on{color:#e8a200}
 #lg-mate-gyeongju .gm-star--on svg{fill:currentColor}
 #lg-mate-gyeongju .gm-rating__stars-text{min-width:120px;font-size:15px;font-weight:600}
+#lg-mate-gyeongju .gm-care,#lg-mate-gyeongju .gm-content{display:grid;gap:40px;align-items:center;padding:40px 44px}
+#lg-mate-gyeongju .gm-care{grid-template-columns:240px 1fr 220px}
+#lg-mate-gyeongju .gm-content{grid-template-columns:1fr 220px}
+#lg-mate-gyeongju .gm-care__menu{display:grid;gap:12px}
+#lg-mate-gyeongju .gm-care__item{display:flex;align-items:center;gap:14px;padding:16px 18px;border-radius:16px;border:2px solid transparent;background:rgba(0,0,0,.04);text-align:left;font:inherit;color:inherit}
+#lg-mate-gyeongju .gm-care__item[aria-current="true"]{border-color:#a50034;background:#fff}
+#lg-mate-gyeongju .gm-care__item b{display:block;font-size:22px}
+#lg-mate-gyeongju .gm-care__item small{font-size:16px;opacity:.7}
+#lg-mate-gyeongju .gm-care__main,#lg-mate-gyeongju .gm-content__main{display:grid;gap:16px;justify-items:start}
+#lg-mate-gyeongju .gm-care__main h1,#lg-mate-gyeongju .gm-content__main h1{margin:0;font-size:34px;line-height:1.3}
+#lg-mate-gyeongju .gm-care__main p,#lg-mate-gyeongju .gm-content__note{margin:0;font-size:20px;line-height:1.5;opacity:.8}
+#lg-mate-gyeongju .gm-care__state{min-height:28px;font-weight:700}
+#lg-mate-gyeongju .gm-care__art,#lg-mate-gyeongju .gm-content__art{display:block;width:100%}
+#lg-mate-gyeongju .gm-tracks{list-style:none;margin:0;padding:0;display:grid;gap:12px;width:100%}
+#lg-mate-gyeongju .gm-track{display:flex;align-items:center;gap:16px;width:100%;padding:16px 18px;border-radius:16px;border:2px solid transparent;background:rgba(0,0,0,.04);text-align:left;font:inherit;color:inherit}
+#lg-mate-gyeongju .gm-track[aria-pressed="true"]{border-color:#a50034;background:#fff}
+#lg-mate-gyeongju .gm-track b{display:block;font-size:22px}
+#lg-mate-gyeongju .gm-track small{font-size:16px;opacity:.7}
+#lg-mate-gyeongju .gm-track__art{display:grid;place-items:center;width:56px;height:56px;border-radius:12px;background:#fff}

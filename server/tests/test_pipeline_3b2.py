@@ -575,7 +575,8 @@ def test_replaces_is_ignored_end_to_end():
 def test_low_confidence_change_does_not_touch_state():
     core, trip = fresh_core()
     _, reply = say(core, change(item("place_type", "전시"), confidence=0.6))
-    assert reply.template_id == CLARIFY_UNKNOWN and trip_state(core, trip) == (1, 1, 1)
+    # 말 이해 ④: 0.6(likely)은 실행하지 않고 확인 질문으로 묻는다. 상태는 그대로다
+    assert reply.template_id == "ask.likely.set_condition" and trip_state(core, trip) == (1, 1, 1)
 
 
 def test_recommend_with_conditions_needs_change_confidence():
