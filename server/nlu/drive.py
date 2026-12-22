@@ -19,6 +19,8 @@ from schemas import Intent, IntentType, UnderstandContext
 DEPART = {normalize(p) for p in (
     "다음 목적지로 가자", "다음 목적지로 가줘", "다음 목적지로 출발해", "다음 목적지로 출발하자",
     "출발해", "출발해줘", "이제 출발해",  # "출발하자"는 골든 라벨이 문맥마다 달라 LLM 몫
+    # 화면 버튼 [다음 장소로 출발]과 같은 말(음성 점검 2차 2026-12-22). 가리키는 곳이 분명해 "다음 목적지로"와 같게 늘 출발이다
+    "다음 장소로 출발", "다음 장소로 출발해", "다음 장소로 출발해줘", "다음 장소로 출발하자", "다음 장소로 가자", "다음 장소로 가줘",
 )}
 # 승인 질문이 걸렸을 때 되묻는 출발 말(평가 U-265·U-304·U-323: LLM이 승인으로 읽은 적이 있다)
 GO_WHILE_ASKED = {normalize(p) for p in (
@@ -27,7 +29,7 @@ GO_WHILE_ASKED = {normalize(p) for p in (
     # 물음표 없는 "이대로 출발하자"는 nlu/rules.py APPROVE_AS_IS가 먼저 읽는다. 여기 남긴 것은 "이대로 출발하자?" 같은 물음용
     "이대로 출발하자", "이대로 출발해줘", "이대로 출발해",
 )}
-NEXT_STOP = {p for p in DEPART if p.startswith(normalize("다음 목적지"))}
+NEXT_STOP = {p for p in DEPART if p.startswith((normalize("다음 목적지"), normalize("다음 장소")))}
 VISIT = {normalize(p) for p in ("들렀다 가자", "들렀다 갈게", "들렀다 가요")}
 LATER = {normalize(p) for p in ("다음에 갈게", "다음에 갈게요", "다음에 가자")}
 
