@@ -3667,6 +3667,62 @@ test("코스를 바꿔 볼 때: 코스 비교 중에는 한 코스의 도로선(
   assert.ok(html.includes("for (const line of comparison ? [] : paths)"));
 });
 
+// --- 화면이 만든 문장: 소리가 없으면 기기 음성 대신 자막만 -------------------------------------
+function captionWorld(failAudio) {
+  const said = [], opened = [], events = [];
+  function FakeAudio(url) {
+    opened.push(url);
+    this.pause = () => {};
+    this.play = () => { setImmediate(() => (failAudio ? this.onerror && this.onerror() : this.onended && this.onended())); return Promise.resolve(); };
+  }
+  function Utterance(text) { this.text = text; }
+  const synth = { cancel() {}, speak(line) { said.push(line.text); setImmediate(() => line.onend && line.onend()); } };
+  const target = new EventTarget();
+  target.addEventListener("mate:bridge", (e) => events.push([e.detail.name, e.detail.turn_id]));
+  const made = B.createLaptopBridge({ target, now: () => 1, Audio: FakeAudio, speechSynthesis: synth, SpeechSynthesisUtterance: Utterance });
+  return { bridge: made.bridge, said, opened, events };
+}
+
+test("자막만: 화면 문장(caption_only)이고 소리 주소가 없으면 기기 음성 없이 tts_done만", async () => {
+  const w = captionWorld(false);
+  w.bridge.speak("값이 열린 문장", "c1", { caption_only: true });
+  for (let i = 0; i < 4; i += 1) await tick();
+  assert.deepStrictEqual(w.said, []);
+  assert.deepStrictEqual(w.opened, []);
+  assert.deepStrictEqual(w.events, [["tts_done", "c1"]]);
+});
+
+test("자막만이 아닌 경로는 그대로: 일반 문장은 기기 음성, 소리 주소가 있으면 그 소리, 받지 못하면 기기 음성", async () => {
+  const plain = captionWorld(false);
+  plain.bridge.speak("서버 문장", "p1");                      // 서버 소리 없는 일반 문장(예전 그대로)
+  for (let i = 0; i < 4; i += 1) await tick();
+  assert.deepStrictEqual(plain.said, ["서버 문장"]);
+  const mp3 = captionWorld(false);
+  mp3.bridge.speak("미리 만든 문장", "m1", { speech_url: "voice/0123456789abcdef.mp3", caption_only: true });
+  for (let i = 0; i < 4; i += 1) await tick();
+  assert.deepStrictEqual(mp3.opened, ["voice/0123456789abcdef.mp3"]);
+  assert.deepStrictEqual(mp3.said, []);
+  const broken = captionWorld(true);
+  broken.bridge.speak("서버 소리가 실패", "b1", { speech_url: "http://api/v1/speech/x" }); // 서버 문장은 무음으로 만들지 않는다
+  for (let i = 0; i < 4; i += 1) await tick();
+  assert.deepStrictEqual(broken.said, ["서버 소리가 실패"]);
+});
+
+test("자막만: 읽는 중 멈추면 tts_done이 오지 않고(tts_stopped), 화면 문장만 caption_only를 붙인다", async () => {
+  const w = captionWorld(false);
+  w.bridge.speak("값이 열린 문장", "c2", { caption_only: true });
+  w.bridge.cancelSpeech();
+  for (let i = 0; i < 4; i += 1) await tick();
+  assert.deepStrictEqual(w.events, [["tts_stopped", "c2"]]);
+  const fs = require("node:fs"), path = require("node:path");
+  const talk = fs.readFileSync(path.join(__dirname, "talk.js"), "utf8");
+  assert.ok(talk.includes("else if (reply.screen_text) bridge.speak(text, id, { caption_only: true });"));
+  assert.ok(talk.indexOf("reply.speech_url) bridge.speak") < talk.indexOf("reply.screen_text") && talk.indexOf("reply.speech_id && options.speechUrl") < talk.indexOf("reply.screen_text"));
+  const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  assert.strictEqual((code.match(/screen_text: ?true/g) || []).length, 2); // 주행 반응·화면이 직접 하는 말(speakScreen)
+  assert.ok(!/talk\.announce\((result|next|later|event)[^\n]*screen_text/.test(code)); // 서버 응답(announce)에는 붙이지 않는다
+});
+
 test("카카오 지도 긴급: 코스 비교 중 기본 지도 핀은 고른 코스 방문지뿐, 두 지도 전환은 한 곳, 실패는 몇 번 다시 불러 본다", () => {
   const start = { key: "start", kind: "start", xy: [129.3, 35.5], name: "출발" };
   const a = [[129.3, 35.5], [129.2, 35.8], [129.1, 35.9], [129.3, 35.5]], b = [[129.3, 35.5], [129.4, 35.6], [129.3, 35.5]];

@@ -1070,7 +1070,7 @@
   Ride.init(M, openPlan, (kind, params) =>
       mutate("POST", "/v1/demo/inject", {trip_id:state.trip.id,kind, params, simulated:true}).then(refreshRideClock),
       text=>{ if(F.rideSpeakOk(ui.view, !!ui.question, !!ui.listening, text)){
-        talk.stopSpeech();talk.announce({text,rideEvent:true,speech_url:F.screenVoiceUrl(text,window.MateScreenVoice)},"ride-"+uuid());
+        talk.stopSpeech();talk.announce({text,rideEvent:true,screen_text:true,speech_url:F.screenVoiceUrl(text,window.MateScreenVoice)},"ride-"+uuid());
       } renderChrome(); });
   function refreshRideClock(result) { refreshClockForRide(); return result; }
   function refreshClockForRide() { http("GET", "/v1/demo/clock?session_id="+encodeURIComponent(sessionId)).then(c=>{
@@ -1675,7 +1675,7 @@
   function speakScreen(text) {
     if (!text || ui.question || ui.listening) return;
     talk.stopSpeech();
-    talk.announce({ text: text, rideEvent: true, speech_url: F.screenVoiceUrl(text, window.MateScreenVoice) }, "screen-" + uuid());
+    talk.announce({ text: text, rideEvent: true, screen_text: true, speech_url: F.screenVoiceUrl(text, window.MateScreenVoice) }, "screen-" + uuid());
   }
 
   /** 도착 카드: 장소·사진·머묾 분과 [다음 장소로 출발]([울산으로 출발]), 귀가 도착이면 [여행 마무리](endTrip). */

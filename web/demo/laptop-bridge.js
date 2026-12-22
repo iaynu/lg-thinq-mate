@@ -217,6 +217,12 @@
       try { synth.cancel(); synth.speak(line); } catch (error) { clearTimeout(guard); done(current); }
     }
 
+    /** 소리 없이 자막만: 화면이 만든 문장(미리 만든 소리·speech_url 없음)은 기기 음성으로 읽지 않고 바로 끝낸다(tts_done). */
+    function captionOnly(current) {
+      var t = setTimer(function () { done(current); }, 0);
+      current.stop = function () { clearTimer(t); };
+    }
+
     function done(current) {
       if (speaking !== current) return;
       speaking = null;
@@ -243,7 +249,11 @@
      */
     function play(current, text, options) {
       var url = options && options.speech_url;
-      if (!url || !AudioImpl) { deviceVoice(current, text); return; }
+      if (!url || !AudioImpl) {
+        if (options && options.caption_only && !url) { captionOnly(current); return; } // 화면이 만든 문장인데 미리 만든 소리가 없다: 기기 음성 없이 자막만
+        deviceVoice(current, text);
+        return;
+      }
       var audio = new AudioImpl(url);
       var settled = false, startedAt = null, lastPos = -1, watch = null, cap = null;
       function detach() {
