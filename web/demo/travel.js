@@ -823,7 +823,7 @@
       h("div", { class: "ltm-card ltm-card--hero dm-modes" },
         h("span", { class: "gm-slogan", role: "img", "aria-label": "Life’s Good." }),
         h("span", { class: "dm-product" }, "LG AI Mate"),
-        h("h1", {}, "오늘 차 안에서 뭘 하고 싶으세요?"),
+        h("h1", {}, F.mateTitle(SPEC)),
         h("div", { class: "dm-modes__row" }, cards),
         h("p", { class: "dm-modes__now", role: "status" }, now && ui.mate !== "Travel" ? "지금 메이트 · " + now[1] : (F.mateHintShown(mateHintCount()) ? "눌러서 메이트 바꾸기" : ""))));
   }

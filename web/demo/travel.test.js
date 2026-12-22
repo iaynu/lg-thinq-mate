@@ -3685,3 +3685,15 @@ test("카카오 지도 긴급: 코스 비교 중 기본 지도 핀은 고른 코
   assert.ok(src.includes('e.data==="map-failed"){frame.useCanvas();retryMap(frame)'));
   assert.ok(src.includes("setTimeout(target.useCanvas,9000)"));
 });
+
+// --- 첫 화면(S1) 제목: 216곳은 새 제목, 명세 대본(spec)은 명세 문구 ---------------------------------
+test("S1 제목: 216곳 화면은 '오늘은 어떤 메이트가 필요하세요?', spec 대본 모드는 명세 문구 그대로", () => {
+  assert.strictEqual(F.mateTitle(false), "오늘은 어떤 메이트가 필요하세요?");
+  assert.strictEqual(F.mateTitle(true), "오늘 차 안에서 뭘 하고 싶으세요?");
+  const fs = require("node:fs"), path = require("node:path");
+  const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  assert.ok(code.includes('h("h1", {}, F.mateTitle(SPEC)),'));
+  assert.ok(!code.includes('h("h1", {}, "오늘 차 안에서 뭘 하고 싶으세요?")'));
+  assert.ok(/var SPEC = params\.get\("scenario"\) === "spec";/.test(code));
+  assert.deepStrictEqual(F.MATES.map((m) => m[2]), ["음악을 듣고 싶을 때", "잠깐 쉬고 싶을 때", "집 안 가전이 궁금할 때", "가볍게 떠나고 싶을 때"]); // 카드 설명은 그대로
+});
