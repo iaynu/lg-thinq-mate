@@ -3272,7 +3272,7 @@ test("[ux] YJ3-2: 조건 화면에서 버튼으로 답하면 요약을 한 번 �
   assert.ok(js.includes('if (ui.view === "plan") ui.planHold = true;'));
   assert.ok(js.includes('if (ui.view === "plan" && ui.planHold) ui.planReady = true;'));
   assert.ok(js.includes('else if (["home", "setup", "plan"].indexOf(ui.view) >= 0) ui.view = "places";')); // 말·그 밖의 화면은 그대로
-  assert.ok(js.includes('ui.planReady && state.list ? primary("추천 코스 보기"'));
+  assert.ok(js.includes('F.planCourseButton(ui.planReady, !!state.list) === "view"') && js.includes('primary("추천 코스 보기"'));
   assert.ok(js.includes("ui.planHold = false; ui.planReady = false;")); // 화면을 떠나면 대기를 푼다
 });
 
@@ -3571,6 +3571,15 @@ test("YJ7: 조건 화면 카드 스위치는 조건 카드 안에서만 줄여 �
   const css = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.css"), "utf8");
   assert.ok(css.includes(".gm-plan__side .gm-switch{margin-top:10px;min-height:56px;padding:8px 18px}"));
   assert.ok(css.includes("gap:16px;width:100%;min-height:76px"));
+});
+
+test("조건 화면: 코스 버튼은 하나만(후보가 왔으면 추천 코스 보기, 아니면 맞춤 코스 만들기)", () => {
+  assert.equal(F.planCourseButton(true, true), "view");
+  assert.equal(F.planCourseButton(true, false), "make");
+  assert.equal(F.planCourseButton(false, true), "make");
+  assert.equal(F.planCourseButton(false, false), "make");
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  assert.ok(src.includes('F.planCourseButton(ui.planReady, !!state.list) === "view"'));
 });
 
 test("비 90% 버튼: 변경안이 열렸을 때만 '변경안은 화면에서 확인하세요', 아니면 바뀐 일정이 없다고 말한다", () => {

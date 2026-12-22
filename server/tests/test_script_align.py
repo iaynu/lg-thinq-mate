@@ -81,12 +81,12 @@ def test_preview_parts_follow_what_the_draft_has():
     via = [s.ViaOption(place_id=DAEWANGAM, name="대왕암공원", extra_drive_min=34, return_eta=later)]
     full = _proposal([(WOLJEONGGYO, "월정교"), (YEOMION, "여미온 황리단길점")], home, via)
     template_id, values = course_speech.preview(full, {WOLJEONGGYO, YEOMION, DAEWANGAM})
-    assert template_id == "course.preview.saved.home.via_saved"
+    assert template_id == "course.preview.home.via_saved"  # 코스에 이미 든 찜은 "넣었어요"로 말하지 않는다
     assert render(template_id, values) == (
-        "찜해 두셨던 월정교와 여미온을 넣었어요. 지금 코스로는 오후 3시 37분에 돌아와요. "
+        "지금 코스로는 오후 3시 37분에 돌아와요. "
         "찜해 두신 대왕암공원에 들르면 오후 5시 21분에 돌아올 예정이에요.")
     # 찜이 아닌 경유 후보, 찜이 없는 코스, 경유 후보가 없는 코스
-    assert course_speech.preview(full, {WOLJEONGGYO})[0] == "course.preview.saved.home.via"
+    assert course_speech.preview(full, {WOLJEONGGYO})[0] == "course.preview.home.via"
     assert course_speech.preview(full, set())[0] == "course.preview.home.via"
     assert course_speech.preview(_proposal([(WOLJEONGGYO, "월정교")], home), set())[0] == "course.preview.home"
     assert course_speech.preview(_proposal([(WOLJEONGGYO, "월정교")], None), set()) is None
@@ -144,8 +144,8 @@ def test_script_flow_from_start_to_departure(script_server, return_said):
     via = draft["via_options"][0]
     assert (via["place_id"], via["name"]) == (DAEWANGAM, "대왕암공원")
     [said] = announced(voice)
-    assert said.template_id == "course.preview.saved.home.via_saved"
-    assert said.text == ("찜해 두셨던 월정교와 여미온을 넣었어요. 지금 코스로는 %s에 돌아와요. "
+    assert said.template_id == "course.preview.home.via_saved"
+    assert said.text == ("지금 코스로는 %s에 돌아와요. "
                          "찜해 두신 대왕암공원에 들르면 %s에 돌아올 예정이에요."
                          % (spoken_time(draft["proposed"]["return_eta"]), spoken_time(via["return_eta"])))
     assert itinerary_version(voice) == 0
@@ -192,7 +192,7 @@ def test_frozen_clock_sentences_are_in_the_pregen_list(monkeypatch, script_serve
     [said] = announced(voice)
     reply = voice.say("가는 길에 한 곳 들르자", proposal_id=draft["id"])
     spoken = split_sentences(said.text) + split_sentences(reply.text)
-    assert len(spoken) == 6 and set(spoken) <= listed, sorted(set(spoken) - listed)
+    assert len(spoken) == 5 and set(spoken) <= listed, sorted(set(spoken) - listed)
 
 
 # --- 3. 시연 전용 경유 규칙은 꺼져 있으면 아무것도 바꾸지 않는다 --------------------------------------------------
@@ -214,7 +214,7 @@ def test_demo_via_off_keeps_the_regular_rule(monkeypatch, script_server, setting
     regular = draft["via_options"]
     assert DAEWANGAM not in {o["place_id"] for o in regular} and regular  # 정식 규칙: 다음 방문지로 가는 길 주변
     said = announced(voice)[0]
-    assert said.template_id == "course.preview.saved.home.via"  # 찜이 아닌 경유 후보는 "가는 길에 …"
+    assert said.template_id == "course.preview.home.via"  # 찜이 아닌 경유 후보는 "가는 길에 …"
     reply = voice.say("가는 길에 한 곳 들르자", proposal_id=draft["id"])
     [new] = open_proposals(voice)
     assert new.proposed.stops[0].place_id == regular[0]["place_id"]  # 정식 규칙: 다음 방문 앞에 넣는다
