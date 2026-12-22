@@ -124,7 +124,12 @@
    * 코스 카드(ride.js compare)에 붙일 한 줄: 왜 이 묶음인지(화면이 묶은 규칙 그대로)와 첫 곳까지 이동 시간(서버 travel_min 그대로).
    * items: 서버 후보(place, travel_min, origin). 서버 칸이 없으면 그 줄만 비운다(값을 지어내지 않는다).
    */
-  var COURSE_REASON = { "취향 맞춤": "고른 곳 위주로 짰어요", "가볍게": "가까운 곳부터 가볍게 둘러봐요", "다채롭게": "서로 다른 종류를 섞었어요" };
+  var COURSE_REASON = { "취향 맞춤": "고른 곳 위주로 짰어요", "여유롭게": "가까운 곳부터 가볍게 둘러봐요", "다채롭게": "서로 다른 종류를 섞었어요" };
+  /** 화면에 보이는 장소 이름에서 끝의 [꼬리표]를 뺀다(logic.js stripPlaceTag와 같은 규칙. ride.js는 flow.js만 쓴다). 비면 원래 이름. */
+  function placeLabel(name) {
+    var s = String(name == null ? "" : name), t = s.replace(/\s*\[[^\]]*\]\s*$/, "").trim();
+    return t || s;
+  }
   function courseNote(name, items) {
     var list = items || [];
     var first = list[0];
@@ -133,7 +138,7 @@
     var saved = list.some(function (c) { return c && c.origin === "saved_exact"; });
     var reason = COURSE_REASON[name] || "";
     if (reason && saved) reason += " · 영상 찜한 곳 포함";
-    return { reason: reason, travel: min !== null ? (firstName ? "첫 곳 " + firstName.replace(/\s*\[[^\]]*\]\s*$/, "").trim() + "까지 " : "첫 곳까지 ") + "약 " + min + "분" : "" };
+    return { reason: reason, travel: min !== null ? (firstName ? "첫 곳 " + placeLabel(firstName) + "까지 " : "첫 곳까지 ") + "약 " + min + "분" : "" };
   }
 
   /**
@@ -1045,7 +1050,8 @@
 
   /** 캐릭터 옆 말풍선: 말하는 중이고 듣는 중이 아닐 때만. 질문 화면(setup)은 제목·자막에 같은 문장이 있어 숨긴다. */
   function bubbleShown(view, speaking, text, listening) {
-    return !!(speaking && text && !listening && view !== "setup");
+    // 질문(setup)·조건(plan)·설정(settings) 화면은 말풍선이 버튼을 가려서 띄우지 않는다. 같은 문장은 하단 자막 줄에 나온다.
+    return !!(speaking && text && !listening && view !== "setup" && CORNER_VIEWS.indexOf(view) < 0);
   }
 
   /** 말풍선 문장이 가리키는 "돌아와요" 시각이 지금 보이는 코스의 귀가 시각과 같은가를 가르는 열쇠. 코스가 없으면 "". */
@@ -1623,7 +1629,7 @@
     USER_NAME: USER_NAME, userName: userName, MATES: MATES, mateForMode: mateForMode, mateFace: mateFace, floatFace: floatFace,
     mateChoice: mateChoice, greeting: greeting, ENDING: ENDING, guardView: guardView, backTarget: backTarget,
     askingKey: askingKey, planChoice: planChoice, DRIVE_HOME_NOTICE: DRIVE_HOME_NOTICE, END_TRIP_CONFIRM: END_TRIP_CONFIRM, BUTTON_ONLY_NOTICE: BUTTON_ONLY_NOTICE, BUTTON_PICK_HINT: BUTTON_PICK_HINT, SEARCH_NOT_READY: SEARCH_NOT_READY, addStopOffReason: addStopOffReason, TV_ADDED_NOTICE: TV_ADDED_NOTICE, ALWAYS_ON_NOTE: ALWAYS_ON_NOTE, shouldAskOnPlan: shouldAskOnPlan, backLabel: backLabel, restartWarning: restartWarning, mateHintShown: mateHintShown, MATE_HINT_MAX: MATE_HINT_MAX, stepNote: stepNote,
-    isMapView: isMapView, bubbleAutoCollapses: bubbleAutoCollapses, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, bubbleMs: bubbleMs, planCourseButton: planCourseButton, koreaPoint: koreaPoint, mapEndpoint: mapEndpoint, cleanMapPayload: cleanMapPayload, clampMapLevel: clampMapLevel, mapBlankAction: mapBlankAction, nextRecMissNotice: nextRecMissNotice, nextRecOffView: nextRecOffView, courseTags: courseTags, etaKey: etaKey, rideSpeakOk: rideSpeakOk, roadOutcome: roadOutcome, legSeconds: legSeconds, advanceRatio: advanceRatio, ONLY_ONE_PAGE: ONLY_ONE_PAGE, NOT_PLACES_VIEW: NOT_PLACES_VIEW, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
+    isMapView: isMapView, bubbleAutoCollapses: bubbleAutoCollapses, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, bubbleMs: bubbleMs, placeLabel: placeLabel, planCourseButton: planCourseButton, koreaPoint: koreaPoint, mapEndpoint: mapEndpoint, cleanMapPayload: cleanMapPayload, clampMapLevel: clampMapLevel, mapBlankAction: mapBlankAction, nextRecMissNotice: nextRecMissNotice, nextRecOffView: nextRecOffView, courseTags: courseTags, etaKey: etaKey, rideSpeakOk: rideSpeakOk, roadOutcome: roadOutcome, legSeconds: legSeconds, advanceRatio: advanceRatio, ONLY_ONE_PAGE: ONLY_ONE_PAGE, NOT_PLACES_VIEW: NOT_PLACES_VIEW, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
     showTvSource: showTvSource, DEMO_VALUE: DEMO_VALUE, regionPicked: regionPicked, regionKeepNote: regionKeepNote, sourceLabel: sourceLabel, PICKED_LABEL: PICKED_LABEL,
     CAPTION_USER_MS: CAPTION_USER_MS, CAPTION_MATE_MS: CAPTION_MATE_MS, caption: caption, bubbleShown: bubbleShown,
     TV: TV, tvView: tvView, tvAdd: tvAdd, departCheck: departCheck,
