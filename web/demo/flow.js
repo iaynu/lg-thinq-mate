@@ -1322,6 +1322,13 @@
    * 상단 시각. clock = {now, basis_clock, frozen, readAt(받은 때 ms)}. sim이고 멈춰 있으면 서버 값 그대로,
    * sim이고 흐르면 서버 값 + 받은 뒤 지난 시간, 없거나 real이면 기기 시각. 돌려줌: {date, sim}.
    */
+  /** 상단 날짜 글자는 시연 시계가 아니라 기기의 오늘 날짜를 쓴다(시연 시계 날짜는 엔진·영업시간·날씨용이라 그대로 두고 화면 표시만 오늘로). 시각은 clockShown 그대로. */
+  /** 상단 칩("승인 대기 · 코스 초안")과 홈 지도 카드가 같은 단계를 말하게 하는 문구. 승인 대기 초안이 있으면 둘 다 이 문구. */
+  var PENDING_COURSE = "승인 대기 · 코스 초안";
+  function driveCardTitle(itineraryVersion, pendingCount) {
+    return pendingCount > 0 ? PENDING_COURSE : itineraryVersion ? "확정 코스" : "코스를 고르는 중";
+  }
+  function dateShown(clock, nowMs) { return { date: new Date(nowMs), sim: false }; }
   function clockShown(clock, nowMs) {
     var at = clock ? Date.parse(clock.now) : NaN;
     if (!clock || clock.basis_clock !== "sim" || !isFinite(at)) return { date: new Date(nowMs), sim: false };
@@ -1624,7 +1631,7 @@
     restHere: restHere, restView: restView, slackText: slackText, finishVisits: finishVisits,
     modalStep: modalStep, RATING: RATING, isRating: isRating, ratingView: ratingView, ratingOutcome: ratingOutcome,
     afterEnd: afterEnd, ratingAllowed: ratingAllowed, ratingAsk: ratingAsk,
-    THINQ: THINQ, thinqView: thinqView, entersThinq: entersThinq, viewForMode: viewForMode, endingKey: endingKey, clockShown: clockShown,
+    THINQ: THINQ, thinqView: thinqView, entersThinq: entersThinq, viewForMode: viewForMode, endingKey: endingKey, clockShown: clockShown, dateShown: dateShown, PENDING_COURSE: PENDING_COURSE, driveCardTitle: driveCardTitle,
     placeMeta: placeMeta, pickSummary: pickSummary, railChoice: railChoice, captionExpiresIn: captionExpiresIn,
     USER_NAME: USER_NAME, userName: userName, MATES: MATES, mateForMode: mateForMode, mateFace: mateFace, floatFace: floatFace,
     mateChoice: mateChoice, greeting: greeting, ENDING: ENDING, guardView: guardView, backTarget: backTarget,

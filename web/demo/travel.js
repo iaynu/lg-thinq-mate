@@ -622,7 +622,7 @@
         startButton(false, "조건 고르기", "동행·분위기·귀가 시각을 골라요", "sliders-horizontal", openPlan)];
     var drive = going
       ? h("div", { class: "gm-drivecard ltm-glass" }, h("span", { class: "gm-drivecard__mark" }, icon("navigation")),
-        h("div", {}, h("small", {}, "진행 중인 여행"), h("b", {}, state.itineraryVersion ? "확정 코스" : "코스를 고르는 중"),
+        h("div", {}, h("small", {}, "진행 중인 여행"), h("b", {}, F.driveCardTitle(state.itineraryVersion, state.proposals.length)),
           h("span", {}, PREP_KEYS.map(condition).filter(Boolean).map(F.conditionText).join(" · ") || "조건을 정하는 중")),
         btn("이어가기", resume, { cls: "gm-secondary ltm-btn" }))
       : h("div", { class: "gm-drivecard ltm-glass" }, h("span", { class: "gm-drivecard__mark" }, icon("sparkles")),
@@ -1802,7 +1802,7 @@
 
   // 대화 상태·메이트 -------------------------------------------------------------
   var CONVO_TEXT = { idle: "마이크 버튼을 누르고 말씀하세요", listening: "듣는 중", thinking: "처리 중", speaking: "말하는 중",
-    pending: "승인 대기 · 코스 초안", fail: "연결 끊김" };
+    pending: F.PENDING_COURSE, fail: "연결 끊김" };
   function convoState() {
     if (ui.conn === "closed") return "fail";
     if (ui.listening) return "listening";
@@ -2062,7 +2062,7 @@
     if (Ride.paintClock()) return; var shown = F.clockShown(ui.clock, Date.now());
     var zone = shown.sim ? { timeZone: "Asia/Seoul" } : {};
     $("clock").textContent = new Intl.DateTimeFormat("ko-KR", Object.assign({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" }, zone)).format(shown.date);
-    $("date").textContent = new Intl.DateTimeFormat("ko-KR", Object.assign({ month: "long", day: "numeric", weekday: "long" }, zone)).format(shown.date);
+    $("date").textContent = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", weekday: "long" }).format(F.dateShown(ui.clock, Date.now()).date); // 날짜만 오늘(기기), 시각은 위 시연 시계
   }
 
   /**
