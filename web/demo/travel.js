@@ -2186,7 +2186,11 @@
         if (ui.view !== "places") return false;
         var names = Ride.courseCards();
         var i = F.courseFromSpeech(text, names);
-        return i >= 0 && Ride.pickCourse(i);
+        if (i >= 0) return Ride.pickCourse(i);
+        // [코스 확인]·[조건 수정]·[직접 담기]와 같은 말("그렇게 해" = [코스 확인]). 질문이 걸려 있거나(승인 질문 등) 대안 고르기 창이
+        // 떠 있으면 가로채지 않는다(그 말은 서버·창의 몫이다)
+        var act = names.length && !ui.question && !ui.confirmAsk ? F.courseActionFromSpeech(text) : null;
+        return !!act && Ride.courseAction(act);
       },
       canSpeak: function () { return ui.sound && !(nativeBridge && document.hidden); },
       speechUrl: function (id) { return API + "/v1/speech/" + encodeURIComponent(id); },
