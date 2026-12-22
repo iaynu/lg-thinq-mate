@@ -268,6 +268,7 @@ def test_golden_non_rule_types_are_not_rule_matched():
 # ⑧ 주행: "다음 목적지로 …" 말은 규칙(nlu/drive.py)이 출발로 처리한다. 골든 라벨도 depart라 같다. 나머지 depart 말("출발해줘" 등)은 LLM 몫.
 KNOWN_NON_RULE_HANDLED = [
     ("U-017", "주차 되는 데로 짜줘", "set_condition"), ("U-022", "주차 조건 빼줘", "set_condition"),  # rules-more(common_rules)
+    ("U-088", "휴게소 들렀다 가자", "request_rest"),  # 휴게소 규칙(nlu/rules.py REST). 골든 라벨·장소 값과 같다
     ("U-263", "다음 목적지로 출발하자", "depart"), ("U-294", "이제 출발해", "depart"), ("U-295", "출발해줘", "depart"),
 ]
 
