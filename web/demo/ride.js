@@ -420,7 +420,9 @@ window.Ride = (() => {
     }).filter(Boolean).join(" "));
     menu.querySelector("h2").append(explain);
     if(!groups.length){menu.querySelector("h2").textContent="추천 가능한 코스가 없어요";next.hidden=true;}
-    shown={names:groups.map(g=>g.name),root,next,pick:i=>{if(!cards[i]||next.hidden)return false;if(cards[i].style.display)return false;selectRoute(i);next.onclick();return true;}};
+    shown={names:groups.map(g=>g.name),root,next,pick:i=>{if(!cards[i]||next.hidden)return false;if(cards[i].style.display)return false;selectRoute(i);next.onclick();return true;},
+      // 아래 버튼과 같은 말(flow.js courseActionFromSpeech): 버튼을 누른 것과 같은 함수를 부른다
+      act:{confirm:()=>{next.onclick();return true;},settings:()=>{settings();return true;},manual:()=>{manual();return true;}}};
     selectRoute=i=>{
       if(!cards[i])return;
       selected=i;cards.forEach((c,n)=>c.setAttribute("aria-pressed",String(n===i)));
@@ -1203,6 +1205,7 @@ window.Ride = (() => {
   }
   return {compare,selectedIndex:()=>selected,change,
     courseCards:()=>shown&&shown.root.isConnected&&!shown.next.hidden?shown.names:[],pickCourse:i=>!!shown&&shown.root.isConnected&&shown.pick(i),
+    courseAction:k=>!!shown&&shown.root.isConnected&&!shown.next.hidden&&!!shown.act[k]&&shown.act[k](),
     reacting:()=>reaction,init,draw,progress,update,paintClock,park,running:()=>playing&&!!frame?.lines?.[legIndex],
     trip:()=>({...(origin==="울산 태화강역"||custom?{}:{start:origin}),departure}),
     // 자유 주소 출발지는 여행을 만든 직후 서버에 좌표를 알린다(코스를 만들기 전에만 받는다). 실패하면 알린다.

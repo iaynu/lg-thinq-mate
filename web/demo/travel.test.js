@@ -3081,6 +3081,34 @@ test("[ui] 가림: 조건·설정 화면 말풍선도 접고, 캐릭터 아래�
   assert.ok(pad && +pad[1] >= 140 && +pad[2] >= 48, "시연 설정 손잡이(오른쪽 아래) 자리");
 });
 
+test("[voice] 코스 비교 화면 음성=버튼(2026-12-22 화면 대화): \"코스 씨로 하자\"는 C 카드, \"그렇게 해\"는 [코스 확인]", () => {
+  const names = ["취향 맞춤", "여유롭게", "다채롭게"];
+  // 화면 대화 그대로: 받아쓰기가 C를 "씨"로 적고 "코스"를 앞에 둔 말이 되묻기로 끝났다
+  assert.strictEqual(F.courseFromSpeech("코스 씨로 하자", names), 2);
+  const cards = { "코스 비로 하자": 1, "코스 에이로 할게": 0, "씨 코스로 하자": 2, "씨로 하자": 2, "비 코스로": 1, "에이 코스": 0,
+    "두 번째 코스": 1, "세 번째 코스로": 2, "코스 C로 할게요": 2, "c 코스로": 2 };
+  Object.keys(cards).forEach((t) => assert.strictEqual(F.courseFromSpeech(t, names), cards[t], t));
+  ["코스 비교해 줘", "코스비용", "비가 와요", "코스 씨는 어때?", "코스 에이랑 비 중에 고민"]
+    .forEach((t) => assert.strictEqual(F.courseFromSpeech(t, names), -1, t));
+  // 아래 버튼 3개와 같은 말(닫힌 문구). "그렇게 해"는 [코스 확인] = 코스 초안 만들기(승인이 아니다)
+  const buttons = { "그렇게 해": "confirm", "그렇게 해요.": "confirm", "그렇게 해 줘": "confirm", "이걸로 확인해줘": "confirm", "이 코스로 해 주세요": "confirm",
+    "그걸로 할게요": "confirm", "코스 확인": "confirm", "조건 바꿀래": "settings", "조건 수정": "settings", "조건 수정할게요": "settings",
+    "직접 고를래": "manual", "내가 담을래": "manual", "직접 담기": "manual" };
+  Object.keys(buttons).forEach((t) => assert.strictEqual(F.courseActionFromSpeech(t), buttons[t], t));
+  // 무엇을 하라는지 없는 말·묻는 말·남는 말이 붙은 말은 버튼이 아니다(서버로 간다)
+  ["응", "네", "좋아", "그래", "그렇게 해?", "그렇게 해 9시까지", "이대로 가자", "이 코스로 출발해줘", "승인", "조건 바꿔서 9시까지", "", null]
+    .forEach((t) => assert.strictEqual(F.courseActionFromSpeech(t), null, String(t)));
+  const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  // 카드가 떠 있고 걸린 질문(승인 질문 등)도 대안 고르기 창도 없을 때만 가로챈다. 질문이 걸려 있으면 "그렇게 해"는 지금처럼 서버가 읽는다
+  assert.match(js, /var act = names\.length && !ui\.question && !ui\.confirmAsk \? F\.courseActionFromSpeech\(text\) : null;/);
+  assert.match(js, /return !!act && Ride\.courseAction\(act\);/);
+  const ride = require("node:fs").readFileSync(require("node:path").join(__dirname, "ride.js"), "utf8");
+  // 버튼을 누른 것과 같은 함수: [코스 확인]=next.onclick, [조건 수정]=settings, [직접 담기]=manual(footer onclick과 같은 것)
+  assert.match(ride, /footer\.children\[0\]\.onclick=settings;footer\.children\[1\]\.onclick=manual;/);
+  assert.match(ride, /act:\{confirm:\(\)=>\{next\.onclick\(\);return true;\},settings:\(\)=>\{settings\(\);return true;\},manual:\(\)=>\{manual\(\);return true;\}\}/);
+  assert.match(ride, /courseAction:k=>!!shown&&shown\.root\.isConnected&&!shown\.next\.hidden&&!!shown\.act\[k\]&&shown\.act\[k\]\(\),/);
+});
+
 test("[ux][voice] 코스 카드 말로 고르기: 되는 말·안 되는 말·카드 없음·모호함", () => {
   const names = ["취향 맞춤", "가볍게", "다채롭게"];
   const ok = { "C 코스로 할게요": 2, "씨로 할게": 2, "세 번째": 2, "세 번째로 할게요": 2, "3번으로 할게요": 2, "다채롭게": 2, "다채롭게로 할게요": 2,
@@ -3093,7 +3121,7 @@ test("[ux][voice] 코스 카드 말로 고르기: 되는 말·안 되는 말·�
   assert.strictEqual(F.courseFromSpeech("C 코스로 할게요", ["취향 맞춤", "가볍게"]), -1); // 없는 카드 C
   const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
   assert.match(js, /if \(ui\.view !== "places"\) return false;/);
-  assert.match(js, /return i >= 0 && Ride\.pickCourse\(i\);/);
+  assert.match(js, /if \(i >= 0\) return Ride\.pickCourse\(i\);/);
   const ride = require("node:fs").readFileSync(require("node:path").join(__dirname, "ride.js"), "utf8");
   assert.match(ride, /pick:i=>\{if\(!cards\[i\]\|\|next\.hidden\)return false;if\(cards\[i\]\.style\.display\)return false;selectRoute\(i\);next\.onclick\(\);return true;\}/); // [코스 확인]과 같은 길
 });
