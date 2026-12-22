@@ -3823,3 +3823,11 @@ test("Content 화면: 곡 3개, 고른 곡만 재생 중, 데모 안내 문구",
   assert.deepStrictEqual(F.contentView(1).tracks.map((t) => t.playing), [false, true, false]);
   assert.strictEqual(none.note, "시연 화면이라 실제 소리는 나지 않아요.");
 });
+
+test("Content 화면 카드 클래스는 본문 틀(.gm-content, 화면 전체를 채우는 틀)과 겹치지 않는다", () => {
+  const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  const css = fs.readFileSync(path.join(__dirname, "travel.css"), "utf8");
+  assert.ok(!/class: "ltm-card gm-content"/.test(code));
+  assert.ok(/#lg-mate-gyeongju \.gm-content\{position:absolute;inset:0\}/.test(css));
+  assert.ok(!/\.gm-content\{[^}]*(grid-template-columns|padding)/.test(css)); // 틀 규칙에 칸·안쪽 여백을 더하지 않는다
+});

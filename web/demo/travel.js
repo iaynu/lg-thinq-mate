@@ -790,31 +790,31 @@
     var m = F.careView(ui.careSel, ui.resting);
     var cur = F.CARE.filter(function (c) { return c.key === ui.careSel; })[0] || F.CARE[0];
     return h("section", { class: "ltm-main ltm-main--focus" },
-      h("div", { class: "ltm-card gm-care" },
-        h("nav", { class: "gm-care__menu", "aria-label": "Care Mate 메뉴" }, m.items.map(function (c) {
-          return h("button", { type: "button", class: "gm-care__item cursor-interaction", "data-care": c.key, "aria-current": c.selected ? "true" : null,
+      h("div", { class: "ltm-card gm-restmate" },
+        h("nav", { class: "gm-restmate__menu", "aria-label": "Care Mate 메뉴" }, m.items.map(function (c) {
+          return h("button", { type: "button", class: "gm-restmate__item cursor-interaction", "data-care": c.key, "aria-current": c.selected ? "true" : null,
             onclick: function () { ui.careSel = c.key; ui.resting = false; render(); } },
             icon(c.glyph, 24), h("span", {}, h("b", {}, c.name), h("small", {}, c.minutes + "분")));
         })),
-        h("div", { class: "gm-care__main" },
+        h("div", { class: "gm-restmate__main" },
           h("span", { class: "ltm-eyebrow" }, icon("heart-pulse"), m.eyebrow),
           h("h1", {}, m.title), h("p", {}, m.body),
           primary(m.button, function () { ui.resting = true; render(); }, { glyph: cur.glyph }),
-          h("p", { class: "gm-care__state", role: "status" }, m.resting ? m.resting + " · " + m.note : "")),
-        h("span", { class: "gm-care__art", "aria-hidden": "true", style: "--ltm-mate-tint:" + tint("Care") }, mateFigure("Care", F.mateFace("Care", false)))));
+          h("p", { class: "gm-restmate__state", role: "status" }, m.resting ? m.resting + " · " + m.note : "")),
+        h("span", { class: "gm-restmate__art", "aria-hidden": "true", style: "--ltm-mate-tint:" + tint("Care") }, mateFigure("Care", F.mateFace("Care", false)))));
   }
 
   function viewContent() {
     var m = F.contentView(ui.playing);
     return h("section", { class: "ltm-main ltm-main--focus" },
-      h("div", { class: "ltm-card gm-content" },
+      h("div", { class: "ltm-card gm-musicmate" },
         h("div", { class: "gm-content__main" },
           h("span", { class: "ltm-eyebrow" }, icon("music"), m.eyebrow),
           h("h1", {}, m.title),
-          h("ul", { class: "gm-tracks" }, m.tracks.map(function (t, i) {
-            return h("li", {}, h("button", { type: "button", class: "gm-track cursor-interaction", "data-track": String(i), "aria-pressed": t.playing ? "true" : "false",
+          h("ul", { class: "gm-mtracks" }, m.tracks.map(function (t, i) {
+            return h("li", {}, h("button", { type: "button", class: "gm-mtrack cursor-interaction", "data-track": String(i), "aria-pressed": t.playing ? "true" : "false",
               onclick: function () { ui.playing = i; render(); } },
-              h("span", { class: "gm-track__art" }, icon(t.playing ? "pause" : "play", 24)),
+              h("span", { class: "gm-mtrack__art" }, icon(t.playing ? "pause" : "play", 24)),
               h("span", {}, h("b", {}, t.title), h("small", {}, t.playing ? "재생 중 · " + t.sub : t.sub))));
           })),
           h("p", { class: "gm-content__note" }, m.note)),
