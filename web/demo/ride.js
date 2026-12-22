@@ -197,7 +197,7 @@ window.Ride = (() => {
       btn.style.setProperty("--route",["#8355ee","#008674","#d04b17"][i]);
       const first=items[0], info=document.createElement("div");
       info.innerHTML="<strong><i>"+"ABC"[i]+"</i>"+name+"</strong><span></span><small class=\"route-why\"></small><small class=\"route-min\"></small>";
-      const names=items.map(c=>c.place.name);
+      const names=items.map(c=>window.MateFlow.placeLabel(c.place.name));
       info.querySelector("span").textContent=names.length>2?names.slice(0,2).join(" · ")+" 외 "+(names.length-2)+"곳":names.join(" · ");
       const note=window.MateFlow?.courseNote?.(name,items)||{reason:"",travel:""};   // 추천 이유 한 줄·이동 시간(서버 travel_min 그대로, 없으면 비움)
       info.querySelector(".route-why").textContent=note.reason;info.querySelector(".route-min").textContent=note.travel;
@@ -235,9 +235,9 @@ window.Ride = (() => {
           options[i]=[model.START.xy,...ordered.map(c=>model.placeXY(c.place_id,c.place)),model.START.xy];
           const firstLeg=realRoads&&compared[i]?.[0];
           cards[i].querySelector(".route-min").textContent=firstLeg?
-            "첫 곳 "+ordered[0].place.name+"까지 약 "+Math.ceil(firstLeg.seconds/60)+"분":"";
-          cards[i].title=ordered.map(c=>c.place.name).join(" → ");
-          cards[i].querySelector("span").textContent=ordered.map(c=>c.place.name).join(" · ");
+            "첫 곳 "+window.MateFlow.placeLabel(ordered[0].place.name)+"까지 약 "+Math.ceil(firstLeg.seconds/60)+"분":"";
+          cards[i].title=ordered.map(c=>window.MateFlow.placeLabel(c.place.name)).join(" → ");
+          cards[i].querySelector("span").textContent=ordered.map(c=>window.MateFlow.placeLabel(c.place.name)).join(" · ");
           cards[i].firstChild.replaceWith(photo(ordered[0].place_id,ordered[0].place.name));
         }
         const warn=result.warnings.map(k=>labels[k]||"조건").join("·");

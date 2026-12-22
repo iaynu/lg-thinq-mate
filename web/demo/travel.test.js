@@ -3040,7 +3040,7 @@ test("A12: 지도 화면에서만 말풍선을 5초 뒤 접는다", () => {
 
 test("[ux] 코스 카드: 추천 이유 한 줄과 첫 곳까지 이동 시간(서버 travel_min 그대로, 없으면 비움)", () => {
   const items = [{ travel_min: 24.4, origin: "preference", place: { name: "월정교" } }, { travel_min: 40, place: { name: "대릉원" } }];
-  assert.deepStrictEqual(F.courseNote("가볍게", items), { reason: "가까운 곳부터 가볍게 둘러봐요", travel: "첫 곳 월정교까지 약 24분" });
+  assert.deepStrictEqual(F.courseNote("여유롭게", items), { reason: "가까운 곳부터 가볍게 둘러봐요", travel: "첫 곳 월정교까지 약 24분" });
   assert.strictEqual(F.courseNote("취향 맞춤", [{ origin: "saved_exact", place: { name: "월정교" }, travel_min: 10 }]).reason, "고른 곳 위주로 짰어요 · 영상 찜한 곳 포함");
   assert.deepStrictEqual(F.courseNote("다채롭게", [{ place: { name: "A" } }]), { reason: "서로 다른 종류를 섞었어요", travel: "" }); // 칸이 없으면 지어내지 않는다
   assert.deepStrictEqual(F.courseNote("모르는 이름", []), { reason: "", travel: "" });
@@ -3274,7 +3274,7 @@ test("[ux] YJ3-2: 조건 화면에서 버튼으로 답하면 요약을 한 번 �
   assert.ok(js.includes('if (ui.view === "plan") ui.planHold = true;'));
   assert.ok(js.includes('if (ui.view === "plan" && ui.planHold) ui.planReady = true;'));
   assert.ok(js.includes('else if (["home", "setup", "plan"].indexOf(ui.view) >= 0) ui.view = "places";')); // 말·그 밖의 화면은 그대로
-  assert.ok(js.includes('ui.planReady && state.list ? primary("추천 코스 보기"'));
+  assert.ok(js.includes('F.planCourseButton(ui.planReady, !!state.list) === "view"') && js.includes('primary("추천 코스 보기"'));
   assert.ok(js.includes("ui.planHold = false; ui.planReady = false;")); // 화면을 떠나면 대기를 푼다
 });
 
@@ -3547,6 +3547,41 @@ test("YJ6-2: 장소 이름 표시 자리마다 끝의 [꼬리표]를 뺀다(원�
     "L.stripPlaceTag((opt && opt.name) || state.names[placeId] || \"\")",
   ]) assert.ok(src.includes(piece), piece);
   assert.ok(!/h\("b", \{ class: "ltm-place__name" \}, place\.name \|\| /.test(src));
+});
+
+test("YJ7: 조건·설정 화면은 말풍선을 띄우지 않는다(버튼을 가림), 다른 화면은 그대로", () => {
+  assert.strictEqual(F.bubbleShown("plan", true, "언제까지 돌아올까요?", false), false);
+  assert.strictEqual(F.bubbleShown("settings", true, "말", false), false);
+  assert.strictEqual(F.bubbleShown("places", true, "말", false), true);
+});
+
+test("YJ7: 코스 카드 '여유롭게'에도 이유 한 줄이 붙는다", () => {
+  assert.ok(F.courseNote("여유롭게", [{ place: { name: "월정교" }, travel_min: 5 }]).reason);
+  for (const n of ["취향 맞춤", "다채롭게"]) assert.ok(F.courseNote(n, []).reason, n);
+});
+
+test("YJ7: 코스 카드(ride.js)의 장소 이름에서 [꼬리표]를 뺀다", () => {
+  assert.strictEqual(F.placeLabel("안동 하회마을 [유네스코 세계유산]"), "안동 하회마을");
+  assert.strictEqual(F.placeLabel("월정교"), "월정교");
+  assert.strictEqual(F.placeLabel("[태그]"), "[태그]");
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "ride.js"), "utf8");
+  assert.ok(src.includes("items.map(c=>window.MateFlow.placeLabel(c.place.name))"));
+  assert.strictEqual((src.match(/ordered\.map\(c=>window\.MateFlow\.placeLabel\(c\.place\.name\)\)/g) || []).length, 2);
+});
+
+test("YJ7: 조건 화면 카드 스위치는 조건 카드 안에서만 줄여 쓴다(설정 화면 스위치는 그대로)", () => {
+  const css = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.css"), "utf8");
+  assert.ok(css.includes(".gm-plan__side .gm-switch{margin-top:10px;min-height:56px;padding:8px 18px}"));
+  assert.ok(css.includes("gap:16px;width:100%;min-height:76px"));
+});
+
+test("조건 화면: 코스 버튼은 하나만(후보가 왔으면 추천 코스 보기, 아니면 맞춤 코스 만들기)", () => {
+  assert.equal(F.planCourseButton(true, true), "view");
+  assert.equal(F.planCourseButton(true, false), "make");
+  assert.equal(F.planCourseButton(false, true), "make");
+  assert.equal(F.planCourseButton(false, false), "make");
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  assert.ok(src.includes('F.planCourseButton(ui.planReady, !!state.list) === "view"'));
 });
 
 test("비 90% 버튼: 변경안이 열렸을 때만 '변경안은 화면에서 확인하세요', 아니면 바뀐 일정이 없다고 말한다", () => {

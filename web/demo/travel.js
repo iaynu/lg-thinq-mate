@@ -1050,8 +1050,10 @@
         h("button", { type: "button", class: "gm-switch cursor-interaction", role: "switch", "aria-checked": String(tvHistoryOn()),
           onclick: function () { try { localStorage.setItem("tm_tv_history", tvHistoryOn() ? "off" : "on"); } catch (e) { /* 무시 */ } render(); } },
         h("span", {}, h("b", {}, "TV 시청 기록 보이기"), h("small", {}, "화면에서만 켜고 꺼요. 동행이 있으면 출처는 숨겨요.")), h("i")),
-        ui.planReady && state.list ? primary("추천 코스 보기", function () { go("places"); }, { glyph: "route", cls: "gm-primary ltm-btn ltm-btn--primary ltm-btn--lg ltm-btn--block" }) : null,
-        primary("맞춤 코스 만들기", function () { savePlan("pick"); }, { glyph: "sparkles", disabled: !active() || !ready, cls: "gm-primary ltm-btn ltm-btn--primary ltm-btn--lg ltm-btn--block" }),
+        // 코스 버튼은 하나만 보인다: 버튼으로 채운 조건의 후보가 이미 왔으면 [추천 코스 보기], 아니면 [맞춤 코스 만들기]
+        F.planCourseButton(ui.planReady, !!state.list) === "view"
+          ? primary("추천 코스 보기", function () { go("places"); }, { glyph: "route", cls: "gm-primary ltm-btn ltm-btn--primary ltm-btn--lg ltm-btn--block" })
+          : primary("맞춤 코스 만들기", function () { savePlan("pick"); }, { glyph: "sparkles", disabled: !active() || !ready, cls: "gm-primary ltm-btn ltm-btn--primary ltm-btn--lg ltm-btn--block" }),
         btn("장소 직접 고르기", function () { savePlan("all"); }, { cls: "gm-secondary ltm-btn ltm-btn--outline ltm-btn--block", glyph: "map-pin", disabled: !active() || !ready }),
         btn("질문으로 다시 답하기", askAgain, { cls: "gm-secondary ltm-btn ltm-btn--ghost ltm-btn--block", disabled: !active() })));
   }
