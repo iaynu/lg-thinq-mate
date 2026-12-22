@@ -3095,7 +3095,7 @@ test("[ux][voice] 코스 카드 말로 고르기: 되는 말·안 되는 말·�
   assert.match(js, /if \(ui\.view !== "places"\) return false;/);
   assert.match(js, /return i >= 0 && Ride\.pickCourse\(i\);/);
   const ride = require("node:fs").readFileSync(require("node:path").join(__dirname, "ride.js"), "utf8");
-  assert.match(ride, /pick:i=>\{if\(!cards\[i\]\|\|next\.hidden\)return false;selectRoute\(i\);next\.onclick\(\);return true;\}/); // [코스 확인]과 같은 길
+  assert.match(ride, /pick:i=>\{if\(!cards\[i\]\|\|next\.hidden\)return false;if\(cards\[i\]\.style\.display\)return false;selectRoute\(i\);next\.onclick\(\);return true;\}/); // [코스 확인]과 같은 길
 });
 
 test("[voice][ux] 도착 안내·경유지 문장·분위기 여러 개", () => {
