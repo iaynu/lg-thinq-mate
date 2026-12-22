@@ -999,7 +999,7 @@ if (window.parent !== window && location.search === "?team-map") {
           layers.push(marker(p.xy,p.kind==="start"?"출":p.number||"★",
             ({start:"#36476c",cand:"#58657a",hint:"#8362c4"})[p.kind]||"#ca124b",2));
         }
-        for (const line of paths) {
+        for (const line of comparison ? [] : paths) { // 코스 비교 중에는 고른 코스의 선(geometry)만 그린다(이전 코스의 선이 남지 않게)
           line.forEach(p => bounds.extend(coord(p)));
           layers.push(new sdk.Polyline({map:view,path:line.map(coord),strokeWeight:5,
             strokeColor:"#c9194e",strokeOpacity:.9,strokeStyle:roads?"solid":"shortdash"}));
