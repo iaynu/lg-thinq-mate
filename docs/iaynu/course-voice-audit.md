@@ -86,3 +86,163 @@
 ## 확인 방법
 
 `cd server && .venv\Scripts\python.exe -m pytest tests/test_course_voice_audit.py tests/test_mate_name_phrases.py -q`
+
+
+## 음성 점검 2차 (2026-12-22, 점검 파일 642d9a0 기준 전 줄 + 이번 PR)
+
+근거: 주인이 직접 돌린 `음성만_점검_결과.md`의 모든 줄을 사례로 넣고(`server/tests/voice_audit2_cases.py`, 시험 `test_voice_audit2.py`) 최신 main에서 다시 돌렸다. #255가 이미 고친 줄은 그대로 규칙으로 나온다. **굵게**는 이번 PR이 규칙을 더해 바뀐 줄이다.
+
+처리: 규칙 = 닫힌 문구 전체 일치로 바로 처리 · LLM = 규칙이 아니라 LLM 자리로 간다(꺼지면 되묻기) · 되묻기 = 규칙이 되묻는다.
+
+| 문맥 | 말 | 처리 | 비고 |
+|---|---|---|---|
+| 홈 | 여행 모드 | 규칙 → start_travel |  |
+| 홈 | **여행 가자** | 규칙 → start_travel |  |
+| 홈 | **여행 가고 싶어** | 규칙 → start_travel |  |
+| 홈 | 트래블 메이트 | 규칙 → start_travel |  |
+| 홈 | **놀러 가고 싶어** | 규칙 → start_travel |  |
+| 홈 | 드라이브 가자 | LLM |  |
+| 홈 | 하이 메이트 여행 모드 켜줘 | 규칙 → start_travel |  |
+| 동행 | 연인과 | 규칙 → answer {'value': 'friends'} |  |
+| 동행 | 여자친구랑 | 규칙 → answer {'value': 'friends'} |  |
+| 동행 | 애인이랑 가요 | 규칙 → answer {'value': 'friends'} |  |
+| 동행 | **둘이서** | 규칙 → answer {'value': 'friends'} |  |
+| 동행 | **커플 여행** | 규칙 → answer {'value': 'friends'} |  |
+| 동행 | **와이프랑 둘이** | 규칙 → answer {'value': 'friends'} |  |
+| 동행 | **친구 두 명이랑** | 규칙 → answer {'value': 'friends'} |  |
+| 동행 | 혼자 | 규칙 → answer {'value': 'solo'} |  |
+| 동행 | 혼자 갈래 | 규칙 → answer {'value': 'solo'} |  |
+| 동행 | 나 혼자서 가 | 규칙 → answer {'value': 'solo'} |  |
+| 동행 | **아들이랑** | 규칙 → answer {'value': 'family'} |  |
+| 동행 | 회사 동료랑 | LLM | 후속(동행 값에 동료 없음) |
+| 동행 | 상관없어 | 규칙 → answer {'value': 'skip'} |  |
+| 동행 | 아니 혼자 말고 친구랑 | LLM |  |
+| 분위기 | 문화와 산책 | 규칙 → answer {'value': 'culture'} |  |
+| 분위기 | 산책 | 규칙 → answer {'value': 'culture'} |  |
+| 분위기 | 전시 보고 싶어 | 규칙 → answer {'value': 'culture'} |  |
+| 분위기 | **박물관 가고 싶어** | 규칙 → answer {'value': 'culture'} |  |
+| 분위기 | **역사 공부** | 규칙 → answer {'value': 'culture'} |  |
+| 분위기 | **조용한 데** | 규칙 → answer {'value': 'relaxed'} |  |
+| 분위기 | 카페 투어 | LLM | LLM(분위기 값 대응이 애매) |
+| 분위기 | 바다 | 규칙 → answer {'value': 'view'} |  |
+| 분위기 | 바다도 보고 맛집도 | LLM |  |
+| 분위기 | 맛집 | 규칙 → answer {'value': 'food'} |  |
+| 분위기 | **먹으러 가자** | 규칙 → answer {'value': 'food'} |  |
+| 분위기 | **힐링** | 규칙 → answer {'value': 'relaxed'} |  |
+| 분위기 | 아무거나 | 규칙 → answer {'value': 'skip'} |  |
+| 분위기 | 문화랑 산책 위주로 할게 | LLM |  |
+| 귀가 | 오후 6시까지 | 규칙 → set_condition |  |
+| 귀가 | 6시 | 규칙 → set_condition |  |
+| 귀가 | 여섯 시 | 규칙 → set_condition |  |
+| 귀가 | 저녁 6시 | 규칙 → set_condition |  |
+| 귀가 | 저녁 여섯 시까지 | 규칙 → set_condition |  |
+| 귀가 | 18시 | 규칙 → set_condition |  |
+| 귀가 | 6시 전에 | 규칙 → set_condition |  |
+| 귀가 | 6시까지 돌아올게 | 규칙 → set_condition |  |
+| 귀가 | 여섯 시 반 | 규칙 → set_condition |  |
+| 귀가 | 해 지기 전 | LLM |  |
+| 귀가 | 저녁 먹기 전에 | LLM |  |
+| 귀가 | 밤 9시 | 규칙 → set_condition |  |
+| 귀가 | 아홉 시 | 규칙 → set_condition |  |
+| 귀가 | **늦어도 돼** | 규칙 → set_condition |  |
+| 귀가 | 상관없어요 | 규칙 → set_condition |  |
+| 귀가 | 내일 아침 | LLM |  |
+| 귀가 | **6시 아니 7시** | 규칙 → set_condition |  |
+| 목록 | A 코스 | LLM | Opus 진행 중(화면 코스 비교) |
+| 목록 | A 코스로 할게 | LLM | Opus 진행 중 |
+| 목록 | 에이 코스 | LLM | Opus 진행 중 |
+| 목록 | 첫 번째 | 규칙 → select_candidate {'ranks': [1]} |  |
+| 목록 | 첫 번째 거 | 규칙 → select_candidate {'ranks': [1]} |  |
+| 목록 | 두 번째 거 | 규칙 → select_candidate {'ranks': [2]} |  |
+| 목록 | 2번 | 규칙 → select_candidate {'ranks': [2]} |  |
+| 목록 | 세 번째 코스 | 규칙 → select_candidate {'ranks': [3]} |  |
+| 목록 | C 코스로 할게요 | LLM | Opus 진행 중 |
+| 목록 | 여유롭게 코스로 | LLM | Opus 진행 중 |
+| 목록 | 제일 위에 거 | LLM | LLM |
+| 목록 | 그거로 할게 | 되묻기(clarify.no_question) |  |
+| 목록 | 다음 추천 보여줘 | 규칙 → ui_action {'action': 'next_recommendation'} |  |
+| 목록 | 다른 코스 보여줘 | 규칙 → recommend |  |
+| 목록 | 코스 만들어 줘 | 규칙 → select_candidate {'ranks': [1, 2, 3]} |  |
+| 목록 | 가까운 데로 | LLM |  |
+| 확정 | 응 | 규칙 → approve {'proposal_id': 'p1'} |  |
+| 확정 | 네 | 규칙 → approve {'proposal_id': 'p1'} |  |
+| 확정 | 좋아 | 규칙 → approve {'proposal_id': 'p1'} |  |
+| 확정 | 확정 | 규칙 → approve {'proposal_id': 'p1'} |  |
+| 확정 | 확정해 줘 | 규칙 → approve {'proposal_id': 'p1'} |  |
+| 확정 | 이대로 출발하자 | 규칙 → approve {'proposal_id': 'p1'} |  |
+| 확정 | 좋아, 이대로 출발하자 | 규칙 → approve {'proposal_id': 'p1'} |  |
+| 확정 | 이 코스로 출발해줘 | 규칙 → approve {'proposal_id': 'p1'} |  |
+| 확정 | 출발 | LLM |  |
+| 확정 | 가자 | 되묻기(clarify.decision) |  |
+| 확정 | 고고 | LLM |  |
+| 확정 | 그래 그렇게 해 | 규칙 → approve {'proposal_id': 'p1'} |  |
+| 확정 | 아니 | 규칙 → reject {'proposal_id': 'p1'} |  |
+| 확정 | 아니 그거 말고 | LLM |  |
+| 확정 | 다른 거 | LLM |  |
+| 확정 | 잠깐만 | 규칙 → hold {'proposal_id': 'p1'} |  |
+| 확정 | 첨성대 빼줘 | 규칙 → edit_plan {'op': 'remove_stop', 'place': '첨성대'} |  |
+| 확정 | 월정교도 넣어줘 | 규칙 → edit_plan {'op': 'add_stop', 'place': '월정교'} |  |
+| 확정 | 순서 바꿔줘 | 규칙 → edit_plan {'op': 'reorder'} |  |
+| 확정 | 귀가 시간 확인해 줘 | LLM | 후속: 위와 같음 |
+| 확정 | 9시 전에 돌아오게 바꿔줘 | 규칙 → set_condition |  |
+| 주행 | 다음 목적지로 가자 | 규칙 → depart |  |
+| 주행 | **다음 장소로 출발** | 규칙 → depart |  |
+| 주행 | 휴게소 들러줘 | 규칙 → request_rest {'place': '휴게소'} |  |
+| 주행 | **가는 길에 휴게소** | 규칙 → request_rest {'place': '휴게소'} |  |
+| 주행 | 잠깐 쉬고 싶어 | 규칙 → request_rest |  |
+| 주행 | 커피 마시고 싶어 | 규칙 → request_rest {'place': '카페'} |  |
+| 주행 | **화장실 가고 싶어** | 규칙 → request_rest {'place': '휴게소'} |  |
+| 주행 | 얼마나 남았어 | LLM | 후속: ask_status itinerary 조회가 서버에 아직 없다(규칙을 만들면 "준비 중"만 답한다) |
+| 주행 | 몇 시에 도착해 | LLM | 후속: 위와 같음 |
+| 주행 | 비 온대 | LLM |  |
+| 주행 | 비 오면 실내로 바꿔줘 | 규칙 → set_condition |  |
+| 주행 | 늦어질 것 같아 | LLM |  |
+| 주행 | 길 막혀 | LLM |  |
+| 주행 | 첨성대 빼줘 | LLM | 후속: 확정 코스를 직접 고치는 연산이 서버에 없다(수정 초안은 코스 초안만) → 계약·엔진 변경 필요 |
+| 주행 | 여행 끝낼래 | 규칙 → end_trip |  |
+| 주행 | 음악 틀어줘 | LLM |  |
+| 주행 | 안내 꺼줘 | LLM |  |
+| 주행 | 도착했어 | LLM |  |
+| 변경안 | 응 | 규칙 → approve {'proposal_id': 'p2'} |  |
+| 변경안 | 그렇게 해 | 규칙 → approve {'proposal_id': 'p2'} |  |
+| 변경안 | 바꿔 줘 | LLM |  |
+| 변경안 | 아니 그냥 가 | LLM |  |
+| 변경안 | 원래대로 | 규칙 → reject {'proposal_id': 'p2'} |  |
+| 변경안 | 실내로 | LLM |  |
+| 변경안 | 박물관 빼고 | LLM |  |
+| 변경안 | 월정교 넣어줘 | LLM |  |
+| 변경안 | 나중에 | 규칙 → hold {'proposal_id': 'p2'} |  |
+| 변경안 | 다시 말해줘 | LLM |  |
+| 확정 | **월정교도 가자** | 규칙 → edit_plan {'op': 'add_stop', 'place': '월정교'} |  |
+| 확정 | **경주타워도 가자** | 규칙 → edit_plan {'op': 'add_stop', 'place': '경주타워'} |  |
+| 확정 | A 빼고 B 넣어 줘 | LLM | 후속: 빼기+넣기 두 연산이 한 말에 있어 한 의도로 못 담음("A 대신 B" 교체는 계약 문제) |
+| 확정 | **다음 장소로 출발** | 규칙 → depart |  |
+| 주행 | **화장실 갈래** | 규칙 → request_rest {'place': '휴게소'} |  |
+| 주행 | **다음 장소로 출발해** | 규칙 → depart |  |
+| 홈 | **여행 갈래** | 규칙 → start_travel |  |
+| 홈 | **놀러 가자** | 규칙 → start_travel |  |
+| 주행 | **여행 가자** | LLM |  |
+| 동행 | **딸이랑** | 규칙 → answer {'value': 'family'} |  |
+| 분위기 | **박물관** | 규칙 → answer {'value': 'culture'} |  |
+| 귀가 | **늦어도 괜찮아** | 규칙 → set_condition |  |
+| 귀가 | **6시 아니 8시** | 규칙 → set_condition |  |
+
+### 이번 PR에서 규칙에 더한 말(닫힌 문구, 전체 일치)
+
+- 모드 홈(질문·여행 없음)에서만: 여행 가자 / 여행 가고 싶어 / 여행 갈래 / 놀러 가고 싶어 / 놀러 가자 / 놀러 갈래 → 여행 시작. 여행 모드 안에서는 규칙이 아니다(시험). "드라이브 가자"는 모호해 제외.
+- 동행 질문 중: 둘이서·둘이·커플·커플 여행·와이프랑 둘이·친구 두 명이랑 → 친구·연인(friends), 아들이랑·딸이랑 → family(계약 값에 family 있음).
+- 분위기 질문 중: 박물관·박물관 가고 싶어·역사 공부 → culture, 조용한 데/곳·힐링 → relaxed, 먹으러 가자 → food.
+- 귀가 시각 질문 중: 늦어도 돼 → 시간 제한 없음(unlimited), "6시 아니 7시" → 뒤의 시각(앞뒤가 모두 시각 한 마디일 때만).
+- 주행: 다음 장소로 출발(+해/해줘/하자/가자/가줘) → depart(화면 버튼 [다음 장소로 출발]과 같은 말, 출발일 뿐 승인·종료가 아니다), 가는 길에 휴게소·화장실 가고 싶어(갈래·가자) → request_rest{휴게소}.
+- 코스 초안 화면: "월정교도 가자" 같은 "○○도 가자/갈래/가줘" → add_stop(조사 "도"가 있을 때만, 이름 목록·승인 게이트는 기존 그대로).
+
+### 규칙으로 만들지 않은 것(PM 지시 ·모호성·계약)
+
+- 승인으로 읽지 않음: 출발·가자·고고, 바꿔 줘, 아니 그거 말고, 다른 거, 아니 그냥 가(시험: 승인·종료가 되지 않는다).
+- **주행 중(질문 없음) 장소 빼기·넣기는 이번 PR에서 구현하지 않았다.** 이유: 서버의 코스 고치기(`app/revise.py`, `_target`)는 열린 *코스 초안*만 대상으로 하고, 확정된 일정을 바로 고쳐 변경안을 만드는 연산이 없다. 규칙만 열면 "고칠 초안이 없어요"로 거절될 뿐이라 안전하지만 쓸모가 없다. 구현하려면 확정 일정 기준 변경안 생성(엔진·계약)이 필요해 PM 지시(계약 변경 필요 시 먼저 알림)에 따라 멈췄다.
+- "A 대신 B"(교체)는 계약 문제로 제외, "A 빼고 B 넣어 줘"는 두 연산이 한 말이라 한 의도로 못 담아 LLM·후속.
+- 얼마나 남았어·몇 시에 도착해: `ask_status itinerary` 조회가 서버에 구현돼 있지 않아 규칙을 만들지 않았다(만들면 "준비 중"으로 답한다).
+- 화면 카드 말(두 번째 거·마지막 거·여유롭게, `flow.js courseFromSpeech`)은 Opus가 코스 비교 화면에서 처리 중이라 건드리지 않았다.
+- 남편이랑·와이프랑·아내랑은 기존 표에서 **가족(family)**이다. PM 지시는 연인(둘이)로 묶으라 했으나 기존 시험·버튼 보기와 맞지 않아 바꾸지 않고(주인 결정 필요) "와이프랑 둘이"처럼 둘이라고 말한 경우만 연인으로 추가했다.
+- LLM 몫(규칙 아님): 해 지기 전, 저녁 먹기 전에, 내일 아침, 바다도 보고 맛집도, 아니 혼자 말고 친구랑, 가까운 데로, 제일 위에 거, 비 온대, 길 막혀, 늦어질 것 같아, 카페 투어, 회사 동료랑.
+

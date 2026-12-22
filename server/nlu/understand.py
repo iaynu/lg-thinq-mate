@@ -8,6 +8,7 @@
 규칙(nlu/times.py)이 읽는다. 오전·오후를 정하는 일은 core(app/times.py)가 한다.
 """
 
+import re
 from typing import Any, Dict, Optional
 
 from nlu import drive, place_names, prep_answers, rules, screen_actions, spec_phrases
@@ -16,7 +17,7 @@ from nlu.destinations import destination_answer
 from nlu.edits import edit_slots, named_add_stop, named_remove_stop
 from nlu.llm import understand_llm
 from nlu.modes import asks_daily_mode
-from nlu.normalize import flex_variants, variants
+from nlu.normalize import flex_variants, normalize, variants
 from nlu.recommends import asks_other_candidates, asks_recommendation
 from nlu.replies import is_question, reply_kind
 from nlu.reverts import reverts_to_first
@@ -154,6 +155,28 @@ def _meridiem_answer(norms, pending: PendingQuestion) -> Optional[Intent]:
     return None
 
 
+_CORRECTION = re.compile(r"^(?P<first>.+?)[\s,]*아니(?:야|요)?[\s,]*(?P<second>.+)$")
+
+
+def _corrected(text: str) -> str:
+    """"6시 아니 7시": 앞뒤가 모두 시각 한 마디일 때만 나중에 말한 시각을 쓴다(음성 점검 2차 2026-12-22). 아니면 말 그대로."""
+    found = _CORRECTION.match(text.strip())
+    if found and parse_time_answer(found.group("first")) is not None and parse_time_answer(found.group("second")) is not None:
+        return found.group("second")
+    return text
+
+
+# 모드 홈(질문·여행 없음)에서 여행을 열자는 닫힌 말(음성 점검 2차 2026-12-22). 모드 홈에서만 본다: 여행 모드 안의 "가자"가 출발 등으로
+# 읽히지 않게 한다. "드라이브 가자"는 모호해 넣지 않는다.
+HOME_START = {normalize(p) for p in ("여행 가자", "여행 가고 싶어", "여행 갈래", "놀러 가고 싶어", "놀러 가자", "놀러 갈래")}
+
+
+def _home_start(norms, ctx: UnderstandContext) -> Optional[Intent]:
+    if ctx.mode == "daily" and ctx.trip_id is None and ctx.pending_question is None and not ctx.open_proposals             and any(n in HOME_START for n in norms):
+        return _rule(IntentType.START_TRAVEL)
+    return None
+
+
 def _typed_answer(norms, text: str, pending: Optional[PendingQuestion]) -> Optional[Intent]:
     """질문 종류에 묶는 닫힌 답: 시각 질문(condition_value), 장소 확인(place_confirm), 평가(rating)."""
     if pending is None:
@@ -162,7 +185,7 @@ def _typed_answer(norms, text: str, pending: Optional[PendingQuestion]) -> Optio
         picked = _meridiem_answer(norms, pending)  # 보기 있는 질문의 "오후"·"정오" 한마디(시각 규칙보다 먼저)
         if picked is not None:
             return picked
-        found = parse_time_answer(text)  # 시각 질문의 답 끝말("열한 시 도착이요", "여섯 시 넘으면 안 돼")까지 읽는다
+        found = parse_time_answer(_corrected(text))  # 시각 질문의 답 끝말("열한 시 도착이요", "여섯 시 넘으면 안 돼")까지 읽는다
         if found is None:
             if any(n in rules.TIME_FREE for n in norms):
                 return _rule(IntentType.SET_CONDITION, {"conditions": [
@@ -256,7 +279,7 @@ def _understand_rules(text: str, ctx: UnderstandContext, norms) -> Optional[Inte
                 return _rule(IntentType.ANSWER, {"value": "keep"})
             if n in rules.MODE_SWITCH_END:
                 return _rule(IntentType.ANSWER, {"value": "end"})
-    return (_typed_answer(norms, text, pending) or _rest(norms)
+    return (_typed_answer(norms, text, pending) or _home_start(norms, ctx) or _rest(norms)
             or _answer(_fixed_reply(text, norms), pending, ctx.open_proposals) or _select(norms, ctx))
 
 
