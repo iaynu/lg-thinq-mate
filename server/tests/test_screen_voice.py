@@ -52,7 +52,7 @@ def test_manifest_lists_only_present_files_and_a_changed_text_is_not_found(tmp_p
     manifest.write_text(S.render_manifest(S.present(texts, voice)), encoding="utf-8")
     listed = S.read_manifest(manifest)
     assert listed[JAM] == file_name(JAM) and len(listed) == len(texts)
-    assert JAM.replace("20분", "30분") not in listed  # 글을 바꾸면 해시가 달라 화면은 기기 목소리로 읽는다
+    assert JAM.replace("20분", "35분") not in listed  # 글을 바꾸면 해시가 달라 화면은 기기 목소리로 읽는다
     assert S.problems(texts, S.ride_texts(), voice, manifest) == []
 
 
@@ -63,7 +63,7 @@ def test_check_reports_a_stale_manifest_an_orphan_file_and_a_changed_ride_line(t
     manifest = tmp_path / "manifest.js"
     manifest.write_text(S.render_manifest({JAM: file_name(JAM)}), encoding="utf-8")  # 파일은 없다
     (voice / "0000000000000000.mp3").write_bytes(b"x")  # 옛 글의 소리
-    changed = dict(S.ride_texts(), delay=JAM.replace("20분", "30분"))
+    changed = dict(S.ride_texts(), delay=JAM.replace("20분", "35분"))
     found = S.problems(texts, changed, voice, manifest)
     assert len(found) == 3
 
@@ -71,3 +71,15 @@ def test_check_reports_a_stale_manifest_an_orphan_file_and_a_changed_ride_line(t
 def test_manifest_file_is_plain_json_after_the_assignment():
     body = S.render_manifest({JAM: file_name(JAM)})
     assert json.loads(body.split("MateScreenVoice = ", 1)[1].rstrip().rstrip(";")) == {JAM: file_name(JAM)}
+
+
+def test_open_valued_sentences_are_not_forced_into_the_list():
+    texts = S.screen_texts()
+    made = S.generated_texts()
+    assert S.ESTIMATE_SAY in texts and set(made) <= set(texts) and len(made) == len(set(made))
+    assert "앞쪽 도로가 막혀 5분 정도 늦어질 것 같아요. 귀가 시간을 다시 계산할게요." in texts
+    assert "20분 늦어졌어요. 귀가 시각을 다시 계산했어요." in texts
+    assert "비 예보도 있고 30분 늦어졌어요. 일정을 바꾸면 좋겠어요. 변경안을 확인해 주세요." in texts
+    # 귀가 시각·장소 이름이 들어가는 문장은 값이 열려 있어 목록에 없다(소리 없으면 자막만)
+    assert not [t for t in texts if "돌아올 수 있어요" in t or "넣었어요" in t or "대기가" in t]
+    assert all(S.extra_ok(t) for t in made) and not S.extra_ok("20분 늦어졌어요. 그래도 오후 7시에 돌아올 수 있어요.")

@@ -86,9 +86,26 @@ def copy(source: Path, texts: Sequence[str], voice: Path = VOICE) -> Dict[str, L
 FIXED_TEXTS = ("지금은 버튼으로만 쓰고 있어요.", "지금 보신 게 마지막 추천이에요. 조건을 바꿔 볼까요?")
 _ARRIVAL = re.compile(r"^\S.*에 도착했어요\.$")
 
+# 값(분)이 정해진 몇 가지뿐인 화면 문장(ride.js). 값이 열린 문장(귀가 시각·장소 이름이 들어가는 것)은 목록으로 못 덮는다 →
+# 미리 만든 소리가 없으면 기기 음성 대신 자막만 나온다(laptop-bridge.js caption_only).
+ESTIMATE_SAY = "실시간 도로 정보를 못 받아 예상 시간으로 안내할게요."
+JAM_MINUTES = (5, 10, 15, 30, 40, 60)          # react("delay"): 20분은 ride.js lines.delay에 이미 있다
+REPORT_MINUTES = (5, 10, 15, 20, 25, 30, 40, 60)  # report(): "<N>분 늦어졌어요."
+
+
+def generated_texts() -> List[str]:
+    jam = "앞쪽 도로가 막혀 20분 정도 늦어질 것 같아요. 귀가 시간을 다시 계산할게요."
+    out = [ESTIMATE_SAY] + [jam.replace("20분", "%d분" % n) for n in JAM_MINUTES]
+    for n in REPORT_MINUTES:
+        for lead in ("%d분 늦어졌어요." % n, "비 예보도 있고 %d분 늦어졌어요." % n):
+            out.append(lead + " 귀가 시각을 다시 계산했어요.")
+            out.append(lead + " 일정을 바꾸면 좋겠어요. 변경안을 확인해 주세요.")
+    out += ["비 예보가 있어요. 그래도 일정은 그대로 괜찮아요.", "비 예보가 있어요. 일정을 바꾸면 좋겠어요. 변경안을 확인해 주세요."]
+    return out
+
 
 def extra_ok(text: str) -> bool:
-    return text in FIXED_TEXTS or bool(_ARRIVAL.match(text))
+    return text in FIXED_TEXTS or text in generated_texts() or bool(_ARRIVAL.match(text))
 
 
 def problems(texts: Sequence[str], ride: Dict[str, str], voice: Path = VOICE, manifest: Path = MANIFEST) -> List[str]:
