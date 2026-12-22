@@ -55,7 +55,7 @@ python -m scripts.pregen_tts --run --texts-only --texts tts/pregen_texts_enumera
 
 `--places spec`(17곳)만이면 조합이 작아 장소 × 시각 문장까지 들어온다(상한 5000): 30분 2,085개·1.997달러, 10분 5,275개·5.40달러. 상한을 100000으로 올려 **장소 × 시각이 한 문장에 든 것까지 모두** 넣으면 spec 10분 간격 46,099개·약 69.5달러, all 10분 간격 154,145개·약 190달러다. `--table`이 두 상한 행을 함께 보여 준다(상한을 넘는 문장 틀은 건너뛰므로 간격이 촘촘해지면 오히려 줄 수 있다).
 
-건너뛰는 문장 틀(기본 상한): `rec.many.noq`(장소 × 장소), `rest.offer.announce`(장소 × 시각), `rest.compare`의 분·시각 곱, `course.preview.via_saved`·`course.preview.via`(장소 × 시각), `ask.time_choice`(시각 말), 시각 말 통째(`readback`). 이 문장은 미리 만든 소리가 없어 평소처럼 서버 TTS가 실시간으로 만들거나 단말 소리로 간다. `--table`이 틀별 조합 수를 보여 준다.
+건너뛰는 문장 틀(기본 상한): `rest.offer.announce`(장소 × 시각), `rest.compare`의 분·시각 곱, `ask.time_choice`(시각 말), 시각 말 통째(`readback`). 이 문장은 미리 만든 소리가 없어 평소처럼 서버 TTS가 실시간으로 만들거나 단말 소리로 간다. `--table`이 틀별 조합 수를 보여 준다.
 
 ## 한계 (정직하게)
 

@@ -146,7 +146,7 @@ def test_script_flow_from_start_to_departure(script_server, return_said):
     [said] = announced(voice)
     assert said.template_id == "course.preview.home.via_saved"
     assert said.text == ("지금 코스로는 %s에 돌아와요. "
-                         "찜해 두신 대왕암공원에 들르면 %s에 돌아올 예정이에요."
+                         "찜해 두신 대왕암공원에 들를 수 있어요. 그러면 %s에 돌아올 예정이에요."
                          % (spoken_time(draft["proposed"]["return_eta"]), spoken_time(via["return_eta"])))
     assert itinerary_version(voice) == 0
 

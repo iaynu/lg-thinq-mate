@@ -51,13 +51,17 @@ def test_templates_expand_with_particles_and_dedupe():
 
 def test_big_products_are_skipped_and_listed():
     rows = {(r["id"], tuple(r["vars"])): r for r in E.enumerate_sentences(names("spec"), 10, 100)["rows"]}
-    big = rows[("course.preview.via", ("via", "home_via"))]
-    assert big["status"].startswith("건너뜀(조합") and big["combos"] == 17 * len(E.time_labels(10))
+    # 두 값 문장(경유지 × 귀가 시각)은 한 값씩 두 문장으로 나눠 모두 들어온다(2026-12-22)
+    assert ("course.preview.via", ("via", "home_via")) not in rows
+    assert rows[("course.preview.via", ("via",))]["status"] == "ok"
+    assert rows[("course.preview.via_saved", ("home_via",))]["combos"] == len(E.time_labels(10))
     assert rows[("rest.compare", ("drive", "stay", "wait", "eta"))]["status"].startswith("건너뜀")
     assert rows[("ask.time_choice", ("first", "second"))]["status"] == "건너뜀(시각 말 통째)"
     # 상한을 키우면 들어온다
     wide = E.enumerate_sentences(names("spec"), 60, 100000)
-    assert any("에 들르면" in s and "돌아올 예정이에요." in s for s in wide["sentences"])
+    assert "가는 길에 월정교에 들를 수 있어요." in wide["sentences"]
+    assert "그러면 오후 2시에 돌아올 예정이에요." in wide["sentences"]
+    assert "그다음은 월정교예요." in wide["sentences"]
 
 
 def test_new_sentences_exclude_existing_lists_and_fixed_sentences():

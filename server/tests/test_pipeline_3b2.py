@@ -408,7 +408,7 @@ def test_condition_change_recommends_in_one_commit():
     turn_id, reply = say(core, change(item("place_type", "전시")))
     assert reply.template_id == REC_MANY
     assert reply.values == {"first": "stub-place-1", "second": "stub-place-2"}
-    assert reply.text == "가장 잘 맞는 곳은 stub-place-1, 그다음은 stub-place-2예요."
+    assert reply.text == "가장 잘 맞는 곳은 stub-place-1이에요. 그다음은 stub-place-2예요."
     assert reply.pending_question is None  # 나머지 읽어 주기 전까지 묻지 않는다
     assert trip_state(core, trip) == (2, 2, 2)
     assert events(core, turn_id) == ["condition.updated", "candidates.ready"]
@@ -457,7 +457,7 @@ def test_zero_candidates_keeps_old_list(monkeypatch):
 
 
 @pytest.mark.parametrize("n,template_id,text", [
-    (5, "rec.many.closed", "조건이 바뀌어 그 안은 닫았어요. 가장 잘 맞는 곳은 stub-place-1, 그다음은 stub-place-2예요."),
+    (5, "rec.many.closed", "조건이 바뀌어 그 안은 닫았어요. 가장 잘 맞는 곳은 stub-place-1이에요. 그다음은 stub-place-2예요."),
     (1, REC_ONE + ".closed", "조건이 바뀌어 그 안은 닫았어요. 조건에 맞는 곳은 stub-place-1 한 곳이에요."),
     (0, REC_NONE + ".closed", "조건이 바뀌어 그 안은 닫았어요. 조건에 맞는 곳을 찾지 못했어요. 조건을 바꿔서 다시 말씀해 주세요."),
 ])
