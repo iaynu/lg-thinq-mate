@@ -161,16 +161,23 @@ window.Ride = (() => {
   let selected=0,previousList,selectRoute,allRoutes=false,shown=null;   // shown: 지금 떠 있는 코스 비교 카드(말로 고르기용)
   function compare(list,picks,choose,photo,mapCard,controls,preview,manual,settings,ask,read,notify){
     const fit=list.candidates.filter(c=>c.place&&!c.checks.some(k=>k.state==="violated"));
-    const favorite=picks.map(id=>fit.find(c=>c.id===id)).filter(Boolean);
+    // 한 코스는 한 지역으로만 묶는다(지역을 모르면 그대로): 세 곳이 여러 도시에 흩어지지 않게 한다. 목록·course_pick은 그대로다.
+    const oneArea=items=>{const area=items[0]?.place.region;return area?items.filter(c=>c.place.region===area):items;};
+    // 취향 맞춤: 서버가 고른 곳(picks) 중 가장 가까운 곳의 지역에서, 고른 곳 먼저 → 취향 점수 순으로 채운다.
+    const picked=picks.map(id=>fit.find(c=>c.id===id)).filter(Boolean);
+    const anchor=[...picked].sort((a,b)=>(a.travel_min??Infinity)-(b.travel_min??Infinity))[0];
+    const byTaste=[...fit].sort((a,b)=>(b.taste?.score||0)-(a.taste?.score||0)||a.rank-b.rank);
+    const favorite=anchor?oneArea([...new Set([anchor,...picked,...byTaste])]).slice(0,Math.max(picked.length,1)):[];
     const close=fit.filter(c=>Number.isFinite(c.travel_min)).sort((a,b)=>a.travel_min-b.travel_min||a.rank-b.rank);
     // 세 코스는 선정 기준이 서로 다르다: 취향 맞춤(취향 점수), 여유롭게(이동이 짧은 곳), 다채롭게(취향 맞춤에 없는 곳 중 서로 다른 종류).
-    // 한 코스는 맨 앞 장소와 같은 지역으로만 묶는다(지역을 모르면 그대로): 세 곳이 여러 도시에 흩어지지 않게 한다.
-    const oneArea=items=>{const area=items[0]?.place.region;return area?items.filter(c=>c.place.region===area):items;};
-    const seen=new Set(),mixed=[],inFavorite=new Set(favorite.map(c=>c.id)),relaxed=oneArea(close);
-    for(const c of oneArea([...fit].sort((a,b)=>Number(inFavorite.has(a.id))-Number(inFavorite.has(b.id))||a.rank-b.rank))){
-      const tag=c.place.category||c.theme;
-      if(!seen.has(tag)){mixed.push(c);seen.add(tag);}
-    }
+    const inFavorite=new Set(favorite.map(c=>c.id)),relaxed=oneArea(close);
+    // 다채롭게: 종류가 가장 다양한 지역 하나(같으면 가까운 지역)에서 종류마다 한 곳씩.
+    const rest=[...fit].sort((a,b)=>Number(inFavorite.has(a.id))-Number(inFavorite.has(b.id))||a.rank-b.rank);
+    const variety=first=>{
+      const seen=new Set();
+      return oneArea([first,...rest]).filter(c=>{const tag=c.place.category||c.theme;return !seen.has(tag)&&seen.add(tag);}).slice(0,3);
+    };
+    const mixed=close.map(variety).reduce((best,items)=>items.length>best.length?items:best,[]);
     const root=document.createElement("section");root.className="ltm-main gm-main--split";
     const menu=document.createElement("aside");menu.className="ltm-sheet gm-places route-menu";
     menu.innerHTML="<h2>오늘의 코스</h2>";
@@ -181,9 +188,9 @@ window.Ride = (() => {
     switcher.onclick=()=>{allRoutes=!allRoutes;toggleLabel();if(frame?.payload.options){frame.payload.allRoutes=allRoutes;showMap();}};
     const groups=[],used=new Set();
     const sigOf=items=>items.map(c=>c.id).sort().join();
-    // 가까운 3곳이 취향 맞춤과 같으면 여유롭게는 2곳만 들른다(같은 코스를 두 번 보이지 않게).
-    const easy=relaxed.slice(0,sigOf(relaxed.slice(0,3))===sigOf(favorite)?2:3);
-    for(const [name,items] of [["취향 맞춤",favorite],["여유롭게",easy],["다채롭게",mixed.slice(0,3)]]){
+    // 가까운 곳들이 취향 맞춤과 같으면 여유롭게는 한 곳을 덜 들른다(같은 코스를 두 번 보이지 않게).
+    const easy=relaxed.slice(0,sigOf(relaxed.slice(0,3))===sigOf(favorite)?favorite.length-1:3);
+    for(const [name,items] of [["취향 맞춤",favorite],["여유롭게",easy],["다채롭게",mixed]]){
       const sig=sigOf(items);
       if(!sig||used.has(sig)||items.some(c=>!model.placeXY(c.place_id,c.place)))continue;
       used.add(sig);groups.push({name,items});
@@ -231,6 +238,12 @@ window.Ride = (() => {
         const result=results[i];
         if(!result){metrics[i].textContent="운전·귀가 시각 확인 불가";return;}
         const ordered=orderedItems(g,result);
+        // 서버가 너무 먼 곳·귀가를 넘기는 곳을 묶음에서 뺐으면(server/app/course_fit.py) 카드·[코스 확인]도 그 묶음을 쓴다
+        if(ordered.length&&ordered.every(Boolean)&&ordered.length<g.items.length){
+          g.items=ordered;placeIds[i]=result.order;
+          const note=window.MateFlow?.courseNote?.(g.name,ordered)||{reason:"",travel:""};
+          cards[i].querySelector(".route-why").textContent=note.reason;cards[i].querySelector(".route-min").textContent=note.travel;
+        }
         if(ordered.every(Boolean)){
           options[i]=[model.START.xy,...ordered.map(c=>model.placeXY(c.place_id,c.place)),model.START.xy];
           const firstLeg=realRoads&&compared[i]?.[0];
@@ -243,7 +256,13 @@ window.Ride = (() => {
         const warn=result.warnings.map(k=>labels[k]||"조건").join("·");
         metrics[i].textContent=(realRoads?"":"예상 시간 기준 · ")+"운전 "+result.drive+"분 · "+arrival(result)+" 귀가"+(result.late_min?" · "+result.late_min+"분 초과":"")+(warn?" · "+warn+" 주의":result.unknown?" · 확인 필요":"");
       });
-      const valid=results.map((r,i)=>r?{i,drive:r.drive,eta:r.eta,warnings:r.warnings}:null).filter(Boolean);
+      // 서버가 곳을 빼서 앞 카드와 같은 코스가 되면 그 카드는 숨긴다.
+      groups.forEach((g,i)=>{
+        const same=groups.findIndex(x=>sigOf(x.items)===sigOf(g.items));
+        cards[i].style.display=same<i?"none":"";
+        if(same<i&&selected===i)selectRoute(same);
+      });
+      const valid=results.map((r,i)=>r&&!cards[i].style.display?{i,drive:r.drive,eta:r.eta,warnings:r.warnings}:null).filter(Boolean);
       cards.forEach(card=>card.querySelector("[data-tag]")?.remove());
       if(valid.length>1){
         const tagged=window.MateFlow.courseTags(valid);   // 귀가 주의 코스에는 "가장 일찍 귀가"를 붙이지 않는다
@@ -393,14 +412,15 @@ window.Ride = (() => {
     explain.textContent="코스 설명 듣기";
     explain.style.cssText="margin-left:12px;font-size:15px;color:inherit";
     explain.onclick=()=>read(groups.map((group,i)=>{
+      if(cards[i].style.display)return "";
       const result=latest[i];
       const first=result?orderedItems(group,result)[0]:group.items[0];
       return "ABC"[i]+"는 "+group.name+" 코스로 "+first.place.name+"부터 방문해요."+
         (result?.late_min?" 귀가 시간보다 "+result.late_min+"분 늦어요.":"");
-    }).join(" "));
+    }).filter(Boolean).join(" "));
     menu.querySelector("h2").append(explain);
     if(!groups.length){menu.querySelector("h2").textContent="추천 가능한 코스가 없어요";next.hidden=true;}
-    shown={names:groups.map(g=>g.name),root,next,pick:i=>{if(!cards[i]||next.hidden)return false;selectRoute(i);next.onclick();return true;}};
+    shown={names:groups.map(g=>g.name),root,next,pick:i=>{if(!cards[i]||next.hidden)return false;if(cards[i].style.display)return false;selectRoute(i);next.onclick();return true;}};
     selectRoute=i=>{
       if(!cards[i])return;
       selected=i;cards.forEach((c,n)=>c.setAttribute("aria-pressed",String(n===i)));

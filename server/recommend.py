@@ -45,8 +45,7 @@ def recommend(
     # 지역으로 거르지 않는다. 보조 장소는 장소표에 없어 여기서 꺼낸다(추천 후보 풀에는 들어가지 않는다)
     extra = getattr(call.ctx.providers, "extra", None) or {}
     picked = [p for p in (call.places.get(i) or extra.get(i) for i in dict.fromkeys(include_place_ids)) if p is not None]
-    chosen_saved = region_first.saved_in(saved_places(call, saved), region, call.ctx.position,
-                                        call.engine.policy.discover_radius_m)
+    chosen_saved = region_first.saved_in(saved_places(call, saved), region)
     pool_saved = picked + [p for p in chosen_saved if p.place_id not in {x.place_id for x in picked}]
     with call.errors():
         found, pool, warnings = call.engine.recommend_for(

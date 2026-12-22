@@ -14,7 +14,6 @@ from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from travel.engine.conditions import haversine_m
 from travel.providers import fixture_name
 from travel.providers.fixture import FixtureError, load_fixture
 
@@ -86,27 +85,12 @@ def area_for(area: str, destination) -> str:
     return "near_destination" if table.of_point(destination.lat, destination.lng) is not None else area
 
 
-def saved_in(saved: Sequence, region: Optional[str], origin=None, radius_m: Optional[int] = None) -> List:
-    """찜 중 고른 지역 것만. 고른 지역이 없으면 출발 위치(origin)에서 radius_m 안의 찜만(당일치기 둘러보기: 전국에 흩어진
-    찜이 목록을 차지하지 않게). 반경 안에 하나도 없으면 찜 없이 주변 장소만 추천한다. 끄면 그대로."""
+def saved_in(saved: Sequence, region: Optional[str]) -> List:
+    """찜 중 고른 지역 것만. 고른 지역이 없으면 그대로."""
     table = regions()
-    if table is None:
+    if table is None or region is None:
         return list(saved)
-    if region is None:
-        if origin is None or radius_m is None:
-            return list(saved)
-        return [p for p in saved if p.location is not None and haversine_m(origin, p.location) <= radius_m]
     return [p for p in saved if table.place_region.get(p.place_id) == region]
-
-
-def together(candidates: Sequence, limit: int) -> List:
-    """코스 후보 묶음(순서 그대로 limit곳까지): 맨 앞 후보와 같은 지역의 것만. 세 곳이 여러 도시에 흩어지지 않게 한다.
-    맨 앞 후보의 지역을 모르면(보조 카탈로그 장소) 거르지 않는다. 끄면 앞에서부터 limit곳."""
-    table = regions()
-    region = table.place_region.get(candidates[0].place_id) if table is not None and candidates else None
-    if region is None:
-        return list(candidates[:limit])
-    return [c for c in candidates if table.place_region.get(c.place_id) == region][:limit]
 
 
 def region_first(candidates: Sequence, region: Optional[str], pinned: Sequence[str] = ()) -> List:

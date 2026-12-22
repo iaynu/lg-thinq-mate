@@ -3052,6 +3052,15 @@ test("[ux] 코스 카드: 추천 이유 한 줄과 첫 곳까지 이동 시간(�
   assert.match(js, /mdl\.route = opts\.options\[Ride\.selectedIndex\(\)\]/);
 });
 
+test("[course] 자동 코스 카드: 서버가 뺀 먼 곳·귀가를 넘기는 곳은 카드와 [코스 확인]에서도 빠진다", () => {
+  // 기준은 서버 한 곳(server/app/course_fit.py). 화면은 preview가 돌려준 order(묶음의 부분)를 그대로 쓴다(새 규칙 없음)
+  const ride = require("node:fs").readFileSync(require("node:path").join(__dirname, "ride.js"), "utf8");
+  assert.match(ride, /ordered\.length<g\.items\.length\)\{\s*g\.items=ordered;placeIds\[i\]=result\.order;/);
+  assert.match(ride, /choose\(orderedItems\(group,result\)\.map\(c=>c\.id\)\)/);   // [코스 확인]은 다듬은 묶음으로 초안을 만든다
+  assert.match(ride, /favorite=anchor\?oneArea\(/);   // 카드 하나는 한 지역: 목록·course_pick은 서버 값 그대로
+  assert.match(ride, /next=await preview\(\{groups:placeIds,/);                   // 실도로 재계산도 다듬은 묶음으로
+});
+
 test("[ui] 가림: 조건·설정 화면 말풍선도 접고, 캐릭터 아래에 두며, 시연 설정 손잡이 자리를 비운다", () => {
   assert.strictEqual(F.bubbleAutoCollapses("plan"), true);
   assert.strictEqual(F.bubbleAutoCollapses("settings"), true);

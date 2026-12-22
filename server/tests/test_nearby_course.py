@@ -1,11 +1,7 @@
-"""216곳(전국) 시연에서 추천 코스와 주행 중 제안이 가까운 곳에 머무는지. 숫자는 고정하지 않고 규칙만 본다."""
+"""216곳(전국) 시연에서 주행 중 제안이 가까운 곳에 머물고, 코스와 상황 변경안을 고칠 수 있는지. 숫자는 고정하지 않고 규칙만 본다."""
 import pytest
 
 from test_places216_scene import Screen, clean, http  # noqa: F401  (같은 시연 프로필·화면 호출)
-from travel import region_first
-from travel.context import contexts
-from travel.engine.conditions import haversine_m
-from travel.engine.policy import DEFAULT_POLICY
 from travel.providers.fixture import load_fixture
 
 PLACES = {p["place_id"]: p for p in load_fixture("places216.json")["places"]}
@@ -16,11 +12,15 @@ def region(place_id):
 
 
 def course(http):
-    """출발 지역을 고르지 않은 여행(집 = 태화강역), 귀가 18시, 서버가 고른 코스를 승인한 상태."""
+    """경주를 고른 여행(집 = 태화강역), 귀가 18시, 가까운 3곳으로 만든 초안."""
     screen = Screen(http)
-    screen.ensure_trip()
+    screen.ensure_trip("경주")
+    said = screen.post(screen.url + "destination", {"base_version": screen.ledger, "query": "경주"})
+    screen.ledger = said["ledger"]["version"]
     listing = screen.save_plan("18:00")
-    drafted = screen.post("/v1/itineraries", {"trip_id": screen.trip, "candidate_ids": listing["course_pick"],
+    near = sorted((c for c in listing["candidates"] if c["place"]["region"] == "경주"), key=lambda c: c["travel_min"])
+    picked = [c["id"] for c in near[:3]]
+    drafted = screen.post("/v1/itineraries", {"trip_id": screen.trip, "candidate_ids": picked,
                                               "list_version": listing["list_version"]})["proposal"]
     return screen, listing, drafted
 
@@ -35,35 +35,8 @@ def opened(http, screen, kind, params):
     return http.get("/v1/sessions/%s/snapshot" % screen.session).json()["open_proposals"]
 
 
-def test_candidates_stay_within_the_day_trip_radius_when_no_region_is_chosen(http):
-    screen, listing, _ = course(http)
-    home = contexts.get(screen.trip).home
-    from travel.engine.schemas import GeoPoint
-    far = [c["place"]["name"] for c in listing["candidates"]
-           if haversine_m(home, GeoPoint(**PLACES[c["place_id"]]["location"])) > DEFAULT_POLICY.discover_radius_m]
-    assert listing["candidates"] and far == []
-
-
-def test_the_picked_course_stays_in_one_region_and_keeps_the_return_time(http):
-    _, _, drafted = course(http)
-    stops = drafted["proposed"]["stops"]
-    assert len(stops) == 3 and len({region(s["place_id"]) for s in stops}) == 1
-    assert [c["key"] for c in drafted["violations"]] == []
-
-
-def test_a_chosen_region_still_wins_over_the_radius(http):
-    screen = Screen(http)
-    screen.ensure_trip("제천")
-    screen.save_return_by("21:00")
-    screen.post(screen.url + "destination", {"base_version": screen.ledger, "query": "제천"})
-    ledger = http.get(screen.url + "conditions").json()["version"]
-    listing = screen.post(screen.url + "recommend", {"base_version": ledger})
-    assert {c["place"]["region"] for c in listing["candidates"][:3]} == {"제천"}
-
-
-def test_removing_a_stop_makes_room_to_add_another(http):
+def test_a_place_can_be_removed_and_places_to_add_are_offered(http):
     screen, _, drafted = course(http)
-    assert not drafted["via_options"]
     gone = drafted["proposed"]["stops"][0]["place_id"]
     shorter = screen.post("/v1/proposals/%s/revise" % drafted["id"], {
         "base_version": drafted["base_version"], "op": "remove_stop", "place_id": gone})["proposal"]
@@ -103,9 +76,3 @@ def test_a_change_opened_while_driving_can_be_edited_and_approved(http):
     final = approve(screen, longer)["stops"]
     assert final[0]["place_id"] == visited and final[0]["visited"] and closing not in [s["place_id"] for s in final]
     assert shorter["via_options"][0]["place_id"] in [s["place_id"] for s in final]
-
-
-def test_region_grouping_is_off_without_the_flag(monkeypatch):
-    monkeypatch.setattr(region_first, "regions", lambda: None)
-    assert region_first.together(["a", "b", "c", "d"], 3) == ["a", "b", "c"]
-    assert region_first.saved_in(["x"], None, object(), 1) == ["x"]

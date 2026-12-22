@@ -326,7 +326,8 @@ async def create_trip(body: TripCreate):
 @app.post("/v1/trips/{trip_id}/preview", include_in_schema=False)
 def preview_courses(trip_id: str, body: Any = Body(...)):
     """Compare up to three drafts without opening proposals or changing course_drafted.
-    body는 방문지 묶음 목록이거나 {groups, roads}다. roads가 있으면 먼저 구간표에 기록한 뒤 계산한다."""
+    body는 방문지 묶음 목록이거나 {groups, roads}다. roads가 있으면 먼저 구간표에 기록한 뒤 계산한다.
+    자동으로 묶은 코스라 너무 먼 곳·귀가를 넘기는 곳은 묶음에서 뺀다(app/course_fit.py). 뺀 결과는 order로 돌려준다."""
     if isinstance(body, dict):
         groups = body.get("groups")
         if body.get("roads"):
@@ -336,6 +337,7 @@ def preview_courses(trip_id: str, body: Any = Body(...)):
     if not isinstance(groups, list) or any(not isinstance(g, list) or not all(isinstance(i, str) for i in g) for g in groups):
         raise HTTPException(422, "코스 묶음 형식이 올바르지 않습니다.")
     from planner import Call
+    from app import course_fit
     from app.errors import ApiError
     from math import ceil
 
@@ -350,12 +352,18 @@ def preview_courses(trip_id: str, body: Any = Body(...)):
                 or not all(isinstance(i, str) and i in call.places for i in pool)):
             raise HTTPException(422, "대안 후보 목록을 확인하세요.")
         return alternatives(call, groups[0], list(dict.fromkeys(pool)))
+    travel = core.candidate_travel(trip_id)
+    # 대안 검증(trim·fixed)은 고른 순서 그대로 계산한다. 그 밖의 자동 코스는 먼 곳·귀가를 넘기는 곳을 뺀다(course_fit)
+    as_is = options.get("trim") is True or options.get("fixed") is True
+
+    def plan_of(ids):
+        return calculate(call, ids, trim=options.get("trim") is True, fixed=options.get("fixed") is True)
+
     results = []
     for group in groups:
         try:
             with call.errors():
-                plan = calculate(call, group, trim=options.get("trim") is True,
-                                 fixed=options.get("fixed") is True)
+                plan = plan_of(group) if as_is else course_fit.fitted_plan(group, travel, plan_of)
                 if not plan.return_eta:
                     results.append(None)
                     continue

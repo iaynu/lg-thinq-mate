@@ -42,7 +42,6 @@ from app.metrics import MetricStore
 from app.store import Idempotent, SessionQuestion, SessionRecord, Store, TripRecord, TurnRecord
 from app.times import due_at, is_hhmm, ledger_order_violation
 from nlu import templates
-from travel import region_first
 from travel import demo_env  # 통합 시연: 요청의 쪽(세션·여행 주인)
 from schemas import (MAX_CANDIDATES, MAX_CANDIDATES_PER_THEME, MAX_COURSE_PICK, MAX_THEMED_CANDIDATES, MOOD_VALUES,
                      TIME_CONDITION_KEYS, UI_ACTIONS)
@@ -1078,11 +1077,9 @@ def _op_set_candidates(w: Work, trip_id: str, condition_version: int, candidates
 def course_pick(candidates: Sequence[Candidate]) -> List[str]:
     """서버가 골라 두는 코스 후보(1.5.3, RecommendResponse.course_pick). 정하는 곳은 여기 한 곳이다(추천 응답과
     "코스 만들어 줘" 규칙의 문맥이 같이 쓴다). 조건 위반(violated)이 하나라도 있는 후보는 빼고, 취향 점수가 높은
-    순(같으면 rank 순)으로 MAX_COURSE_PICK곳까지. 모자라면 있는 만큼, 없으면 빈 목록이다. 무작위로 채우지 않는다.
-    지역 우선 추천을 켠 지역 파일에서는 맨 앞 후보와 같은 지역만 묶는다(travel/region_first.together)."""
+    순(같으면 rank 순)으로 MAX_COURSE_PICK곳까지. 모자라면 있는 만큼, 없으면 빈 목록이다. 무작위로 채우지 않는다."""
     fit = [c for c in candidates if not any(check.state == "violated" for check in c.checks)]
-    ordered = sorted(fit, key=lambda c: (-c.taste.score, c.rank))
-    return [c.id for c in region_first.together(ordered, MAX_COURSE_PICK)]
+    return [c.id for c in sorted(fit, key=lambda c: (-c.taste.score, c.rank))[:MAX_COURSE_PICK]]
 
 
 def list_matches_ledger(record: TripRecord) -> bool:
@@ -2187,6 +2184,12 @@ class Core:
     def get_ledger(self, trip_id: str) -> ConditionLedger:
         with self.store.transaction():
             return _require_trip(self._work(), trip_id, None, active=False).ledger
+
+    def candidate_travel(self, trip_id: str) -> Dict[str, Optional[int]]:
+        """지금 후보 목록의 place_id → 지금 위치에서 그곳까지 분(M4 travel_min). 코스 비교(app/course_fit.py)가 읽는다."""
+        with self.store.transaction():
+            record = _require_trip(self._work(), trip_id, None, active=False)
+            return {c.place_id: c.travel_min for c in record.candidates}
 
     def patch_conditions(self, trip_id: str, body: ConditionPatch) -> ConditionLedger:
         def op(w: Work) -> ConditionLedger:
