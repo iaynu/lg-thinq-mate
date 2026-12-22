@@ -273,10 +273,11 @@ def test_clear_llm_change_and_read_are_executed():
     assert record.reply.template_id not in (CLARIFY_UNKNOWN, "clarify.repeat")  # 읽기(0.5): 실행
 
 
-def test_likely_llm_change_is_clarified():
+def test_likely_llm_change_is_asked_not_executed():
+    """말 이해 ④: likely 변경은 실행하지 않고 확인 질문으로 묻는다(바로 되묻기 대신). 상태는 그대로다."""
     core, trip, _ = world(0)
     record = run(core, M2(llm(I.SET_CONDITION, "likely", condition())))
-    assert record.reply.template_id == CLARIFY_UNKNOWN and trip_state(core, trip)[1] == 1
+    assert record.reply.template_id == "ask.likely.set_condition" and trip_state(core, trip)[1] == 1
 
 
 @pytest.mark.parametrize("type_,slots", [(I.SET_CONDITION, condition()), (I.RECOMMEND, {}), (I.APPROVE, {})])
