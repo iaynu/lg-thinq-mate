@@ -705,7 +705,7 @@ def set_demo_origin(body: Any = Body(...)):
 
 @app.post("/v1/demo/inject", response_model=DemoInjectResult)
 async def demo_inject(body: DemoInject):
-    return await core.inject_situation(body, fixed_replan, fixed_clock if has_clock() else None)
+    return await core.inject_situation(body, fixed_replan, fixed_clock if has_clock() else None, fixed_via)
 
 
 @app.get("/v1/demo/clock", response_model=DemoClock)

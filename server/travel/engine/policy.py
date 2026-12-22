@@ -73,6 +73,7 @@ class TravelPolicy:
     max_course_stops: int = 4                 # [C-3] 코스 장소 수 상한. 이보다 많으면 받은 순서만 계산
     rest_dwell: tuple[int, int] = (15, 30)    # [C제안] 휴식 요청으로 넣는 방문의 체류
     rest_categories: tuple[str, ...] = ("카페",)   # [C제안] 휴식 대안으로 찾는 업종
+    suggest_radius_m: int = 30_000            # [C제안] 휴식·교체·근처 후보로 볼 거리(위치·남은 방문지에서의 직선거리)
     replace_tries: int = 5                    # [C제안] 대체 장소로 시도할 후보 수
     dwell_defaults: Mapping[str, DwellDefault] = field(default_factory=lambda: {
         "카페": DwellDefault(30, 60, "[C제안] 임시"),

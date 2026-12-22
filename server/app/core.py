@@ -42,6 +42,7 @@ from app.metrics import MetricStore
 from app.store import Idempotent, SessionQuestion, SessionRecord, Store, TripRecord, TurnRecord
 from app.times import due_at, is_hhmm, ledger_order_violation
 from nlu import templates
+from travel import region_first
 from travel import demo_env  # 통합 시연: 요청의 쪽(세션·여행 주인)
 from schemas import (MAX_CANDIDATES, MAX_CANDIDATES_PER_THEME, MAX_COURSE_PICK, MAX_THEMED_CANDIDATES, MOOD_VALUES,
                      TIME_CONDITION_KEYS, UI_ACTIONS)
@@ -100,6 +101,14 @@ log = logging.getLogger(__name__)
 
 LIVE_TURN_STATES = ("processing", "speaking")
 DECISION_STATUS = {"approve": "approved", "reject": "rejected"}
+# 주행 중 상황 변경안도 방문지 더하기·빼기는 받는다(고친 새 초안은 trigger user). 순서 고치기는 사용자 초안만, 휴식은 전용 흐름(카페 안)이다
+EDITABLE_TRIGGERS = ("user", "delay", "rain", "hours", "nearby")
+
+
+def editable(trigger: str, op: str) -> bool:
+    return trigger == "user" or (trigger in EDITABLE_TRIGGERS and op in ("add_stop", "remove_stop"))
+
+
 NO_PROPOSAL_REASONS = ("no_violation", "no_solution")  # M5 NoProposal.reason: 상황은 봤고 낼 변경안이 없다
 
 Maybe = Union[Any, Awaitable[Any]]
@@ -1069,9 +1078,11 @@ def _op_set_candidates(w: Work, trip_id: str, condition_version: int, candidates
 def course_pick(candidates: Sequence[Candidate]) -> List[str]:
     """서버가 골라 두는 코스 후보(1.5.3, RecommendResponse.course_pick). 정하는 곳은 여기 한 곳이다(추천 응답과
     "코스 만들어 줘" 규칙의 문맥이 같이 쓴다). 조건 위반(violated)이 하나라도 있는 후보는 빼고, 취향 점수가 높은
-    순(같으면 rank 순)으로 MAX_COURSE_PICK곳까지. 모자라면 있는 만큼, 없으면 빈 목록이다. 무작위로 채우지 않는다."""
+    순(같으면 rank 순)으로 MAX_COURSE_PICK곳까지. 모자라면 있는 만큼, 없으면 빈 목록이다. 무작위로 채우지 않는다.
+    지역 우선 추천을 켠 지역 파일에서는 맨 앞 후보와 같은 지역만 묶는다(travel/region_first.together)."""
     fit = [c for c in candidates if not any(check.state == "violated" for check in c.checks)]
-    return [c.id for c in sorted(fit, key=lambda c: (-c.taste.score, c.rank))[:MAX_COURSE_PICK]]
+    ordered = sorted(fit, key=lambda c: (-c.taste.score, c.rank))
+    return [c.id for c in region_first.together(ordered, MAX_COURSE_PICK)]
 
 
 def list_matches_ledger(record: TripRecord) -> bool:
@@ -1247,7 +1258,7 @@ ENGINE_MIN_VIA_S = 0.1  # 남은 시간이 이보다 적으면 경유 후보를 
 
 def _revise_target(w: Work, proposal_id: str, base_version: int, op: str,
                    origin: Optional[str]) -> Tuple[ChangeProposal, TripRecord]:
-    """고칠 수 있는 초안인가. 열린 사용자 초안(trigger user)만이고, 확정 버전이 다르면 다른 연산과 같은 STALE_VERSION."""
+    """고칠 수 있는 초안인가. 열린 사용자 초안(상황 변경안은 더하기·빼기만, editable)이고, 확정 버전이 다르면 다른 연산과 같은 STALE_VERSION."""
     old = w.proposal(proposal_id)
     if old is None:
         raise ApiError(ErrorCode.NOT_FOUND, "변경안이 없습니다", origin)
@@ -1255,7 +1266,7 @@ def _revise_target(w: Work, proposal_id: str, base_version: int, op: str,
     _require_travel(w, record.trip.session_id, origin)
     if old.status != "open":
         raise ApiError(ErrorCode.PROPOSAL_NOT_OPEN, "열려 있지 않은 변경안입니다", origin)
-    if old.trigger != "user":
+    if not editable(old.trigger, op):
         raise ApiError(ErrorCode.INVALID_STATE, "코스 초안만 고칠 수 있습니다", origin)
     current = record.trip.itinerary_version
     if base_version != current:
@@ -1405,8 +1416,8 @@ async def compute_revision(revise: ReviseFn, via: Optional[ViaFn], op: str, old:
 
 def _op_open_situation(w: Work, trip_id: str, base_version: int, kind: str, draft: Dict[str, Any],
                        origin: str, proposal_id: Optional[str] = None, situation_version: Optional[int] = None,
-                       announce: Optional[Callable[[ChangeProposal, TripRecord], Optional[TurnReply]]] = None
-                       ) -> ChangeProposal:
+                       announce: Optional[Callable[[ChangeProposal, TripRecord], Optional[TurnReply]]] = None,
+                       via_options: Optional[Sequence[Any]] = None) -> ChangeProposal:
     """상황(비·지연·영업시간·휴식) 변경안. draft는 M5 replan의 ProposalDraft이고, base_version은 계산이 읽은
     확정 버전이다. draft의 detour(명세 카페, planner/demo_rest.py)는 그대로 싣는다. 말로 연 휴식 변경안(명세 S10)은
     proposal_id(응답 질문이 가리킬 ID)와 읽은 situation_version을 넘긴다."""
@@ -1417,7 +1428,7 @@ def _op_open_situation(w: Work, trip_id: str, base_version: int, kind: str, draf
                           Itinerary.model_validate(draft["proposed"]), draft.get("diff"),
                           [ConditionCheck.model_validate(v) for v in draft.get("violations", [])],
                           proposal_id=proposal_id, situation_version=situation_version, announce=announce,
-                          detour=draft.get("detour"))
+                          via_options=via_options, detour=draft.get("detour"))
 
 
 # 주입으로 연 카페 안의 announce. 주입은 질문을 걸지 않으므로 두 문장 모두 묻지 않는다(PR #116 후속 A)
@@ -2305,7 +2316,8 @@ class Core:
             situation_version=seen)))
 
     async def inject_situation(self, body: DemoInject, replan: ReplanFn,
-                               move_clock: Optional[ReplanFn] = None) -> DemoInjectResult:
+                               move_clock: Optional[ReplanFn] = None,
+                               via: Optional[ViaFn] = None) -> DemoInjectResult:
         """상황 주입. 요청에 여행 ID가 없어, 진행 중이고 확정 코스가 있는 여행이 1개일 때 그 여행에 적용한다
         (0개면 접수만, 2개 이상이면 VALIDATION_ERROR). params 검사와 여행 문맥 반영은 M5 replan이 한다.
         여행 모드 밖의 여행은 대상이 아니다: 확정 코스가 있는 여행이 모두 모드 밖이면 INVALID_STATE이고 아무것도
@@ -2359,7 +2371,7 @@ class Core:
         try:
             calc = move_clock if body.kind == "clock" else replan
             return await self._apply_situation(body, fp, result, calc, trip_id, current, snapshot,
-                                               retime=move_clock if body.kind == "delay" else None)
+                                               retime=move_clock if body.kind == "delay" else None, via=via)
         finally:
             with self.store.transaction():  # 성공하면 이미 풀었다. 실패·취소면 여기서 푼다
                 w = self._work()
@@ -2371,7 +2383,7 @@ class Core:
 
     async def _apply_situation(self, body: DemoInject, fp: str, result: DemoInjectResult, replan: ReplanFn,
                                trip_id: str, current: Itinerary, snapshot: ConditionLedger,
-                               retime: Optional[ReplanFn] = None) -> DemoInjectResult:
+                               retime: Optional[ReplanFn] = None, via: Optional[ViaFn] = None) -> DemoInjectResult:
         event = {"kind": body.kind, "params": body.params, "current": current}
         draft = None
         retimed = None
@@ -2410,6 +2422,11 @@ class Core:
             except Exception:  # noqa: BLE001  시각 갱신은 덧붙이는 일이라 어떤 실패도 주입을 막지 않는다
                 log.warning("지연 반영 뒤 확정본 시각을 다시 매기지 못했습니다", exc_info=True)
 
+        options = None   # 상황 변경안에도 더할 곳을 함께 보인다(조회 실패는 빈 목록, 변경안은 그대로 연다)
+        if via is not None and draft is not None and body.kind in EDITABLE_TRIGGERS and draft.get("proposed") is not None:
+            options = await _via_options(via, Itinerary.model_validate(draft["proposed"]), snapshot,
+                                         time.monotonic() + self.engine_timeout_s)
+
         def op(w: Work) -> DemoInjectResult:
             record = _require_trip(w, trip_id, body.request_id)
             w.publish(record.trip.session_id, "situation.detected", {
@@ -2424,7 +2441,8 @@ class Core:
                 announce = (lambda p, _r: rest_reply(p, waited)) if draft.get("detour") is not None else None
                 # 주입으로 연 카페 안은 세션 질문을 걸지 않는다(주인 결정, PR #116 검토 1번). 화면이 새 안을 보여 준 뒤의
                 # "응"은 승인이 아니라 열린 안 1개의 재확인("…그래도 이 코스로 확정할까요?")으로 가고, 그다음 "응"이 승인이다.
-                _op_open_situation(w, trip_id, current.version, body.kind, draft, body.request_id, announce=announce)
+                _op_open_situation(w, trip_id, current.version, body.kind, draft, body.request_id, announce=announce,
+                                   via_options=options)
             if retimed is not None:
                 fresh = w.trip(trip_id)  # 변경안을 연 뒤의 기록을 새로 읽는다(앞서 쥔 객체로 덮어쓰지 않는다)
                 if fresh is not None:
