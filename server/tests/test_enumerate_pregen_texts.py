@@ -134,3 +134,54 @@ def test_spec_cafe_scene_lists_the_times_of_every_ride_case():
     assert all(s in listed for s in RIDE_CASES), [s for s in RIDE_CASES if s not in listed]
     # 비교 문장은 10분 간격 조합만(분 조합 전부는 너무 많다): 이동 13분 같은 값은 넣지 않는다
     assert not any("이동에 13분" in s for s in made)
+
+
+# --- 귀가 시각 문장 1분 간격 + 귀가 보기 시각(2026-12-22) ------------------------------------------
+
+
+def test_minute_time_sentences_cover_every_minute_in_server_format():
+    from app import times
+    from nlu import templates
+    from tts.sentences import split_sentences
+
+    got = set(E.minute_time_sentences())
+    assert len(got) == 3 * 14 * 60                                          # 10:00~23:59, 세 문장 × 840분
+    for hhmm in ("10:00", "10:01", "12:00", "17:54", "23:59"):
+        label = times.label(hhmm)
+        # 서버가 실제로 렌더링한 글을 문장으로 자르면(서버 캐시와 같은 단위) 시각이 든 문장이 모두 열거에 있다
+        for template_id, values, needle in (("course.preview.home", {"home": label}, "돌아와요"),
+                                            ("revise.added.first", {"name": "월정교", "home": label}, "귀가 시각은"),
+                                            ("ack.already_set.late", {"limit": "오후 6시", "eta": label}, "넘어요")):
+            spoken = [x for x in split_sentences(templates.render(template_id, values)) if needle in x]
+            assert len(spoken) == 1 and spoken[0] in got, (template_id, hhmm, spoken)
+    assert "지금 코스로는 오후 5시 54분에 돌아와요." in got
+
+
+def test_minute_sentences_are_part_of_the_enumeration_and_the_range_is_split_able():
+    sentences = E.enumerate_sentences(names("spec"), 10, 5000)["sentences"]
+    assert set(E.minute_time_sentences()) <= set(sentences)
+    part = E.minute_time_sentences("12:00", "13:59")
+    assert len(part) == 3 * 120 and set(part) <= set(E.minute_time_sentences())
+    assert E.minute_time_sentences("10:00", "10:00") == [
+        "지금 코스로는 오전 10시에 돌아와요.", "예상 귀가 시각은 오전 10시예요.", "그런데 지금 코스는 오전 10시에 돌아와서 그 시각을 넘어요."]
+
+
+def test_return_limit_sentences_cover_the_screen_choices():
+    from nlu import templates
+
+    sentences = E.enumerate_sentences(names("spec"), 10, 5000)["sentences"]
+    for value, word in (("18:00", "오후 6시"), ("21:00", "오후 9시"), ("00:00", "자정")):  # flow.js RETURNS 18·21·24
+        text = "돌아오는 시각은 이미 %s까지로 되어 있어요." % word
+        assert text in sentences
+        assert templates.render("ack.already_set.late", {"limit": word, "eta": "오후 7시"}).startswith(text)
+    assert len([s for s in sentences if s.startswith("돌아오는 시각은 이미 ")]) == len(E.LIMIT_VALUES)
+
+
+def test_the_committed_all_list_has_the_new_sentences():
+    texts = pregen.read_texts(E.SERVER / "tts" / "pregen_texts_all.txt")
+    present = {sentence for _, sentence in pregen.text_sentences(texts)}
+    # 시연 대본 목록(pregen_texts_script.txt: 15:37·17:21)에만 있던 두 문장은 열거에서 빠진다(기존 동작). 나머지는 모두 합친 목록에 있다
+    script = {sentence for _, sentence in pregen.text_sentences(pregen.read_texts(E.SERVER / "tts" / "pregen_texts_script.txt"))}
+    assert set(E.minute_time_sentences()) <= present | script
+    assert len(set(E.minute_time_sentences()) - present) <= 2
+    assert "돌아오는 시각은 이미 오후 6시까지로 되어 있어요." in present
