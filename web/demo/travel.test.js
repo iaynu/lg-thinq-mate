@@ -3227,7 +3227,7 @@ test("주행 시연(#204, 팀원 기능이 기본): travel.html에서 늘 켜지
   assert.equal((code.match(/rideQuery\(\{/g) || []).length, 2);
   // 지도 iframe(8765)이 한 번 응답하지 않으면 다음 지도부터는 빈 칸으로 기다리지 않는다(깜빡임 방지)
   assert.match(code, /if\(mapDown\)target\.useCanvas\(\)/);
-  assert.match(code, /else setTimeout\(target\.useCanvas,4500\)/);
+  assert.match(code, /else setTimeout\(target\.useCanvas,9000\)/);
   assert.ok(!/animation:[^;]*infinite/.test(code)); // 반복 애니메이션 없음(#200)
   const js = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
   assert.ok(!/Ride\.on\b/.test(js));
