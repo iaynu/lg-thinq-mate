@@ -3255,7 +3255,7 @@ test("주행 시연(#204, 팀원 기능이 기본): travel.html에서 늘 켜지
   assert.equal((code.match(/rideQuery\(\{/g) || []).length, 2);
   // 지도 iframe(8765)이 한 번 응답하지 않으면 다음 지도부터는 빈 칸으로 기다리지 않는다(깜빡임 방지)
   assert.match(code, /if\(mapDown\)target\.useCanvas\(\)/);
-  assert.match(code, /else setTimeout\(target\.useCanvas,4500\)/);
+  assert.match(code, /else setTimeout\(target\.useCanvas,9000\)/);
   assert.ok(!/animation:[^;]*infinite/.test(code)); // 반복 애니메이션 없음(#200)
   const js = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
   assert.ok(!/Ride\.on\b/.test(js));
@@ -3665,4 +3665,23 @@ test("코스를 바꿔 볼 때: 코스 비교 중에는 한 코스의 도로선(
   const fs = require("node:fs"), path = require("node:path");
   const html = fs.readFileSync(path.join(__dirname, "..", "..", "demo_runtime", "travel", "console.html"), "utf8");
   assert.ok(html.includes("for (const line of comparison ? [] : paths)"));
+});
+
+test("카카오 지도 긴급: 코스 비교 중 기본 지도 핀은 고른 코스 방문지뿐, 두 지도 전환은 한 곳, 실패는 몇 번 다시 불러 본다", () => {
+  const start = { key: "start", kind: "start", xy: [129.3, 35.5], name: "출발" };
+  const a = [[129.3, 35.5], [129.2, 35.8], [129.1, 35.9], [129.3, 35.5]], b = [[129.3, 35.5], [129.4, 35.6], [129.3, 35.5]];
+  const pa = F.comparePins([a, b], 0, start), pb = F.comparePins([a, b], 1, start);
+  assert.deepStrictEqual(pa.map((p) => [p.kind, p.number || 0]), [["start", 0], ["stop", 1], ["stop", 2]]);
+  assert.deepStrictEqual(pb.map((p) => p.kind), ["start", "stop"]);
+  assert.ok(pa.every((p) => p.kind === "start" || p.kind === "stop")); // 후보 핀(cand·hint)은 섞지 않는다
+  assert.strictEqual(F.comparePins(null, 0, start), null);
+  assert.strictEqual(F.comparePins([a], 3, start), null);
+  assert.strictEqual(F.mapSurface(true), "kakao");
+  assert.strictEqual(F.mapSurface(false), "canvas");
+  assert.ok(F.mapRetryDue(0) && F.mapRetryDue(2) && !F.mapRetryDue(3));
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "ride.js"), "utf8");
+  assert.strictEqual((src.match(/\.style\.visibility=/g) || []).filter(Boolean).length <= 4, true);
+  assert.ok(src.includes("surface(frame,true)") && src.includes("surface(target,false)"));
+  assert.ok(src.includes('e.data==="map-failed"){frame.useCanvas();retryMap(frame)'));
+  assert.ok(src.includes("setTimeout(target.useCanvas,9000)"));
 });
