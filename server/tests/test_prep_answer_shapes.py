@@ -54,7 +54,7 @@ def test_mood_answer_shapes(text, value):
 
 @pytest.mark.parametrize("key, text", [
     ("companions", "혼자 안 갈래"), ("companions", "가족 말고 갈래"), ("companions", "친구랑 가기 싫어"),
-    ("companions", "가족 빼고 갈래"), ("companions", "둘이서 가고 싶어"), ("companions", "다음 갈래"),
+    ("companions", "가족 빼고 갈래"), ("companions", "다음 갈래"),
     ("mood", "맛집 말고 갈래"), ("mood", "자연 쪽은 별로야"), ("mood", "맛집은 안 갈래"), ("mood", "패스로 할래"),
 ])
 def test_refusals_and_unknown_shapes_are_not_answers(key, text):

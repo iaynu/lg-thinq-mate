@@ -33,7 +33,9 @@ EDIT_PHRASES = {**{normalize(p): "reorder" for p in _REORDER}, **{normalize(p): 
 # 빼기·바꾸기("빼 줘", "대신")는 서버 연산이 아직 없어 넣지 않는다(remove_stop은 "지금은 할 수 없어요").
 _ADD_NAMED = re.compile(
     r"^(?:중간에)?(?P<name>[가-힣A-Za-z0-9]{2,12}?)(?:도|을|를)?(?:하나|한곳|한군데)?(?:더)?(?:중간에)?"
-    r"(?:넣어줘|넣어주세요|넣어줄래|넣자|추가해줘|추가해주세요|추가해|추가|끼워넣어줘|끼워넣어|끼워줘)$")
+    r"(?:넣어줘|넣어주세요|넣어줄래|넣자|추가해줘|추가해주세요|추가해|추가|끼워넣어줘|끼워넣어|끼워줘)$"
+    # "월정교도 가자"(음성 점검 2차 2026-12-22): 조사 "도"가 꼭 있을 때만(이름 + "도" + 가자·갈래·가줘). "…로 가자"는 목적지 말이라 아니다
+    r"|^(?P<also>[가-힣A-Za-z0-9]{2,12}?)도(?:가자|갈래|가줘)$")
 _NOT_A_NAME = re.compile(r"한곳|한군데|경유지|거기|여기|저기|그거|이거|저거|그걸|이걸|저걸|그곳|이곳|하나|아무|다른|다시|말고|빼|안|"
                          r"아니|못|없|그리고|그렇게|전부|모두|다같이|후보|여행|코스|목록")  # 섞인 답·후보 담기 말은 이름이 아니다
 
@@ -82,8 +84,9 @@ def named_add_stop(text: str) -> Optional[Dict[str, Any]]:
         return None
     for norm in variants(text):
         found = _ADD_NAMED.match(norm)
-        if found and not _NOT_A_NAME.search(found.group("name")):
-            return {"op": "add_stop", "place": found.group("name")}
+        name = found and (found.group("name") or found.group("also"))
+        if found and not _NOT_A_NAME.search(name):
+            return {"op": "add_stop", "place": name}
     return None
 
 
