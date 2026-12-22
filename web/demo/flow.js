@@ -1048,6 +1048,35 @@
   }
   var RATING_SHORT = { good: "좋았어요", again: "또 갈래요" };
 
+  // --- 별점(회고 화면, 장소마다 별 5개) ---------------------------------------------------------------
+  // 서버가 저장하는 값은 두 가지뿐(good·again, 계약 불변)이라 별 4 = good, 별 5 = again으로 옮긴다. 별 1~3은 화면 표시만(저장 없음).
+  var STAR_COUNT = 5;
+  var STAR_MARK = { 4: "good", 5: "again" };
+  var STAR_WORDS = { "1": 1, "2": 2, "3": 3, "4": 4, "5": 5, "한": 1, "두": 2, "세": 3, "네": 4, "다섯": 5, "일": 1, "이": 2, "삼": 3, "사": 4, "오": 5 };
+  /** 별 n개가 서버에 보낼 값(good·again)인가. 1~3이나 그 값이 없는 장소는 null(화면 표시만). g = F.ratingGroups의 한 장소. */
+  function starOption(g, n) {
+    var mark = STAR_MARK[n];
+    return (mark && g && g[mark]) || null;
+  }
+  /** 닫힌 말 "별 4개"·"네 점"·"별점 5점"·"별 다섯 개요"만 별 수로 읽는다(그 밖의 말은 0 = 서버로). */
+  function starsFromSpeech(text) {
+    var s = String(text || "").replace(/[\s.,!?]+/g, "").replace(/(요|예요|이요|으로|로)$/, "");
+    var m = /^(?:별점|별)?(1|2|3|4|5|한|두|세|네|다섯|일|이|삼|사|오)(?:개|점)$/.exec(s);
+    return m ? STAR_WORDS[m[1]] : 0;
+  }
+  /** 말로 별을 매길 장소: 아직 별이 없는 첫 장소(모두 있으면 첫 장소). groups가 없으면 null. */
+  function starTarget(groups, stars) {
+    if (!groups || !groups.length) return null;
+    var open = groups.filter(function (g) { return !(stars && stars[g.placeId]); })[0];
+    return (open || groups[0]).placeId;
+  }
+  /** 별 줄 글: "별 4개 · 좋았어요"(저장), "별 2개"(표시만), 별이 없으면 "". */
+  function starText(n, g) {
+    if (!n) return "";
+    var mark = STAR_MARK[n];
+    return "별 " + n + "개" + (mark && g && g[mark] ? " · " + RATING_SHORT[mark] : "");
+  }
+
   /** TV 시청 기록 표시(B16): 화면 설정이 켜져 있고 동행이 없을 때만 출처를 보인다(혼자·건너뜀·미정은 보임). */
   function showTvSource(tvOn, companions) {
     if (tvOn === false) return false;
@@ -1685,7 +1714,7 @@
     USER_NAME: USER_NAME, userName: userName, MATES: MATES, mateTitle: mateTitle, mateForMode: mateForMode, mateKey: mateKey, mateFace: mateFace, floatFace: floatFace,
     mateChoice: mateChoice, greeting: greeting, ENDING: ENDING, guardView: guardView, backTarget: backTarget,
     askingKey: askingKey, planChoice: planChoice, DRIVE_HOME_NOTICE: DRIVE_HOME_NOTICE, END_TRIP_CONFIRM: END_TRIP_CONFIRM, BUTTON_ONLY_NOTICE: BUTTON_ONLY_NOTICE, BUTTON_PICK_HINT: BUTTON_PICK_HINT, SEARCH_NOT_READY: SEARCH_NOT_READY, addStopOffReason: addStopOffReason, TV_ADDED_NOTICE: TV_ADDED_NOTICE, ALWAYS_ON_NOTE: ALWAYS_ON_NOTE, shouldAskOnPlan: shouldAskOnPlan, backLabel: backLabel, restartWarning: restartWarning, mateHintShown: mateHintShown, MATE_HINT_MAX: MATE_HINT_MAX, stepNote: stepNote,
-    isMapView: isMapView, bubbleAutoCollapses: bubbleAutoCollapses, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, bubbleMs: bubbleMs, placeLabel: placeLabel, planCourseButton: planCourseButton, koreaPoint: koreaPoint, mapEndpoint: mapEndpoint, cleanMapPayload: cleanMapPayload, clampMapLevel: clampMapLevel, comparePins: comparePins, mapSurface: mapSurface, mapRetryDue: mapRetryDue, MAP_RETRY_MS: MAP_RETRY_MS, mapBlankAction: mapBlankAction, nextRecMissNotice: nextRecMissNotice, nextRecOffView: nextRecOffView, courseTags: courseTags, etaKey: etaKey, rideSpeakOk: rideSpeakOk, roadOutcome: roadOutcome, legSeconds: legSeconds, advanceRatio: advanceRatio, ONLY_ONE_PAGE: ONLY_ONE_PAGE, NOT_PLACES_VIEW: NOT_PLACES_VIEW, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
+    isMapView: isMapView, bubbleAutoCollapses: bubbleAutoCollapses, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, bubbleMs: bubbleMs, placeLabel: placeLabel, planCourseButton: planCourseButton, koreaPoint: koreaPoint, mapEndpoint: mapEndpoint, cleanMapPayload: cleanMapPayload, clampMapLevel: clampMapLevel, comparePins: comparePins, mapSurface: mapSurface, mapRetryDue: mapRetryDue, MAP_RETRY_MS: MAP_RETRY_MS, mapBlankAction: mapBlankAction, nextRecMissNotice: nextRecMissNotice, nextRecOffView: nextRecOffView, courseTags: courseTags, etaKey: etaKey, rideSpeakOk: rideSpeakOk, roadOutcome: roadOutcome, legSeconds: legSeconds, advanceRatio: advanceRatio, ONLY_ONE_PAGE: ONLY_ONE_PAGE, NOT_PLACES_VIEW: NOT_PLACES_VIEW, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT, STAR_COUNT: STAR_COUNT, starOption: starOption, starsFromSpeech: starsFromSpeech, starTarget: starTarget, starText: starText,
     showTvSource: showTvSource, DEMO_VALUE: DEMO_VALUE, regionPicked: regionPicked, regionKeepNote: regionKeepNote, sourceLabel: sourceLabel, PICKED_LABEL: PICKED_LABEL,
     CAPTION_USER_MS: CAPTION_USER_MS, CAPTION_MATE_MS: CAPTION_MATE_MS, caption: caption, bubbleShown: bubbleShown,
     TV: TV, tvView: tvView, tvAdd: tvAdd, departCheck: departCheck,
