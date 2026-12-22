@@ -61,6 +61,7 @@
       try {
         if (reply.speech_url) bridge.speak(text, id, { speech_url: reply.speech_url }); // 화면 문장의 미리 만든 소리(voice/)
         else if (reply.speech_id && options.speechUrl) bridge.speak(text, id, { speech_url: options.speechUrl(reply.speech_id) });
+        else if (reply.screen_text) bridge.speak(text, id, { caption_only: true }); // 화면이 만든 문장: 소리가 없으면 기기 음성 대신 자막만
         else bridge.speak(text, id);
       } catch (error) {
         state.playing = false;
