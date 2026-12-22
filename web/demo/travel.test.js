@@ -997,10 +997,10 @@ test("S1 카드 고르기: Travel은 여행이 없으면 모드를 바꾸지 않
 });
 
 test("S1 카드 고르기: Content·Care는 서버 모드만 바꾸고 S1에 머물고, ThinQ는 모드를 바꾸고 ThinQ 모의 화면(U9), 모르는 키는 아무것도 안 한다", () => {
-  assert.deepStrictEqual(F.mateChoice("Care", false), { mode: "care", view: "mates" });
+  assert.deepStrictEqual(F.mateChoice("Care", false, true), { mode: "care", view: "mates" });
   assert.deepStrictEqual(F.mateChoice("ThinQ", true), { mode: "thinq", view: "thinq" });
   assert.deepStrictEqual(F.mateChoice("ThinQ", false), { mode: "thinq", view: "thinq" });
-  assert.deepStrictEqual(F.mateChoice("Content", false), { mode: "content", view: "mates" });
+  assert.deepStrictEqual(F.mateChoice("Content", false, true), { mode: "content", view: "mates" });
   assert.deepStrictEqual(F.mateChoice("Daily", false), { mode: null, view: "mates" });
 });
 
@@ -3752,4 +3752,49 @@ test("S1 제목: 216곳 화면은 '오늘은 어떤 메이트가 필요하세요
   assert.ok(!code.includes('h("h1", {}, "오늘 차 안에서 뭘 하고 싶으세요?")'));
   assert.ok(/var SPEC = params\.get\("scenario"\) === "spec";/.test(code));
   assert.deepStrictEqual(F.MATES.map((m) => m[2]), ["음악을 듣고 싶을 때", "잠깐 쉬고 싶을 때", "집 안 가전이 궁금할 때", "가볍게 떠나고 싶을 때"]); // 카드 설명은 그대로
+});
+
+test("Care·Content 카드는 216곳 화면에서 자기 화면으로, /spec은 예전 그대로 S1에 머문다", () => {
+  assert.deepStrictEqual(F.mateChoice("Care", false, false), { mode: "care", view: "care" });
+  assert.deepStrictEqual(F.mateChoice("Content", true, false), { mode: "content", view: "content" });
+  assert.deepStrictEqual(F.mateChoice("Care", false, true), { mode: "care", view: "mates" });
+  assert.deepStrictEqual(F.mateChoice("Content", false, true), { mode: "content", view: "mates" });
+  assert.deepStrictEqual(F.mateChoice("Travel", false, false), { mode: null, view: "hello" }); // Travel 카드 그대로
+  assert.deepStrictEqual(F.mateChoice("ThinQ", false, false), { mode: "thinq", view: "thinq" });
+  assert.strictEqual(F.backTarget("care"), "mates");
+  assert.strictEqual(F.backTarget("content"), "mates");
+});
+
+test("말로 케어·콘텐츠 메이트를 불러도 버튼과 같은 화면, /spec은 그대로", () => {
+  assert.strictEqual(F.viewForMode("mates", "care", false), "care");
+  assert.strictEqual(F.viewForMode("mates", "content", false), "content");
+  assert.strictEqual(F.viewForMode("mates", "care", true), "mates");
+  assert.strictEqual(F.viewForMode("care", "travel", false), "mates"); // 다른 모드로 가면 메이트 고르기로
+  assert.strictEqual(F.viewForMode("care", "care", false), "care");
+  assert.strictEqual(F.viewForMode("home", "care", false), "home"); // 다른 화면은 끌어오지 않는다
+  assert.ok(F.entersMateScreen("mates", "care") && !F.entersMateScreen("care", "care") && !F.entersMateScreen("mates", "home"));
+});
+
+test("Care 화면: 메뉴 4개, 고르면 제목·설명·버튼이 바뀌고 쉬는 중 표시만 한다", () => {
+  const first = F.careView("rest", false);
+  assert.deepStrictEqual(first.items.map((i) => i.name + i.minutes), ["잠깐 쉬기3", "숨 고르기1", "눈 쉬기2", "잠깐 자기15"]);
+  assert.strictEqual(first.items.filter((i) => i.selected).length, 1);
+  assert.strictEqual(first.eyebrow, "Care Mate · 잠깐 쉬기");
+  assert.strictEqual(first.title, "지금은 아무것도 하지 않아도 괜찮아요.");
+  assert.strictEqual(first.button, "3분 쉬기");
+  assert.strictEqual(first.resting, null);
+  const nap = F.careView("nap", true);
+  assert.strictEqual(nap.eyebrow, "Care Mate · 잠깐 자기");
+  assert.strictEqual(nap.button, "15분 자기");
+  assert.ok(/쉬는 중/.test(nap.resting) && /15분/.test(nap.resting));
+  assert.strictEqual(F.careView("모름", false).items[0].selected, true);
+});
+
+test("Content 화면: 곡 3개, 고른 곡만 재생 중, 데모 안내 문구", () => {
+  const none = F.contentView(-1);
+  assert.strictEqual(none.title, "오늘 길에 어울리는 음악이에요.");
+  assert.deepStrictEqual(none.tracks.map((t) => t.title), ["파도를 따라", "비 오는 날의 창가", "노을까지 40분"]);
+  assert.strictEqual(none.tracks.filter((t) => t.playing).length, 0);
+  assert.deepStrictEqual(F.contentView(1).tracks.map((t) => t.playing), [false, true, false]);
+  assert.strictEqual(none.note, "시연 화면이라 실제 소리는 나지 않아요.");
 });
