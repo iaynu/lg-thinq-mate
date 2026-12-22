@@ -61,6 +61,14 @@ REST_DRIVE = list(range(10, 151, 10))
 REST_STAY, REST_WAIT, REST_WAIT_AFTER = 20, 5, 25
 REST_MINUTES = ("16:00", "21:59")  # 시각 하나만 든 카페·직행 문장을 1분 간격으로 넣는 범위
 REST_ONE_TIME = ("들르면 {eta}에 도착해요.", "그러면 {eta} 도착이에요.", "바로 가면 {direct}에 도착해요.", "{eta}에 도착해요.")
+# 귀가 시각 문장 셋(코스 미리보기 05·예상 귀가 06·늦은 귀가 안내)은 엔진이 내는 시각이 아무 분이나 되므로 10:00~23:59를
+# 1분 간격으로 모두 넣는다(2026-12-22 주인 승인). 문장 글자는 서버 템플릿 그대로, 시각은 app.times.label이 만든다.
+MINUTE_TIME_RANGE = ("10:00", "23:59")
+MINUTE_TIME_SENTENCES = ("지금 코스로는 {home}에 돌아와요.", "예상 귀가 시각은 {home:이에요}.",
+                         "그런데 지금 코스는 {eta}에 돌아와서 그 시각을 넘어요.")
+# "돌아오는 시각은 이미 {limit}까지로 되어 있어요."의 {limit}: 화면 귀가 보기(flow.js RETURNS 18:00·21:00·00:00)와 말로 정하는
+# 정각 시각(낮 12시~오후 11시, 자정). 서버는 원장 값(HH:MM)을 times.label로 말한다.
+LIMIT_VALUES = tuple("%02d:00" % h for h in range(12, 24)) + ("00:00",)
 # "{first}, {second}?"처럼 시각 말이 통째로 들어오는 자리표시(readback)는 말투가 달라 만들지 않는다
 SKIP_VARS = {"readback"}
 SKIP_LABELS = ("ask.time_choice",)  # {first}·{second}가 장소가 아니라 시각 말이다
@@ -104,6 +112,25 @@ def time_labels(step: int, start: str = "10:00", end: str = "24:00") -> List[str
     return list(out)
 
 
+def _time_word(hhmm: str) -> str:
+    from app import times
+
+    return times.label(hhmm)
+
+
+def minute_time_sentences(start: str = MINUTE_TIME_RANGE[0], end: str = MINUTE_TIME_RANGE[1]) -> List[str]:
+    """귀가 시각 문장 셋을 start~end(포함) 1분 간격으로 늘어놓는다. 서버 템플릿에 그 문장이 없으면 멈춘다."""
+    known = {s for _, s in template_sentences()}
+    first, last = (int(x[:2]) * 60 + int(x[3:]) for x in (start, end))
+    out: Dict[str, None] = {}
+    for sentence in MINUTE_TIME_SENTENCES:
+        assert sentence in known, "서버 템플릿에 없는 문장: " + sentence
+        var = _PLACEHOLDER.findall(sentence)[0]
+        for m in range(first, last + 1):
+            out.setdefault(render_one(sentence, {var: _time_word("%02d:%02d" % divmod(m, 60))}), None)
+    return list(out)
+
+
 def theme_titles() -> List[str]:
     from travel.engine import policy
 
@@ -136,6 +163,8 @@ def domain(var: str, names: Dict[str, List[str]], times_: List[str], themes: Lis
         return MINUTE_VALUES[var]
     if var == "rank":
         return RANKS
+    if var == "limit":
+        return [_time_word(v) for v in LIMIT_VALUES]
     if var == "theme":
         return themes
     return None
@@ -213,7 +242,7 @@ def enumerate_sentences(names: Dict[str, List[str]], step: int, max_per_sentence
             continue
         for combo in itertools.product(*domains):
             out.setdefault(render_one(sentence, dict(zip(variables, combo))), None)
-    for sentence in rest_scene_sentences():
+    for sentence in rest_scene_sentences() + minute_time_sentences():
         out.setdefault(sentence, None)
     return {"sentences": list(out), "rows": rows}
 
@@ -303,10 +332,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--table", action="store_true", help="조합 수·비용 표만 보인다(파일을 쓰지 않는다)")
     parser.add_argument("--write", action="store_true", help="목록 파일을 쓴다(소리는 만들지 않는다)")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    parser.add_argument("--minutes-only", nargs=2, metavar=("FROM", "TO"),
+                        help="귀가 시각 문장 셋을 FROM~TO(HH:MM) 1분 간격으로만 --out 파일에 쓴다(구간별 소리 만들기용, 서버 목록은 아니다)")
     parser.add_argument("--check", action="store_true", help="--out 파일이 머리 줄의 조건으로 다시 만든 것과 같은지만 본다")
     args = parser.parse_args(argv)
     if args.check:
         return check(args.out)
+    if args.minutes_only:
+        known = existing_sentences()
+        new = [s for s in minute_time_sentences(*args.minutes_only) if s not in known]
+        with open(args.out, "w", encoding="utf-8", newline="\n") as f:
+            f.write(HEADER.format(conditions="minutes-only %s~%s" % tuple(args.minutes_only)) + "".join(s + "\n" for s in new))
+        est = cost(new)
+        print("썼다: %s (문장 %d개, 글자 %d자, 소리 약 %s분, 비용 어림 약 %s달러)" % (args.out, len(new), est["chars"], est["minutes"], est["usd"]))
+        return 0
     if args.table or not args.write:
         print_table(PLACE_SETS[args.places], args.max_per_sentence)
         if not args.write:
