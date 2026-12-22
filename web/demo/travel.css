@@ -601,7 +601,7 @@ body{margin:0;background:light-dark(#fff,#131213);color:light-dark(#242022,#f5ef
 #lg-mate-gyeongju .gm-choices button{min-height:54px;border-radius:var(--ltm-r-md);background:var(--ltm-surface-2);border:1px solid var(--ltm-line-strong);font-size:16px;font-weight:600}
 #lg-mate-gyeongju .gm-choices button[aria-pressed=true]{background:var(--ltm-accent-soft);border-color:var(--ltm-accent-line);color:var(--ltm-text-accent)}
 #lg-mate-gyeongju .gm-switch,#lg-mate-gyeongju .gm-setting{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;min-height:76px;padding:12px 18px;border-radius:var(--ltm-r-lg);background:var(--ltm-surface-2);border:1px solid var(--ltm-line);text-align:left}
-#lg-mate-gyeongju .gm-plan__side .gm-switch{margin-top:18px}
+#lg-mate-gyeongju .gm-plan__side .gm-switch{margin-top:10px;min-height:56px;padding:8px 18px}
 #lg-mate-gyeongju :is(.gm-switch,.gm-setting) b{display:block;font-size:16px}
 #lg-mate-gyeongju :is(.gm-switch,.gm-setting) small{display:block;margin-top:3px;font-size:13px;color:var(--ltm-muted)}
 #lg-mate-gyeongju .gm-switch i{position:relative;flex:none;width:62px;height:36px;border-radius:99px;background:var(--ltm-line-strong);transition:background var(--ltm-base)}
