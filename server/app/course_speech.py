@@ -52,17 +52,15 @@ def _name(place: Any) -> Optional[str]:
 
 
 def preview(proposal: Any, saved: Set[str]) -> Optional[Tuple[str, Dict[str, str]]]:
-    """대본 05: (템플릿 ID, 값). 부분은 차례대로 찜한 곳을 넣었다(.saved), 귀가 예정(.home), 첫 경유 후보에
-    들르면의 귀가 예정(찜한 곳이면 .via_saved, 아니면 .via)이다. 하나도 없으면 None."""
-    stops = [x for x in proposal.proposed.stops if not x.visited]
-    saved_names = [n for n in (_name(x.place) for x in stops if x.place_id in saved) if n]
+    """대본 05: (템플릿 ID, 값). 부분은 차례대로 귀가 예정(.home), 첫 경유 후보에 들르면의 귀가 예정
+    (찜한 곳이면 .via_saved, 아니면 .via)이다. 하나도 없으면 None.
+    코스에 이미 든 찜한 곳은 "찜해 두셨던 ○○를 넣었어요"(.saved)로 말하지 않는다: 이 초안은 사용자가 직접 담은 곳으로 만든 것이라
+    이미 있는 곳을 넣었다고 하면 어색하다(.saved 문장 틀은 목록·소리 호환을 위해 templates에 남겨 둔다)."""
     home = clock_label(proposal.proposed.return_eta)
     via = (proposal.via_options or [None])[0]
     via_home = clock_label(via.return_eta) if via is not None else None
     via_name = spoken_place_name(via.name) if via is not None and via.name else None
     suffix, values = "", {}
-    if saved_names:
-        suffix, values["saved"] = suffix + ".saved", join_names(saved_names)
     if home:
         suffix, values["home"] = suffix + ".home", home
     if via_home and via_name:

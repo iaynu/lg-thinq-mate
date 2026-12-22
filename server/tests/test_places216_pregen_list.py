@@ -29,7 +29,7 @@ def test_the_216_list_is_exactly_what_the_scene_tests_speak():
 
 def test_the_list_has_both_scenes_and_stays_apart_from_the_spec_list():
     lines = listed.read_list()
-    assert {"찜해 두셨던 청풍호반케이블카를 넣었어요.", "찜해 두셨던 서피비치를 넣었어요.",
-            "지금 코스로는 밤 12시 3분에 돌아와요."} <= set(lines)
+    assert {"지금 코스로는 밤 12시 3분에 돌아와요."} <= set(lines)
+    assert not [l for l in lines if l.startswith("찜해 두셨던 ")]  # 코스에 이미 든 찜은 "넣었어요"로 말하지 않는다
     assert len(lines) == len(set(lines)) and not set(lines) & set(spec_listed.fixed())
     assert listed.TARGET.name == "pregen_texts_places216.txt" and listed.SCENARIO == "places216"
