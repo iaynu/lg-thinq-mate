@@ -84,7 +84,7 @@ def test_preview_parts_follow_what_the_draft_has():
     assert template_id == "course.preview.home.via_saved"  # 코스에 이미 든 찜은 "넣었어요"로 말하지 않는다
     assert render(template_id, values) == (
         "지금 코스로는 오후 3시 37분에 돌아와요. "
-        "찜해 두신 대왕암공원에 들르면 오후 5시 21분에 돌아올 예정이에요.")
+        "찜해 두신 대왕암공원에 들를 수 있어요. 그러면 오후 5시 21분에 돌아올 예정이에요.")
     # 찜이 아닌 경유 후보, 찜이 없는 코스, 경유 후보가 없는 코스
     assert course_speech.preview(full, {WOLJEONGGYO})[0] == "course.preview.home.via"
     assert course_speech.preview(full, set())[0] == "course.preview.home.via"
@@ -192,7 +192,7 @@ def test_frozen_clock_sentences_are_in_the_pregen_list(monkeypatch, script_serve
     [said] = announced(voice)
     reply = voice.say("가는 길에 한 곳 들르자", proposal_id=draft["id"])
     spoken = split_sentences(said.text) + split_sentences(reply.text)
-    assert len(spoken) == 5 and set(spoken) <= listed, sorted(set(spoken) - listed)
+    assert len(spoken) == 6 and set(spoken) <= listed  # 05 경유 귀가를 두 문장으로 나눴다(2026-12-22), sorted(set(spoken) - listed)
 
 
 # --- 3. 시연 전용 경유 규칙은 꺼져 있으면 아무것도 바꾸지 않는다 --------------------------------------------------

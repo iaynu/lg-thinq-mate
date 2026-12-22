@@ -185,8 +185,8 @@ def test_return_limit_sentences_cover_the_screen_choices():
 def test_the_committed_all_list_has_the_new_sentences():
     texts = pregen.read_texts(E.SERVER / "tts" / "pregen_texts_all.txt")
     present = {sentence for _, sentence in pregen.text_sentences(texts)}
-    # 시연 대본 목록(pregen_texts_script.txt: 15:37·17:21)에만 있던 두 문장은 열거에서 빠진다(기존 동작). 나머지는 모두 합친 목록에 있다
+    # 시연 대본 목록(pregen_texts_script.txt: 15:37·17:21)에만 있던 세 문장(05 경유 귀가 조각 포함)은 열거에서 빠진다(기존 동작). 나머지는 모두 합친 목록에 있다
     script = {sentence for _, sentence in pregen.text_sentences(pregen.read_texts(E.SERVER / "tts" / "pregen_texts_script.txt"))}
     assert set(E.minute_time_sentences()) <= present | script
-    assert len(set(E.minute_time_sentences()) - present) <= 2
+    assert len(set(E.minute_time_sentences()) - present) <= 3
     assert "돌아오는 시각은 이미 오후 6시까지로 되어 있어요." in present
