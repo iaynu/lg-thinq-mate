@@ -3153,7 +3153,7 @@ test("PR5: travel.html에 보라 webp가 없고 travel.js가 mateFigure(Travel)�
   assert.ok(!/assets\/mate\//.test(html) && !/data-pose/.test(html));
   assert.ok(!fs.existsSync(path.join(__dirname, "assets", "mate")));
   const js = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
-  assert.ok(js.includes('mateFigure("Travel", F.floatFace("idle"))') && js.includes("setFace(floatMate, F.floatFace(now))"));
+  assert.ok(js.includes('mateFigure(key, F.floatFace("idle"))') && js.includes('F.mateKey(ui.mate)') && js.includes("setFace(floatMate, F.floatFace(now))"));
 });
 
 // --- PR7: 주행 화면 [홈으로]·[여행 끝내기] -------------------------------------
@@ -3612,4 +3612,14 @@ test("홈 3건+날짜: 지도 카드 단계 문구, 날짜는 오늘, 버튼 가
   assert.ok(js.includes("F.dateShown(ui.clock, Date.now()).date"));
   assert.ok(css.includes(".gm-drivecard{position:absolute;z-index:3;") && css.includes(".ltm-card--map{padding:0;overflow:hidden;isolation:isolate;"));
   assert.ok(css.includes("[data-view=home] .ltm-mate{--mate-w:330px;right:556px;top:36px;"));
+});
+
+test("메이트 캐릭터: 떠 있는 메이트와 창은 지금 모드의 캐릭터를 쓴다(Travel 모습은 그대로)", () => {
+  for (const k of ["Travel", "Content", "Care", "ThinQ"]) assert.strictEqual(F.mateKey(k), k);
+  assert.strictEqual(F.mateKey("daily"), "Travel");
+  assert.strictEqual(F.mateKey(undefined), "Travel");
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  assert.ok(src.includes("floatMateKey !== key") && src.includes("mateFigure(key, F.floatFace(\"idle\"))"));
+  assert.strictEqual((src.match(/dialogMate\(/g) || []).length, 5); // 정의 1 + 창 4곳
+  assert.ok(!/gm-dialog__mate[^\n]*mateFigure\("Travel"/.test(src));
 });

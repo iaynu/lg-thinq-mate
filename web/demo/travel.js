@@ -694,6 +694,12 @@
     return figure;
   }
 
+  /** 창(확인·점검·회고) 위에 얹는 메이트 그림: 지금 모드의 캐릭터와 색(Travel이면 예전 그대로). */
+  function dialogMate(face) {
+    var key = F.mateKey(ui.mate);
+    return h("span", { class: "gm-dialog__mate", "aria-hidden": "true", style: "--ltm-mate-tint:" + tint(key) }, mateFigure(key, face));
+  }
+
   function tint(key) { return (window.LG_MATES && window.LG_MATES[key] && window.LG_MATES[key].tint) || "#a56bff"; }
 
   /** S1 카드 고르기(F.mateChoice): Content·Care·ThinQ는 서버 모드만 바꾸고, Travel은 S2 인사(진행 중 여행이면 이어가기 홈). */
@@ -1504,7 +1510,7 @@
     function close() { ui.confirmAsk = null; render(); }
     return h("div", { class: "gm-modal", "data-key": "confirm:" + a.key, onclick: function (e) { if (e.target === e.currentTarget) close(); } },
       h("div", { class: "gm-dialog gm-dialog--warn", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "gm-dialog-title" },
-        h("span", { class: "gm-dialog__mate", "aria-hidden": "true" }, mateFigure("Travel", { move: "M06", sleep: false })),
+        dialogMate({ move: "M06", sleep: false }),
         h("h2", { id: "gm-dialog-title" }, a.title),
         h("div", { class: "gm-dialog__actions" },
           btn(a.no, close, { cls: "ltm-btn ltm-btn--lg" }),
@@ -1520,7 +1526,7 @@
     function close() { ui.advisoryFor = null; render(); }
     return h("div", { class: "gm-modal", "data-key": "advisory:" + p.id, onclick: function (e) { if (e.target === e.currentTarget) close(); } },
       h("div", { class: "gm-dialog gm-dialog--warn", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "gm-dialog-title" },
-        h("span", { class: "gm-dialog__mate", "aria-hidden": "true" }, mateFigure("Travel", { move: "M06", sleep: false })),
+        dialogMate({ move: "M06", sleep: false }),
         h("h2", { id: "gm-dialog-title" }, m.title),
         h("ul", { class: "gm-issues" }, m.items.map(function (item) {
           return h("li", {}, icon(item.glyph), h("div", {}, h("b", {}, item.text)));
@@ -1782,12 +1788,12 @@
     var body;
     if (!view) { // 버튼으로 답을 보내고 응답을 기다리는 중, 또는 답한 뒤 서버 문장(저장·건너뛰기·지나감)
       var said = ui.rating.said;
-      body = [h("span", { class: "gm-dialog__mate", "aria-hidden": "true" }, mateFigure("Travel", { move: said && said.saved ? "M08" : "M02", sleep: false })),
+      body = [dialogMate({ move: said && said.saved ? "M08" : "M02", sleep: false }),
         h("h2", { id: "gm-dialog-title", role: "status" }, said ? said.text : "답을 전하고 있어요."),
         h("div", { class: "gm-dialog__actions gm-dialog__actions--one" },
           said ? primary(F.RATING.close, close) : btn(F.RATING.close, close, { cls: "ltm-btn ltm-btn--lg ltm-btn--ghost" }))];
     } else {
-      body = [h("span", { class: "gm-dialog__mate", "aria-hidden": "true" }, mateFigure("Travel", { move: "M02", sleep: false })),
+      body = [dialogMate({ move: "M02", sleep: false }),
         view.title ? h("h2", { id: "gm-dialog-title" }, view.title) : h("h2", { id: "gm-dialog-title", class: "gm-sr" }, "여행 회고"),
         view.places.length ? h("p", { class: "gm-dialog__sub" }, "오늘 들른 곳 · " + view.places.join(" · ")) : null,
         ratingChoices(view),
@@ -1820,9 +1826,11 @@
     mate.dataset.state = now;
     mate.dataset.size = F.isMapView(ui.view) ? "xs" : { tv: "sm" }[ui.view] || "md";
     if (moving()) mate.dataset.motion = "still"; else delete mate.dataset.motion;
-    if (!floatMate) { // 분홍 Travel Mate(S1 카드와 같은 그림). 처음 그릴 때 한 번 만들고 표정만 바꾼다
-      floatMate = mateFigure("Travel", F.floatFace("idle"));
-      mate.style.setProperty("--ltm-mate-tint", tint("Travel"));
+    var key = F.mateKey(ui.mate);
+    if (!floatMate || floatMateKey !== key) { // 지금 모드의 메이트(기본 분홍 Travel Mate). 모드가 바뀔 때만 다시 만들고 표정만 바꾼다
+      floatMate = mateFigure(key, F.floatFace("idle"));
+      floatMateKey = key;
+      mate.style.setProperty("--ltm-mate-tint", tint(key));
       mate.querySelector(".gm-bot-art").replaceChildren(floatMate);
     }
     setFace(floatMate, F.floatFace(now));
@@ -1844,7 +1852,7 @@
     bubble.querySelector("p").textContent = last;
   }
 
-  var floatMate = null; // 떠 있는 메이트 그림(.gm-mt)
+  var floatMate = null, floatMateKey = ""; // 떠 있는 메이트 그림(.gm-mt)과 그 메이트 키
   var bubbleSince = null; // 지금 보이는 말풍선 문장과 처음 보인 때(지도 화면에서 접는 기준)
   var captionTimer = null;
 
