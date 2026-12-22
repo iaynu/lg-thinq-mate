@@ -3546,3 +3546,10 @@ test("YJ6-2: 장소 이름 표시 자리마다 끝의 [꼬리표]를 뺀다(원�
   ]) assert.ok(src.includes(piece), piece);
   assert.ok(!/h\("b", \{ class: "ltm-place__name" \}, place\.name \|\| /.test(src));
 });
+
+test("비 90% 버튼: 변경안이 열렸을 때만 '변경안은 화면에서 확인하세요', 아니면 바뀐 일정이 없다고 말한다", () => {
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "ride.js"), "utf8");
+  assert.ok(src.includes('opened=view!=="course"'));
+  assert.ok(src.includes('opened?" 반영 · 변경안은 화면에서 확인하세요."'));
+  assert.ok(src.includes("바뀐 일정은 없어요"));
+});
