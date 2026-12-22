@@ -67,7 +67,7 @@ window.Ride = (() => {
   #ride-state:before{content:"";width:10px;height:10px;border-radius:50%;background:#ffc963}
   #ride-state.moving:before{background:#60edc6;box-shadow:0 0 0 5px #60edc622}
   #ride-state.done:before{background:#a89bff}
-  #lg-mate-gyeongju .route-menu{display:flex;flex-direction:column;gap:14px;justify-content:center}
+  #lg-mate-gyeongju .route-menu{display:flex;flex-direction:column;gap:10px;justify-content:center}
   .route-menu h2{margin:0 0 4px;font-size:28px;letter-spacing:-1px}
   .route-menu button{cursor:pointer;color:inherit;font:inherit;border:0;border-radius:20px;background:#85809825}
   .route-menu button.route-choice{display:grid;grid-template-columns:124px 1fr;gap:18px;align-items:center;padding:9px;text-align:left;border:2px solid transparent;transition:background .22s,transform .22s}
@@ -159,16 +159,25 @@ window.Ride = (() => {
     });
   }
   let selected=0,previousList,selectRoute,allRoutes=false,shown=null;   // shown: 지금 떠 있는 코스 비교 카드(말로 고르기용)
-  function compare(list,picks,choose,photo,mapCard,controls,preview,manual,settings){
+  function compare(list,picks,choose,photo,mapCard,controls,preview,manual,settings,ask,read,notify){
     const fit=list.candidates.filter(c=>c.place&&!c.checks.some(k=>k.state==="violated"));
-    const favorite=picks.map(id=>fit.find(c=>c.id===id)).filter(Boolean);
+    // 한 코스는 한 지역으로만 묶는다(지역을 모르면 그대로): 세 곳이 여러 도시에 흩어지지 않게 한다. 목록·course_pick은 그대로다.
+    const oneArea=items=>{const area=items[0]?.place.region;return area?items.filter(c=>c.place.region===area):items;};
+    // 취향 맞춤: 서버가 고른 곳(picks) 중 가장 가까운 곳의 지역에서, 고른 곳 먼저 → 취향 점수 순으로 채운다.
+    const picked=picks.map(id=>fit.find(c=>c.id===id)).filter(Boolean);
+    const anchor=[...picked].sort((a,b)=>(a.travel_min??Infinity)-(b.travel_min??Infinity))[0];
+    const byTaste=[...fit].sort((a,b)=>(b.taste?.score||0)-(a.taste?.score||0)||a.rank-b.rank);
+    const favorite=anchor?oneArea([...new Set([anchor,...picked,...byTaste])]).slice(0,Math.max(picked.length,1)):[];
     const close=fit.filter(c=>Number.isFinite(c.travel_min)).sort((a,b)=>a.travel_min-b.travel_min||a.rank-b.rank);
     // 세 코스는 선정 기준이 서로 다르다: 취향 맞춤(취향 점수), 여유롭게(이동이 짧은 곳), 다채롭게(취향 맞춤에 없는 곳 중 서로 다른 종류).
-    const seen=new Set(),mixed=[],inFavorite=new Set(favorite.map(c=>c.id));
-    for(const c of [...fit].sort((a,b)=>Number(inFavorite.has(a.id))-Number(inFavorite.has(b.id))||a.rank-b.rank)){
-      const tag=c.place.category||c.theme;
-      if(!seen.has(tag)){mixed.push(c);seen.add(tag);}
-    }
+    const inFavorite=new Set(favorite.map(c=>c.id)),relaxed=oneArea(close);
+    // 다채롭게: 종류가 가장 다양한 지역 하나(같으면 가까운 지역)에서 종류마다 한 곳씩.
+    const rest=[...fit].sort((a,b)=>Number(inFavorite.has(a.id))-Number(inFavorite.has(b.id))||a.rank-b.rank);
+    const variety=first=>{
+      const seen=new Set();
+      return oneArea([first,...rest]).filter(c=>{const tag=c.place.category||c.theme;return !seen.has(tag)&&seen.add(tag);}).slice(0,3);
+    };
+    const mixed=close.map(variety).reduce((best,items)=>items.length>best.length?items:best,[]);
     const root=document.createElement("section");root.className="ltm-main gm-main--split";
     const menu=document.createElement("aside");menu.className="ltm-sheet gm-places route-menu";
     menu.innerHTML="<h2>오늘의 코스</h2>";
@@ -178,8 +187,11 @@ window.Ride = (() => {
     toggleLabel();menu.querySelector("h2").append(switcher);
     switcher.onclick=()=>{allRoutes=!allRoutes;toggleLabel();if(frame?.payload.options){frame.payload.allRoutes=allRoutes;showMap();}};
     const groups=[],used=new Set();
-    for(const [name,items] of [["취향 맞춤",favorite],["여유롭게",close.slice(0,3)],["다채롭게",mixed.slice(0,3)]]){
-      const sig=items.map(c=>c.id).sort().join();
+    const sigOf=items=>items.map(c=>c.id).sort().join();
+    // 가까운 곳들이 취향 맞춤과 같으면 여유롭게는 한 곳을 덜 들른다(같은 코스를 두 번 보이지 않게).
+    const easy=relaxed.slice(0,sigOf(relaxed.slice(0,3))===sigOf(favorite)?favorite.length-1:3);
+    for(const [name,items] of [["취향 맞춤",favorite],["여유롭게",easy],["다채롭게",mixed]]){
+      const sig=sigOf(items);
       if(!sig||used.has(sig)||items.some(c=>!model.placeXY(c.place_id,c.place)))continue;
       used.add(sig);groups.push({name,items});
     }
@@ -209,15 +221,23 @@ window.Ride = (() => {
       row.style.cssText="display:block;font-size:15px;font-weight:700;margin-top:3px";
       card.lastChild.append(row);return row;
     });
-    let compared=[];
+    let compared=[], latest=[], checking=false;
+    function arrival(result){
+      const day=result.return_day;
+      return (day===1?"다음 날 ":day>1?day+"일 뒤 ":"")+result.eta;
+    }
+    function orderedItems(group,result){
+      return result.order.map(id=>group.items.find(c=>c.place_id===id));
+    }
     const placeIds=groups.map(g=>g.items.map(c=>c.place_id));
     const labels={hours:"영업시간",return_by:"귀가",weather:"날씨",arrive_by:"도착"};
     // 엔진 결과를 카드에 그린다. realRoads면 카카오 실도로 시간으로 다시 계산한 값이다.
     function applyResults(results,realRoads){
+      latest=results;
       groups.forEach((g,i)=>{
         const result=results[i];
         if(!result){metrics[i].textContent="운전·귀가 시각 확인 불가";return;}
-        const ordered=result.order.map(id=>g.items.find(c=>c.place_id===id));
+        const ordered=orderedItems(g,result);
         // 서버가 너무 먼 곳·귀가를 넘기는 곳을 묶음에서 뺐으면(server/app/course_fit.py) 카드·[코스 확인]도 그 묶음을 쓴다
         if(ordered.length&&ordered.every(Boolean)&&ordered.length<g.items.length){
           g.items=ordered;placeIds[i]=result.order;
@@ -226,14 +246,23 @@ window.Ride = (() => {
         }
         if(ordered.every(Boolean)){
           options[i]=[model.START.xy,...ordered.map(c=>model.placeXY(c.place_id,c.place)),model.START.xy];
+          const firstLeg=realRoads&&compared[i]?.[0];
+          cards[i].querySelector(".route-min").textContent=firstLeg?
+            "첫 곳 "+window.MateFlow.placeLabel(ordered[0].place.name)+"까지 약 "+Math.ceil(firstLeg.seconds/60)+"분":"";
           cards[i].title=ordered.map(c=>window.MateFlow.placeLabel(c.place.name)).join(" → ");
           cards[i].querySelector("span").textContent=ordered.map(c=>window.MateFlow.placeLabel(c.place.name)).join(" · ");
           cards[i].firstChild.replaceWith(photo(ordered[0].place_id,ordered[0].place.name));
         }
         const warn=result.warnings.map(k=>labels[k]||"조건").join("·");
-        metrics[i].textContent=(realRoads?"":"예상 시간 기준 · ")+"운전 "+result.drive+"분 · "+result.eta+" 귀가"+(warn?" · "+warn+" 주의":result.unknown?" · 확인 필요":"");
+        metrics[i].textContent=(realRoads?"":"예상 시간 기준 · ")+"운전 "+result.drive+"분 · "+arrival(result)+" 귀가"+(result.late_min?" · "+result.late_min+"분 초과":"")+(warn?" · "+warn+" 주의":result.unknown?" · 확인 필요":"");
       });
-      const valid=results.map((r,i)=>r?{i,drive:r.drive,eta:r.eta,warnings:r.warnings}:null).filter(Boolean);
+      // 서버가 곳을 빼서 앞 카드와 같은 코스가 되면 그 카드는 숨긴다.
+      groups.forEach((g,i)=>{
+        const same=groups.findIndex(x=>sigOf(x.items)===sigOf(g.items));
+        cards[i].style.display=same<i?"none":"";
+        if(same<i&&selected===i)selectRoute(same);
+      });
+      const valid=results.map((r,i)=>r&&!cards[i].style.display?{i,drive:r.drive,eta:r.eta,warnings:r.warnings}:null).filter(Boolean);
       cards.forEach(card=>card.querySelector("[data-tag]")?.remove());
       if(valid.length>1){
         const tagged=window.MateFlow.courseTags(valid);   // 귀가 주의 코스에는 "가장 일찍 귀가"를 붙이지 않는다
@@ -275,25 +304,123 @@ window.Ride = (() => {
         current=next;applyResults(next,true);
         if(sameOrder)return;
       }
-      compared=compared.map((legs,i)=>current[i]&&legs&&options[i].length===legs.length+1?legs:null);
+      // 재계산으로 순서가 바뀐 경우 이전 순서의 도로를 주행에 쓰지 않는다.
+      compared=await roadsFor(options.map((route,i)=>current[i]?route:null));
+      if(root.isConnected&&frame?.payload.options===options){
+        frame.payload.geometry=compared.map(legs=>legs?.flatMap(l=>l.path)||null);
+        if(frame.ready)showMap();
+        else frame.redrawCanvas();
+      }
     }
-    if(groups.length)preview(placeIds).catch(()=>[]).then(results=>{
+    const ready=preview(placeIds).then(results=>{
       if(!root.isConnected)return;
       applyResults(results,false);
-      settle(results);
-      if(frame?.ready&&frame.payload.options===options)showMap();
+      return settle(results);
+    }).catch(()=>{
+      latest=[];
+      if(root.isConnected)metrics.forEach(node=>node.textContent="귀가 시각 확인 불가 · 조건을 다시 확인해 주세요.");
     });
     const footer=document.createElement("footer");
     footer.innerHTML="<button>조건 수정</button><button>직접 담기</button><button>코스 확인</button>";
     footer.children[0].onclick=settings;footer.children[1].onclick=manual;
     const next=footer.lastChild;
-    next.onclick=()=>{
-      road=compared[selected]||null;
-      roadKey=road?JSON.stringify(options[selected]):null;
-      choose(groups[selected].items.map(c=>c.id));
+    async function improvements(group){
+      const pool=fit.filter(c=>model.placeXY(c.place_id,c.place));
+      const byPlace=new Map(pool.map(c=>[c.place_id,c]));
+      const drafts=await preview({groups:[group.items.map(c=>c.place_id)],alternatives:[...byPlace.keys()]});
+      const choices=[];
+      const seen=new Set();
+      const names=ids=>ids.map(id=>byPlace.get(id).place.name).join(" · ");
+      const kinds=["trim","replace","drop","multi"];
+      // 다양한 방법을 먼저 비교하고 남은 자리는 같은 방식의 다른 경로로 채운다.
+      const queues=kinds.map(kind=>drafts.filter(d=>d.kind===kind)
+        .sort((a,b)=>Number(b.estimated_ok)-Number(a.estimated_ok)));
+      while(root.isConnected&&choices.length<3&&queues.some(q=>q.length)){
+        const batch=queues.filter(q=>q.length).map(q=>q.shift());
+        const routes=batch.map(d=>[model.START.xy,...d.order.map(id=>{
+          const c=byPlace.get(id);
+          return model.placeXY(id,c.place);
+        }),model.START.xy]);
+        const roadsByRoute=await roadsFor(routes);
+        for(const [i,draft] of batch.entries()){
+          const legs=roadsByRoute[i];
+          if(!legs||!root.isConnected)continue;
+          const ids=["home",...draft.order,"home"];
+          const roads=legs.map((leg,j)=>({from:ids[j],to:ids[j+1],seconds:Math.round(leg.seconds),meters:Math.round(leg.meters)}));
+          let trim=draft.kind==="trim";
+          let [plan]=await preview({groups:[draft.order],roads,trim,fixed:true});
+          let reduction=0;
+          if(draft.replacement&&plan&&(plan.return_state==="violated"||plan.warnings.length)){
+            const [short]=await preview({groups:[draft.order],trim:true,fixed:true});
+            if(short){
+              reduction=plan.stay-short.stay;
+              trim=true;
+              plan=short;
+            }
+          }
+          if(plan?.return_state!=="met"||plan.warnings.length)continue;
+          const signature=draft.order.slice().sort().join();
+          if(seen.has(signature))continue;
+          seen.add(signature);
+          const removed=names(draft.removed);
+          const title=draft.kind==="trim"?"체류 총 "+draft.saved+"분 단축":
+            draft.replacement?removed+" → "+names([draft.replacement])+(reduction>0?" · 체류 "+reduction+"분 단축":""):removed+" 제외";
+          choices.push({title,eta:arrival(plan),unknown:plan.unknown,run:()=>{
+            road=legs;
+            roadKey=JSON.stringify(routes[i]);
+            choose(draft.order.map(id=>byPlace.get(id).id),{trim,expected_return:plan.return_at});
+          }});
+          if(choices.length===3)break;
+        }
+      }
+      return choices;
+    }
+    next.onclick=async()=>{
+      if(checking)return;
+      checking=true;
+      const index=selected, group=groups[index];
+      next.disabled=true;
+      next.textContent="귀가 시간 확인 중…";
+      try{
+        await ready;
+        if(!root.isConnected||index!==selected)return;
+        const result=latest[index];
+        if(!result||result.return_state==="unknown")return notify("귀가 시각을 확인할 수 없어요. 조건을 다시 확인해 주세요.");
+        if(result.return_state==="violated"){
+          next.textContent="대안 실도로 확인 중…";
+          const choices=await improvements(group);
+          if(!root.isConnected||index!==selected)return;
+          const late=arrival(result)+" 귀가 예정으로 "+(result.late_min?result.late_min+"분 ":"")+"늦어요. ";
+          if(!choices.length){
+            const message=late+"장소를 다시 고르거나 귀가 시간을 바꿔 주세요.";
+            notify(message);read(message);return;
+          }
+          ask({key:"adjustments",title:late+"어떻게 바꿀까요?",choices});
+          read(late+choices.map((option,i)=>(i+1)+"번, "+option.title+", "+option.eta+" 귀가.").join(" "));
+          return;
+        }
+        road=compared[index]||null;
+        roadKey=road?JSON.stringify(options[index]):null;
+        choose(orderedItems(group,result).map(c=>c.id));
+      }catch{
+        if(root.isConnected)notify("코스 계산에 실패했어요. 다시 시도해 주세요.");
+      }finally{
+        checking=false;next.disabled=false;next.textContent="ABC"[selected]+" 코스 확인 ›";
+      }
     };
+    const explain=document.createElement("button");
+    explain.textContent="코스 설명 듣기";
+    explain.style.cssText="margin-left:12px;font-size:15px;color:inherit";
+    explain.onclick=()=>read(groups.map((group,i)=>{
+      if(cards[i].style.display)return "";
+      const result=latest[i];
+      const first=result?orderedItems(group,result)[0]:group.items[0];
+      return "ABC"[i]+"는 "+group.name+" 코스로 "+first.place.name+"부터 방문해요."+
+        (result?.late_min?" 귀가 시간보다 "+result.late_min+"분 늦어요.":"");
+    }).filter(Boolean).join(" "));
+    menu.querySelector("h2").append(explain);
     if(!groups.length){menu.querySelector("h2").textContent="추천 가능한 코스가 없어요";next.hidden=true;}
-    shown={names:groups.map(g=>g.name),root,next,pick:i=>{if(!cards[i]||next.hidden)return false;selectRoute(i);next.onclick();return true;}};
+    shown={names:groups.map(g=>g.name),root,next,pick:i=>{if(!cards[i]||next.hidden)return false;if(cards[i].style.display)return false;selectRoute(i);next.onclick();return true;}};
     selectRoute=i=>{
       if(!cards[i])return;
       selected=i;cards.forEach((c,n)=>c.setAttribute("aria-pressed",String(n===i)));
@@ -651,7 +778,7 @@ window.Ride = (() => {
     }
     nearby=Object.keys(visits).find(id=>{
       const p=visits[id];
-      return p.saved&&!stops.some(s=>s.place_id===id)&&Math.hypot((p.point.lng-pos[0])*91,(p.point.lat-pos[1])*111)<=3;
+      return p.saved&&p.set===visits[stops[0]?.place_id]?.set&&!stops.some(s=>s.place_id===id)&&Math.hypot((p.point.lng-pos[0])*91,(p.point.lat-pos[1])*111)<=3;
     });
     if(nearby)notes.push("약 3km 내 찜 · "+visits[nearby].name+" (영업·우회 확인 필요)");
     stops.slice(car.leg).forEach(s=>{
@@ -1024,7 +1151,9 @@ window.Ride = (() => {
       ["방문",now.stops.length+"곳",p.proposed.stops.length+"곳"],
       ["조건 위반",count(now,"violated")+"건",count(p.proposed,"violated")+"건"],
       ["확인 필요",count(now,"unknown")+"건",count(p.proposed,"unknown")+"건"]];
-    const added=(d.added_place_ids||[]).map(name), removed=(d.removed_place_ids||[]).map(name);
+    // 추가·제외도 "지금 코스"(확정)와 견준다. diff는 직전 변경안 기준이라, 변경안을 한 번 고치면 앞서 바뀐 곳이 빠진다.
+    const ids=course=>course.stops.map(x=>x.place_id), lacks=(a,b)=>ids(a).filter(id=>!ids(b).includes(id));
+    const added=lacks(p.proposed,now).map(name), removed=lacks(now,p.proposed).map(name);
     const box=document.createElement("div");box.className="gm-route-info ltm-glass";box.dataset.rideChange="";
     box.style.cssText="padding:12px 16px;font-size:15px;line-height:1.5";
     const head=document.createElement("b");head.textContent="변경 전후 비교";head.style.cssText="display:block;font-size:16px;margin-bottom:6px";

@@ -183,7 +183,7 @@ TIME_TEMPLATE_IDS = (ASK_TIME_CHOICE, CLARIFY_TIME_CHOICE, CLARIFY_TIME_NOON, CO
                      *TIME_ASK_BASES,
                      *(t + kind + past for t in TIME_READBACK_BASES
                        for kind in (TIME_READBACK, TIME_READBACK_ALL) for past in ("", TIME_PAST)))
-TEMPLATE_IDS = (CLARIFY_UNKNOWN, NEED_TRIP, NOT_READY, SORRY_RETRY, CLARIFY_REPEAT, CLARIFY_NO_QUESTION,
+TEMPLATE_IDS = ("rest.service_area_unavailable", CLARIFY_UNKNOWN, NEED_TRIP, NOT_READY, SORRY_RETRY, CLARIFY_REPEAT, CLARIFY_NO_QUESTION,
                 CONFIRM_COURSE, CONFIRM_VIOLATION, *CONFIRM_WARNED.values(), ASK_WHICH, ALREADY_DONE, CANNOT_NOW,
                 PRESS_CONFIRM, AFTER_QUESTION, REREAD_LIST, NAME_NOT_IN_LIST, NAME_AMBIGUOUS, CLARIFY_DECISION, STALE_CLOSED,
                 COURSE_FAILED, COURSE_TOO_MANY,
@@ -351,6 +351,9 @@ def route(intent: Intent, ctx: TurnContext) -> Plan:
         # 번호는 사용자가 본 목록에 묶는다. 본 목록 버전이 지금과 다르거나 비면 받지 않고 목록을 다시 보게 한다.
         # 목록이 지금 조건 원장으로 계산한 것이 아니어도(조건만 바뀐 뒤) 받지 않는다.
         return Plan(REREAD_LIST, pending_question=KEEP, outcome="clarified")
+    if intent.type == IntentType.REQUEST_REST and intent.slots.get("place") == "휴게소":
+        # 현재 시연 데이터에는 이동 방향별 휴게소가 없다. 카페로 임의 대체하지 않는다.
+        return Plan("rest.service_area_unavailable", pending_question=KEEP, outcome="clarified")
     if intent.type == IntentType.REQUEST_REST and rest.on():  # 명세 카페(app/rest.py). 꺼져 있으면 예전처럼 NOT_READY
         return rest.request_rest(intent, ctx)
     if intent.type == IntentType.MORE_DETAILS and rest.on() and rest.detour_proposal(ctx) is not None:

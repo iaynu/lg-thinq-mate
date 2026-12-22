@@ -489,14 +489,18 @@
   }
 
   // --- 코스 초안 방문지 줄 ------------------------------------------------------
-  // 방문지 빼기(POST /v1/proposals/{id}/revise op=remove_stop)는 서버가 아직 받지 않는다(app/core.py: 409 INVALID_STATE
-  // "방문지 빼기는 아직 할 수 없습니다", 음성도 "지금은 할 수 없어요"). 서버가 받기 전까지 [x 빼기] 버튼을 그리지 않는다.
-  var CAN_REMOVE_STOP = false;
+  // 방문지 빼기(POST /v1/proposals/{id}/revise op=remove_stop)는 서버가 받는다. 남은 방문지가 하나뿐이면 서버가 거절하므로
+  // 그때는 버튼을 끈다(travel.js stopRows). 끌어서 순서 바꾸기는 아직 없어 끌기 손잡이는 그리지 않는다.
+  var CAN_REMOVE_STOP = true;
 
-  /** 방문지 한 줄의 칸(travel.js stopRows, travel.css .gm-stop의 열과 같은 순서). 빼기를 못 하면 끌기 손잡이도 없다. */
+  /** 방문지를 더하고 뺄 수 있는 변경안인가(서버 core.EDITABLE_TRIGGERS와 같다). 주행 중 상황 변경안도 된다. 휴식은 전용 화면이 있다. */
+  var EDITABLE_TRIGGERS = ["user", "delay", "rain", "hours", "nearby"];
+  function canEditStops(proposal) { return !!proposal && EDITABLE_TRIGGERS.indexOf(proposal.trigger) >= 0; }
+
+  /** 방문지 한 줄의 칸(travel.js stopRows, travel.css .gm-stop의 열과 같은 순서). */
   function stopCells(canRemove) {
     var cells = ["node", "photo", "text"];
-    return canRemove ? cells.concat("remove", "drag") : cells;
+    return canRemove ? cells.concat("remove") : cells;
   }
 
   // --- 사진 ---------------------------------------------------------------
@@ -832,7 +836,7 @@
   function addStopOffReason(busy, hasOptions, stops) {
     if (busy) return "";
     if (stops >= MAX_STOPS) return "경유지는 최대 " + MAX_STOPS + "곳까지 넣을 수 있어요.";
-    if (!hasOptions) return "지금 넣을 수 있는 경유 후보가 없어요.";
+    if (!hasOptions) return stops > 1 ? "지금 조건으로는 더 넣을 곳이 없어요. 한 곳을 빼면 다시 찾아볼게요." : "지금 넣을 수 있는 경유 후보가 없어요.";
     return "";
   }
   var TV_ADDED_NOTICE = "후보에 넣었어요.";
@@ -1643,7 +1647,7 @@
     pickLimit: pickLimit, togglePick: togglePick, themePages: themePages, turnPage: turnPage, isSaved: isSaved,
     tabCandidates: tabCandidates, createAutoListen: createAutoListen, questionKey: questionKey, autoListenWanted: autoListenWanted, autoListenAllowed: autoListenAllowed, AUTO_LISTEN_DELAY_MS: AUTO_LISTEN_DELAY_MS, AUTO_LISTEN_LIMIT_MS: AUTO_LISTEN_LIMIT_MS, DRIVE_LEG_MS: DRIVE_LEG_MS, driveRatio: driveRatio, driveLabel: driveLabel, driveActive: driveActive, driveKey: driveKey, replayEntry: replayEntry, patchableView: patchableView, searchCandidates: searchCandidates, searchQuery: searchQuery, regionOf: regionOf, searchCard: searchCard, searchMode: searchMode,
     searchSteps: searchSteps, tripBody: tripBody, selectAfterSearch: selectAfterSearch, noticeOf: noticeOf, SEARCH_DELAY_MS: SEARCH_DELAY_MS, SEARCH_ADD_MAX: SEARCH_ADD_MAX, coursePick: coursePick, screenVoiceUrl: screenVoiceUrl, photoFiles: photoFiles, photoFor: photoFor,
-    CAN_REMOVE_STOP: CAN_REMOVE_STOP, stopCells: stopCells,
+    CAN_REMOVE_STOP: CAN_REMOVE_STOP, canEditStops: canEditStops, stopCells: stopCells,
     uiActions: uiActions, viewForReply: viewForReply, viewForQuestion: viewForQuestion,
     QUESTION_TTL_MS: QUESTION_TTL_MS, REPLY_GRACE_MS: REPLY_GRACE_MS, setupState: setupState,
     questionExpired: questionExpired,

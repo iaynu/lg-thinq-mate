@@ -335,34 +335,46 @@ def preview_courses(trip_id: str, body: Any = Body(...)):
     else:
         groups = body
     if not isinstance(groups, list) or any(not isinstance(g, list) or not all(isinstance(i, str) for i in g) for g in groups):
-        from fastapi import HTTPException
         raise HTTPException(422, "코스 묶음 형식이 올바르지 않습니다.")
-    from planner import Call, region_extra
+    from planner import Call
     from app import course_fit
     from app.errors import ApiError
     from math import ceil
 
     if len(groups) > 3 or any(not 1 <= len(g) <= 4 or len(set(g)) != len(g) for g in groups):
-        from fastapi import HTTPException
         raise HTTPException(422, "코스는 최대 3개, 방문지는 코스당 1~4곳입니다.")
     call = Call(core.get_ledger(trip_id))
+    from planner.adjustments import alternatives, calculate
+    options = body if isinstance(body, dict) else {}
+    if "alternatives" in options:
+        pool = options["alternatives"]
+        if (len(groups) != 1 or not isinstance(pool, list) or len(pool) > 216
+                or not all(isinstance(i, str) and i in call.places for i in pool)):
+            raise HTTPException(422, "대안 후보 목록을 확인하세요.")
+        return alternatives(call, groups[0], list(dict.fromkeys(pool)))
     travel = core.candidate_travel(trip_id)
+    # 대안 검증(trim·fixed)은 고른 순서 그대로 계산한다. 그 밖의 자동 코스는 먼 곳·귀가를 넘기는 곳을 뺀다(course_fit)
+    as_is = options.get("trim") is True or options.get("fixed") is True
 
     def plan_of(ids):
-        stops = [region_extra.stop_input(p) for p in call.find(ids)]
-        return call.engine.plan_best(stops, call.position, call.ctx.home, call.snapshot, "preview", 1).itinerary
+        return calculate(call, ids, trim=options.get("trim") is True, fixed=options.get("fixed") is True)
 
     results = []
     for group in groups:
         try:
             with call.errors():
-                plan = course_fit.fitted_plan(group, travel, plan_of)
+                plan = plan_of(group) if as_is else course_fit.fitted_plan(group, travel, plan_of)
                 if not plan.return_eta:
                     results.append(None)
                     continue
                 elapsed = plan.return_eta - call.snapshot.now
                 dwell = sum((s.depart - s.arrive).total_seconds() for s in plan.stops)
-                results.append(dict(order=[s.place_id for s in plan.stops],
+                deadline = next((c for c in plan.checks if c.key == "return_by"), None)
+                day = (plan.return_eta.date() - call.snapshot.now.date()).days
+                results.append(dict(order=[s.place_id for s in plan.stops], stay=round(dwell/60),
+                                    return_day=day, return_at=plan.return_eta.isoformat(),
+                                    return_state=deadline.state if deadline else None,
+                                    late_min=max(0, -deadline.slack_min) if deadline and deadline.slack_min is not None else None,
                                     drive=ceil((elapsed.total_seconds()-dwell)/60),
                                     eta=plan.return_eta.strftime("%H:%M"),
                                     warnings=sorted({c.key for c in plan.checks if c.state=="violated"}),
@@ -591,6 +603,30 @@ def fixed_summary(trip: Trip) -> TripSummary:
 # --- 일정·승인 --------------------------------------------------------------
 
 
+class AdjustedCourse(ItineraryCreate):
+    trim: bool
+    expected_return: str
+
+
+@app.post("/v1/demo/adjusted-course", response_model=ProposalResult, include_in_schema=False)
+async def adjusted_course(body: AdjustedCourse):
+    from app.errors import ApiError
+    from planner import Call, to_itinerary
+    from planner.adjustments import calculate, eligible
+    from schemas import ErrorCode
+    from travel.context import contexts
+
+    def checked_plan(ids, snapshot):
+        call = Call(snapshot)
+        plan = calculate(call, ids, trim=body.trim, fixed=True)
+        if not eligible(plan) or not plan.return_eta or plan.return_eta.isoformat() != body.expected_return:
+            raise ApiError(ErrorCode.INVALID_STATE, "이동 시간이 바뀌었어요. 코스를 다시 비교해 주세요.")
+        contexts.update(snapshot.trip_id, course_drafted=True)
+        return to_itinerary(plan, snapshot, call.places)
+
+    return await core.create_itinerary(body, checked_plan, fixed_via)
+
+
 @app.post("/v1/itineraries", response_model=ProposalResult)
 async def create_itinerary(body: ItineraryCreate):
     return await core.create_itinerary(body, fixed_plan, fixed_via)
@@ -711,7 +747,7 @@ def set_demo_origin(body: Any = Body(...)):
 
 @app.post("/v1/demo/inject", response_model=DemoInjectResult)
 async def demo_inject(body: DemoInject):
-    return await core.inject_situation(body, fixed_replan, fixed_clock if has_clock() else None)
+    return await core.inject_situation(body, fixed_replan, fixed_clock if has_clock() else None, fixed_via)
 
 
 @app.get("/v1/demo/clock", response_model=DemoClock)

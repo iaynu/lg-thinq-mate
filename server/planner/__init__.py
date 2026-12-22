@@ -266,13 +266,16 @@ def _situation(call: Call, kind: str, course: Any) -> Any:
 
 def _nearby(call: Call, course: Any, raw: Dict[str, Any]) -> Any:
     """(변경안, reason). 근처 장소 하나를 다음 방문 앞에 끼운다. 장소는 params.place_id, 없으면 코스에 없고 다녀오지 않은
-    찜한 곳 중 첫 번째다. 고를 곳이 없거나 끼울 수 없으면 NoProposal이다. 엔진에는 trigger를 user로 넘기고
+    찜한 곳 중 지금 위치나 남은 방문지에서 가장 가까운 곳이다(policy.suggest_radius_m 안). 고를 곳이 없거나 끼울 수 없으면 NoProposal이다. 엔진에는 trigger를 user로 넘기고
     계약의 trigger는 nearby다(core가 DemoInject.kind로 정한다)."""
     place_id = raw.get("place_id")
     taken = {s.place_id for s in course.stops}
     if place_id is None:
-        place_id = next((i for i in call.ctx.saved_ids if i not in taken and i not in call.ctx.visited_ids
-                         and i in call.places), None)
+        spare = [call.places[i] for i in call.ctx.saved_ids
+                 if i not in taken and i not in call.ctx.visited_ids and i in call.places]
+        ahead = [call.places[x.place_id].location for x in course.stops if not x.visited and x.place_id in call.places]
+        near = call.engine.closest(spare, [call.position.point, *(p for p in ahead if p)])
+        place_id = near[0].place_id if near else None
     elif place_id in taken or place_id in call.ctx.visited_ids:
         place_id = None
     else:

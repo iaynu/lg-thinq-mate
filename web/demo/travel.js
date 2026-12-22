@@ -348,15 +348,20 @@
     });
   }
 
-  function makeCourse(ids) {
+  function makeCourse(ids, adjustment) {
     if (!ids.length) {
       banner("조건에 맞는 곳이 없어 코스를 만들지 않았어요. 장소를 직접 담아 주세요.");
       return;
     }
     act(function () {
-      return mutate("POST", "/v1/itineraries", {
-        trip_id: state.trip.id, candidate_ids: ids, list_version: state.list.list_version,
-      }).then(function (result) {
+      var request = { trip_id: state.trip.id, candidate_ids: ids, list_version: state.list.list_version };
+      var endpoint = "/v1/itineraries";
+      if (adjustment && adjustment.expected_return) {
+        endpoint = "/v1/demo/adjusted-course";
+        request.trim = adjustment.trim;
+        request.expected_return = adjustment.expected_return;
+      }
+      return mutate("POST", endpoint, request).then(function (result) {
         L.applyProposal(state, result.proposal);
         state.frontId = result.proposal.id;
         go("review");
@@ -1275,7 +1280,7 @@
   function viewPlaces() {
       if(state.list && L.listIsCurrent(state) && ui.tab==="pick" && !ui.manualList && !L.frontProposal(state)){
         return Ride.compare(state.list,F.coursePick(state.list),makeCourse,photo,mapCard,mapControls,groups=>http("POST",tripPath("/preview"),groups),
-          ()=>{ui.manualList=true;ui.tab="all";render();},()=>go("plan"));
+          ()=>{ui.manualList=true;ui.tab="all";render();},()=>go("plan"),askConfirm,speakScreen,banner);
       }
     var list = state.list;
     var limit = F.pickLimit(state.ledger ? state.ledger.conditions : []);
@@ -1375,9 +1380,8 @@
         },
         remove: function () {
           return h("button", { type: "button", class: "gm-stop__btn cursor-interaction", "aria-label": name + " 빼기",
-            disabled: ui.busy || itinerary.stops.length < 2, onclick: function () { onRemove(stop); } }, icon("x"));
+            disabled: ui.busy || stop.visited || itinerary.stops.filter(function (s) { return !s.visited; }).length < 2, onclick: function () { onRemove(stop); } }, icon("x"));
         },
-        drag: function () { return h("span", { class: "gm-stop__btn gm-stop__drag", "aria-hidden": "true" }, icon("grip-vertical")); },
       };
       return h("li", { class: "gm-stop" + (onRemove ? "" : " gm-stop--plain") }, cells.map(function (cell) { return parts[cell](); }));
     }));
@@ -1478,8 +1482,8 @@
         shell("gm-searchfield", [icon("search"), h("span", {}, "목적지나 경유지 검색")], "목적지나 경유지 검색", function () { banner(F.SEARCH_NOT_READY); }),
         h("div", { class: "ltm-sheet__body gm-scroll" },
           h("p", { class: "gm-endpoint" }, icon("house"), h("b", {}, START_NAME), h("span", {}, "출발")),
-          // [x 빼기]는 서버가 remove_stop을 받을 때까지 그리지 않는다(F.CAN_REMOVE_STOP, 409 INVALID_STATE).
-          stopRows(it, F.CAN_REMOVE_STOP ? function (stop) { revise(p, "remove_stop", stop.place_id); } : null),
+          // [x 빼기]: 서버가 새 초안을 계산해 돌려준다(remove_stop). 자리가 나면 경유 후보도 다시 온다.
+          stopRows(it, F.CAN_REMOVE_STOP && F.canEditStops(p) ? function (stop) { revise(p, "remove_stop", stop.place_id); } : null),
           h("button", { type: "button", class: "gm-addstop cursor-interaction", disabled: ui.busy || !canAdd, "data-off": !canAdd ? "" : null,
             onclick: function () { revise(p, "add_stop", null); } }, icon("plus"), "경유지 추가 (최대 " + F.MAX_STOPS + "곳)"),
           !canAdd && F.addStopOffReason(ui.busy, (p.via_options || []).length > 0, it.stops.length)
@@ -1508,6 +1512,19 @@
     var a = ui.confirmAsk;
     if (!a) return null;
     function close() { ui.confirmAsk = null; render(); }
+    if (a.choices) {
+      return h("div", { class: "gm-modal", "data-key": "adjustments" },
+        h("div", { class: "gm-dialog gm-adjustments", role: "dialog", "aria-modal": "true", "aria-labelledby": "adjust-title" },
+          h("h2", { id: "adjust-title" }, a.title),
+          a.choices.map(function (option, index) {
+            return h("button", { type: "button", class: "ltm-btn gm-adjust-choice", onclick: function () {
+              ui.confirmAsk = null;
+              option.run();
+            } }, h("span", {}, (index + 1) + ". " + option.title),
+              h("strong", {}, option.eta + " 귀가" + (option.unknown ? " · 확인 필요" : "")));
+          }),
+          btn("다시 비교", close, { cls: "ltm-btn ltm-btn--lg" })));
+    }
     return h("div", { class: "gm-modal", "data-key": "confirm:" + a.key, onclick: function (e) { if (e.target === e.currentTarget) close(); } },
       h("div", { class: "gm-dialog gm-dialog--warn", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "gm-dialog-title" },
         dialogMate({ move: "M06", sleep: false }),

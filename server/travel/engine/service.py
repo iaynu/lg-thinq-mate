@@ -11,7 +11,7 @@ from itertools import permutations
 from math import ceil
 
 from ..providers.interface import Area, ProviderError, Providers, RouteCell
-from .conditions import check
+from .conditions import check, haversine_m
 from .planner import ITINERARY_KEYS, plan
 from .policy import DEFAULT_POLICY, TravelPolicy
 from .recommend import recommend, recommend_themed, similar
@@ -224,6 +224,11 @@ class TravelEngine:
         """지도용 좌표. 지금은 방문지를 잇는 직선이며 도로 경로가 아니다(S5 뒤 공급자 경로로 교체)."""
         return Geometry(points=[origin, *(places[s.place_id].location for s in itinerary.stops), home])
 
+    def closest(self, places: Iterable[PlaceInfo], anchors: list[GeoPoint]) -> list[PlaceInfo]:
+        """anchors 중 하나에서 policy.suggest_radius_m 안에 있는 곳을 가까운 순으로. 좌표가 없으면 뺀다(거리를 지어내지 않는다)."""
+        near = [(min(haversine_m(a, p.location) for a in anchors), i, p) for i, p in enumerate(places) if p.location]
+        return [p for d, _, p in sorted(near, key=lambda x: x[:2]) if d <= self.policy.suggest_radius_m]
+
     # ---- 재계획 (FR-16, 17) --------------------------------------------------
     def replan(self, trigger: str, itinerary: Itinerary, places: dict[str, PlaceInfo], position: TripPosition,
                home: GeoPoint, snapshot: EngineSnapshot, pool: list[PlaceInfo] = ()) -> list[ProposalDraft]:
@@ -237,7 +242,8 @@ class TravelEngine:
         required = {s.place.place_id for s in remaining if s.required}
         table = _RouteTable(self._matrix)
         core = [position.point, *(s.place.location for s in remaining if s.place.location), home]
-        rests = [p for p in pool if p.category in self.policy.rest_categories and p.place_id not in ids and p.location][:2]
+        rests = self.closest([p for p in pool if p.category in self.policy.rest_categories and p.place_id not in ids],
+                             [position.point, *(s.place.location for s in remaining if s.place.location)])[:2]
         if trigger == "rest":
             table.ensure([*core, *(p.location for p in rests)])
         _try = lambda stops, fixed=False: self._try(stops, position, home, snapshot, itinerary, fixed, table)
@@ -273,7 +279,9 @@ class TravelEngine:
             bad = [b for b in bad if b not in required]   # 필수 방문은 빼거나 바꾸지 않는다
             if bad:
                 options = []
-                substitutes = [p for p in pool if p.place_id not in ids and p.location][: self.policy.replace_tries]
+                spot = next((s.place.location for s in remaining if s.place.place_id == bad[0]), None)
+                substitutes = self.closest([p for p in pool if p.place_id not in ids],
+                                           [spot or position.point])[: self.policy.replace_tries]
                 if substitutes:   # 대체 후보까지 포함한 구간표를 한 번에 받는다
                     table.ensure([*core, *(p.location for p in substitutes)])
                 for place in substitutes:

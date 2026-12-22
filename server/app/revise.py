@@ -1,6 +1,6 @@
 """음성 코스 초안 고치기(서버 ⑦, edit_plan). 버튼 POST /v1/proposals/{id}/revise와 같은 core 연산을 쓴다.
 
-- 대상은 열린 사용자 초안(trigger user): 걸린 승인 질문의 초안, 없으면 하나뿐인 초안. 여럿이면 어느 것인지 묻는다.
+- 대상은 열린 사용자 초안(더하기·빼기는 상황 변경안도, core.editable): 걸린 승인 질문의 초안, 없으면 하나뿐인 초안. 여럿이면 어느 것인지 묻는다.
 - 계산(core.compute_revision)은 잠금 밖에서 턴의 엔진 제한 시간 안에 한다. 반영(TurnOps.revise_proposal)은 옛 초안을
   stale(replaced_by)로 닫고 새 초안을 연다. 새 초안의 승인 질문은 이 응답이 건다(확정은 승인 게이트가 따로 한다).
 - 방문지 빼기(remove_stop, 2026-12-21 주인 결정): 남은 방문지에서 말한 곳(이름·번호)을 빼고 나머지 순서 그대로 새 초안을 연다.
@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional
 
 import stubs
 from app import course_speech
-from app.core import TurnContext, compute_revision, new_proposal_id
+from app.core import TurnContext, compute_revision, editable, new_proposal_id
 from app.errors import ApiError
 from app.pipeline import (ASK_WHICH, CANNOT_NOW, CLARIFY_UNKNOWN, CONFIRM_COURSE, ENGINE_MIN_S, ENGINE_TIMEOUT, KEEP,
                           NOT_READY, Plan, _confirm_template, engine_limit)
@@ -50,9 +50,9 @@ class Revised:
     error: Optional[str] = None  # ErrorCode 값 또는 timeout
 
 
-def _target(ctx: TurnContext) -> Optional[Any]:
+def _target(ctx: TurnContext, op: str) -> Optional[Any]:
     """고칠 초안. 없으면 None, 여럿이라 정할 수 없으면 ASK_WHICH."""
-    drafts = [p for p in ctx.open_proposals if p.trigger == "user" and p.status == "open"]
+    drafts = [p for p in ctx.open_proposals if editable(p.trigger, op) and p.status == "open"]
     asked = ctx.pending_question
     if asked is not None and asked.kind == "approve_proposal":
         found = [p for p in drafts if p.id == asked.proposal_id]
@@ -69,7 +69,7 @@ def edit_plan(intent: Intent, ctx: TurnContext) -> Plan:
         slots = EditPlanSlots.model_validate(intent.slots)
     except ValueError:
         return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
-    target = _target(ctx)
+    target = _target(ctx, slots.op)
     if target == ASK_WHICH:
         return Plan(ASK_WHICH, pending_question=KEEP, outcome="clarified")
     if target is None:

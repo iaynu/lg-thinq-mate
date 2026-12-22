@@ -294,3 +294,12 @@ def test_nearby_proposal_after_depart_uses_the_only_spare_saved_place(http):
     assert itinerary_version(voice) == 2
     inject(voice, "nearby", {})
     assert open_proposals(voice) == []  # 남은 저장 장소가 없다
+
+
+@pytest.mark.parametrize("phrase", ["휴게소 들러줘", "휴게소 들러 줘", "가는 길에 휴게소 들르자"])
+def test_service_area_request_answers_without_changing_trip(http, phrase):
+    voice, _ = course_pick_confirmed(http)
+    reply = voice.say(phrase)
+    assert reply.template_id == "rest.service_area_unavailable"
+    assert "휴게소" in reply.text
+    assert itinerary_version(voice) == 1

@@ -351,16 +351,13 @@ body{margin:0;background:light-dark(#fff,#131213);color:light-dark(#242022,#f5ef
 #lg-mate-gyeongju .gm-endpoint b{color:var(--ltm-text);font-size:15px}
 #lg-mate-gyeongju .gm-endpoint span{margin-left:auto;font-variant-numeric:tabular-nums}
 #lg-mate-gyeongju .gm-stops{display:grid;gap:8px}
-#lg-mate-gyeongju .gm-stop{position:relative;display:grid;grid-template-columns:30px 60px minmax(0,1fr) 52px 52px;gap:0 12px;align-items:center;padding:8px 4px 8px 12px;border-radius:var(--ltm-r-lg);background:var(--ltm-surface-2);border:1px solid var(--ltm-line)}
-#lg-mate-gyeongju .gm-stop--plain{grid-template-columns:30px 60px minmax(0,1fr);padding-right:16px} /* 빼기·끌기 칸 없음(flow.js stopCells) */
+#lg-mate-gyeongju .gm-stop{position:relative;display:grid;grid-template-columns:30px 60px minmax(0,1fr) 52px;gap:0 12px;align-items:center;padding:8px 4px 8px 12px;border-radius:var(--ltm-r-lg);background:var(--ltm-surface-2);border:1px solid var(--ltm-line)}
+#lg-mate-gyeongju .gm-stop--plain{grid-template-columns:30px 60px minmax(0,1fr);padding-right:16px} /* 빼기 칸 없음(flow.js stopCells) */
 #lg-mate-gyeongju .gm-stop img{width:60px;height:60px;border-radius:var(--ltm-r-sm);object-fit:cover;pointer-events:none}
 #lg-mate-gyeongju .gm-stop__text b{display:block;font-size:17px;word-break:keep-all}
 #lg-mate-gyeongju .gm-stop__text small{display:block;margin-top:3px;font-size:13px;color:var(--ltm-muted);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #lg-mate-gyeongju .gm-stop__btn{display:grid;place-items:center;width:52px;height:56px;border-radius:var(--ltm-r-sm);color:var(--ltm-muted)}
-#lg-mate-gyeongju .gm-stop__btn:first-of-type{margin-right:-12px}
-#lg-mate-gyeongju .gm-stop__drag{cursor:grab;touch-action:none;color:var(--ltm-text)}
 #lg-mate-gyeongju .gm-stop.gm-dragging{z-index:5;border-color:var(--ltm-accent-line);box-shadow:0 14px 34px rgba(0,0,0,.45)}
-#lg-mate-gyeongju .gm-dragging .gm-stop__drag{cursor:grabbing}
 #lg-mate-gyeongju .ltm-timeline__node{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--ltm-accent-grad);color:var(--ltm-on-accent);font:700 14px var(--ltm-font-head)}
 #lg-mate-gyeongju .gm-addstop{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:60px;margin-top:8px;border-radius:var(--ltm-r-lg);border:2px dashed var(--ltm-accent-line);color:var(--ltm-text-accent);font-size:16px;font-weight:600}
 #lg-mate-gyeongju :is(.gm-mic,.gm-drive__btn)[data-off="1"]{opacity:.45;filter:grayscale(.8);cursor:not-allowed}
@@ -1047,3 +1044,21 @@ body{margin:0;background:light-dark(#fff,#131213)}
 #lg-mate-gyeongju [data-asking]{outline:2px solid var(--ltm-accent);outline-offset:4px;border-radius:14px;animation:none;transform:none}
 /* 떠 있는 메이트가 지도 아래쪽 저작권 글씨(.gm-attribution)를 가리지 않게 지도 화면에서는 조금 위로 */
 #lg-mate-gyeongju:is([data-view=places],[data-view=review],[data-view=course]) .ltm-mate{bottom:50px}
+
+#lg-mate-gyeongju .gm-dialog.gm-adjustments {
+  width: min(760px, 90vw);
+  display: grid;
+  gap: 14px;
+}
+#lg-mate-gyeongju .gm-adjust-choice {
+  display: flex;
+  justify-content: space-between;
+  text-align: left;
+  white-space: normal;
+  min-height: 72px;
+  height: auto;
+  gap: 16px;
+  padding: 16px 22px;
+  font-size: 20px;
+}
+#lg-mate-gyeongju .gm-adjust-choice strong { white-space: nowrap; }
