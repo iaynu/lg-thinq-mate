@@ -3555,3 +3555,10 @@ test("조건 화면: 코스 버튼은 하나만(후보가 왔으면 추천 코�
   const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
   assert.ok(src.includes('F.planCourseButton(ui.planReady, !!state.list) === "view"'));
 });
+
+test("비 90% 버튼: 변경안이 열렸을 때만 '변경안은 화면에서 확인하세요', 아니면 바뀐 일정이 없다고 말한다", () => {
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "ride.js"), "utf8");
+  assert.ok(src.includes('opened=view!=="course"'));
+  assert.ok(src.includes('opened?" 반영 · 변경안은 화면에서 확인하세요."'));
+  assert.ok(src.includes("바뀐 일정은 없어요"));
+});
