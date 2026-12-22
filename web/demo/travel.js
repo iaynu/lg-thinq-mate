@@ -365,7 +365,12 @@
         L.applyProposal(state, result.proposal);
         state.frontId = result.proposal.id;
         go("review");
+        // 코스 비교 화면에서 말한 빼기·추가: 방금 연 초안을 본 것으로 같은 말을 보낸다(서버가 초안을 고치고 승인 질문을 건다)
+        var edit = ui.pendingEdit;
+        ui.pendingEdit = null;
+        if (F.pendingEditDue(edit, Date.now())) { ui.shownProposalId = result.proposal.id; talk.resend(edit.text, edit.mode); }
       }, function (error) {
+        ui.pendingEdit = null; // [코스 확인]이 실패했으면 기다리던 말도 버린다
         if (error.code === "STALE_VERSION") state.listOutdated = true;
         throw error;
       });
@@ -2182,7 +2187,7 @@
       canSend: function () { return ui.conn === "open"; },
       canSendWords: canSendWords,
       // 코스 비교 카드가 떠 있을 때 "C 코스로 할게요" 같은 말은 화면이 먼저 알아보고 [코스 확인]과 같은 길로 보낸다(카드가 없으면 가로채지 않는다)
-      intercept: function (text) {
+      intercept: function (text, mode) {
         if (ui.view !== "places") return false;
         var names = Ride.courseCards();
         var i = F.courseFromSpeech(text, names);
@@ -2190,7 +2195,16 @@
         // [코스 확인]·[조건 수정]·[직접 담기]와 같은 말("그렇게 해" = [코스 확인]). 질문이 걸려 있거나(승인 질문 등) 대안 고르기 창이
         // 떠 있으면 가로채지 않는다(그 말은 서버·창의 몫이다)
         var act = names.length && !ui.question && !ui.confirmAsk ? F.courseActionFromSpeech(text) : null;
-        return !!act && Ride.courseAction(act);
+        if (act) return Ride.courseAction(act);
+        // 장소 빼기·추가 말("첨성대 빼 줘"): 초안이 없으면 서버가 코스를 바꾸지 못한다(2026-12-22 평가 화면 건). 고른 카드로
+        // [코스 확인]과 같은 길로 초안을 먼저 만들고, 초안이 열리면 같은 말을 보낸다(makeCourse). 확정은 그 뒤 승인 질문이다.
+        // 고른 카드가 모호하면(빼는 곳이 다른 카드에만 있음) 가로채지 않는다: 서버가 되묻는다
+        var edit = names.length && !ui.question && !ui.confirmAsk ? F.courseEditFromSpeech(text) : null;
+        if (edit && F.courseEditTarget(edit, Ride.coursePlaces(), Ride.selectedIndex()) && Ride.courseAction("confirm")) {
+          ui.pendingEdit = { text: text, mode: mode || "voice", at: Date.now() };
+          return true;
+        }
+        return false;
       },
       canSpeak: function () { return ui.sound && !(nativeBridge && document.hidden); },
       speechUrl: function (id) { return API + "/v1/speech/" + encodeURIComponent(id); },

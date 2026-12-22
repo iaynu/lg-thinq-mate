@@ -331,6 +331,11 @@ def route(intent: Intent, ctx: TurnContext) -> Plan:
             return rest.visit(ctx)
         return Plan(CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
     if intent.type == IntentType.UNKNOWN or intent.needs_clarification:
+        if intent.clarify_question_id in (None, CLARIFY_UNKNOWN):
+            # 코스 비교 화면 등 초안이 없을 때의 "첨성대 빼 줘": 모르는 말이 아니라 "먼저 코스를 확인해 주세요."(app/revise.py)
+            told = importlib.import_module("app.revise").unheard_edit(ctx.turn.text or "", ctx)
+            if told is not None:
+                return told
         return Plan(intent.clarify_question_id or CLARIFY_UNKNOWN, pending_question=KEEP, outcome="clarified")
     if intent.type == IntentType.ANSWER:
         return _answer(intent, ctx)

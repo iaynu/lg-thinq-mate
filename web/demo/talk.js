@@ -205,6 +205,14 @@
         state.bargeIn = false;
         return send({ input_mode: "text", text: text }, text);
       },
+      /** 화면이 먼저 처리한 말을 그 뒤 서버로 다시 보낸다(코스 비교 화면의 빼기·추가: 초안을 만든 뒤). 화면 가로채기를 거치지 않는다. */
+      resend: function (text, inputMode) {
+        carry = null;
+        state.bargeIn = false;
+        var intercept = options.intercept;
+        options.intercept = null;
+        try { return send({ input_mode: inputMode || "text", text: text }, text); } finally { options.intercept = intercept; }
+      },
       sendChoice: function (value, label, questionId) {
         carry = null;
         silence();
