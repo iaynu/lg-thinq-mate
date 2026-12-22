@@ -149,7 +149,7 @@ def test_minute_time_sentences_cover_every_minute_in_server_format():
     from tts.sentences import split_sentences
 
     got = set(E.minute_time_sentences())
-    assert len(got) == 3 * 14 * 60                                          # 10:00~23:59, 세 문장 × 840분
+    assert len(got) == 4 * 14 * 60                                          # 10:00~23:59, 네 문장 × 840분
     for hhmm in ("10:00", "10:01", "12:00", "17:54", "23:59"):
         label = times.label(hhmm)
         # 서버가 실제로 렌더링한 글을 문장으로 자르면(서버 캐시와 같은 단위) 시각이 든 문장이 모두 열거에 있다
@@ -165,9 +165,10 @@ def test_minute_sentences_are_part_of_the_enumeration_and_the_range_is_split_abl
     sentences = E.enumerate_sentences(names("spec"), 10, 5000)["sentences"]
     assert set(E.minute_time_sentences()) <= set(sentences)
     part = E.minute_time_sentences("12:00", "13:59")
-    assert len(part) == 3 * 120 and set(part) <= set(E.minute_time_sentences())
+    assert len(part) == 4 * 120 and set(part) <= set(E.minute_time_sentences())
     assert E.minute_time_sentences("10:00", "10:00") == [
-        "지금 코스로는 오전 10시에 돌아와요.", "예상 귀가 시각은 오전 10시예요.", "그런데 지금 코스는 오전 10시에 돌아와서 그 시각을 넘어요."]
+        "지금 코스로는 오전 10시에 돌아와요.", "예상 귀가 시각은 오전 10시예요.", "그런데 지금 코스는 오전 10시에 돌아와서 그 시각을 넘어요.",
+        "그러면 오전 10시에 돌아올 예정이에요."]
 
 
 def test_return_limit_sentences_cover_the_screen_choices():
