@@ -185,18 +185,19 @@
     var hit = [];
     // pattern: 카드를 가리키는 말(꼬리 없음). 꼬리가 코스·안·쪽·으로·로면 가리키는 말, 나머지가 "요"뿐이면 그 말만 한 것(예: "세 번째")으로 센다.
     function point(i, pattern, needTail) {
-      var m = new RegExp(pattern + "(코스|안|쪽|으로|로|번코스)?").exec(s);
+      // 꼬리 "코스로"·"안으로"도 한 덩어리로 본다("비 코스로": 고르는 말 없이 "…로"만 붙은 말)
+      var m = new RegExp(pattern + "(코스(?:으로|로)?|안(?:으로)?|쪽(?:으로)?|으로|로|번코스)?").exec(s);
       if (!m) return;
       var tail = m[m.length - 1];
       var rest = s.replace(m[0], "");
       var bare = /^(이?요|입니다|이에요|예요)?$/.test(rest);
-      var to = tail === "로" || tail === "으로";
+      var to = /로$/.test(tail || "");
       if (needTail && !tail && !bare) return;
       if (hit.indexOf(i) < 0 && i < count && (cue || to || bare)) hit.push(i);
     }
     COURSE_ALIAS.slice(0, count).forEach(function (a, i) {
       point(i, "(?:^|[^a-z0-9])" + a.latin, true);
-      point(i, "(?:^|[^가-힣])" + a.ko, true);
+      point(i, "(?:^|[^가-힣]|코스)" + a.ko, true); // "코스 씨로 하자": 받아쓰기가 C를 "씨"로 적고 "코스"를 앞에 둔 말
       point(i, "(?:" + a.ord + ")(?:번째|째)", true);
       point(i, "(?:^|[^0-9])" + a.digit + "번(?:째)?", true);
     });
@@ -206,6 +207,27 @@
       if (n) point(i, n, false);
     });
     return hit.length === 1 ? hit[0] : -1;
+  }
+
+  /**
+   * 코스 비교 화면 아래 버튼과 같은 말(닫힌 문구, 띄어쓰기·문장부호·끝의 "요"는 보지 않는다). 없으면 null.
+   * confirm = [코스 확인](지금 고른 카드로 코스 초안을 만든다. 승인이 아니다), settings = [조건 수정], manual = [직접 담기].
+   * 묻는 말(?)은 버튼이 아니다. "응"·"좋아"처럼 무엇을 하라는지 없는 말은 넣지 않는다(서버가 승인 질문의 답으로만 읽는다).
+   */
+  var COURSE_BUTTONS = {
+    confirm: ["그렇게해", "그렇게해줘", "그렇게하자", "그렇게할게", "응그렇게해", "좋아그렇게해", "그걸로해", "그걸로해줘",
+      "그걸로할게", "그걸로하자", "이걸로해", "이걸로해줘", "이걸로할게", "이걸로하자", "이걸로확인해줘", "이걸로확인",
+      "이코스로해", "이코스로해줘", "이코스로할게", "이코스로하자", "코스확인", "코스확인해줘", "이코스확인해줘", "확인해줘"],
+    settings: ["조건수정", "조건수정할래", "조건수정할게", "조건수정해줘", "조건바꿀래", "조건바꿀게", "조건바꿔줘",
+      "조건다시정할래", "조건고칠래"],
+    manual: ["직접담기", "직접담을래", "직접담을게", "직접고를래", "직접고를게", "내가담을래", "내가고를래", "내가직접고를래",
+      "내가직접담을래", "직접선택할래"],
+  };
+  function courseActionFromSpeech(text) {
+    if (typeof text !== "string" || /[?？]/.test(text)) return null;
+    var s = text.replace(/[\s.,!~"'“”‘’]/g, "").replace(/주세요$/, "줘").replace(/요$/, "");
+    for (var kind in COURSE_BUTTONS) if (COURSE_BUTTONS[kind].indexOf(s) >= 0) return kind;
+    return null;
   }
 
   /** 담을 수 있는 곳 수: 목적지가 있으면 목적지가 마지막 방문지로 붙어 하나 줄어든다(계약 1.5.3). */
@@ -983,6 +1005,19 @@
     if (Array.isArray(payload.geometry)) out.geometry = payload.geometry.map(function (g) { return g ? (line(g).length > 1 ? line(g) : null) : g; });
     return out;
   }
+  /** 코스 비교 중 기본 지도(캔버스) 핀: 출발 핀 + 고른 코스의 방문지(번호 = 방문 순서)만. 후보 장소 핀(번호 = 추천 순위)은 섞지 않는다. 코스가 없으면 null. */
+  function comparePins(options, selected, start) {
+    var route = options && options[selected];
+    if (!Array.isArray(route) || route.length < 3 || !start) return null;
+    var pins = [start];
+    route.slice(1, -1).forEach(function (xy, i) { pins.push({ key: "opt:" + selected + ":" + i, kind: "stop", xy: xy, number: i + 1, name: "" }); });
+    return pins;
+  }
+  /** 지도 두 장 중 어느 쪽을 보일까: 카카오가 준비됐으면 항상 카카오, 아니면 기본 지도(캔버스). 두 지도를 같이 보이지 않는다. */
+  function mapSurface(ready) { return ready ? "kakao" : "canvas"; }
+  /** 카카오 지도가 실패(map-failed)했을 때 다시 불러 볼까: 최대 3번(그 뒤로는 기본 지도로 둔다). */
+  var MAP_RETRY_MAX = 3, MAP_RETRY_MS = 6000;
+  function mapRetryDue(tries) { return tries < MAP_RETRY_MAX; }
   function clampMapLevel(level, step) { return Math.min(MAP_LEVEL_MAX, Math.max(MAP_LEVEL_MIN, level + step)); }
   /** 타일이 떴나: 떴으면 ok, 못 떴으면 지도 안에서 다시 요청(retry, 최대 2번), 그래도 안 뜨면 그대로 둔다(stay). 기본 지도로 자동 전환하지 않는다. */
   function mapBlankAction(tilesLoaded, tries) { return tilesLoaded ? "ok" : tries < 2 ? "retry" : "stay"; }
@@ -1645,14 +1680,14 @@
     USER_NAME: USER_NAME, userName: userName, MATES: MATES, mateForMode: mateForMode, mateKey: mateKey, mateFace: mateFace, floatFace: floatFace,
     mateChoice: mateChoice, greeting: greeting, ENDING: ENDING, guardView: guardView, backTarget: backTarget,
     askingKey: askingKey, planChoice: planChoice, DRIVE_HOME_NOTICE: DRIVE_HOME_NOTICE, END_TRIP_CONFIRM: END_TRIP_CONFIRM, BUTTON_ONLY_NOTICE: BUTTON_ONLY_NOTICE, BUTTON_PICK_HINT: BUTTON_PICK_HINT, SEARCH_NOT_READY: SEARCH_NOT_READY, addStopOffReason: addStopOffReason, TV_ADDED_NOTICE: TV_ADDED_NOTICE, ALWAYS_ON_NOTE: ALWAYS_ON_NOTE, shouldAskOnPlan: shouldAskOnPlan, backLabel: backLabel, restartWarning: restartWarning, mateHintShown: mateHintShown, MATE_HINT_MAX: MATE_HINT_MAX, stepNote: stepNote,
-    isMapView: isMapView, bubbleAutoCollapses: bubbleAutoCollapses, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, bubbleMs: bubbleMs, placeLabel: placeLabel, planCourseButton: planCourseButton, koreaPoint: koreaPoint, mapEndpoint: mapEndpoint, cleanMapPayload: cleanMapPayload, clampMapLevel: clampMapLevel, mapBlankAction: mapBlankAction, nextRecMissNotice: nextRecMissNotice, nextRecOffView: nextRecOffView, courseTags: courseTags, etaKey: etaKey, rideSpeakOk: rideSpeakOk, roadOutcome: roadOutcome, legSeconds: legSeconds, advanceRatio: advanceRatio, ONLY_ONE_PAGE: ONLY_ONE_PAGE, NOT_PLACES_VIEW: NOT_PLACES_VIEW, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
+    isMapView: isMapView, bubbleAutoCollapses: bubbleAutoCollapses, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, bubbleMs: bubbleMs, placeLabel: placeLabel, planCourseButton: planCourseButton, koreaPoint: koreaPoint, mapEndpoint: mapEndpoint, cleanMapPayload: cleanMapPayload, clampMapLevel: clampMapLevel, comparePins: comparePins, mapSurface: mapSurface, mapRetryDue: mapRetryDue, MAP_RETRY_MS: MAP_RETRY_MS, mapBlankAction: mapBlankAction, nextRecMissNotice: nextRecMissNotice, nextRecOffView: nextRecOffView, courseTags: courseTags, etaKey: etaKey, rideSpeakOk: rideSpeakOk, roadOutcome: roadOutcome, legSeconds: legSeconds, advanceRatio: advanceRatio, ONLY_ONE_PAGE: ONLY_ONE_PAGE, NOT_PLACES_VIEW: NOT_PLACES_VIEW, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
     showTvSource: showTvSource, DEMO_VALUE: DEMO_VALUE, regionPicked: regionPicked, regionKeepNote: regionKeepNote, sourceLabel: sourceLabel, PICKED_LABEL: PICKED_LABEL,
     CAPTION_USER_MS: CAPTION_USER_MS, CAPTION_MATE_MS: CAPTION_MATE_MS, caption: caption, bubbleShown: bubbleShown,
     TV: TV, tvView: tvView, tvAdd: tvAdd, departCheck: departCheck,
     MAX_STOPS: MAX_STOPS, PARTY: PARTY, MOODS: MOODS, moodPhoto: moodPhoto, RETURNS: RETURNS,
     toward: toward, homeTown: homeTown, driveLeg: driveLeg, legLabel: legLabel, stayMinutes: stayMinutes,
     arrivalCard: arrivalCard, newerProgress: newerProgress, voiceDepart: voiceDepart, courseVisits: courseVisits,
-    questionView: questionView, conditionText: conditionText, planPatch: planPatch, planFromLedger: planFromLedger, courseFromSpeech: courseFromSpeech, mergePlan: mergePlan, planSummary: planSummary, courseNote: courseNote,
+    questionView: questionView, conditionText: conditionText, planPatch: planPatch, planFromLedger: planFromLedger, courseFromSpeech: courseFromSpeech, courseActionFromSpeech: courseActionFromSpeech, mergePlan: mergePlan, planSummary: planSummary, courseNote: courseNote,
     pickLimit: pickLimit, togglePick: togglePick, themePages: themePages, turnPage: turnPage, isSaved: isSaved,
     tabCandidates: tabCandidates, createAutoListen: createAutoListen, questionKey: questionKey, autoListenWanted: autoListenWanted, autoListenAllowed: autoListenAllowed, AUTO_LISTEN_DELAY_MS: AUTO_LISTEN_DELAY_MS, AUTO_LISTEN_LIMIT_MS: AUTO_LISTEN_LIMIT_MS, DRIVE_LEG_MS: DRIVE_LEG_MS, driveRatio: driveRatio, driveLabel: driveLabel, driveActive: driveActive, driveKey: driveKey, replayEntry: replayEntry, patchableView: patchableView, searchCandidates: searchCandidates, searchQuery: searchQuery, regionOf: regionOf, searchCard: searchCard, searchMode: searchMode,
     searchSteps: searchSteps, tripBody: tripBody, selectAfterSearch: selectAfterSearch, noticeOf: noticeOf, SEARCH_DELAY_MS: SEARCH_DELAY_MS, SEARCH_ADD_MAX: SEARCH_ADD_MAX, coursePick: coursePick, screenVoiceUrl: screenVoiceUrl, photoFiles: photoFiles, photoFor: photoFor,
