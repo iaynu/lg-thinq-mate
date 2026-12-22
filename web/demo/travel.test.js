@@ -3153,7 +3153,7 @@ test("PR5: travel.html에 보라 webp가 없고 travel.js가 mateFigure(Travel)�
   assert.ok(!/assets\/mate\//.test(html) && !/data-pose/.test(html));
   assert.ok(!fs.existsSync(path.join(__dirname, "assets", "mate")));
   const js = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
-  assert.ok(js.includes('mateFigure("Travel", F.floatFace("idle"))') && js.includes("setFace(floatMate, F.floatFace(now))"));
+  assert.ok(js.includes('mateFigure(key, F.floatFace("idle"))') && js.includes('F.mateKey(ui.mate)') && js.includes("setFace(floatMate, F.floatFace(now))"));
 });
 
 // --- PR7: 주행 화면 [홈으로]·[여행 끝내기] -------------------------------------
@@ -3595,4 +3595,14 @@ test("비 90% 버튼: 변경안이 열렸을 때만 '변경안은 화면에서 �
   assert.ok(src.includes('opened=view!=="course"'));
   assert.ok(src.includes('opened?" 반영 · 변경안은 화면에서 확인하세요."'));
   assert.ok(src.includes("바뀐 일정은 없어요"));
+});
+
+test("메이트 캐릭터: 떠 있는 메이트와 창은 지금 모드의 캐릭터를 쓴다(Travel 모습은 그대로)", () => {
+  for (const k of ["Travel", "Content", "Care", "ThinQ"]) assert.strictEqual(F.mateKey(k), k);
+  assert.strictEqual(F.mateKey("daily"), "Travel");
+  assert.strictEqual(F.mateKey(undefined), "Travel");
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  assert.ok(src.includes("floatMateKey !== key") && src.includes("mateFigure(key, F.floatFace(\"idle\"))"));
+  assert.strictEqual((src.match(/dialogMate\(/g) || []).length, 5); // 정의 1 + 창 4곳
+  assert.ok(!/gm-dialog__mate[^\n]*mateFigure\("Travel"/.test(src));
 });
