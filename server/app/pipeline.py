@@ -38,7 +38,7 @@ from nlu.llm_types import M2_LIMIT_S, LlmIntent, Understood, cap_llm_confidence,
 from app import clock
 from app.approval import SITUATION_TRIGGERS, DECISION_INTENTS, resolve_decision_target, seen_situation, seen_situation_no
 from app.core import (  # noqa: F401 (effective_change: 테스트가 여기서 가져온다)
-    Core, Projection, TurnContext, TurnOps, _call, call_engine, call_llm, effective_change, env_seconds,
+    Core, Projection, TurnContext, TurnOps, _call, advise_outside, call_engine, call_llm, effective_change, env_seconds,
     new_proposal_id, new_trip_id, pick_destination, pick_limit, shape_candidates,
 )
 from app.core import (
@@ -672,6 +672,7 @@ class Chained:
     candidates: Optional[Tuple[Candidate, ...]] = None
     error: Optional[str] = None
     course: Optional[Itinerary] = None  # 번호 선택의 M5 plan 결과
+    advisories: Optional[Tuple[Any, ...]] = None  # course의 승인 전 안내(core.advise_outside, 잠금 밖에서 만든다)
     destinations: Optional[Tuple[dict, ...]] = None  # M5 resolve_destination 결과
 
 
@@ -692,8 +693,18 @@ def recommend_compute(ledger: ConditionLedger, recommend: Callable[[ConditionLed
 
 
 def course_compute(stops: Sequence[str], ledger: ConditionLedger) -> Callable[[TurnContext], Any]:
-    """Plan.compute용. 고른 곳(stops)으로 M5 plan 1번. 규칙은 recommend_compute와 같다."""
-    return _engine_compute(m5_plan, (list(stops), ledger), lambda course: Chained(course=course), None)
+    """Plan.compute용. 고른 곳(stops)으로 M5 plan 1번. 규칙은 recommend_compute와 같다. 초안이 나오면 같은 계산 단계
+    (잠금 밖)에서 승인 전 안내를 만든다(core.advise_outside, 턴에 남은 엔진 시간 안). 반영은 그 값을 싣기만 한다."""
+    planned = _engine_compute(m5_plan, (list(stops), ledger), lambda course: Chained(course=course), None)
+
+    async def compute(ctx: TurnContext) -> Chained:
+        chained = await planned(ctx)
+        if chained.course is None:
+            return chained
+        advice = await advise_outside(chained.course, ledger, engine_limit(None))
+        return replace(chained, advisories=None if advice is None else tuple(advice))
+
+    return compute
 
 
 def _engine_compute(call: Callable[..., Any], args: Tuple[Any, ...], wrap: Callable[[Any], Chained],
@@ -869,7 +880,8 @@ def _course_reply(chained: Chained, candidate_ids: List[str]) -> Plan:
     proposal_id = new_proposal_id()  # 질문이 가리킬 ID를 반영 전에 정한다
     question = PendingQuestion(question_id=CONFIRM_COURSE, kind="approve_proposal", proposal_id=proposal_id)
     return Plan(_confirm_template(chained.course.checks), pending_question=question,
-                apply=lambda ops, _computed: ops.open_itinerary(candidate_ids, chained.course, proposal_id))
+                apply=lambda ops, _computed: ops.open_itinerary(candidate_ids, chained.course, proposal_id,
+                                                                advisories=chained.advisories))
 
 
 # --- 조건 변경 경로(set_condition·recommend) --------------------------------------------

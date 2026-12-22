@@ -48,6 +48,7 @@ class Revised:
     via: Optional[List[ViaOption]] = None
     added: Optional[ViaOption] = None
     error: Optional[str] = None  # ErrorCode 값 또는 timeout
+    advisories: Optional[List[Any]] = None  # 새 초안의 승인 전 안내(compute_revision이 잠금 밖에서 만든다)
 
 
 def _target(ctx: TurnContext, op: str) -> Optional[Any]:
@@ -89,12 +90,12 @@ def edit_plan(intent: Intent, ctx: TurnContext) -> Plan:
         if limit < ENGINE_MIN_S:
             return Revised(error=ENGINE_TIMEOUT)
         try:
-            draft, via, added = await compute_revision(
+            draft, via, added, advice = await compute_revision(
                 m5_revise, m5_via, slots.op, target, ctx.basis.ledger, limit, ctx.turn.request_id,
                 rank=slots.rank, name=slots.place, to_rank=slots.to_rank)
         except ApiError as error:
             return Revised(error=error.code.value)
-        return Revised(draft=draft, via=via, added=added)
+        return Revised(draft=draft, via=via, added=added, advisories=advice)
 
     return Plan(NOT_READY, compute=compute, respond=lambda revised: _reply(revised, target, slots.op))
 
@@ -126,6 +127,6 @@ def _reply(revised: Revised, target: ChangeProposal, op: str) -> Plan:
                 template, values = ADDED_FIRST, first
             else:
                 template, values = ADDED, {"name": revised.added.name or revised.added.place_id}
-    draft, via = revised.draft, revised.via or []
+    draft, via, advice = revised.draft, revised.via or [], revised.advisories
     return Plan(template, values=values, pending_question=question,
-                apply=lambda ops, _computed: ops.revise_proposal(target.id, op, draft, via, new_id))
+                apply=lambda ops, _computed: ops.revise_proposal(target.id, op, draft, via, new_id, advisories=advice))
