@@ -136,6 +136,12 @@ _TEMPLATES["answer.rating"] = "기억해 둘게요."
 _TEMPLATES["answer.rating.skip"] = "알겠어요. 다음에 들려주세요."
 _TEMPLATES["ack.end_trip.rating"] = "여행을 마칠게요. 오늘 들른 곳 중에 어디가 제일 좋았어요?"
 _TEMPLATES["ask.confirm_advisory"] = "야외에 도착할 때 비 예보가 있어요. 그대로 갈까요?"
+# 말 이해 ④: LLM이 그럴듯하게만 읽은 변경 말의 확인 질문(app/likely.py). 슬롯 값은 읽지 않는다
+_TEMPLATES["ask.likely.set_condition"] = "말씀하신 대로 조건을 바꿀까요?"
+_TEMPLATES["ask.likely.select_candidate"] = "말씀하신 곳으로 코스를 만들까요?"
+_TEMPLATES["ask.likely.edit_plan"] = "말씀하신 대로 코스 초안을 고칠까요?"
+_TEMPLATES["ask.likely.set_destination"] = "말씀하신 곳을 목적지로 할까요?"
+_TEMPLATES["answer.likely.no"] = "알겠어요. 다시 말씀해 주세요."
 # 계산 실패 사유별 문장(app/pipeline.py ENGINE_FAILURE_REASONS). 숫자·시각은 넣지 않는다.
 _ENGINE_REASONS = {
     "provider_unavailable": "바깥 정보를 지금 가져올 수 없어요.",

@@ -92,6 +92,7 @@
     rest: saved.rest || null,              // S10~S12: 귀가 길 카페 장면 기록(F.restTrack). 서버 값만 담는다
     fastFrom: saved.fastFrom || null,      // S7: [빠른 순서 적용하기]로 연 초안 {to: 새 초안 ID, names: 누르기 전 순서의 이름}
     rating: null,                          // U8: {id: 띄운 회고 질문 ID, sent: 버튼으로 보낸 값, said: 답한 뒤 서버 문장 {saved, text}}
+    careSel: "rest", resting: false, playing: -1, // Care·Content 화면 모의 상태(서버에 보내지 않는다)
     airOn: false,                          // U9: ThinQ 모의의 공기청정기 표시(화면 상태만, 서버에 보내지 않는다)
     clock: null,                           // 시연 시계(GET /v1/demo/clock + 받은 때). 없으면 기기 시각
     question: saved.question || null,   // 서버가 기다리는 질문(PendingQuestion)
@@ -478,8 +479,9 @@
     return http("GET", "/v1/sessions/" + encodeURIComponent(sessionId)).then(function (session) {
       if (session && session.mode) {
         ui.mate = F.mateForMode(session.mode); // 메이트 표시는 서버 모드를 따른다
-        var next = F.viewForMode(ui.view, session.mode); // 말로 부른 ThinQ Mate도 버튼과 같이 ThinQ 화면으로
+        var next = F.viewForMode(ui.view, session.mode, SPEC); // 말로 부른 ThinQ·Care·Content Mate도 버튼과 같이 그 화면으로
         if (F.entersThinq(ui.view, next)) ui.airOn = false;
+        if (F.entersMateScreen(ui.view, next)) resetMateScreen();
         ui.view = next;
       }
       var waiting = session && L.knownQuestion(session.pending_question);
@@ -542,6 +544,7 @@
     ui.leftQuestionId = view !== "setup" && ui.question ? ui.question.question_id : null;
     ui.planHold = false; ui.planReady = false; // 조건 화면을 떠나면 [추천 코스 보기] 대기를 푼다
     if (F.entersThinq(ui.view, view)) ui.airOn = false; // ThinQ 화면에 들어올 때마다 공기청정기 표시를 처음으로
+    if (F.entersMateScreen(ui.view, view)) resetMateScreen();
     ui.view = view;
     render();
   }
@@ -717,7 +720,7 @@
 
   function chooseMate(key) {
     mateHintBump();
-    var choice = F.mateChoice(key, active());
+    var choice = F.mateChoice(key, active(), SPEC);
     if (!choice.mode) {
       ui.mate = key;
       go(choice.view);
@@ -778,6 +781,44 @@
           primary(F.THINQ.call, function () { chooseMate("ThinQ"); }, { glyph: "house-plug" }),
           btn(F.THINQ.skip, showEnding, { cls: "ltm-btn ltm-btn--lg" })),
         h("span", { class: "dm-hello__art", "aria-hidden": "true", style: "--ltm-mate-tint:" + tint("ThinQ") }, mateFigure("ThinQ", { move: "M05", sleep: false }))));
+  }
+
+  // Care·Content 메이트 화면(216곳 화면만). 화면 모의: 서버를 부르지 않고 소리·타이머도 없다. 메이트 모드 전환은 S1 카드(PUT mode)가 이미 했다.
+  function resetMateScreen() { ui.careSel = "rest"; ui.resting = false; ui.playing = -1; }
+
+  function viewCare() {
+    var m = F.careView(ui.careSel, ui.resting);
+    var cur = F.CARE.filter(function (c) { return c.key === ui.careSel; })[0] || F.CARE[0];
+    return h("section", { class: "ltm-main ltm-main--focus" },
+      h("div", { class: "ltm-card gm-restmate" },
+        h("nav", { class: "gm-restmate__menu", "aria-label": "Care Mate 메뉴" }, m.items.map(function (c) {
+          return h("button", { type: "button", class: "gm-restmate__item cursor-interaction", "data-care": c.key, "aria-current": c.selected ? "true" : null,
+            onclick: function () { ui.careSel = c.key; ui.resting = false; render(); } },
+            icon(c.glyph, 24), h("span", {}, h("b", {}, c.name), h("small", {}, c.minutes + "분")));
+        })),
+        h("div", { class: "gm-restmate__main" },
+          h("span", { class: "ltm-eyebrow" }, icon("heart-pulse"), m.eyebrow),
+          h("h1", {}, m.title), h("p", {}, m.body),
+          primary(m.button, function () { ui.resting = true; render(); }, { glyph: cur.glyph }),
+          h("p", { class: "gm-restmate__state", role: "status" }, m.resting ? m.resting + " · " + m.note : "")),
+        h("span", { class: "gm-restmate__art", "aria-hidden": "true", style: "--ltm-mate-tint:" + tint("Care") }, mateFigure("Care", F.mateFace("Care", false)))));
+  }
+
+  function viewContent() {
+    var m = F.contentView(ui.playing);
+    return h("section", { class: "ltm-main ltm-main--focus" },
+      h("div", { class: "ltm-card gm-musicmate" },
+        h("div", { class: "gm-content__main" },
+          h("span", { class: "ltm-eyebrow" }, icon("music"), m.eyebrow),
+          h("h1", {}, m.title),
+          h("ul", { class: "gm-mtracks" }, m.tracks.map(function (t, i) {
+            return h("li", {}, h("button", { type: "button", class: "gm-mtrack cursor-interaction", "data-track": String(i), "aria-pressed": t.playing ? "true" : "false",
+              onclick: function () { ui.playing = i; render(); } },
+              h("span", { class: "gm-mtrack__art" }, icon(t.playing ? "pause" : "play", 24)),
+              h("span", {}, h("b", {}, t.title), h("small", {}, t.playing ? "재생 중 · " + t.sub : t.sub))));
+          })),
+          h("p", { class: "gm-content__note" }, m.note)),
+        h("span", { class: "gm-content__art", "aria-hidden": "true", style: "--ltm-mate-tint:" + tint("Content") }, mateFigure("Content", F.mateFace("Content", false)))));
   }
 
   function viewThinq() {
@@ -1771,12 +1812,39 @@
           onclick: function () { sendRating(view, o); } }, o.label);
       }));
     }
-    return h("div", { class: "gm-rating gm-rating--rows", role: "group", "aria-label": "답 보기" }, groups.map(function (g) {
-      return h("div", { class: "gm-rating__row" }, h("b", {}, g.name), ["good", "again"].filter(function (k) { return g[k]; }).map(function (k) {
-        return h("button", { type: "button", class: "gm-feel cursor-interaction", disabled: ui.busy, "aria-pressed": "false", "aria-label": g[k].label,
-          onclick: function () { sendRating(view, g[k]); } }, F.RATING_SHORT[k]);
-      }));
+    // 장소마다 별 5개. 별 4 = [좋았어요], 별 5 = [또 갈래요]로 서버에 보낸다. 별 1~3은 화면 표시만(저장 없음).
+    return h("div", { class: "gm-rating gm-rating--rows", role: "group", "aria-label": "장소별 별점" }, groups.map(function (g) {
+      var n = (ui.stars && ui.stars[g.placeId]) || 0;
+      var stars = [];
+      for (var i = 1; i <= F.STAR_COUNT; i++) stars.push((function (k) {
+        return h("button", { type: "button", class: "gm-star cursor-interaction" + (k <= n ? " gm-star--on" : ""), disabled: ui.busy, "data-star": String(k),
+          "aria-pressed": String(k <= n), "aria-label": g.name + " 별 " + k + "개", onclick: function () { rateStar(view, g.placeId, k); } }, icon("star", 28));
+      })(i));
+      return h("div", { class: "gm-rating__row" }, h("b", {}, g.name), h("span", { class: "gm-stars" }, stars),
+        h("span", { class: "gm-rating__stars-text", "aria-live": "polite" }, F.starText(n, g)));
     }));
+  }
+
+  /** 별 누르기·말("별 4개")의 같은 길: 별을 칠하고, 서버에 보낼 값(별 4·5)이면 [좋았어요]·[또 갈래요]와 같이 보낸다. */
+  function rateStar(view, placeId, n) {
+    var groups = F.ratingGroups(view.options) || [];
+    var g = groups.filter(function (x) { return x.placeId === placeId; })[0];
+    if (!g) return false;
+    ui.stars = ui.stars || {};
+    ui.stars[placeId] = n;
+    var option = F.starOption(g, n);
+    if (option) sendRating(view, option); // 보내면 sendRating이 다시 그린다
+    else render();
+    return true;
+  }
+  /** 회고 질문이 떠 있을 때 말로 "별 N개"라고 하면 아직 별이 없는 첫 장소에 매긴다(서버로 보내지 않는 말이므로 화면이 먼저 알아본다). */
+  function ratingSpeech(text) {
+    var n = F.starsFromSpeech(text);
+    if (!n || !F.ratingAllowed(ui.view)) return false;
+    var view = F.ratingView(ui.question, ui.questionAsk, state.summary && state.summary.visits, state.names, state.itinerary);
+    var groups = view && F.ratingGroups(view.options);
+    var target = F.starTarget(groups, ui.stars);
+    return target ? rateStar(view, target, n) : false;
   }
 
   function sendRating(view, option) {
@@ -1797,7 +1865,7 @@
 
   function ratingModal() {
     var view = F.ratingView(ui.question, ui.questionAsk, state.summary && state.summary.visits, state.names, state.itinerary);
-    if (view && (!ui.rating || ui.rating.id !== view.questionId)) ui.rating = { id: view.questionId, sent: null, said: null };
+    if (view && (!ui.rating || ui.rating.id !== view.questionId)) { ui.rating = { id: view.questionId, sent: null, said: null }; ui.stars = {}; }
     // 질문이 없어졌는데 버튼으로 보낸 답도 서버 문장도 없으면(말로 답하기 전 만료 등) 모달을 닫는다.
     if (!view && ui.rating && !ui.rating.said && ui.rating.sent === null) ui.rating = null;
     if (!view && !ui.rating) return null;
@@ -1814,7 +1882,7 @@
         view.title ? h("h2", { id: "gm-dialog-title" }, view.title) : h("h2", { id: "gm-dialog-title", class: "gm-sr" }, "여행 회고"),
         view.places.length ? h("p", { class: "gm-dialog__sub" }, "오늘 들른 곳 · " + view.places.join(" · ")) : null,
         ratingChoices(view),
-        h("p", { class: "gm-dialog__note" }, canSendWords() ? view.hint : "버튼으로 골라 주세요."),
+        h("p", { class: "gm-dialog__note" }, F.ratingGroups(view.options) ? "별 4개는 좋았어요, 별 5개는 또 갈래요로 기억해요." + (canSendWords() ? " " + view.hint : "") : canSendWords() ? view.hint : "버튼으로 골라 주세요."),
         h("div", { class: "gm-dialog__actions" + (view.later ? "" : " gm-dialog__actions--one") },
           view.later ? btn(view.later.label, function () { sendRating(view, view.later); }, { cls: "ltm-btn ltm-btn--lg ltm-btn--ghost" }) : null,
           btn(ui.listening ? "듣고 있어요" : "메이트 부르기", toggleMic, { cls: "ltm-btn ltm-btn--lg ltm-btn--outline", glyph: "mic", disabled: !canSendWords(), pressed: String(ui.listening) }))];
@@ -1902,7 +1970,7 @@
   }
 
   var RAIL_FOR = { mates: "home", hello: "plan", tv: "plan", home: "home", setup: "plan", plan: "plan", places: "plan", review: "plan", course: "map", finish: "plan",
-    thinqOffer: "plan", thinq: "home" };
+    thinqOffer: "plan", thinq: "home", care: "home", content: "home" };
 
   function renderChrome() {
     root.dataset.view = ui.view;
@@ -1920,7 +1988,8 @@
     $("back").hidden = !F.backTarget(ui.view);
     $("driveEnd").disabled = !active();
     $("brand").hidden = !$("back").hidden;
-    $("modeFlag").hidden = !active();
+    $("modeFlag").hidden = !active() && ui.view !== "care" && ui.view !== "content";
+    $("modeFlag").textContent = ui.view === "care" ? "Care Mate" : ui.view === "content" ? "Content Mate" : "Travel Mate";
     setGear(moving() && !leg().arrived && Ride.running());
     root.querySelectorAll("[data-rail]").forEach(function (b) {
       if (b.dataset.rail === (ui.view === "places" && ui.tab === "saved" ? "saved" : RAIL_FOR[ui.view])) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
@@ -1954,7 +2023,7 @@
   }
 
   var VIEWS = { mates: viewMates, hello: viewHello, tv: viewTv, ending: viewEnding, home: viewHome, setup: viewSetup, plan: viewPlan, places: viewPlaces, review: viewReview, course: viewCourse, finish: viewFinish,
-    thinqOffer: viewThinqOffer, thinq: viewThinq };
+    thinqOffer: viewThinqOffer, thinq: viewThinq, care: viewCare, content: viewContent };
 
   /**
    * 질문 화면에서 단계가 바뀔 때: 틀(.gm-setup)과 움직이지 않는 단계 표시·아래 줄은 그대로 두고 질문 부분만 바꾼다.
@@ -2183,6 +2252,7 @@
       canSendWords: canSendWords,
       // 코스 비교 카드가 떠 있을 때 "C 코스로 할게요" 같은 말은 화면이 먼저 알아보고 [코스 확인]과 같은 길로 보낸다(카드가 없으면 가로채지 않는다)
       intercept: function (text) {
+        if (ratingSpeech(text)) return true; // 회고 별점("별 4개")은 버튼과 같은 길
         if (ui.view !== "places") return false;
         var names = Ride.courseCards();
         var i = F.courseFromSpeech(text, names);

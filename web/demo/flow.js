@@ -810,11 +810,13 @@
    * 걸린 mode_switch 질문에 "아니" 한마디로 여행이 끝날 수 있다.
    * ThinQ는 서버 모드를 바꾸고 S14 ThinQ 모의 화면(thinq)으로 간다. Content·Care는 서버 모드만 바꾸고 이 화면에 머문다.
    */
-  function mateChoice(key, tripActive) {
+  function mateChoice(key, tripActive, spec) {
     var row = mateRow(key);
     if (!row) return { mode: null, view: "mates" };
     if (row[3] === "travel") return tripActive ? { mode: "travel", view: "home" } : { mode: null, view: "hello" };
-    return { mode: row[3], view: row[3] === "thinq" ? "thinq" : "mates" };
+    // Care·Content 카드는 216곳 화면에서 자기 화면으로 간다(명세 대본 모드 spec은 예전 그대로 S1에 머문다)
+    var own = !spec && (row[3] === "care" || row[3] === "content") ? row[3] : null;
+    return { mode: row[3], view: row[3] === "thinq" ? "thinq" : own || "mates" };
   }
 
   /**
@@ -839,7 +841,7 @@
   var ENDING = { title: "LG AI Mate", line: "내 상황에 맞춰 켜는 친구" };
 
   /** 여행 없이 볼 수 있는 화면. 나머지는 진행 중 여행이 없으면 여행 홈으로 돌린다. */
-  var TRIPLESS_VIEWS = ["mates", "hello", "tv", "home", "finish", "ending", "thinqOffer", "thinq"];
+  var TRIPLESS_VIEWS = ["mates", "hello", "tv", "home", "finish", "ending", "thinqOffer", "thinq", "care", "content"];
   function guardView(view, tripActive) {
     if (tripActive || TRIPLESS_VIEWS.indexOf(view) >= 0) return view;
     return "home";
@@ -847,7 +849,7 @@
 
   /** 되돌아가기의 목적지. 맨 앞 화면(S1)과 엔딩에는 되돌아가기가 없다(null). */
   var BACK = { hello: "mates", tv: "hello", home: "mates", setup: "home", plan: "home", places: "plan", review: "places", course: "places", finish: "home",
-    thinqOffer: "finish", thinq: "mates" };
+    thinqOffer: "finish", thinq: "mates", care: "mates", content: "mates" };
   function backTarget(view) {
     if (view === "mates" || view === "ending") return null;
     return BACK[view] || "mates";
@@ -872,7 +874,7 @@
 
   /** 되돌아가기 버튼에 함께 보이는 목적지 이름(A9). 목적지가 없는 화면은 null. */
   var VIEW_NAME = { mates: "메이트 고르기", hello: "인사", tv: "TV에서 본 곳", home: "여행 홈", setup: "질문", plan: "조건 고르기",
-    places: "장소 고르기", review: "코스 확인", course: "코스", finish: "마무리", thinqOffer: "마무리", thinq: "메이트 고르기" };
+    places: "장소 고르기", review: "코스 확인", course: "코스", finish: "마무리", thinqOffer: "마무리", thinq: "메이트 고르기", care: "Care Mate", content: "Content Mate" };
   function backLabel(view) {
     var to = backTarget(view);
     return to ? "되돌아가기 · " + (VIEW_NAME[to] || "") : null;
@@ -1047,6 +1049,35 @@
     return order;
   }
   var RATING_SHORT = { good: "좋았어요", again: "또 갈래요" };
+
+  // --- 별점(회고 화면, 장소마다 별 5개) ---------------------------------------------------------------
+  // 서버가 저장하는 값은 두 가지뿐(good·again, 계약 불변)이라 별 4 = good, 별 5 = again으로 옮긴다. 별 1~3은 화면 표시만(저장 없음).
+  var STAR_COUNT = 5;
+  var STAR_MARK = { 4: "good", 5: "again" };
+  var STAR_WORDS = { "1": 1, "2": 2, "3": 3, "4": 4, "5": 5, "한": 1, "두": 2, "세": 3, "네": 4, "다섯": 5, "일": 1, "이": 2, "삼": 3, "사": 4, "오": 5 };
+  /** 별 n개가 서버에 보낼 값(good·again)인가. 1~3이나 그 값이 없는 장소는 null(화면 표시만). g = F.ratingGroups의 한 장소. */
+  function starOption(g, n) {
+    var mark = STAR_MARK[n];
+    return (mark && g && g[mark]) || null;
+  }
+  /** 닫힌 말 "별 4개"·"네 점"·"별점 5점"·"별 다섯 개요"만 별 수로 읽는다(그 밖의 말은 0 = 서버로). */
+  function starsFromSpeech(text) {
+    var s = String(text || "").replace(/[\s.,!?]+/g, "").replace(/(요|예요|이요|으로|로)$/, "");
+    var m = /^(?:별점|별)?(1|2|3|4|5|한|두|세|네|다섯|일|이|삼|사|오)(?:개|점)$/.exec(s);
+    return m ? STAR_WORDS[m[1]] : 0;
+  }
+  /** 말로 별을 매길 장소: 아직 별이 없는 첫 장소(모두 있으면 첫 장소). groups가 없으면 null. */
+  function starTarget(groups, stars) {
+    if (!groups || !groups.length) return null;
+    var open = groups.filter(function (g) { return !(stars && stars[g.placeId]); })[0];
+    return (open || groups[0]).placeId;
+  }
+  /** 별 줄 글: "별 4개 · 좋았어요"(저장), "별 2개"(표시만), 별이 없으면 "". */
+  function starText(n, g) {
+    if (!n) return "";
+    var mark = STAR_MARK[n];
+    return "별 " + n + "개" + (mark && g && g[mark] ? " · " + RATING_SHORT[mark] : "");
+  }
 
   /** TV 시청 기록 표시(B16): 화면 설정이 켜져 있고 동행이 없을 때만 출처를 보인다(혼자·건너뜀·미정은 보임). */
   function showTvSource(tvOn, companions) {
@@ -1351,10 +1382,52 @@
    * 서버 모드가 바뀌었을 때 화면. 말로 "씽큐 메이트 불러 줘"(모드 thinq)를 해도 버튼과 같이 ThinQ 화면으로 간다
    * (S1·마무리·S14 제안·엔딩에서만). ThinQ 화면에 있는데 다른 모드가 되면 S1로. 그 밖에는 그대로.
    */
-  function viewForMode(view, mode) {
+  function viewForMode(view, mode, spec) {
     if (mode === "thinq" && ["mates", "finish", "thinqOffer", "ending"].indexOf(view) >= 0) return "thinq";
     if (view === "thinq" && mode && mode !== "thinq") return "mates";
+    // 말로 "케어 메이트"·"콘텐츠 메이트"를 해도 버튼과 같이 그 화면으로(216곳 화면)
+    if (!spec && (mode === "care" || mode === "content") && view === "mates") return mode;
+    if ((view === "care" || view === "content") && mode && mode !== view) return "mates";
     return view;
+  }
+
+  // --- Care·Content 메이트 화면(216곳 화면, 화면 모의만: 진짜 타이머·소리·음악 재생 없음) ----------------------------
+  var CARE_NOTE = "시연 화면이라 타이머와 소리는 없어요.";
+  var CARE = [
+    { key: "rest", name: "잠깐 쉬기", minutes: 3, glyph: "armchair", title: "지금은 아무것도 하지 않아도 괜찮아요.",
+      body: "등을 기대고 어깨의 힘을 내려놓으세요. 시간은 메이트가 보고 있을게요.", button: "3분 쉬기" },
+    { key: "breath", name: "숨 고르기", minutes: 1, glyph: "wind", title: "천천히 숨을 들이쉬고 내쉬어 보세요.",
+      body: "코로 깊게 들이쉬고, 입으로 길게 내쉬어요. 서두르지 않아도 괜찮아요.", button: "1분 숨 고르기" },
+    { key: "eyes", name: "눈 쉬기", minutes: 2, glyph: "eye", title: "눈의 힘을 풀고 먼 곳을 바라보세요.",
+      body: "화면에서 눈을 떼고 멀리 보거나 지그시 감아 보세요.", button: "2분 눈 쉬기" },
+    { key: "nap", name: "잠깐 자기", minutes: 15, glyph: "moon", title: "잠깐 눈을 붙여도 괜찮아요.",
+      body: "안전하게 멈춘 곳에서만 쉬어 가세요.", button: "15분 자기" },
+  ];
+  /** Care 화면 내용. sel = 고른 메뉴 키(모르면 첫째), resting = [N분 쉬기]를 눌렀는가. */
+  function careView(sel, resting) {
+    var current = CARE.filter(function (c) { return c.key === sel; })[0] || CARE[0];
+    return {
+      items: CARE.map(function (c) { return { key: c.key, name: c.name, minutes: c.minutes, glyph: c.glyph, selected: c.key === current.key }; }),
+      eyebrow: "Care Mate · " + current.name, title: current.title, body: current.body, button: current.button,
+      resting: resting ? "쉬는 중이에요 · " + current.minutes + "분" : null, note: CARE_NOTE,
+    };
+  }
+  var CONTENT_NOTE = "시연 화면이라 실제 소리는 나지 않아요.";
+  var CONTENT = [
+    { title: "파도를 따라", sub: "드라이브 믹스" },
+    { title: "비 오는 날의 창가", sub: "잔잔한 연주 모음" },
+    { title: "노을까지 40분", sub: "저녁 드라이브" },
+  ];
+  /** Content 화면 내용. playing = 재생 중 표시할 곡 번호(없으면 -1). */
+  function contentView(playing) {
+    return {
+      eyebrow: "Content Mate", title: "오늘 길에 어울리는 음악이에요.", note: CONTENT_NOTE,
+      tracks: CONTENT.map(function (t, i) { return { title: t.title, sub: t.sub, playing: i === playing }; }),
+    };
+  }
+  /** Care·Content 화면에 새로 들어오는가(처음 상태로 돌린다: 첫 메뉴, 쉬는 중 아님, 재생 없음). */
+  function entersMateScreen(from, to) {
+    return (to === "care" || to === "content") && from !== to;
   }
 
   // --- 시연 조작 키 E ---------------------------------------------------------------
@@ -1680,12 +1753,12 @@
     restHere: restHere, restView: restView, slackText: slackText, finishVisits: finishVisits,
     modalStep: modalStep, RATING: RATING, isRating: isRating, ratingView: ratingView, ratingOutcome: ratingOutcome,
     afterEnd: afterEnd, ratingAllowed: ratingAllowed, ratingAsk: ratingAsk,
-    THINQ: THINQ, thinqView: thinqView, entersThinq: entersThinq, viewForMode: viewForMode, endingKey: endingKey, clockShown: clockShown, dateShown: dateShown, PENDING_COURSE: PENDING_COURSE, driveCardTitle: driveCardTitle,
+    THINQ: THINQ, thinqView: thinqView, entersThinq: entersThinq, careView: careView, contentView: contentView, entersMateScreen: entersMateScreen, CARE: CARE, CONTENT: CONTENT, viewForMode: viewForMode, endingKey: endingKey, clockShown: clockShown, dateShown: dateShown, PENDING_COURSE: PENDING_COURSE, driveCardTitle: driveCardTitle,
     placeMeta: placeMeta, pickSummary: pickSummary, railChoice: railChoice, captionExpiresIn: captionExpiresIn,
     USER_NAME: USER_NAME, userName: userName, MATES: MATES, mateTitle: mateTitle, mateForMode: mateForMode, mateKey: mateKey, mateFace: mateFace, floatFace: floatFace,
     mateChoice: mateChoice, greeting: greeting, ENDING: ENDING, guardView: guardView, backTarget: backTarget,
     askingKey: askingKey, planChoice: planChoice, DRIVE_HOME_NOTICE: DRIVE_HOME_NOTICE, END_TRIP_CONFIRM: END_TRIP_CONFIRM, BUTTON_ONLY_NOTICE: BUTTON_ONLY_NOTICE, BUTTON_PICK_HINT: BUTTON_PICK_HINT, SEARCH_NOT_READY: SEARCH_NOT_READY, addStopOffReason: addStopOffReason, TV_ADDED_NOTICE: TV_ADDED_NOTICE, ALWAYS_ON_NOTE: ALWAYS_ON_NOTE, shouldAskOnPlan: shouldAskOnPlan, backLabel: backLabel, restartWarning: restartWarning, mateHintShown: mateHintShown, MATE_HINT_MAX: MATE_HINT_MAX, stepNote: stepNote,
-    isMapView: isMapView, bubbleAutoCollapses: bubbleAutoCollapses, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, bubbleMs: bubbleMs, placeLabel: placeLabel, planCourseButton: planCourseButton, koreaPoint: koreaPoint, mapEndpoint: mapEndpoint, cleanMapPayload: cleanMapPayload, clampMapLevel: clampMapLevel, comparePins: comparePins, mapSurface: mapSurface, mapRetryDue: mapRetryDue, MAP_RETRY_MS: MAP_RETRY_MS, mapBlankAction: mapBlankAction, nextRecMissNotice: nextRecMissNotice, nextRecOffView: nextRecOffView, courseTags: courseTags, etaKey: etaKey, rideSpeakOk: rideSpeakOk, roadOutcome: roadOutcome, legSeconds: legSeconds, advanceRatio: advanceRatio, ONLY_ONE_PAGE: ONLY_ONE_PAGE, NOT_PLACES_VIEW: NOT_PLACES_VIEW, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT,
+    isMapView: isMapView, bubbleAutoCollapses: bubbleAutoCollapses, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, bubbleMs: bubbleMs, placeLabel: placeLabel, planCourseButton: planCourseButton, koreaPoint: koreaPoint, mapEndpoint: mapEndpoint, cleanMapPayload: cleanMapPayload, clampMapLevel: clampMapLevel, comparePins: comparePins, mapSurface: mapSurface, mapRetryDue: mapRetryDue, MAP_RETRY_MS: MAP_RETRY_MS, mapBlankAction: mapBlankAction, nextRecMissNotice: nextRecMissNotice, nextRecOffView: nextRecOffView, courseTags: courseTags, etaKey: etaKey, rideSpeakOk: rideSpeakOk, roadOutcome: roadOutcome, legSeconds: legSeconds, advanceRatio: advanceRatio, ONLY_ONE_PAGE: ONLY_ONE_PAGE, NOT_PLACES_VIEW: NOT_PLACES_VIEW, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT, STAR_COUNT: STAR_COUNT, starOption: starOption, starsFromSpeech: starsFromSpeech, starTarget: starTarget, starText: starText,
     showTvSource: showTvSource, DEMO_VALUE: DEMO_VALUE, regionPicked: regionPicked, regionKeepNote: regionKeepNote, sourceLabel: sourceLabel, PICKED_LABEL: PICKED_LABEL,
     CAPTION_USER_MS: CAPTION_USER_MS, CAPTION_MATE_MS: CAPTION_MATE_MS, caption: caption, bubbleShown: bubbleShown,
     TV: TV, tvView: tvView, tvAdd: tvAdd, departCheck: departCheck,
