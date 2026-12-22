@@ -326,7 +326,8 @@ async def create_trip(body: TripCreate):
 @app.post("/v1/trips/{trip_id}/preview", include_in_schema=False)
 def preview_courses(trip_id: str, body: Any = Body(...)):
     """Compare up to three drafts without opening proposals or changing course_drafted.
-    body는 방문지 묶음 목록이거나 {groups, roads}다. roads가 있으면 먼저 구간표에 기록한 뒤 계산한다."""
+    body는 방문지 묶음 목록이거나 {groups, roads}다. roads가 있으면 먼저 구간표에 기록한 뒤 계산한다.
+    자동으로 묶은 코스라 너무 먼 곳·귀가를 넘기는 곳은 묶음에서 뺀다(app/course_fit.py). 뺀 결과는 order로 돌려준다."""
     if isinstance(body, dict):
         groups = body.get("groups")
         if body.get("roads"):
@@ -337,6 +338,7 @@ def preview_courses(trip_id: str, body: Any = Body(...)):
         from fastapi import HTTPException
         raise HTTPException(422, "코스 묶음 형식이 올바르지 않습니다.")
     from planner import Call, region_extra
+    from app import course_fit
     from app.errors import ApiError
     from math import ceil
 
@@ -344,13 +346,17 @@ def preview_courses(trip_id: str, body: Any = Body(...)):
         from fastapi import HTTPException
         raise HTTPException(422, "코스는 최대 3개, 방문지는 코스당 1~4곳입니다.")
     call = Call(core.get_ledger(trip_id))
+    travel = core.candidate_travel(trip_id)
+
+    def plan_of(ids):
+        stops = [region_extra.stop_input(p) for p in call.find(ids)]
+        return call.engine.plan_best(stops, call.position, call.ctx.home, call.snapshot, "preview", 1).itinerary
+
     results = []
     for group in groups:
         try:
             with call.errors():
-                stops = [region_extra.stop_input(p) for p in call.find(group)]
-                plan = call.engine.plan_best(stops, call.position, call.ctx.home,
-                                             call.snapshot, "preview", 1).itinerary
+                plan = course_fit.fitted_plan(group, travel, plan_of)
                 if not plan.return_eta:
                     results.append(None)
                     continue

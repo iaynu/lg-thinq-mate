@@ -2177,6 +2177,12 @@ class Core:
         with self.store.transaction():
             return _require_trip(self._work(), trip_id, None, active=False).ledger
 
+    def candidate_travel(self, trip_id: str) -> Dict[str, Optional[int]]:
+        """지금 후보 목록의 place_id → 지금 위치에서 그곳까지 분(M4 travel_min). 코스 비교(app/course_fit.py)가 읽는다."""
+        with self.store.transaction():
+            record = _require_trip(self._work(), trip_id, None, active=False)
+            return {c.place_id: c.travel_min for c in record.candidates}
+
     def patch_conditions(self, trip_id: str, body: ConditionPatch) -> ConditionLedger:
         def op(w: Work) -> ConditionLedger:
             ledger = _op_patch_conditions(w, trip_id, body.base_version, body.set, body.remove, body.request_id)
