@@ -425,6 +425,8 @@ window.Ride = (() => {
       if(!cards[i])return;
       selected=i;cards.forEach((c,n)=>c.setAttribute("aria-pressed",String(n===i)));
       next.style.background=["#7441de","#007567","#b93c13"][i];next.textContent="ABC"[i]+" 코스 확인 ›";
+      const cp=window.MateFlow.comparePins(current?.data?.model?.options,i,current?.data?.model?.pins?.[0]);
+      if(cp){current.data.model.pins=cp;if(frame?.payload)frame.payload.pins=cp;}
       if(frame?.canvas===map.querySelector("canvas")&&frame.payload.options){
         frame.payload.selected=i;if(frame.ready)showMap();
       }
@@ -591,24 +593,36 @@ window.Ride = (() => {
   addEventListener("message", e=>{
     if(e.origin!==qa||!frame||e.source!==frame.host.contentWindow)return;
     if(Number.isInteger(e.data?.pick)&&frame.payload.options){selectRoute(e.data.pick);return;}
-    if(e.data==="map-ready"){frame.ready=true;mapDown=false;}
+    if(e.data==="map-ready"){frame.ready=true;mapDown=false;mapRetries=0;}
     if(!current||!frame.canvas.isConnected)return;
-    if(e.data==="map-failed"){frame.useCanvas();return;}
+    if(e.data==="map-failed"){frame.useCanvas();retryMap(frame);return;}
     if(e.data==="map-blank"){frame.ready=false;frame.useCanvas();return;} // 지도는 떴는데 타일이 하얗다: 기본 지도로 돌린다
     if(e.data!=="map-ready")return;
     frame.ready=true;showMap();
     if(current.data.model.car)sync();
   });
+  // 카카오 지도(SDK)가 한 번 실패해도 영영 기본 지도에 머물지 않게: 몇 초 뒤 같은 지도 창을 다시 불러 본다(최대 3번).
+  let mapRetries=0;
+  function retryMap(f){
+    if(!window.MateFlow.mapRetryDue(mapRetries))return;
+    mapRetries++;
+    setTimeout(()=>{if(frame===f&&!f.ready&&f.host.isConnected)f.host.src=f.host.src;},window.MateFlow.MAP_RETRY_MS);
+  }
   const garage=document.createElement("div");
   garage.style.cssText="position:fixed;left:-3000px;top:0;width:1400px;height:700px;visibility:hidden";
   document.body.append(garage);
   function park(){
     if(frame?.host.isConnected && garage.moveBefore)garage.moveBefore(frame.host,null);
   }
+  // 지도 두 장(카카오 iframe·기본 지도 캔버스) 중 보일 쪽을 정하는 곳은 여기 하나다(flow.js mapSurface).
+  function surface(f,ready){
+    const kakao=window.MateFlow.mapSurface(ready)==="kakao";
+    f.host.style.visibility=kakao?"visible":"hidden";
+    f.canvas.style.visibility=kakao?"hidden":"visible";
+  }
   function showMap(){
     el("Map").textContent=frame.estimated?"예상 경로 · 예상 시간 기준":frame.lines?"카카오 도로 · 다음 동기화부터 교통 반영":"카카오 지도 · 일정은 예상 시간 기준";
-    frame.host.style.visibility="visible";
-    frame.canvas.style.visibility="hidden";
+    surface(frame,true);
     const credit=frame.canvas.parentElement.querySelector(".gm-attribution");
     if(credit){
       credit.style.bottom="35px";
@@ -623,6 +637,7 @@ window.Ride = (() => {
   let folded=false, mapDown=false;   // mapDown: 8765 지도가 한 번 응답하지 않았다(다음 지도부터 기본 지도를 바로 보인다)
   function setup(data) {
     const {canvas,model:m}=data;
+    if(m.options){const cp=window.MateFlow.comparePins(m.options,selected,m.pins?.[0]);if(cp)m.pins=cp;}   // 코스 비교 중 기본 지도: 후보 핀 대신 고른 코스의 방문지 핀
     const box=canvas.parentElement, split=box.closest(".gm-main--split");
     const canReuse=frame?.host.isConnected && box.moveBefore;
     const host=canReuse?frame.host:document.createElement("iframe");
@@ -699,7 +714,7 @@ window.Ride = (() => {
     target.useCanvas=()=>{
       if(frame!==target||frame.ready||!canvas.isConnected)return;
       mapDown=true;
-      host.style.visibility="hidden";canvas.style.visibility="visible";
+      surface(target,false);
       if(credit)credit.textContent=model.ATTRIBUTION;
       el("Map").textContent="기본 지도 · 카카오 지도 연결 확인 필요";
       current.fallback();
@@ -707,10 +722,10 @@ window.Ride = (() => {
     if(frame.ready)showMap();
     else {
       // SDK를 기다리는 동안에도 실도로와 차를 그린다. 두 지도를 동시에 노출하지 않는다.
-      canvas.style.visibility="visible";
+      surface(target,false);
       if(credit)credit.textContent=model.ATTRIBUTION;
       if(mapDown)target.useCanvas();
-      else setTimeout(target.useCanvas,4500);
+      else setTimeout(target.useCanvas,9000);   // SDK가 느린 망(배포)에서 4.5초만에 기본 지도로 떨어지지 않게
     }
   }
   function onPath(path,t,segment=false){
