@@ -3272,7 +3272,7 @@ test("[ux] YJ3-2: 조건 화면에서 버튼으로 답하면 요약을 한 번 �
   assert.ok(js.includes('if (ui.view === "plan") ui.planHold = true;'));
   assert.ok(js.includes('if (ui.view === "plan" && ui.planHold) ui.planReady = true;'));
   assert.ok(js.includes('else if (["home", "setup", "plan"].indexOf(ui.view) >= 0) ui.view = "places";')); // 말·그 밖의 화면은 그대로
-  assert.ok(js.includes('ui.planReady && state.list ? primary("추천 코스 보기"'));
+  assert.ok(js.includes('F.planCourseButton(ui.planReady, !!state.list) === "view"') && js.includes('primary("추천 코스 보기"'));
   assert.ok(js.includes("ui.planHold = false; ui.planReady = false;")); // 화면을 떠나면 대기를 푼다
 });
 
@@ -3545,4 +3545,13 @@ test("YJ6-2: 장소 이름 표시 자리마다 끝의 [꼬리표]를 뺀다(원�
     "L.stripPlaceTag((opt && opt.name) || state.names[placeId] || \"\")",
   ]) assert.ok(src.includes(piece), piece);
   assert.ok(!/h\("b", \{ class: "ltm-place__name" \}, place\.name \|\| /.test(src));
+});
+
+test("조건 화면: 코스 버튼은 하나만(후보가 왔으면 추천 코스 보기, 아니면 맞춤 코스 만들기)", () => {
+  assert.equal(F.planCourseButton(true, true), "view");
+  assert.equal(F.planCourseButton(true, false), "make");
+  assert.equal(F.planCourseButton(false, true), "make");
+  assert.equal(F.planCourseButton(false, false), "make");
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  assert.ok(src.includes('F.planCourseButton(ui.planReady, !!state.list) === "view"'));
 });
