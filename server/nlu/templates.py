@@ -15,6 +15,7 @@ _TEMPLATES: Dict[str, str] = {
     "ack.start_travel": "누구와 함께 가세요?",
     "ack.start_travel.plain": "여행 모드를 시작할게요.",
     "dest.set.ask_arrive": "{name}, 목적지로 저장했어요. 몇 시까지 도착하면 될까요?",
+    "ack.start_travel.region": "어느 지역으로 가세요?",  # 지역 먼저 묻기(216곳 지역 파일, app/prep.py)
     "dest.which": "{name} 중 어디로 갈까요? 장소 이름으로 말씀해 주세요.",
     "prep.no_destination": "알겠어요. 목적지 없이 둘러볼게요.",
     "prep.set": "좋아요, 반영했어요.",
@@ -179,6 +180,9 @@ for _base in ("prep.set", "prep.skip", "prep.no_destination", "cond.applied", "c
               "cond.applied.time.past", "cond.applied.time_all.past"):
     for _key, _ask in PREP_ASK.items():
         _TEMPLATES[_base + ".ask_" + _key] = _TEMPLATES[_base] + " " + _ask
+# 지역 먼저 묻기(app/prep.py): 지역으로 답하면 도착 시각 대신 다음 준비 질문을 잇는다.
+for _key, _ask in PREP_ASK.items():
+    _TEMPLATES["dest.set.ask_" + _key] = _TEMPLATES["dest.set"] + " " + _ask
 # 대본 02·03: 보기 답(prep.set) 뒤에는 다음 질문만 말한다(고른 보기는 화면이 보여 준다).
 for _key, _ask in PREP_ASK.items():
     _TEMPLATES["prep.set.ask_" + _key] = _ask

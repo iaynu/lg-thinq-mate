@@ -127,7 +127,9 @@ def test_fixed_sentences_keep_placeholder_free_pieces_of_placeholder_templates()
     # - 대기 주입 안내의 "그래도 들를까요?"(PR #116 후속 A: 주입은 질문을 걸지 않으므로 문장도 묻지 않는다)
     # + 방문지 빼기 3개("코스에서 뺄 곳을 찾지 못했어요.", "코스에 있는 장소 이름으로 다시 말씀해 주세요.",
     #   "남은 방문지가 한 곳이라 뺄 수 없어요.", app/revise.py remove_stop 2026-12-21)
-    assert len(texts) == len(set(texts)) == 116
+    # + 지역 먼저 묻기 1개("어느 지역으로 가세요?", 216곳 지역 파일의 첫 준비 질문, app/prep.py 2026-12-21)
+    assert "어느 지역으로 가세요?" in texts
+    assert len(texts) == len(set(texts)) == 117
 
 
 # --- 2. MP3 이어 붙이기 ---------------------------------------------------------------------------

@@ -29,6 +29,13 @@ def http(request, monkeypatch):
         yield client
 
 
+def first_question():
+    """(시작 템플릿, 첫 질문 키). 216곳 시연 프로필은 지역 먼저 묻기(app/prep.py), 그 밖은 확정 시연 대본 01."""
+    from app import prep
+
+    return ("ack.start_travel.region", "destination") if prep.region_mode() else ("ack.start_travel", "companions")
+
+
 def event_types(voice, since=0):
     return [e.type for e in main.core.bus.history(voice.session)[since:]]
 
@@ -36,10 +43,12 @@ def event_types(voice, since=0):
 def test_the_wake_start_phrase_opens_a_trip_in_every_profile(http):
     voice = Voice(http)
     reply = voice.say(START)
-    assert (reply.template_id, reply.text) == ("ack.start_travel", "누구와 함께 가세요?")  # 확정 시연 대본 01
+    template, key = first_question()
+    text = "어느 지역으로 가세요?" if key == "destination" else "누구와 함께 가세요?"  # 확정 시연 대본 01(216곳 시연 밖)
+    assert (reply.template_id, reply.text) == (template, text)
     session = main.core.get_session(voice.session)
     assert session.mode == "travel" and session.active_trip_id
-    assert waiting(voice).question_id == "prep:%s:companions" % session.active_trip_id
+    assert waiting(voice).question_id == "prep:%s:%s" % (session.active_trip_id, key)
     assert "mode.changed" in event_types(voice)  # 화면이 세션을 다시 읽고 새 여행·질문을 연다
 
 
@@ -51,7 +60,7 @@ def test_the_wake_start_phrase_starts_a_new_trip_after_ending(http):
     seen = len(event_types(voice))
     reply = voice.say(START)
     session = main.core.get_session(voice.session)
-    assert reply.template_id == "ack.start_travel"
+    assert reply.template_id == first_question()[0]
     assert session.active_trip_id and session.active_trip_id != first
     assert "mode.changed" in event_types(voice, seen)
 
@@ -64,7 +73,7 @@ def test_saying_the_start_phrase_again_keeps_the_question(http):
     reply = voice.say(START)
     assert reply.template_id == "ack.already_set"
     assert main.core.get_session(voice.session).active_trip_id == trip_id
-    assert waiting(voice).question_id == "prep:%s:companions" % trip_id
+    assert waiting(voice).question_id == "prep:%s:%s" % (trip_id, first_question()[1])
 
 
 @pytest.mark.parametrize("text", [

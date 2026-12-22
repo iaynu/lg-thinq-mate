@@ -18,7 +18,7 @@ from nlu.destinations import destination_answer
 from nlu.understand import understand_rules
 from travel import demo_env
 
-from test_destination_voice import Voice
+from test_destination_voice import Voice, waiting
 from test_spec_profile import clean  # noqa: F401 (autouse)
 
 WEB = Path(__file__).resolve().parents[2] / "web" / "demo"
@@ -125,6 +125,8 @@ def test_screen_theme_names_work_in_every_profile(profile, prefix, monkeypatch):
         for text in ("맛집 중심", "맛집 가자", "느긋한 휴식", "바다와 자연", "즉흥 여행"):
             voice = Voice(http)
             voice.start()
+            if waiting(voice).kind == "destination":  # 216곳 시연: 지역 먼저 묻기(app/prep.py)
+                assert voice.say("정해진 곳 없어").pending_question.condition_key == "companions"
             assert voice.say("혼자").pending_question.condition_key == "mood"
             reply = voice.say(text)
             assert reply.template_id in ("prep.set.ask_return_by", "prep.skip.ask_return_by"), (profile, text)

@@ -24,9 +24,11 @@ _RETURN = re.compile(r"예상 귀가 (\d\d):(\d\d), 귀가 조건 (\d\d):(\d\d)"
 
 
 class Regions:
-    def __init__(self, points: Dict[str, Tuple[float, float]], place_region: Dict[str, str]) -> None:
+    def __init__(self, points: Dict[str, Tuple[float, float]], place_region: Dict[str, str],
+                 names: Optional[Dict[str, str]] = None) -> None:
         self.points = points                  # 지역 점 키(course_id) → (lat, lng)
         self.place_region = place_region      # place_id → course_id
+        self.names = names or {}              # 지역 이름(목적지 이름) → course_id, 지역 파일 destinations 순서
 
     def of_point(self, lat: float, lng: float) -> Optional[str]:
         return next((k for k, p in self.points.items() if p == (lat, lng)), None)
@@ -43,10 +45,11 @@ def parse(name: str, data: dict) -> Optional[Regions]:
         points = {k: (data["points"][k]["lat"], data["points"][k]["lng"]) for k in keys}
         place_region = {p["place_id"]: p["provenance"]["course_id"] for p in data["places"]
                         if p["provenance"]["course_id"] in points}
+        names = {name: key for name, key in data["destinations"].items() if key in points}
     except (KeyError, TypeError) as exc:
         raise FixtureError("지역 파일 {}에 {}을 쓰려면 courses·points·provenance.course_id가 필요합니다: {!r}".format(
             name, FLAG, exc)) from exc
-    return Regions(points, place_region)
+    return Regions(points, place_region, names)
 
 
 @lru_cache(maxsize=None)
@@ -61,6 +64,21 @@ def regions() -> Optional[Regions]:
 
 def enabled() -> bool:
     return regions() is not None
+
+
+def region_names() -> List[str]:
+    """고를 수 있는 지역 이름(지역 파일 destinations 중 지역 점을 가리키는 것, 파일 순서). 끄면 빈 목록.
+    준비 질문 "어느 지역으로 가세요?"의 보기(app/prep.py)에 쓴다."""
+    table = regions()
+    return list(table.names) if table is not None else []
+
+
+def region_name(key: Optional[str]) -> Optional[str]:
+    """지역 점 키(course_id) → 지역 이름. 모르면 None."""
+    table = regions()
+    if table is None or key is None:
+        return None
+    return next((name for name, k in table.names.items() if k == key), None)
 
 
 def chosen(destination, home) -> Optional[str]:

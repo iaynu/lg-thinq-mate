@@ -43,6 +43,7 @@ def llm_off_after():
 @pytest.fixture
 def http(monkeypatch):
     monkeypatch.setenv(scenario.ENV, "places216")
+    monkeypatch.setenv("TRAVEL_REGION_QUESTION", "off")  # 동행부터 묻는 순서로 본다(지역 먼저 묻기는 test_region_question.py)
     with TestClient(main.app) as client:
         yield client
 

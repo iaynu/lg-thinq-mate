@@ -518,7 +518,7 @@ async def ask_prep_question(trip_id: str, body: AskRequest):
     # key가 없으면 처음부터 다시: 준비 질문 순서(prep.ORDER)의 첫 질문부터, 아는 답도 다시 묻는다(질문의 again 표시).
     # 질문을 세션에 건다(음성 시작이 거는 질문과 같다): 보기 버튼(choice)과 말 답이 이 질문에 묶이고, 답하면
     # 음성과 같은 순서로 다음 질문을 잇는다(app/prep.py).
-    key = body.key or prep.ORDER[0]
+    key = body.key or prep.order()[0]  # 지역 먼저 묻기(216곳 지역 파일)면 지역 질문부터
     text = prep.text(key)
     reply = TurnReply(template_id="ask.prep." + key, text=text,
                       pending_question=prep.question(trip_id, key, again=body.key is None),
