@@ -3600,6 +3600,23 @@ test("비 90% 버튼: 변경안이 열렸을 때만 '변경안은 화면에서 �
   assert.ok(src.includes("바뀐 일정은 없어요"));
 });
 
+test("홈 3건+날짜: 지도 카드 단계 문구, 날짜는 오늘, 버튼 가림·모자 잘림 CSS", () => {
+  assert.strictEqual(F.driveCardTitle(3, 1), "승인 대기 · 코스 초안"); // 확정 코스가 있어도 초안이 걸려 있으면 상단 칩과 같은 단계
+  assert.strictEqual(F.driveCardTitle(3, 0), "확정 코스");
+  assert.strictEqual(F.driveCardTitle(0, 0), "코스를 고르는 중");
+  assert.strictEqual(F.driveCardTitle(0, 2), F.PENDING_COURSE);
+  const clock = { basis_clock: "sim", now: "2026-12-19T10:30:00+09:00", frozen: true };
+  const now = Date.parse("2026-12-22T01:40:00Z");
+  assert.strictEqual(F.dateShown(clock, now).date.getTime(), now); // 날짜 글자는 기기의 오늘
+  assert.strictEqual(F.clockShown(clock, now).date.toISOString(), "2026-12-19T01:30:00.000Z"); // 시각(시연 시계)은 그대로
+  const read = (f) => require("node:fs").readFileSync(require("node:path").join(__dirname, f), "utf8");
+  const js = read("travel.js"), css = read("travel.css");
+  assert.ok(js.includes("F.driveCardTitle(state.itineraryVersion, state.proposals.length)") && js.includes("pending: F.PENDING_COURSE"));
+  assert.ok(js.includes("F.dateShown(ui.clock, Date.now()).date"));
+  assert.ok(css.includes(".gm-drivecard{position:absolute;z-index:3;") && css.includes(".ltm-card--map{padding:0;overflow:hidden;isolation:isolate;"));
+  assert.ok(css.includes("[data-view=home] .ltm-mate{--mate-w:330px;right:556px;top:36px;"));
+});
+
 test("메이트 캐릭터: 떠 있는 메이트와 창은 지금 모드의 캐릭터를 쓴다(Travel 모습은 그대로)", () => {
   for (const k of ["Travel", "Content", "Care", "ThinQ"]) assert.strictEqual(F.mateKey(k), k);
   assert.strictEqual(F.mateKey("daily"), "Travel");
