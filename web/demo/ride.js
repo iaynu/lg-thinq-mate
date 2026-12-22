@@ -420,7 +420,8 @@ window.Ride = (() => {
     }).filter(Boolean).join(" "));
     menu.querySelector("h2").append(explain);
     if(!groups.length){menu.querySelector("h2").textContent="추천 가능한 코스가 없어요";next.hidden=true;}
-    shown={names:groups.map(g=>g.name),root,next,pick:i=>{if(!cards[i]||next.hidden)return false;if(cards[i].style.display)return false;selectRoute(i);next.onclick();return true;},
+    shown={names:groups.map(g=>g.name),root,next,places:()=>groups.map((g,i)=>cards[i].style.display?[]:g.items.map(c=>c.place?.name||"")),  // 카드마다 장소 이름(숨긴 카드는 빈 목록, 말 빼기·추가용)
+      pick:i=>{if(!cards[i]||next.hidden)return false;if(cards[i].style.display)return false;selectRoute(i);next.onclick();return true;},
       // 아래 버튼과 같은 말(flow.js courseActionFromSpeech): 버튼을 누른 것과 같은 함수를 부른다
       act:{confirm:()=>{next.onclick();return true;},settings:()=>{settings();return true;},manual:()=>{manual();return true;}}};
     selectRoute=i=>{
@@ -1204,7 +1205,8 @@ window.Ride = (() => {
     return box;
   }
   return {compare,selectedIndex:()=>selected,change,
-    courseCards:()=>shown&&shown.root.isConnected&&!shown.next.hidden?shown.names:[],pickCourse:i=>!!shown&&shown.root.isConnected&&shown.pick(i),
+    courseCards:()=>shown&&shown.root.isConnected&&!shown.next.hidden?shown.names:[],
+    coursePlaces:()=>shown&&shown.root.isConnected&&!shown.next.hidden?shown.places():[],pickCourse:i=>!!shown&&shown.root.isConnected&&shown.pick(i),
     courseAction:k=>!!shown&&shown.root.isConnected&&!shown.next.hidden&&!!shown.act[k]&&shown.act[k](),
     reacting:()=>reaction,init,draw,progress,update,paintClock,park,running:()=>playing&&!!frame?.lines?.[legIndex],
     trip:()=>({...(origin==="울산 태화강역"||custom?{}:{start:origin}),departure}),

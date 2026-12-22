@@ -230,6 +230,52 @@
     return null;
   }
 
+  /**
+   * 코스 비교 화면(초안 전)에서 장소 빼기·추가 말("첨성대 빼 줘", "대릉원도 넣어 줘"). {op: "remove"|"add", name} 또는 null.
+   * 초안이 없으면 서버는 이 말로 코스를 바꾸지 못한다(2026-12-22 평가 화면 건): 화면이 [코스 확인]과 같은 길로 초안을 먼저
+   * 만들고 같은 말을 다시 보낸다(travel.js). 이름이 없는 말·묻는 말·코스·조건·번호, 빼기와 더하기를 한 말에 한 것은 null(서버 몫).
+   */
+  var EDIT_REMOVE = /^(.+?)(?:은|는|을|를)?(?:빼줘|빼고가자|빼고가|빼자|빼|제외해줘|제외하자|제외해|제외)$/;
+  var EDIT_ADD = /^(.+?)(?:을|를|도)?(?:추가해줘|추가하자|추가해|추가|넣어줘|넣자|넣어|더해줘)$/;
+  var EDIT_NOT_PLACE = /코스|조건|카드|번째|[0-9]번|한곳|하나|아무|빼고|말고|대신|그리고/;
+  function courseEditFromSpeech(text) {
+    if (typeof text !== "string" || /[?？]/.test(text)) return null;
+    var raw = text.trim().replace(/[.,!~"'“”‘’]+$/g, "").trim();
+    var s = raw.replace(/\s+/g, "").replace(/주세요$/, "줘").replace(/요$/, "");
+    var m = EDIT_REMOVE.exec(s), op = "remove";
+    if (!m) { m = EDIT_ADD.exec(s); op = "add"; }
+    if (!m || m[1].length < 2 || EDIT_NOT_PLACE.test(m[1])) return null;
+    // 이름은 말한 띄어쓰기 그대로("성심당 본점"): 붙여 쓴 이름 글자 수만큼 원래 말에서 되찾는다
+    var name = "", count = 0;
+    for (var i = 0; i < raw.length && count < m[1].length; i++) { name += raw[i]; if (!/\s/.test(raw[i])) count++; }
+    return { op: op, name: name.trim() };
+  }
+
+  /**
+   * 말한 빼기·추가를 지금 고른 카드로 할 수 있는가. 고른 카드가 없으면 false. 빼는 곳이 고른 카드에 없고 다른 카드에만
+   * 있으면 어느 카드인지 모호하다: false(서버로 가서 되묻는다). 어느 카드에도 없는 곳·더하기는 true(서버 응답 그대로).
+   * cards: 카드마다 장소 이름 목록(ride.js coursePlaces). 이름은 꼬리표([영상 찜])와 띄어쓰기를 빼고 서로 포함되면 같은 곳.
+   */
+  function courseEditTarget(edit, cards, selected) {
+    if (!edit || !cards || !cards[selected]) return false;
+    if (edit.op !== "remove") return true;
+    var key = String(edit.name).replace(/\s/g, "");
+    function has(names) {
+      return (names || []).some(function (n) {
+        var label = placeLabel(n).replace(/\s/g, "");
+        return !!label && (label.indexOf(key) >= 0 || key.indexOf(label) >= 0);
+      });
+    }
+    if (has(cards[selected])) return true;
+    return !cards.some(has);
+  }
+
+  /** 초안을 만든 뒤 보낼 말이 아직 유효한가(말한 뒤 30초 안). */
+  var PENDING_EDIT_MS = 30000;
+  function pendingEditDue(pending, now) {
+    return !!pending && typeof pending.at === "number" && now - pending.at <= PENDING_EDIT_MS;
+  }
+
   /** 담을 수 있는 곳 수: 목적지가 있으면 목적지가 마지막 방문지로 붙어 하나 줄어든다(계약 1.5.3). */
   function pickLimit(conditions) {
     var destination = find(conditions, "destination");
@@ -1765,7 +1811,7 @@
     MAX_STOPS: MAX_STOPS, PARTY: PARTY, MOODS: MOODS, moodPhoto: moodPhoto, RETURNS: RETURNS,
     toward: toward, homeTown: homeTown, driveLeg: driveLeg, legLabel: legLabel, stayMinutes: stayMinutes,
     arrivalCard: arrivalCard, newerProgress: newerProgress, voiceDepart: voiceDepart, courseVisits: courseVisits,
-    questionView: questionView, conditionText: conditionText, planPatch: planPatch, planFromLedger: planFromLedger, courseFromSpeech: courseFromSpeech, courseActionFromSpeech: courseActionFromSpeech, mergePlan: mergePlan, planSummary: planSummary, courseNote: courseNote,
+    questionView: questionView, conditionText: conditionText, planPatch: planPatch, planFromLedger: planFromLedger, courseFromSpeech: courseFromSpeech, courseActionFromSpeech: courseActionFromSpeech, courseEditFromSpeech: courseEditFromSpeech, courseEditTarget: courseEditTarget, pendingEditDue: pendingEditDue, mergePlan: mergePlan, planSummary: planSummary, courseNote: courseNote,
     pickLimit: pickLimit, togglePick: togglePick, themePages: themePages, turnPage: turnPage, isSaved: isSaved,
     tabCandidates: tabCandidates, createAutoListen: createAutoListen, questionKey: questionKey, autoListenWanted: autoListenWanted, autoListenAllowed: autoListenAllowed, AUTO_LISTEN_DELAY_MS: AUTO_LISTEN_DELAY_MS, AUTO_LISTEN_LIMIT_MS: AUTO_LISTEN_LIMIT_MS, DRIVE_LEG_MS: DRIVE_LEG_MS, driveRatio: driveRatio, driveLabel: driveLabel, driveActive: driveActive, driveKey: driveKey, replayEntry: replayEntry, patchableView: patchableView, searchCandidates: searchCandidates, searchQuery: searchQuery, regionOf: regionOf, searchCard: searchCard, searchMode: searchMode,
     searchSteps: searchSteps, tripBody: tripBody, selectAfterSearch: selectAfterSearch, noticeOf: noticeOf, SEARCH_DELAY_MS: SEARCH_DELAY_MS, SEARCH_ADD_MAX: SEARCH_ADD_MAX, coursePick: coursePick, screenVoiceUrl: screenVoiceUrl, photoFiles: photoFiles, photoFor: photoFor,

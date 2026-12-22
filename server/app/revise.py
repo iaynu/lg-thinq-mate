@@ -23,13 +23,14 @@ REORDERED = "revise.reordered"
 ADDED = "revise.added"
 ADDED_FIRST = "revise.added.first"  # 첫 경유 후보를 더했다(확정 시연 대본 06): 이름과 새 귀가 예정, "이 코스로 출발할까요?"
 NO_DRAFT = "revise.no_draft"
+NO_DRAFT_NAMED = "revise.no_draft.named"  # 초안·확정본이 없을 때 장소를 말한 빼기·추가: "먼저 코스를 확인해 주세요."
 ONE_STOP = "revise.one_stop"
 NO_VIA = "revise.no_via"
 REVISE_FAILED = "revise.failed"
 REMOVED = "revise.removed"
 REMOVE_UNKNOWN = "revise.remove_unknown"
 LAST_STOP = "revise.last_stop"
-TEMPLATE_IDS = (REORDERED, ADDED, ADDED_FIRST, NO_DRAFT, ONE_STOP, NO_VIA, REVISE_FAILED, REMOVED, REMOVE_UNKNOWN,
+TEMPLATE_IDS = (REORDERED, ADDED, ADDED_FIRST, NO_DRAFT, NO_DRAFT_NAMED, ONE_STOP, NO_VIA, REVISE_FAILED, REMOVED, REMOVE_UNKNOWN,
                 LAST_STOP)
 
 
@@ -73,7 +74,8 @@ def edit_plan(intent: Intent, ctx: TurnContext) -> Plan:
     if target == ASK_WHICH:
         return Plan(ASK_WHICH, pending_question=KEEP, outcome="clarified")
     if target is None:
-        return Plan(NO_DRAFT, pending_question=KEEP, outcome="refused", spoken_error=ErrorCode.INVALID_STATE.value)
+        named = slots.op in ("add_stop", "remove_stop") and (slots.place is not None or slots.rank is not None)
+        return no_draft(ctx, named)
     if slots.op == "add_stop" and len(target.proposed.stops) >= MAX_STOPS:
         return Plan(CANNOT_NOW, pending_question=None, outcome="refused", spoken_error=ErrorCode.INVALID_STATE.value)
     left = sum(not s.visited for s in target.proposed.stops)
@@ -97,6 +99,26 @@ def edit_plan(intent: Intent, ctx: TurnContext) -> Plan:
         return Revised(draft=draft, via=via, added=added)
 
     return Plan(NOT_READY, compute=compute, respond=lambda revised: _reply(revised, target, slots.op))
+
+
+def no_draft(ctx: TurnContext, named: bool) -> Plan:
+    """고칠 초안이 없다. 확정본도 없을 때 장소를 말한 빼기·추가면 "먼저 코스를 확인해 주세요."(코스 비교 화면에서 한 말,
+    2026-12-22 평가 화면 건). 아무것도 바꾸지 않고 걸린 질문도 그대로 둔다."""
+    template = NO_DRAFT_NAMED if named and ctx.itinerary_version == 0 else NO_DRAFT
+    return Plan(template, pending_question=KEEP, outcome="refused", spoken_error=ErrorCode.INVALID_STATE.value)
+
+
+def unheard_edit(text: str, ctx: TurnContext) -> Optional[Plan]:
+    """말 이해가 놓친 장소 빼기·추가("첨성대 빼 줘")를 초안도 확정본도 질문도 없을 때 안내로 받는다. 아니면 None
+    (되묻기 그대로). 말 이해(nlu/understand.py)는 열린 초안이 있을 때만 이 말을 고치기로 읽는다."""
+    if (ctx.trip is None or ctx.mode != "travel" or ctx.itinerary_version != 0 or ctx.open_proposals
+            or ctx.pending_question is not None):
+        return None
+    from nlu.edits import named_add_stop, named_remove_stop
+
+    if named_add_stop(text) is None and named_remove_stop(text) is None:
+        return None
+    return no_draft(ctx, True)
 
 
 def _reply(revised: Revised, target: ChangeProposal, op: str) -> Plan:

@@ -3101,7 +3101,7 @@ test("[voice] 코스 비교 화면 음성=버튼(2026-12-22 화면 대화): \"�
   const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
   // 카드가 떠 있고 걸린 질문(승인 질문 등)도 대안 고르기 창도 없을 때만 가로챈다. 질문이 걸려 있으면 "그렇게 해"는 지금처럼 서버가 읽는다
   assert.match(js, /var act = names\.length && !ui\.question && !ui\.confirmAsk \? F\.courseActionFromSpeech\(text\) : null;/);
-  assert.match(js, /return !!act && Ride\.courseAction\(act\);/);
+  assert.match(js, /if \(act\) return Ride\.courseAction\(act\);/);
   const ride = require("node:fs").readFileSync(require("node:path").join(__dirname, "ride.js"), "utf8");
   // 버튼을 누른 것과 같은 함수: [코스 확인]=next.onclick, [조건 수정]=settings, [직접 담기]=manual(footer onclick과 같은 것)
   assert.match(ride, /footer\.children\[0\]\.onclick=settings;footer\.children\[1\]\.onclick=manual;/);
@@ -3752,6 +3752,57 @@ test("S1 제목: 216곳 화면은 '오늘은 어떤 메이트가 필요하세요
   assert.ok(!code.includes('h("h1", {}, "오늘 차 안에서 뭘 하고 싶으세요?")'));
   assert.ok(/var SPEC = params\.get\("scenario"\) === "spec";/.test(code));
   assert.deepStrictEqual(F.MATES.map((m) => m[2]), ["음악을 듣고 싶을 때", "잠깐 쉬고 싶을 때", "집 안 가전이 궁금할 때", "가볍게 떠나고 싶을 때"]); // 카드 설명은 그대로
+});
+
+test("[voice] 코스 비교 화면(초안 전) 말 빼기·추가: 고른 카드로 [코스 확인]과 같은 길로 초안을 먼저 만들고 같은 말을 보낸다(2026-12-22 평가 화면 건)", () => {
+  // 주인 보고: B 카드(첨성대)에서 말로 빼고 더했는데 그대로 확정·주행·여행 기록까지 첨성대 1곳. 초안이 없을 때 서버는 이 말을 바꾸지 못한다
+  const edits = { "첨성대 빼 줘": ["remove", "첨성대"], "첨성대 빼줘": ["remove", "첨성대"], "첨성대는 빼고 가자": ["remove", "첨성대"],
+    "첨성대 제외해 줘": ["remove", "첨성대"], "첨성대 빼 주세요.": ["remove", "첨성대"], "첨성대를 빼 줘": ["remove", "첨성대"],
+    "대릉원 추가해 줘": ["add", "대릉원"], "대릉원도 넣어 줘": ["add", "대릉원"], "대릉원 넣어주세요": ["add", "대릉원"],
+    "대릉원을 추가해줘": ["add", "대릉원"], "성심당 본점 추가해 주세요": ["add", "성심당 본점"] };
+  Object.keys(edits).forEach((t) => assert.deepStrictEqual(F.courseEditFromSpeech(t), { op: edits[t][0], name: edits[t][1] }, t));
+  // 이름이 없거나, 묻는 말이거나, 장소가 아닌 것(코스·조건·번호)이거나, 빼기와 더하기를 한 말에(서버 몫)는 화면이 알아보지 않는다
+  ["빼 줘", "추가해 줘", "가는 길에 한 곳 들르자", "첨성대 빼 줘?", "B 코스 빼 줘", "조건 빼 줘", "비 오는 조건 빼 줘", "2번 빼 줘",
+    "한 곳 더 넣어 줘", "첨성대 빼고 대릉원 넣어 줘", "첨성대 말고 대릉원 추가해 줘", "첨성대 대신 대릉원 넣어 줘", "", null]
+    .forEach((t) => assert.strictEqual(F.courseEditFromSpeech(t), null, String(t)));
+
+  // 어느 카드에: 고른 카드. 빼는 곳이 고른 카드에 없고 다른 카드에만 있으면 어느 카드인지 모호하다 → 가로채지 않는다(서버가 되묻는다)
+  const cards = [["성심당 본점", "대릉원"], ["첨성대"], ["월정교", "대릉원 [영상 찜]"]];
+  assert.strictEqual(F.courseEditTarget({ op: "remove", name: "첨성대" }, cards, 1), true);
+  assert.strictEqual(F.courseEditTarget({ op: "remove", name: "대릉원" }, cards, 1), false);
+  assert.strictEqual(F.courseEditTarget({ op: "remove", name: "대릉원" }, cards, 2), true);   // 꼬리표([영상 찜])는 보지 않는다
+  assert.strictEqual(F.courseEditTarget({ op: "remove", name: "성심당" }, cards, 0), true);   // 부르는 이름
+  assert.strictEqual(F.courseEditTarget({ op: "remove", name: "불국사" }, cards, 1), true);   // 어디에도 없는 곳: 서버 응답 그대로
+  assert.strictEqual(F.courseEditTarget({ op: "add", name: "대릉원" }, cards, 1), true);
+  assert.strictEqual(F.courseEditTarget({ op: "add", name: "대릉원" }, cards, -1), false);    // 고른 카드가 없으면 가로채지 않는다
+  assert.strictEqual(F.courseEditTarget(null, cards, 1), false);
+
+  // 초안을 만든 뒤 보낼 말: 30초 안에 열린 초안에만(늦게 열린 초안·실패한 [코스 확인]에는 보내지 않는다)
+  assert.strictEqual(F.pendingEditDue({ text: "첨성대 빼 줘", at: 1000 }, 1000 + 29000), true);
+  assert.strictEqual(F.pendingEditDue({ text: "첨성대 빼 줘", at: 1000 }, 1000 + 31000), false);
+  assert.strictEqual(F.pendingEditDue(null, 1000), false);
+
+  // 다시 보내기: 화면 가로채기 없이 처음과 같은 입력 방식으로 서버에 보낸다(서버가 초안을 고치고 승인 질문을 건다)
+  let intercepted = 0;
+  const { talk, turns } = talkSetup({ intercept: () => { intercepted++; return true; } });
+  talk.resend("첨성대 빼 줘", "voice");
+  assert.strictEqual(intercepted, 0);
+  assert.strictEqual(turns.length, 1);
+  assert.strictEqual(turns[0].text, "첨성대 빼 줘");
+  assert.strictEqual(turns[0].input_mode, "voice");
+  assert.strictEqual(turns[0].choice, undefined);   // 승인이 아니다: 확정은 그 뒤 승인 질문의 "응"·[승인하고 출발]
+  talk.dispose();
+
+  const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "travel.js"), "utf8");
+  // 가로채기: 카드가 떠 있고 질문·대안 고르기 창이 없을 때, 고른 카드가 맞을 때만. [코스 확인]과 같은 함수를 부른다
+  assert.match(js, /var edit = names\.length && !ui\.question && !ui\.confirmAsk \? F\.courseEditFromSpeech\(text\) : null;/);
+  assert.match(js, /if \(edit && F\.courseEditTarget\(edit, Ride\.coursePlaces\(\), Ride\.selectedIndex\(\)\) && Ride\.courseAction\("confirm"\)\) \{/);
+  assert.match(js, /ui\.pendingEdit = \{ text: text, mode: mode \|\| "voice", at: Date\.now\(\) \};/);
+  // 초안이 열리면 그 초안을 본 것으로 같은 말을 보낸다. 실패하면 버린다
+  assert.match(js, /if \(F\.pendingEditDue\(edit, Date\.now\(\)\)\) \{ ui\.shownProposalId = result\.proposal\.id; talk\.resend\(edit\.text, edit\.mode\); \}/);
+  assert.match(js, /ui\.pendingEdit = null; \/\/ \[코스 확인\]이 실패했으면 기다리던 말도 버린다/);
+  const ride = require("node:fs").readFileSync(require("node:path").join(__dirname, "ride.js"), "utf8");
+  assert.match(ride, /coursePlaces:\(\)=>shown&&shown\.root\.isConnected&&!shown\.next\.hidden\?shown\.places\(\):\[\],/);
 });
 
 test("별점: 말 \"별 4개\"·\"네 점\"만 별 수로 읽고 그 밖의 말은 0", () => {
