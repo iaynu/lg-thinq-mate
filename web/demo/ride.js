@@ -218,6 +218,12 @@ window.Ride = (() => {
         const result=results[i];
         if(!result){metrics[i].textContent="운전·귀가 시각 확인 불가";return;}
         const ordered=result.order.map(id=>g.items.find(c=>c.place_id===id));
+        // 서버가 너무 먼 곳·귀가를 넘기는 곳을 묶음에서 뺐으면(server/app/course_fit.py) 카드·[코스 확인]도 그 묶음을 쓴다
+        if(ordered.length&&ordered.every(Boolean)&&ordered.length<g.items.length){
+          g.items=ordered;placeIds[i]=result.order;
+          const note=window.MateFlow?.courseNote?.(g.name,ordered)||{reason:"",travel:""};
+          cards[i].querySelector(".route-why").textContent=note.reason;cards[i].querySelector(".route-min").textContent=note.travel;
+        }
         if(ordered.every(Boolean)){
           options[i]=[model.START.xy,...ordered.map(c=>model.placeXY(c.place_id,c.place)),model.START.xy];
           cards[i].title=ordered.map(c=>c.place.name).join(" → ");
