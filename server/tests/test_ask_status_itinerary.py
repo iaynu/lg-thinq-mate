@@ -126,7 +126,7 @@ def test_without_a_confirmed_course_it_says_so(http):
 def test_the_new_sentences_fit_the_pregen_time_format():
     from nlu.templates import render
     text = render("status.itinerary.next_home", {"name": "월정교", "arrive": times.label("15:10"), "home": times.label("18:40")})
-    assert text == "다음은 월정교, 오후 3시 10분 도착 예정이에요. 귀가는 오후 6시 40분 예정이에요."
+    assert text == "다음은 월정교예요. 오후 3시 10분에 도착 예정이에요. 귀가는 오후 6시 40분 예정이에요."
     assert render("status.itinerary.next_only", {"name": "월정교"}) == "다음은 월정교예요."
     assert render("status.itinerary.next_only", {"name": "대릉원"}) == "다음은 대릉원이에요."
 

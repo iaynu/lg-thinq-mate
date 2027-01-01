@@ -96,7 +96,8 @@ _TEMPLATES: Dict[str, str] = {
     "ack.already_set.late": "돌아오는 시각은 이미 {limit}까지로 되어 있어요. 그런데 지금 코스는 {eta}에 돌아와서 그 시각을 넘어요.",
     "rec.engine_failed": "추천을 가져오지 못했어요. 잠시 뒤 다시 요청해 주세요.",
     # 추천 응답은 질문 없는 문장만 쓴다(나머지 읽어 주기를 구현하면 "나머지도 들려 드릴까요?"를 더한다).
-    "rec.many.noq": "가장 잘 맞는 곳은 {first}, 그다음은 {second:이에요}.",
+    # 두 장소를 두 문장으로(문장마다 값 하나라 미리 만든 소리를 쓸 수 있다: scripts/enumerate_pregen_texts.py)
+    "rec.many.noq": "가장 잘 맞는 곳은 {first:이에요}. 그다음은 {second:이에요}.",
     # 위반이 있거나 확인하지 못한 후보는 "맞는 곳"이라고 말하지 않는다. 순서는 목록 그대로.
     "rec.top": "가장 잘 맞는 곳은 {first:이에요}.",
     "rec.violated": "{first}부터 보여 드려요. 다만 조건에 맞지 않는 점이 있어요.",
@@ -124,8 +125,8 @@ _TEMPLATES["error.proposal_stale"] = "조건이 바뀌어 그 안은 닫았어�
 # 명세 시연 카페·직행·회고·날씨 재확인(app/rest.py, TRAVEL_DEMO_FLOW=spec). 시각·분은 M5 값을 끼우기만 한다.
 # 상태 묻기 코스 답(app/status.py): 저장된 확정 일정의 도착·귀가 예정을 끼우기만 한다
 _TEMPLATES["status.itinerary.none"] = "아직 확정한 코스가 없어요."
-_TEMPLATES["status.itinerary.next_home"] = "다음은 {name}, {arrive} 도착 예정이에요. 귀가는 {home} 예정이에요."
-_TEMPLATES["status.itinerary.next"] = "다음은 {name}, {arrive} 도착 예정이에요."
+_TEMPLATES["status.itinerary.next_home"] = "다음은 {name:이에요}. {arrive}에 도착 예정이에요. 귀가는 {home} 예정이에요."
+_TEMPLATES["status.itinerary.next"] = "다음은 {name:이에요}. {arrive}에 도착 예정이에요."
 _TEMPLATES["status.itinerary.next_late_home"] = "다음은 {name:이에요}. 귀가는 {home} 예정이에요."
 _TEMPLATES["status.itinerary.next_only"] = "다음은 {name:이에요}."
 _TEMPLATES["status.itinerary.home"] = "남은 방문지는 없어요. 귀가는 {home} 예정이에요."
@@ -206,8 +207,9 @@ COURSE_PREVIEW = "course.preview"
 COURSE_PREVIEW_PARTS = (
     (".saved", "찜해 두셨던 {saved:을} 넣었어요."),
     (".home", "지금 코스로는 {home}에 돌아와요."),
-    (".via_saved", "찜해 두신 {via}에 들르면 {home_via}에 돌아올 예정이에요."),
-    (".via", "가는 길에 {via}에 들르면 {home_via}에 돌아올 예정이에요."),
+    # 장소와 시각을 두 문장으로(문장마다 값 하나라 미리 만든 소리를 쓸 수 있다: scripts/enumerate_pregen_texts.py)
+    (".via_saved", "찜해 두신 {via}에 들를 수 있어요. 그러면 {home_via}에 돌아올 예정이에요."),
+    (".via", "가는 길에 {via}에 들를 수 있어요. 그러면 {home_via}에 돌아올 예정이에요."),
 )
 
 

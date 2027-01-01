@@ -13,8 +13,8 @@ from typing import Any, Optional
 from app.course_speech import clock_label, spoken_place_name
 
 STATUS_NO_COURSE = "status.itinerary.none"            # "아직 확정한 코스가 없어요."
-STATUS_NEXT_AND_HOME = "status.itinerary.next_home"   # "다음은 {name}, {arrive} 도착 예정이에요. 귀가는 {home} 예정이에요."
-STATUS_NEXT = "status.itinerary.next"                 # "다음은 {name}, {arrive} 도착 예정이에요."
+STATUS_NEXT_AND_HOME = "status.itinerary.next_home"   # "다음은 {name:이에요}. {arrive}에 도착 예정이에요. 귀가는 {home} 예정이에요."
+STATUS_NEXT = "status.itinerary.next"                 # "다음은 {name:이에요}. {arrive}에 도착 예정이에요."
 STATUS_NEXT_LATE_HOME = "status.itinerary.next_late_home"  # "다음은 {name}{이에요}. 귀가는 {home} 예정이에요."
 STATUS_NEXT_ONLY = "status.itinerary.next_only"       # "다음은 {name}{이에요}."
 STATUS_HOME = "status.itinerary.home"                 # "남은 방문지는 없어요. 귀가는 {home} 예정이에요."
