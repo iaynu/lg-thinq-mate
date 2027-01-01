@@ -3882,3 +3882,109 @@ test("Content 화면 카드 클래스는 본문 틀(.gm-content, 화면 전체�
   assert.ok(/#lg-mate-gyeongju \.gm-content\{position:absolute;inset:0\}/.test(css));
   assert.ok(!/\.gm-content\{[^}]*(grid-template-columns|padding)/.test(css)); // 틀 규칙에 칸·안쪽 여백을 더하지 않는다
 });
+
+// --- 즉시 맞장구(talk.js): 응답이 늦을 때만 미리 만든 짧은 말을 먼저 튼다 -------------------------------------
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const fillerLine = { text: "잠시만요.", url: "voice/0123456789abcdef.mp3" };
+function fillerSetup(extra) {
+  const cancels = [];
+  const made = talkSetup(Object.assign({ filler: () => fillerLine, fillerMs: 15, postCancel: (id, body) => { cancels.push({ id, body }); return Promise.resolve({}); } }, extra));
+  return Object.assign(made, { cancels });
+}
+
+test("맞장구: 응답이 늦을 때만 튼다(빨리 오면 안 튼다) · 진짜 턴 ID를 쓰지 않는다", async () => {
+  const quick = fillerSetup();
+  quick.talk.sendText("월정교 어때?");
+  quick.talk.turnState({ turn_id: quick.turns[0].id, state: "speaking", reply: { text: "좋아요." } });
+  await wait(40);
+  assert.deepStrictEqual(quick.spoken.map((s) => s.text), ["좋아요."]);
+  quick.talk.dispose();
+
+  const late = fillerSetup();
+  late.talk.sendText("월정교 어때?");
+  await wait(40);
+  assert.strictEqual(late.spoken.length, 1);
+  assert.strictEqual(late.spoken[0].text, "잠시만요.");
+  assert.deepStrictEqual(late.spoken[0].options, { speech_url: "voice/0123456789abcdef.mp3" });
+  assert.ok(/^filler-/.test(late.spoken[0].id) && late.spoken[0].id !== late.turns[0].id);
+  late.talk.dispose();
+});
+
+test("맞장구: 턴 상태(currentTurnId)를 지우지 않고, 진짜 답은 맞장구가 끝난 뒤 이어서 튼다(끊지 않는다)", async () => {
+  const { talk, spoken, turns } = fillerSetup();
+  talk.sendText("월정교 어때?");
+  await wait(40);
+  const turnId = turns[0].id;
+  const fillerId = spoken[0].id;
+  assert.strictEqual(talk.state.currentTurnId, turnId);
+  talk.turnState({ turn_id: turnId, state: "speaking", reply: { text: "월정교는 좋아요.", speech_id: "sp1" } }); // 맞장구 도중 진짜 답
+  assert.strictEqual(spoken.length, 1); // 아직 안 튼다
+  assert.strictEqual(talk.state.currentTurnId, turnId);
+  talk.bridgeEvent({ name: "tts_done", turn_id: fillerId }); // 맞장구 끝 → 진짜 답
+  assert.strictEqual(spoken.length, 2);
+  assert.strictEqual(spoken[1].id, turnId);
+  assert.strictEqual(spoken[1].text, "월정교는 좋아요.");
+  talk.bridgeEvent({ name: "tts_done", turn_id: turnId });
+  assert.strictEqual(talk.state.currentTurnId, null);
+  talk.dispose();
+});
+
+test("맞장구: 맞장구의 tts_done만으로는 턴 상태가 지워지지 않는다", async () => {
+  const { talk, spoken, turns } = fillerSetup();
+  talk.sendText("월정교 어때?");
+  await wait(40);
+  talk.bridgeEvent({ name: "tts_done", turn_id: spoken[0].id });
+  assert.strictEqual(talk.state.currentTurnId, turns[0].id);
+  assert.strictEqual(talk.state.playing, false);
+  talk.turnState({ turn_id: turns[0].id, state: "speaking", reply: { text: "좋아요." } });
+  assert.strictEqual(spoken[1].text, "좋아요."); // 맞장구가 이미 끝났으면 바로 읽는다
+  talk.dispose();
+});
+
+test("맞장구: 승인 질문·종료 확인이 걸려 있거나 버튼 턴이거나 미리 만든 소리가 없으면 안 튼다", async () => {
+  assert.strictEqual(F.fillerAllowed({ kind: "approve_proposal" }), false);
+  assert.strictEqual(F.fillerAllowed({ kind: "mode_switch" }), false);
+  assert.strictEqual(F.fillerAllowed({ kind: "condition_value" }), true);
+  assert.strictEqual(F.fillerAllowed(null), true);
+  const blocked = fillerSetup({ canFill: () => F.fillerAllowed({ kind: "approve_proposal" }) });
+  blocked.talk.sendText("응");
+  const touch = fillerSetup();
+  touch.talk.sendChoice("solo", "혼자", "prep:t1:companions");
+  const noSound = fillerSetup({ filler: () => ({ text: "잠시만요.", url: null }) });
+  noSound.talk.sendText("월정교 어때?");
+  await wait(40);
+  assert.strictEqual(blocked.spoken.length, 0);
+  assert.strictEqual(touch.spoken.length, 0);
+  assert.strictEqual(noSound.spoken.length, 0);
+  for (const made of [blocked, touch, noSound]) made.talk.dispose();
+});
+
+test("맞장구: 맞장구 중 사용자가 말하면 기존 끼어들기 규칙 그대로(턴 취소, 기다리던 답은 버린다)", async () => {
+  const { talk, spoken, turns, cancels } = fillerSetup();
+  talk.sendText("월정교 어때?");
+  await wait(40);
+  talk.turnState({ turn_id: turns[0].id, state: "speaking", reply: { text: "월정교는 좋아요." } });
+  talk.bridgeEvent({ name: "speech_start", t_speech_start: 1 });
+  assert.strictEqual(cancels.length, 1);
+  assert.strictEqual(cancels[0].body.reason, "barge_in");
+  assert.strictEqual(talk.state.playing, false);
+  talk.bridgeEvent({ name: "tts_done", turn_id: spoken[0].id }); // 끊긴 맞장구의 늦은 tts_done
+  assert.strictEqual(spoken.length, 1); // 버린 답을 뒤늦게 틀지 않는다
+  talk.dispose();
+});
+
+test("맞장구 글: 네로 시작하지 않고, 서버 소리 목록·화면 소리 목록과 같다", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  assert.strictEqual(F.FILLERS.length, 4);
+  for (const text of F.FILLERS) assert.ok(!/^(네|예|응)/.test(text), text);
+  const screen = fs.readFileSync(path.join(__dirname, "..", "..", "server", "tts", "pregen_texts_screen.txt"), "utf8").split(/\r?\n/);
+  const py = fs.readFileSync(path.join(__dirname, "..", "..", "server", "scripts", "screen_voice.py"), "utf8");
+  for (const text of F.FILLERS) {
+    assert.ok(screen.includes(text), "화면 소리 목록에 없다: " + text);
+    assert.ok(py.includes('"' + text + '"'), "screen_voice.py FILLER_TEXTS에 없다: " + text);
+  }
+  const code = fs.readFileSync(path.join(__dirname, "travel.js"), "utf8");
+  assert.ok(code.includes("canFill: function () { return F.fillerAllowed(ui.question); }"));
+});

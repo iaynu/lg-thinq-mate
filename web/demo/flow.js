@@ -549,6 +549,14 @@
     return typeof file === "string" && /^[0-9a-f]{16}\.mp3$/.test(file) ? "voice/" + file : null;
   }
 
+  // 즉시 맞장구(talk.js): 응답이 늦을 때 먼저 트는 미리 만든 짧은 말. "네"로 시작하지 않는다(승인·동의로 들리면 안 된다).
+  // 글은 server/scripts/screen_voice.py FILLER_TEXTS·tts/pregen_texts_screen.txt·tts/pregen_texts_eol_fixed.txt와 같아야 한다.
+  var FILLERS = ["잠시만요.", "확인해 볼게요.", "한번 볼게요.", "금방 알아볼게요."];
+  /** 맞장구를 틀어도 되는가: 승인 질문·종료 확인(mode_switch)이 걸려 있으면 틀지 않는다(그 질문에 답하려는 말이라 소리가 겹치면 안 된다). */
+  function fillerAllowed(question) {
+    return !question || ["approve_proposal", "mode_switch"].indexOf(question.kind) < 0;
+  }
+
   /** 서버가 골라 둔 코스 후보 중 지금 목록에 있는 것(순서 그대로). */
   function coursePick(list) {
     if (!list || !list.course_pick) return [];
@@ -1804,7 +1812,7 @@
     USER_NAME: USER_NAME, userName: userName, MATES: MATES, mateTitle: mateTitle, mateForMode: mateForMode, mateKey: mateKey, mateFace: mateFace, floatFace: floatFace,
     mateChoice: mateChoice, greeting: greeting, ENDING: ENDING, guardView: guardView, backTarget: backTarget,
     askingKey: askingKey, planChoice: planChoice, DRIVE_HOME_NOTICE: DRIVE_HOME_NOTICE, END_TRIP_CONFIRM: END_TRIP_CONFIRM, BUTTON_ONLY_NOTICE: BUTTON_ONLY_NOTICE, BUTTON_PICK_HINT: BUTTON_PICK_HINT, SEARCH_NOT_READY: SEARCH_NOT_READY, addStopOffReason: addStopOffReason, TV_ADDED_NOTICE: TV_ADDED_NOTICE, ALWAYS_ON_NOTE: ALWAYS_ON_NOTE, shouldAskOnPlan: shouldAskOnPlan, backLabel: backLabel, restartWarning: restartWarning, mateHintShown: mateHintShown, MATE_HINT_MAX: MATE_HINT_MAX, stepNote: stepNote,
-    isMapView: isMapView, bubbleAutoCollapses: bubbleAutoCollapses, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, bubbleMs: bubbleMs, placeLabel: placeLabel, planCourseButton: planCourseButton, koreaPoint: koreaPoint, mapEndpoint: mapEndpoint, cleanMapPayload: cleanMapPayload, clampMapLevel: clampMapLevel, comparePins: comparePins, mapSurface: mapSurface, mapRetryDue: mapRetryDue, MAP_RETRY_MS: MAP_RETRY_MS, mapBlankAction: mapBlankAction, nextRecMissNotice: nextRecMissNotice, nextRecOffView: nextRecOffView, courseTags: courseTags, etaKey: etaKey, rideSpeakOk: rideSpeakOk, roadOutcome: roadOutcome, legSeconds: legSeconds, advanceRatio: advanceRatio, ONLY_ONE_PAGE: ONLY_ONE_PAGE, NOT_PLACES_VIEW: NOT_PLACES_VIEW, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT, STAR_COUNT: STAR_COUNT, starOption: starOption, starsFromSpeech: starsFromSpeech, starTarget: starTarget, starText: starText,
+    isMapView: isMapView, bubbleAutoCollapses: bubbleAutoCollapses, bubbleCollapsed: bubbleCollapsed, BUBBLE_MAP_MS: BUBBLE_MAP_MS, bubbleMs: bubbleMs, placeLabel: placeLabel, planCourseButton: planCourseButton, koreaPoint: koreaPoint, mapEndpoint: mapEndpoint, cleanMapPayload: cleanMapPayload, clampMapLevel: clampMapLevel, comparePins: comparePins, mapSurface: mapSurface, mapRetryDue: mapRetryDue, MAP_RETRY_MS: MAP_RETRY_MS, mapBlankAction: mapBlankAction, nextRecMissNotice: nextRecMissNotice, nextRecOffView: nextRecOffView, courseTags: courseTags, etaKey: etaKey, rideSpeakOk: rideSpeakOk, roadOutcome: roadOutcome, legSeconds: legSeconds, advanceRatio: advanceRatio, ONLY_ONE_PAGE: ONLY_ONE_PAGE, NOT_PLACES_VIEW: NOT_PLACES_VIEW, FILLERS: FILLERS, fillerAllowed: fillerAllowed, ratingGroups: ratingGroups, RATING_SHORT: RATING_SHORT, STAR_COUNT: STAR_COUNT, starOption: starOption, starsFromSpeech: starsFromSpeech, starTarget: starTarget, starText: starText,
     showTvSource: showTvSource, DEMO_VALUE: DEMO_VALUE, regionPicked: regionPicked, regionKeepNote: regionKeepNote, sourceLabel: sourceLabel, PICKED_LABEL: PICKED_LABEL,
     CAPTION_USER_MS: CAPTION_USER_MS, CAPTION_MATE_MS: CAPTION_MATE_MS, caption: caption, bubbleShown: bubbleShown,
     TV: TV, tvView: tvView, tvAdd: tvAdd, departCheck: departCheck,

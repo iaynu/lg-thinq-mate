@@ -6,6 +6,7 @@
   "use strict";
 
   var REPLY_TIMEOUT_MS = 10000; // 서버 턴 제한(6초)보다 길게
+  var FILLER_MS = 600;          // 턴을 보낸 뒤 응답이 이때까지 없으면 즉시 맞장구를 먼저 튼다(options.filler가 있을 때만)
   var BARGE_CARRY_MS = 15000;   // 끊은 녹음이 턴 없이 끝났을 때, 다음 녹음을 끼어들기로 치는 시간(끊은 때부터)
   var BARGE_CARRY_ERRORS = ["STT_EMPTY", "STT_FAILED"]; // 턴이 가지 않은 끝남. 그 밖의 오류(UNKNOWN 포함)는 넘기지 않는다
 
@@ -23,6 +24,9 @@
    *   onSent(text, inputMode), onReply(reply), onNotice(text), onChange()
    *   speechUrl(id)     (선택, 1.5.2) 서버 소리 주소. reply.speech_id가 있으면 speak의 options.speech_url로 넘긴다
    *   pendingTurnId     새로 고침 전에 남은 값
+   *   filler()          (선택) 즉시 맞장구 {text, url}. url(미리 만든 소리)이 없으면 틀지 않는다(기기 목소리로 넘기지 않는다)
+   *   canFill()         (선택) 지금 맞장구를 틀어도 되는가(승인 질문·종료 확인이 걸려 있으면 false)
+   *   fillerMs          (선택) 맞장구를 트는 기다림(기본 600ms)
    */
   function createTalk(options) {
     var bridge = options.bridge;
@@ -38,6 +42,21 @@
     var now = options.now || Date.now;
     // 끼어들기를 다음 녹음으로 넘기는 기록({at}). 끊은 녹음이 턴 없이 끝났을 때만 남고, 다음 말 턴 하나에만 쓴다.
     var carry = null;
+    // 즉시 맞장구: 진짜 턴 ID를 쓰지 않는다(그 tts_done이 currentTurnId를 지우지 않게). 진짜 답이 먼저 오면 맞장구가 끝난 뒤 이어서 튼다.
+    var fillerTimer = null;
+    var fillerId = null;
+    var queued = null; // 맞장구가 끝나기를 기다리는 진짜 답 {reply, id}
+
+    function cancelFiller() {
+      clearTimeout(fillerTimer);
+      fillerTimer = null;
+    }
+
+    function dropFiller() {
+      cancelFiller();
+      fillerId = null;
+      queued = null;
+    }
 
     function changed() { options.onChange(state); }
     function canSpeak() { return !options.canSpeak || options.canSpeak(); }
@@ -45,9 +64,11 @@
     function clearTimer() {
       clearTimeout(timer);
       timer = null;
+      cancelFiller();
     }
 
     function silence() {
+      dropFiller();
       if (!state.playing) return;
       state.playing = false;
       bridge.cancelSpeech();
@@ -67,6 +88,31 @@
         state.playing = false;
         options.onNotice("읽어 주기를 쓸 수 없어요. 화면의 글을 확인해 주세요.");
       }
+    }
+
+    /** 응답이 늦을 때만(fillerMs 뒤에도 그 턴이 기다리는 중이고 아무 소리도 안 날 때) 미리 만든 짧은 말을 먼저 튼다. 글·말 턴만(버튼은 아님). */
+    function scheduleFiller(turnId, inputMode) {
+      cancelFiller();
+      if (!options.filler || inputMode === "touch") return;
+      fillerTimer = setTimeout(function () {
+        fillerTimer = null;
+        if (state.currentTurnId !== turnId || state.playing || !canSpeak()) return;
+        if (options.canFill && !options.canFill()) return;
+        var line = options.filler();
+        if (!line || !line.text || !line.url) return; // 미리 만든 소리가 없으면 틀지 않는다
+        fillerId = "filler-" + options.uuid();
+        read({ text: line.text, speech_url: line.url }, fillerId);
+        changed();
+      }, options.fillerMs || FILLER_MS);
+    }
+
+    /** 맞장구가 끝났다(tts_done·오류): 기다리던 진짜 답이 있으면 이어서 읽는다. */
+    function fillerDone() {
+      fillerId = null;
+      state.playing = false;
+      var next = queued;
+      queued = null;
+      if (next && state.currentTurnId === next.id && canSpeak()) read(next.reply, next.id);
     }
 
     function send(fields, shown) {
@@ -116,6 +162,7 @@
         options.onNotice("답을 받지 못했어요. 다시 말하거나 화면의 버튼을 눌러 주세요.");
         changed();
       }, timeoutMs);
+      scheduleFiller(turnId, fields.input_mode);
       changed();
       return options.postTurn(body).then(function () { return body; }, function (error) {
         if (state.currentTurnId === turnId) state.currentTurnId = null;
@@ -138,6 +185,7 @@
         state.bargeIn = wasPlaying || !!carry; // tts_stopped가 먼저 와도 playing은 그대로다. 넘겨받은 끼어들기도 같다
         state.playing = false;
         announceId = null;
+        dropFiller(); // 맞장구 중 말하면 기존 끼어들기 규칙 그대로(맞장구와 기다리던 답을 버린다)
         if (state.currentTurnId) {
           // 소리는 이미 단말이 멈췄다. 서버 턴만 취소한다.
           options.postCancel(state.currentTurnId, {
@@ -148,7 +196,9 @@
           clearTimer();
         }
       } else if (event.name === "tts_done") {
-        if (event.turn_id === state.currentTurnId) {
+        if (fillerId && event.turn_id === fillerId) {
+          fillerDone();
+        } else if (event.turn_id === state.currentTurnId) {
           state.playing = false;
           state.currentTurnId = null; // 다 읽은 턴은 취소하지 않는다
         } else if (event.turn_id === announceId) {
@@ -161,7 +211,8 @@
         // 끊은 녹음이 턴 없이 끝났을 때만 끼어들기를 다음 녹음으로 넘긴다(STT_EMPTY·STT_FAILED). 그 밖의 오류는 넘기지 않는다.
         if (/^(STT_|MIC_)/.test(String(event.error_code))) state.bargeIn = false;
         if (BARGE_CARRY_ERRORS.indexOf(event.error_code) < 0) carry = null;
-        if (event.turn_id && (event.turn_id === state.currentTurnId || event.turn_id === announceId)) {
+        if (fillerId && event.turn_id === fillerId) fillerDone();
+        else if (event.turn_id && (event.turn_id === state.currentTurnId || event.turn_id === announceId)) {
           state.playing = false;
           state.currentTurnId = announceId = null;
         }
@@ -181,8 +232,10 @@
       if (data.state === "speaking" && data.reply) {
         clearTimer();
         options.onReply(data.reply, { turnId: turnId }); // 어느 턴의 응답인가(자동 듣기가 그 소리의 tts_done인지 알아보는 데 쓴다)
-        if (data.reply.speak !== false && canSpeak()) read(data.reply, turnId);
-        else state.currentTurnId = null;
+        if (data.reply.speak !== false && canSpeak()) {
+          if (fillerId) queued = { reply: data.reply, id: turnId }; // 맞장구가 나오는 중: 끊지 않고 끝난 뒤 이어서
+          else read(data.reply, turnId);
+        } else state.currentTurnId = null;
       } else if (data.state !== "processing") {
         clearTimer();
         state.currentTurnId = null;
