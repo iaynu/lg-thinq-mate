@@ -14,7 +14,8 @@ from pathlib import Path
 from typing import List
 
 SERVER = Path(__file__).resolve().parents[1]
-SOURCES = [SERVER / "tts" / "pregen_texts_unified.txt", SERVER / "tts" / "pregen_texts_enumerated.txt"]
+SOURCES = [SERVER / "tts" / "pregen_texts_unified.txt", SERVER / "tts" / "pregen_texts_enumerated.txt",
+           SERVER / "tts" / "pregen_texts_eol_gap.txt"]
 TARGET = SERVER / "tts" / "pregen_texts_all.txt"
 HEADER = """# 시연 서버 합친 소리 목록: pregen_texts_unified.txt와 pregen_texts_enumerated.txt의 줄을 이은 것(같은 줄은 한 번만).
 # scripts/make_all_pregen_texts.py가 만든다. 손으로 고치지 않는다(두 목록을 고친 뒤 다시 만든다).
