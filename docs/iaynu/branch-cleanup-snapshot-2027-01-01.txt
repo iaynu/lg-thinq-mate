@@ -1,0 +1,294 @@
+# 삭제 전 스냅샷(2027-01-01): 이름 → 마지막 커밋 해시. 되살리기: git branch <이름> <해시> / git push origin <해시>:refs/heads/<이름>
+
+## 원격 브랜치(origin/)
+c70d6cffec9a9683e2886d045930630588df59c9 docs/iaynu/pm-tasks
+a2de51ff5cc8baf3b66caea3d73651621c0c64ab feat/iaynu/contract-1-5
+124289b8279441d3d7f710bdea22829db69ad6fd test/iaynu/llm-eval
+8c1907f4701e4093bda4fa01a16a3d5ccc2ea0b3 fix/iaynu/llm-probe
+8e3925c44ff0dc45d01536275a0d300e3eebead9 feat/iaynu/llm-schema33
+78e4341432b2b604d31273087dc1b89115613f8a test/iaynu/golden-choices
+2fbfbe487296e45572b5523a52b83b19a305556a feat/iaynu/llm-plain-json
+3e7aaba3e73b5af9ef79f97581a9e912af7bc389 feat/iaynu/contract-1-5-1
+0a212e570bf1f7144b9525541bd11dcb4b8d9c29 feat/iaynu/merge-dev-c
+d4679419a740a9af42533e8812d305c9f15d26e1 feat/iaynu/contract-1-5-2
+66f2a1a06de5a27e2e627f5db2530186ea0ae7d0 feat/iaynu/tts-test-kit
+a7cd230fbe466d030e1b9eb8448498097b962b36 feat/iaynu/server-7-revise
+0a73bbcc3c09b08ce34afc6b107d966513f3d9f5 feat/iaynu/server-8-drive
+81ea0c12e89a6db7a57aaa2ae1e4cb1edcbb9c64 feat/iaynu/android-stt
+4632a34035d8e343a74312c9984e82d3fffc25df feat/iaynu/stt-server
+8c0ef303a91b82eb98eb1c23adee83301d8704e0 feat/iaynu/server-5-modes
+305ea6c2b1fe2f2660b78c2fd552a190a98d18ab feat/iaynu/server-6-ui-actions
+365687bf2eecb6c9240a96301b45c1129394c261 feat/iaynu/server-3-destination-voice
+fe12f799270335561893317c517f86f3f4fe3773 feat/iaynu/rules-more
+c40cb8a3634fbf59e8f356ccf3e2ff0ea9a98f58 feat/iaynu/server-3-ask-questions
+98ddc706b6bd5489f7e98585036d2a72cb272e4e feat/iaynu/demo-scenario-test
+a0051ea3fd10973824c044ed01b2a3cc6871f421 feat/iaynu/server-7b-revise
+fcdd5c43166dda4863fde814271f352b1a80e160 feat/iaynu/tts-server
+61cfe2c32a598b6ea3974561264ca3a608ee9da6 feat/iaynu/prep-voice
+ddb4f3c5b10392612b895ee33dd162e79f3f3c9c feat/iaynu/llm-prompt-cleanup
+f6c7f5caf97f2f3d8a67af86e25a2712ddab0d27 feat/iaynu/rules-audit
+4ff1bda9c6ab66d10be54736a6e00ec11e26cbbf feat/iaynu/dest-negation
+c8bf60824bed267c2870149b7184dcdba24365f3 docs/iaynu/contract-speech-text
+21bca3c2d77f1f6dee55ce48c7d60cfe5fc4197f docs/iaynu/speech-responses-text
+530ee66d0042f7a841d964701d4774a1b379a3cf fix/iaynu/eval-timeout
+d679d4047335fc2007c9de6d273656e490637a4c fix/iaynu/eval-error-triage
+afc98ec2613cba5d3bf2433334cfb3d78b45cef1 docs/iaynu/docs-sync-1215
+f509517651b930a87a8c3a8e996ec1f2a7f8ee2a feat/iaynu/llm-keepalive
+4d860b4efc4bedfeb67cb022c92040313649039a fix/iaynu/eval-followup-end-trip
+934742556a2d74ee9682a90c3dc47fd08fda0dec fix/iaynu/llm-timeout-probe
+8321312c75bc4c23f014b088e27fe34026e6a31e feat/iaynu/tts-openai
+fb212e9ea04796d21f8dbae078b20b18333f77db feat/iaynu/depart-09
+0b839e93928124bbfd006945825097a68095f526 feat/iaynu/eval-v2
+241703511fa86dbb7527c09220111fe3a9936665 feat/iaynu/region-fixture
+9efe1be334150c79522ac36af586e4ff2a173826 docs/iaynu/llm-docs-1216
+71aed0bb618fbe36646e96dfcb4e6dd9303541e9 feat/iaynu/prep-flow
+cddc6de92fbcf3ce6ffde2002e089d307621851a feat/iaynu/name-pick
+9cc7825119e836dc843e24622e0a07afaf622b3e feat/iaynu/themes
+cefcf4ee96c1ba1c1c02fa71ba1d63f81836f2b7 feat/iaynu/ui-connect
+bd8d2f9b0d6d2cbf3b9f693ef0eb34b8a1604459 feat/iaynu/tts-sentence
+6564b6bcc0f1c93d1d8617230c3247bb63319710 feat/iaynu/tts-stage3
+fb4dd886611b7ef04b304d71b44574b673bfd5b9 feat/iaynu/tts-stage4
+3fccff9ce2b458b04d6df1a9ec22cc4c887b4294 feat/iaynu/places-16
+124f48ae19eabc9c5d7ca7b2c49da20fbe6b3241 feat/iaynu/places-16-data
+aa775ec8bc0f28044ac476c983a2e6db25bbbe1d fix/iaynu/tts-announce-wait
+fa0e78e56235cde5a103488f971f0ac3df109e2e feat/iaynu/place-aliases
+6ef60cec4b5912663b98cbca4603066771fa0aeb feat/iaynu/tts-script-texts
+bf5604e83b9494838d218dd535a0c55a788cdd4b feat/iaynu/places-photos
+5865df6e8ced28d194dfbdd6ec83e728589a1e36 feat/iaynu/script-align
+b3c33d66bbb4a5eae3a61a981f763fa5cb35f1c5 fix/iaynu/ui-demo-polish
+58be78aa11c55c8edc4fa8521eef8d88bc866134 feat/iaynu/sim-freeze
+93b19fc7f6c3ea1c8e53b01616346c7bf30bb842 feat/iaynu/ui-scene08
+c7d7c19beee52b557c36a54755bd47884cd012c4 test/iaynu/holdout-danger-pipeline
+0efb3be4a9ff31080701fb3b1089f1c07b1ec4d0 fix/iaynu/home-button
+ecdcda63ba028fe939a2a50a87e8acf4b5c22759 feat/iaynu/contract-1-6
+91e9b6b28ba7e5ce4c1bd728e99b80f4dd8445a4 feat/iaynu/mate-home-hello-ending
+5e8c8ab2359ce31c92fa63f05c86feb5cfad0ea4 feat/iaynu/contract-1-6-review
+5e14f1ed35ae63380c196f9b369edcd78a7ac19f feat/iaynu/u3-tv-u6-advisory
+b8e3ed98c2a80b70e2972a36adcc74add5a42cbe feat/iaynu/mood-photos
+87819fb75ecd0db085bf8484d3f9f73c2deb491a feat/iaynu/nlu-likely-confirm
+bf932f245e4f5c2fb5f29398659e602d920386c4 feat/iaynu/places216-all
+6f35597f4ac1f4979d53e91012cfed350026789d feat/iaynu/places216-scene
+22b96f9e81f63ea0fcf4f3f01b2aea0a8df5348e docs/iaynu/milestones-update
+4e21eed054fec7cf5b9889424334a6f614228b76 feat/iaynu/unify-spec-216
+5329244352f72ce002b12b0f00410194c6a4cb22 fix/iaynu/qa-recheck
+5d98504320acd70e49c5bd5c9be4889d7dac29d0 fix/iaynu/announce-tts
+a3aff9e5e6c13ff5e31daf6f376e2d2f8021e108 docs/iaynu/demo-day
+5cdeeb821ca1f67cb0e825bfc459b224ba6dc248 feat/iaynu/llm-stability
+25b7c30df47e4b04c1a3390c6e2e0ccdb8aafdcc feat/iaynu/tts-pregen-enumerate
+1ea24d60f686db086bbf139cfdbaedcad21807ed fix/iaynu/prep-answers
+272806ec1055236eb67f6de5e7545634d23cbda8 feat/iaynu/llm-unified-bat
+a8dac44e5c8ccd64b58c758666d849c12939ec78 docs/iaynu/deploy-aws
+639be45add9ffe7a8f668c6fc42c15a85e4292e5 feat/iaynu/nlu-stt-assist
+49204c38fb4639096eb5a64d887605e775d93895 feat/iaynu/rules-coverage
+13ba419607711239ad7c575f5c6736d3617e073a docs/iaynu/morning
+5abd9d073347e5b3a34bad588afed73302236f3e fix/iaynu/end-trip-rule
+61fd57865c672290343baf2a14d4530a4ca5dc87 docs/iaynu/start-phrase
+8b6a6951873bed12b3728ecd529c46214820f4bf fix/iaynu/start-phrases
+462a7aa80700c2445f515211056d7da539740480 fix/iaynu/rules-misses
+2a8b23280e1dbee310ddc2c89de53b1f8f104ced fix/iaynu/rules-misses-prep
+2723e9cb61d3f3d4fea3cd24ff4a22c98fbab9b4 fix/iaynu/rules-misses-edit
+7461ef5da506f874d103b79eccd8214f7834ff4d fix/iaynu/rules-misses-barge
+7f828981c6e782ddb18ff1df21d5e3f3e388ec95 docs/iaynu/rules-coverage-fix
+cace82a99b1bf864426d7fb4f3655ce31bf9e9b5 feat/iaynu/remove-stop-rerecommend
+f9a06bc354487ba6d92dc52857c7f2e68d658d06 docs/iaynu/demo-emergency
+c15ebac90c457f616b1b5308b3ab59609223ca02 docs/iaynu/fix-end-trip-note
+aa8c45bef0513f3681cacf9c19874a52f3816789 fix/iaynu/named-edit-user-draft
+f76e125beb67df677e8319bf960b234d7059124d feat/iaynu/pregen-all
+e421bbd95cc5dc7e0e1b3f4ddadf6e116bc53a6c feat/iaynu/map-216-pins
+79b93314eb2d0a3d0571541666f3cba203a56995 feat/iaynu/ui-small-text
+90238298dfbc7cfebcd7ad3a3e3b6f132ec67aeb feat/iaynu/ui-unify
+fe302d0ffa0f86308a32ad00f3627a43ebdadea9 feat/iaynu/ui-mate-pink
+bcda8a6755f0c3b6394b3d6f7da819b0a6e72b49 feat/iaynu/ui-flow
+bbb940d1f75e1ca99023b63cbc06b753b3245b4b feat/iaynu/ui-voice-plan
+60c3e1e804057bc6540879b21961313a3ec78ff1 feat/iaynu/ui-drive-exit
+ab5dfded3b3e396260f883fb7abad642cebc8997 fix/iaynu/ui-flicker
+9766721fa578c26de678c92cef48482a09e99345 fix/iaynu/plan-ask
+dc6912895f0a8174beb112a45be2820f6caa2286 feat/iaynu/stt-compare
+48dc9cfc150396b3d453d12d4d1d110dee73e3fd feat/iaynu/saved-name
+d4de8a4c84b033b5e98b4ee36b09e4076babd1ee feat/iaynu/integrate-travel-demo
+a7a678fd53f1c8c1ddf3527416b823c79ed4bfd3 feat/iaynu/script-ride-docs
+d820d1f54005eed157d60600ee23c52d023be2f8 feat/iaynu/pregen-ride-times
+5621d62bfbaf9da0d426ecb2a82d764e744031bc feat/iaynu/tts-cache-384
+bb5ec12c5990927acb31ca6e9bc4bed2c7383a94 feat/iaynu/screen-voice
+18454df0252b412714e0ef2a19124fec55145de4 fix/iaynu/scripts-envfile
+6b8306e27b70ccff3d419b7617b92f3320bfcd54 feat/iaynu/screen-voice-mp3
+bd54cef6d157a1d4acf3a0aa6844c61e1d574c95 docs/iaynu/uiux-voice-changelog
+1a80582a8195baef41f1403a10e47c78ed3d34e4 ui/iaynu/overlap
+f540b4f37c3cdab2d751140eac9eb81f53672efa ux/iaynu/return-time
+d11abc130e9a9cc647eb23042f340c424d1a6ef3 fix/iaynu/voice-nlu-4
+76dd20d1eeea1038898796dfa039802945ae6de2 ux/iaynu/course-map
+2b213c918459388bf3023bf83cc1391b336bdbb1 ux/iaynu/course-say
+716ab0dbcb97964c573f993507cf9c3f82c1bf21 fix/iaynu/approve-this-way
+5ed9a7c11676d7c106541ef658354782777cd027 ui/iaynu/disabled-ui
+39b2c947212f502b5ddc21d9e1420f8df5bcd0f6 voice/iaynu/arrival-voice
+dcf870a7eb77dee496f87461d4fd936716e4ba1f docs/iaynu/uiux-changelog-update
+5f9ccddf9e023905aed1f96c51c775d75aa21eb1 fix/iaynu/map-8765
+69588fc54bfc817b5e721c088855c3b02d4f6f92 docs/iaynu/uiux-changelog-2
+a6d19e978e559aa53218657e520d6dec4753faa0 docs/iaynu/del-old-docs
+267cabb8d17ce26c1ae864ffcb789405a092bb14 voice/iaynu/screen-53
+f1374faff605782fd6cd199a49a47f4b36921058 ui/iaynu/yj3
+cbe26c927e850f4b11f08ec7cb1c31da9d1314c6 ui/iaynu/yj3-fix2
+987dd84cd98455f9e28e950fa16f910db8dc0f8b ui/iaynu/yj3-fix3
+cb254b64016f0f1b2f840da99fad78a561056cb0 fix/iaynu/web-proxy
+59615614ef141ef1386f51ea937acba0d1c2ceca fix/iaynu/road-fallback
+63e2701ce7d3ec34ccdeb0f83c4ffb559917a60e ui/iaynu/map-white
+054ffe12b4dd3235771a17c87f17b1987f5f09df fix/iaynu/split-two-values
+
+## worktree 경로 → 브랜치 → HEAD
+716ab0dbcb97964c573f993507cf9c3f82c1bf21 fix/iaynu/approve-this-way C:/Users/user/AppData/Local/Temp/opus-gate
+d11abc130e9a9cc647eb23042f340c424d1a6ef3 fix/iaynu/voice-nlu-4 C:/Users/user/AppData/Local/Temp/opus-nlu
+6b8306e27b70ccff3d419b7617b92f3320bfcd54 feat/iaynu/screen-voice-mp3 C:/Users/user/AppData/Local/Temp/opus-ride
+854e5e37849c9d13a21e34840d6e81356e5d9413 fix/iaynu/android-url-override C:/Users/user/orca/workspaces/lg-thinq-mate/android-fix
+de16a5bc6d6da5d72ea69167faadaecae98a8ec0 feat/iaynu/android-shell C:/Users/user/orca/workspaces/lg-thinq-mate/android-shell
+81ea0c12e89a6db7a57aaa2ae1e4cb1edcbb9c64 feat/iaynu/android-stt C:/Users/user/orca/workspaces/lg-thinq-mate/android-stt
+5d98504320acd70e49c5bd5c9be4889d7dac29d0 fix/iaynu/announce-tts C:/Users/user/orca/workspaces/lg-thinq-mate/announce-tts
+39b2c947212f502b5ddc21d9e1420f8df5bcd0f6 voice/iaynu/arrival-voice C:/Users/user/orca/workspaces/lg-thinq-mate/arrival-voice
+69588fc54bfc817b5e721c088855c3b02d4f6f92 docs/iaynu/uiux-changelog-2 C:/Users/user/orca/workspaces/lg-thinq-mate/changelog-2
+dcf870a7eb77dee496f87461d4fd936716e4ba1f docs/iaynu/uiux-changelog-update C:/Users/user/orca/workspaces/lg-thinq-mate/changelog-update
+07bf8008c66b8e5b6009d165e5f094d1149441ac feat/iaynu/contract-1-4 C:/Users/user/orca/workspaces/lg-thinq-mate/contract-1-4
+a2de51ff5cc8baf3b66caea3d73651621c0c64ab feat/iaynu/contract-1-5 C:/Users/user/orca/workspaces/lg-thinq-mate/contract-1-5
+3e7aaba3e73b5af9ef79f97581a9e912af7bc389 feat/iaynu/contract-1-5-1 C:/Users/user/orca/workspaces/lg-thinq-mate/contract-1-5-1
+5be3863ccd7b5a163fa4e505688d9745c36e34bb feat/iaynu/contract-cleanup C:/Users/user/orca/workspaces/lg-thinq-mate/contract-cleanup
+c8bf60824bed267c2870149b7184dcdba24365f3 docs/iaynu/contract-speech-text C:/Users/user/orca/workspaces/lg-thinq-mate/contract-text
+c5ab844674b0807a66aba798ea12feae13736689 feat/iaynu/contract-v1.3 C:/Users/user/orca/workspaces/lg-thinq-mate/contract-v13
+76dd20d1eeea1038898796dfa039802945ae6de2 ux/iaynu/course-map C:/Users/user/orca/workspaces/lg-thinq-mate/course-map
+2b213c918459388bf3023bf83cc1391b336bdbb1 ux/iaynu/course-say C:/Users/user/orca/workspaces/lg-thinq-mate/course-say
+a3aff9e5e6c13ff5e31daf6f376e2d2f8021e108 docs/iaynu/demo-day C:/Users/user/orca/workspaces/lg-thinq-mate/demo-day
+f9a06bc354487ba6d92dc52857c7f2e68d658d06 docs/iaynu/demo-emergency C:/Users/user/orca/workspaces/lg-thinq-mate/demo-emergency
+98ddc706b6bd5489f7e98585036d2a72cb272e4e feat/iaynu/demo-scenario-test C:/Users/user/orca/workspaces/lg-thinq-mate/demo-scenario-test
+d2eddf04526816bf7271f4cb090dd6d998ac5ae1 feat/iaynu/demo-scripts C:/Users/user/orca/workspaces/lg-thinq-mate/demo-scripts
+8bac8b275a4a20edfb65bdcee622891ebe21aad2 feat/iaynu/demo-stabilize C:/Users/user/orca/workspaces/lg-thinq-mate/demo-stabilize
+fb212e9ea04796d21f8dbae078b20b18333f77db feat/iaynu/depart-09 C:/Users/user/orca/workspaces/lg-thinq-mate/depart-09
+a8dac44e5c8ccd64b58c758666d849c12939ec78 docs/iaynu/deploy-aws C:/Users/user/orca/workspaces/lg-thinq-mate/deploy-aws
+9d7ebd351f6e212f423ddd67d4993cf883aaa3b1 feat/iaynu/deploy-config C:/Users/user/orca/workspaces/lg-thinq-mate/deploy-config
+4ff1bda9c6ab66d10be54736a6e00ec11e26cbbf feat/iaynu/dest-negation C:/Users/user/orca/workspaces/lg-thinq-mate/dest-negation
+5ed9a7c11676d7c106541ef658354782777cd027 ui/iaynu/disabled-ui C:/Users/user/orca/workspaces/lg-thinq-mate/disabled-ui
+a6d19e978e559aa53218657e520d6dec4753faa0 docs/iaynu/del-old-docs C:/Users/user/orca/workspaces/lg-thinq-mate/docs-del4
+afc98ec2613cba5d3bf2433334cfb3d78b45cef1 docs/iaynu/docs-sync-1215 C:/Users/user/orca/workspaces/lg-thinq-mate/docs-sync-1215
+5abd9d073347e5b3a34bad588afed73302236f3e fix/iaynu/end-trip-rule C:/Users/user/orca/workspaces/lg-thinq-mate/end-trip-rule
+8b1106fc4a4bde0b500237b32dc8e20ea0ef6fe1 feat/iaynu/engine-guard C:/Users/user/orca/workspaces/lg-thinq-mate/engine-guard
+d679d4047335fc2007c9de6d273656e490637a4c fix/iaynu/eval-error-triage C:/Users/user/orca/workspaces/lg-thinq-mate/eval-error-triage
+4d860b4efc4bedfeb67cb022c92040313649039a fix/iaynu/eval-followup-end-trip C:/Users/user/orca/workspaces/lg-thinq-mate/eval-followup-end-trip
+530ee66d0042f7a841d964701d4774a1b379a3cf fix/iaynu/eval-timeout C:/Users/user/orca/workspaces/lg-thinq-mate/eval-timeout
+0b839e93928124bbfd006945825097a68095f526 feat/iaynu/eval-v2 C:/Users/user/orca/workspaces/lg-thinq-mate/eval-v2
+c15ebac90c457f616b1b5308b3ab59609223ca02 docs/iaynu/fix-end-trip-note C:/Users/user/orca/workspaces/lg-thinq-mate/fix-end-trip
+0efb3be4a9ff31080701fb3b1089f1c07b1ec4d0 fix/iaynu/home-button C:/Users/user/orca/workspaces/lg-thinq-mate/fix-home-button
+fe93c98be3d85e1da3c210f0db7ca442dac589ce fix/iaynu/deploy-m2-followup C:/Users/user/orca/workspaces/lg-thinq-mate/followup-10-11
+6cced03ca1eaf4ede2f2a1c3ebe2933bbc8967f6 test/iaynu/golden-set C:/Users/user/orca/workspaces/lg-thinq-mate/golden-set
+7f4fcdbccddd531559eb20d59d2b6663c8fb8beb fix/iaynu/golden-tests C:/Users/user/orca/workspaces/lg-thinq-mate/golden-tests-fix
+78e4341432b2b604d31273087dc1b89115613f8a test/iaynu/golden-choices C:/Users/user/orca/workspaces/lg-thinq-mate/golden-v1-context
+9cc7825119e836dc843e24622e0a07afaf622b3e feat/iaynu/themes C:/Users/user/orca/workspaces/lg-thinq-mate/gurnard
+c7d7c19beee52b557c36a54755bd47884cd012c4 test/iaynu/holdout-danger-pipeline C:/Users/user/orca/workspaces/lg-thinq-mate/holdout-danger-pipeline
+9ffd9d2e9b989a35634410af900e931bda44d265 feat/iaynu/day1-integration C:/Users/user/orca/workspaces/lg-thinq-mate/integration
+8c1907f4701e4093bda4fa01a16a3d5ccc2ea0b3 fix/iaynu/llm-probe C:/Users/user/orca/workspaces/lg-thinq-mate/llm-400
+37a10c6a0ac68290d5a0d5baab5e68630b3d445b feat/iaynu/llm-core C:/Users/user/orca/workspaces/lg-thinq-mate/llm-core
+f0e3a9d799ebacd05cdce5166493435e4ed19296 feat/iaynu/llm-core-2 C:/Users/user/orca/workspaces/lg-thinq-mate/llm-core-2
+9efe1be334150c79522ac36af586e4ff2a173826 docs/iaynu/llm-docs-1216 C:/Users/user/orca/workspaces/lg-thinq-mate/llm-docs-1216
+124289b8279441d3d7f710bdea22829db69ad6fd test/iaynu/llm-eval C:/Users/user/orca/workspaces/lg-thinq-mate/llm-eval
+f509517651b930a87a8c3a8e996ec1f2a7f8ee2a feat/iaynu/llm-keepalive C:/Users/user/orca/workspaces/lg-thinq-mate/llm-keepalive
+2fbfbe487296e45572b5523a52b83b19a305556a feat/iaynu/llm-plain-json C:/Users/user/orca/workspaces/lg-thinq-mate/llm-plain-json
+486e70f69f51139de1c3f0023ff0b11cd401e52f feat/iaynu/llm-prep C:/Users/user/orca/workspaces/lg-thinq-mate/llm-prep
+ddb4f3c5b10392612b895ee33dd162e79f3f3c9c feat/iaynu/llm-prompt-cleanup C:/Users/user/orca/workspaces/lg-thinq-mate/llm-prompt-cleanup
+811462f911ba25f01fa64edbdbb9664d7efaf9bf feat/iaynu/llm-safeguards C:/Users/user/orca/workspaces/lg-thinq-mate/llm-safeguards
+8e3925c44ff0dc45d01536275a0d300e3eebead9 feat/iaynu/llm-schema33 C:/Users/user/orca/workspaces/lg-thinq-mate/llm-schema
+5cdeeb821ca1f67cb0e825bfc459b224ba6dc248 feat/iaynu/llm-stability C:/Users/user/orca/workspaces/lg-thinq-mate/llm-stability
+5f2da98e1182c2f4d789c5aec361bcfdee3fa740 feat/iaynu/llm-time-rules-2 C:/Users/user/orca/workspaces/lg-thinq-mate/llm-time-rules
+934742556a2d74ee9682a90c3dc47fd08fda0dec fix/iaynu/llm-timeout-probe C:/Users/user/orca/workspaces/lg-thinq-mate/llm-timeout-probe
+272806ec1055236eb67f6de5e7545634d23cbda8 feat/iaynu/llm-unified-bat C:/Users/user/orca/workspaces/lg-thinq-mate/llm-unified-bat
+133f9e9ea9fa27894b4d2f0c44b70a117bbbdbc6 feat/iaynu/m2-rules C:/Users/user/orca/workspaces/lg-thinq-mate/m2-rules
+5f9ccddf9e023905aed1f96c51c775d75aa21eb1 fix/iaynu/map-8765 C:/Users/user/orca/workspaces/lg-thinq-mate/map-8765
+e421bbd95cc5dc7e0e1b3f4ddadf6e116bc53a6c feat/iaynu/map-216-pins C:/Users/user/orca/workspaces/lg-thinq-mate/map-pins
+0a212e570bf1f7144b9525541bd11dcb4b8d9c29 feat/iaynu/merge-dev-c C:/Users/user/orca/workspaces/lg-thinq-mate/merge-c
+22b96f9e81f63ea0fcf4f3f01b2aea0a8df5348e docs/iaynu/milestones-update C:/Users/user/orca/workspaces/lg-thinq-mate/milestones-doc
+709193aee7d5308bbdcd9858026533565810b90c fix/iaynu/minute-delta C:/Users/user/orca/workspaces/lg-thinq-mate/minute-delta
+13ba419607711239ad7c575f5c6736d3617e073a docs/iaynu/morning C:/Users/user/orca/workspaces/lg-thinq-mate/morning
+17a7f411caf26ef24dd24f3654f81044dc187f0c feat/iaynu/nlu-flex1 C:/Users/user/orca/workspaces/lg-thinq-mate/nlu-flex1
+87819fb75ecd0db085bf8484d3f9f73c2deb491a feat/iaynu/nlu-likely-confirm C:/Users/user/orca/workspaces/lg-thinq-mate/nlu-likely-confirm
+639be45add9ffe7a8f668c6fc42c15a85e4292e5 feat/iaynu/nlu-stt-assist C:/Users/user/orca/workspaces/lg-thinq-mate/nlu-stt-assist
+1a80582a8195baef41f1403a10e47c78ed3d34e4 ui/iaynu/overlap C:/Users/user/orca/workspaces/lg-thinq-mate/overlap
+738d6d7231e5a56bd5c551d3abc6096151d8ee2a feat/iaynu/pipeline-3a C:/Users/user/orca/workspaces/lg-thinq-mate/pipeline-3a
+3ad3a02d36e5992f326a992bc79ae817db89fb26 feat/iaynu/pipeline-3b1 C:/Users/user/orca/workspaces/lg-thinq-mate/pipeline-3b1
+22d6f2750fe8cc92d971b924f3e8f3e8adaa4cca feat/iaynu/pipeline-3b2 C:/Users/user/orca/workspaces/lg-thinq-mate/pipeline-3b2
+098e34f1a4bce672f37eff652438391cad15ffd2 feat/iaynu/pipeline-3b3 C:/Users/user/orca/workspaces/lg-thinq-mate/pipeline-3b3
+3764ceca7aef9eef3e272a0988ddae0f6932ec4e feat/iaynu/pipeline-3b4 C:/Users/user/orca/workspaces/lg-thinq-mate/pipeline-3b4
+7816812ba250a319277ae2f586c5567dc04e2978 feat/iaynu/pipeline-approve C:/Users/user/orca/workspaces/lg-thinq-mate/pipeline-approve
+a62b8db9b84adab65c62b465e8a542fbf1e9eb6b feat/iaynu/pipeline-core C:/Users/user/orca/workspaces/lg-thinq-mate/pipeline-core
+fa0e78e56235cde5a103488f971f0ac3df109e2e feat/iaynu/place-aliases C:/Users/user/orca/workspaces/lg-thinq-mate/places-16
+bf5604e83b9494838d218dd535a0c55a788cdd4b feat/iaynu/places-photos C:/Users/user/orca/workspaces/lg-thinq-mate/places-16-data
+a25b463af65221bdc1532544299dd1147afdc8f9 feat/iaynu/places216 C:/Users/user/orca/workspaces/lg-thinq-mate/places216
+bf932f245e4f5c2fb5f29398659e602d920386c4 feat/iaynu/places216-all C:/Users/user/orca/workspaces/lg-thinq-mate/places216-all
+67896830afc59ef0dca281ec774b36c95cf8d578 docs/iaynu/places216-notes C:/Users/user/orca/workspaces/lg-thinq-mate/places216-docs
+7a021e220f670df36cd2e6cb965e0a7a1ef4a390 feat/iaynu/places216-photos C:/Users/user/orca/workspaces/lg-thinq-mate/places216-photos
+e21c5ac60ec20ecd96769369af9de45189793ad9 feat/iaynu/places216-region-first C:/Users/user/orca/workspaces/lg-thinq-mate/places216-region-first
+6f35597f4ac1f4979d53e91012cfed350026789d feat/iaynu/places216-scene C:/Users/user/orca/workspaces/lg-thinq-mate/places216-scene
+a19493022608bc6f9dd4c84df46bdd00253bc845 feat/iaynu/places216-search C:/Users/user/orca/workspaces/lg-thinq-mate/places216-search
+dd8af62f3949feb8e81577764343d8c130ae9909 feat/iaynu/places216-usable C:/Users/user/orca/workspaces/lg-thinq-mate/places216-usable
+567d64eb84a7e48b3344f868f10c4eaf1c13f1b9 feat/iaynu/places64 C:/Users/user/orca/workspaces/lg-thinq-mate/places64
+9766721fa578c26de678c92cef48482a09e99345 fix/iaynu/plan-ask C:/Users/user/orca/workspaces/lg-thinq-mate/plan-ask
+d6f980b86bda5608a87530f298213ef5ccdfd095 docs/iaynu/milestone-m32 C:/Users/user/orca/workspaces/lg-thinq-mate/pm-tasks
+197ca0bdf476cb96e7950f99a6baa23ac69c7e69 feat/iaynu/post-3b3-cleanup C:/Users/user/orca/workspaces/lg-thinq-mate/post-3b3-cleanup
+f76e125beb67df677e8319bf960b234d7059124d feat/iaynu/pregen-all C:/Users/user/orca/workspaces/lg-thinq-mate/pregen-all
+1ea24d60f686db086bbf139cfdbaedcad21807ed fix/iaynu/prep-answers C:/Users/user/orca/workspaces/lg-thinq-mate/prep-answers
+71aed0bb618fbe36646e96dfcb4e6dd9303541e9 feat/iaynu/prep-flow C:/Users/user/orca/workspaces/lg-thinq-mate/prep-flow
+61cfe2c32a598b6ea3974561264ca3a608ee9da6 feat/iaynu/prep-voice C:/Users/user/orca/workspaces/lg-thinq-mate/prep-voice
+5f51fbabb5dd6a6d56692ccbd39c3aaecd70865c fix/iaynu/presentation-polish C:/Users/user/orca/workspaces/lg-thinq-mate/presentation-polish
+5329244352f72ce002b12b0f00410194c6a4cb22 fix/iaynu/qa-recheck C:/Users/user/orca/workspaces/lg-thinq-mate/qa-recheck
+79635d39d7e00b2af2d1a0a84254fd0910c3b87e fix/iaynu/question-touch-expiry C:/Users/user/orca/workspaces/lg-thinq-mate/question-touch-expiry
+241703511fa86dbb7527c09220111fe3a9936665 feat/iaynu/region-fixture C:/Users/user/orca/workspaces/lg-thinq-mate/region-fixture
+70880aaab5a8ecbd96d9e7c9839be4f8274a78f0 feat/iaynu/reject-parity C:/Users/user/orca/workspaces/lg-thinq-mate/reject-parity
+f540b4f37c3cdab2d751140eac9eb81f53672efa ux/iaynu/return-time C:/Users/user/orca/workspaces/lg-thinq-mate/return-time
+f6c7f5caf97f2f3d8a67af86e25a2712ddab0d27 feat/iaynu/rules-audit C:/Users/user/orca/workspaces/lg-thinq-mate/rules-audit
+49204c38fb4639096eb5a64d887605e775d93895 feat/iaynu/rules-coverage C:/Users/user/orca/workspaces/lg-thinq-mate/rules-coverage
+7f828981c6e782ddb18ff1df21d5e3f3e388ec95 docs/iaynu/rules-coverage-fix C:/Users/user/orca/workspaces/lg-thinq-mate/rules-coverage-fix
+2a8b23280e1dbee310ddc2c89de53b1f8f104ced fix/iaynu/rules-misses-prep C:/Users/user/orca/workspaces/lg-thinq-mate/rules-misses-prep
+fe12f799270335561893317c517f86f3f4fe3773 feat/iaynu/rules-more C:/Users/user/orca/workspaces/lg-thinq-mate/rules-more
+4f1ef358b8460f5a97e15fcdb073422990a20c64 docs/iaynu/s1s2-procedure C:/Users/user/orca/workspaces/lg-thinq-mate/s1s2-sheet
+48dc9cfc150396b3d453d12d4d1d110dee73e3fd feat/iaynu/saved-name C:/Users/user/orca/workspaces/lg-thinq-mate/saved-name
+d72ff09ff6df383beb9138180e97786dffad7be7 feat/iaynu/schema-v1-1 C:/Users/user/orca/workspaces/lg-thinq-mate/schema-v1-1
+5865df6e8ced28d194dfbdd6ec83e728589a1e36 feat/iaynu/script-align C:/Users/user/orca/workspaces/lg-thinq-mate/script-align
+a210710be0fa4a072697e72fd52d4c0783f584af feat/iaynu/search-region C:/Users/user/orca/workspaces/lg-thinq-mate/search-region
+c40cb8a3634fbf59e8f356ccf3e2ff0ea9a98f58 feat/iaynu/server-3-ask-questions C:/Users/user/orca/workspaces/lg-thinq-mate/server-3-ask-questions
+365687bf2eecb6c9240a96301b45c1129394c261 feat/iaynu/server-3-destination-voice C:/Users/user/orca/workspaces/lg-thinq-mate/server-3-destination-voice
+8c0ef303a91b82eb98eb1c23adee83301d8704e0 feat/iaynu/server-5-modes C:/Users/user/orca/workspaces/lg-thinq-mate/server-5-modes
+305ea6c2b1fe2f2660b78c2fd552a190a98d18ab feat/iaynu/server-6-ui-actions C:/Users/user/orca/workspaces/lg-thinq-mate/server-6-ui-actions
+a7cd230fbe466d030e1b9eb8448498097b962b36 feat/iaynu/server-7-revise C:/Users/user/orca/workspaces/lg-thinq-mate/server-7-revise
+a0051ea3fd10973824c044ed01b2a3cc6871f421 feat/iaynu/server-7b-revise C:/Users/user/orca/workspaces/lg-thinq-mate/server-7b-revise
+0a73bbcc3c09b08ce34afc6b107d966513f3d9f5 feat/iaynu/server-8-drive C:/Users/user/orca/workspaces/lg-thinq-mate/server-8-drive
+5c76449f2763a328e6b63f3e911825e2e5409b45 feat/iaynu/server-answers C:/Users/user/orca/workspaces/lg-thinq-mate/server-answers
+f3eb0d77e4c9bcd152b6ab1c1022f2eef0fdcb57 feat/iaynu/server-questions C:/Users/user/orca/workspaces/lg-thinq-mate/server-questions
+d3b86042883dcd51a4c7817aca382bb1b96fe43b feat/iaynu/server-session-mode C:/Users/user/orca/workspaces/lg-thinq-mate/server-session-mode
+58be78aa11c55c8edc4fa8521eef8d88bc866134 feat/iaynu/sim-freeze C:/Users/user/orca/workspaces/lg-thinq-mate/sim-freeze
+619ee3bdff71b455ca3ca5a71f216e20d9662e67 feat/iaynu/slack-min C:/Users/user/orca/workspaces/lg-thinq-mate/slack-min
+c648b5d9525a2bb2ab96a7f1e679284ee6b36c06 feat/iaynu/spec-profile-clock C:/Users/user/orca/workspaces/lg-thinq-mate/spec-profile-clock
+fab4cd622c928d8c8351d7a0478d57b191bad727 feat/iaynu/spec-server-2 C:/Users/user/orca/workspaces/lg-thinq-mate/spec-server-2
+f7b9ecd875a3d20422bbb1b66d6c4e2d775a1562 fix/iaynu/spec-server-2-followup C:/Users/user/orca/workspaces/lg-thinq-mate/spec-server-2-followup
+21bca3c2d77f1f6dee55ce48c7d60cfe5fc4197f docs/iaynu/speech-responses-text C:/Users/user/orca/workspaces/lg-thinq-mate/speech-doc
+61fd57865c672290343baf2a14d4530a4ca5dc87 docs/iaynu/start-phrase C:/Users/user/orca/workspaces/lg-thinq-mate/start-phrase
+0e9c651ce68929902a32fe4919ff1c88323a86e3 feat/iaynu/state-snapshot C:/Users/user/orca/workspaces/lg-thinq-mate/state-snapshot
+dc6912895f0a8174beb112a45be2820f6caa2286 feat/iaynu/stt-compare C:/Users/user/orca/workspaces/lg-thinq-mate/stt-compare
+4632a34035d8e343a74312c9984e82d3fffc25df feat/iaynu/stt-server C:/Users/user/orca/workspaces/lg-thinq-mate/stt-server
+1d9dc6f664e835ca28816db5f621d82e6949ffae fix/iaynu/test-stabilize C:/Users/user/orca/workspaces/lg-thinq-mate/test-stabilize
+fd4a5b1b4207a44f65804cb8d08eeb60c141b13d feat/iaynu/time-answers C:/Users/user/orca/workspaces/lg-thinq-mate/time-answers
+0baf54acf9db54a843e797b5ae777f17e164ba3b feat/iaynu/time-core C:/Users/user/orca/workspaces/lg-thinq-mate/time-core
+849f0a176328a785408ae7729b5ee6d91e900f17 feat/iaynu/trip-summary-fields C:/Users/user/orca/workspaces/lg-thinq-mate/trip-summary-fields
+aa775ec8bc0f28044ac476c983a2e6db25bbbe1d fix/iaynu/tts-announce-wait C:/Users/user/orca/workspaces/lg-thinq-mate/tts-announce-wait
+8321312c75bc4c23f014b088e27fe34026e6a31e feat/iaynu/tts-openai C:/Users/user/orca/workspaces/lg-thinq-mate/tts-openai
+6ef60cec4b5912663b98cbca4603066771fa0aeb feat/iaynu/tts-script-texts C:/Users/user/orca/workspaces/lg-thinq-mate/tts-script-texts
+fb4dd886611b7ef04b304d71b44574b673bfd5b9 feat/iaynu/tts-stage4 C:/Users/user/orca/workspaces/lg-thinq-mate/tts-sentence
+fcdd5c43166dda4863fde814271f352b1a80e160 feat/iaynu/tts-server C:/Users/user/orca/workspaces/lg-thinq-mate/tts-server
+66f2a1a06de5a27e2e627f5db2530186ea0ae7d0 feat/iaynu/tts-test-kit C:/Users/user/orca/workspaces/lg-thinq-mate/tts-test-kit
+cefcf4ee96c1ba1c1c02fa71ba1d63f81836f2b7 feat/iaynu/ui-connect C:/Users/user/orca/workspaces/lg-thinq-mate/ui-connect
+b3c33d66bbb4a5eae3a61a981f763fa5cb35f1c5 fix/iaynu/ui-demo-polish C:/Users/user/orca/workspaces/lg-thinq-mate/ui-demo-polish
+ab5dfded3b3e396260f883fb7abad642cebc8997 fix/iaynu/ui-flicker C:/Users/user/orca/workspaces/lg-thinq-mate/ui-flicker
+60c3e1e804057bc6540879b21961313a3ec78ff1 feat/iaynu/ui-drive-exit C:/Users/user/orca/workspaces/lg-thinq-mate/ui-flow
+93b19fc7f6c3ea1c8e53b01616346c7bf30bb842 feat/iaynu/ui-scene08 C:/Users/user/orca/workspaces/lg-thinq-mate/ui-scene08
+79b93314eb2d0a3d0571541666f3cba203a56995 feat/iaynu/ui-small-text C:/Users/user/orca/workspaces/lg-thinq-mate/ui-small
+bd54cef6d157a1d4acf3a0aa6844c61e1d574c95 docs/iaynu/uiux-voice-changelog C:/Users/user/orca/workspaces/lg-thinq-mate/uiux-changelog
+4e21eed054fec7cf5b9889424334a6f614228b76 feat/iaynu/unify-spec-216 C:/Users/user/orca/workspaces/lg-thinq-mate/unify-spec-216
+143543ab76bd29fbfbc672bd4d0582aca492a2e4 fix/iaynu/via-negative-detour C:/Users/user/orca/workspaces/lg-thinq-mate/via-negative-detour
+267cabb8d17ce26c1ae864ffcb789405a092bb14 voice/iaynu/screen-53 C:/Users/user/orca/workspaces/lg-thinq-mate/voice53
+9da8a29bee52af6a61b85370b92276fe27695792 feat/iaynu/web-place-search C:/Users/user/orca/workspaces/lg-thinq-mate/web-place-search
+fad0332992aa0f0cadf100d41164e5f182f3e2a5 feat/iaynu/web-polish C:/Users/user/orca/workspaces/lg-thinq-mate/web-polish
+85c8524e579723498206aca07a62c43e742c3421 feat/iaynu/web-qa-feedback C:/Users/user/orca/workspaces/lg-thinq-mate/web-qa-feedback
+b4400bfcc93d533586b0bba7a1bc60c1c79234df feat/iaynu/web-qa-feedback2 C:/Users/user/orca/workspaces/lg-thinq-mate/web-qa-feedback2
+8a978fe4691b98332d3e08947e243fe61c8a88ba feat/iaynu/web-search-server C:/Users/user/orca/workspaces/lg-thinq-mate/web-search-server

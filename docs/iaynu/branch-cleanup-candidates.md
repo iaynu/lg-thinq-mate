@@ -3,6 +3,35 @@
 > 조사 전용 문서입니다. 아무것도 삭제·이동·push하지 않았습니다. 기준일 2027-01-01, 기준은 GitHub PR 상태입니다(squash 병합이라 `git branch --merged`는 과소 집계).
 > 팀원(doosh2311, danizuriyurimii, 이은지(dmsji746-ctrl), seoseongmin1) 브랜치는 삭제 후보에 넣지 않았습니다.
 
+## 0. 정리 실행 결과 (2027-01-01)
+
+아래 목록 중 사전 재검증(PR 병합/닫힘, 열린 PR·보호 브랜치 아님, 작성자 iaynu, 미커밋·미푸시 없음)을 통과한 항목만 삭제했습니다. `git worktree remove --force`는 쓰지 않았습니다. 삭제 전 커밋 해시 스냅샷: `docs/iaynu/branch-cleanup-snapshot-2027-01-01.txt` (복구: `git branch <이름> <해시>`).
+
+| 구분 | 대상 | 삭제 | 건너뜀/실패 |
+|---|---|---|---|
+| 원격 브랜치 | 132 | 131 | 1 (`fix/iaynu/split-two-values`: 이미 원격에 없음) |
+| worktree | 157 | 146 | 11 (아래) |
+| 로컬 브랜치 | 146(삭제된 worktree의 것) | 146 | 0 |
+
+- 삭제 후 남은 원격 브랜치: 19개 (열린 PR 5, 팀원 12 등). worktree 42, 로컬 브랜치 162.
+- 건너뜀 11건: `git worktree remove`가 "Permission denied"로 실패했고, 이후 git 등록은 해제됐으나 빈 폴더가 다른 프로세스에 잠겨 있어(Device or resource busy) 삭제하지 못했습니다. 해당 로컬 브랜치 11개는 남겨 두었습니다. 폴더 삭제는 잠근 프로세스(에디터/터미널) 종료 후 수동으로 하면 됩니다.
+
+| worktree 폴더 (workspaces/lg-thinq-mate/) | 남은 로컬 브랜치 |
+|---|---|
+| nlu-likely-confirm | feat/iaynu/nlu-likely-confirm |
+| places216 | feat/iaynu/places216 |
+| places216-docs | docs/iaynu/places216-notes |
+| places64 | feat/iaynu/places64 |
+| presentation-polish | fix/iaynu/presentation-polish |
+| question-touch-expiry | fix/iaynu/question-touch-expiry |
+| reject-parity | feat/iaynu/reject-parity |
+| slack-min | feat/iaynu/slack-min |
+| state-snapshot | feat/iaynu/state-snapshot |
+| test-stabilize | fix/iaynu/test-stabilize |
+| trip-summary-fields | feat/iaynu/trip-summary-fields |
+
+이하는 삭제 전 조사 기록입니다.
+
 ## 요약
 
 | 구분 | 개수 |
