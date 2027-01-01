@@ -122,6 +122,14 @@ CLOSED_NOTICE = "조건이 바뀌어 그 안은 닫았어요. "
 _TEMPLATES["error.proposal_stale"] = "조건이 바뀌어 그 안은 닫았어요."
 
 # 명세 시연 카페·직행·회고·날씨 재확인(app/rest.py, TRAVEL_DEMO_FLOW=spec). 시각·분은 M5 값을 끼우기만 한다.
+# 상태 묻기 코스 답(app/status.py): 저장된 확정 일정의 도착·귀가 예정을 끼우기만 한다
+_TEMPLATES["status.itinerary.none"] = "아직 확정한 코스가 없어요."
+_TEMPLATES["status.itinerary.next_home"] = "다음은 {name}, {arrive} 도착 예정이에요. 귀가는 {home} 예정이에요."
+_TEMPLATES["status.itinerary.next"] = "다음은 {name}, {arrive} 도착 예정이에요."
+_TEMPLATES["status.itinerary.next_late_home"] = "다음은 {name:이에요}. 귀가는 {home} 예정이에요."
+_TEMPLATES["status.itinerary.next_only"] = "다음은 {name:이에요}."
+_TEMPLATES["status.itinerary.home"] = "남은 방문지는 없어요. 귀가는 {home} 예정이에요."
+_TEMPLATES["status.itinerary.done"] = "남은 방문지는 없어요."
 _TEMPLATES["rest.offer"] = "돌아가는 길에 {place} 쪽은 어떠세요? 들르면 {eta}에 도착해요."
 _TEMPLATES["rest.wait_changed"] = "지금은 카페에서 {wait}분을 기다려야 해요. 그러면 {eta} 도착이에요."
 _TEMPLATES["rest.offer.announce"] = "돌아가는 길에 {place}에 들르면 {eta}에 도착해요."
