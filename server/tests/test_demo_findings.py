@@ -281,7 +281,7 @@ def spoken(*states, names=("가상 빵집", "가상 카페")):
 
 
 @pytest.mark.parametrize("states, text", [
-    (("met", "met"), "가장 잘 맞는 곳은 가상 빵집, 그다음은 가상 카페예요."),
+    (("met", "met"), "가장 잘 맞는 곳은 가상 빵집이에요. 그다음은 가상 카페예요."),
     (("met", "violated"), "가장 잘 맞는 곳은 가상 빵집이에요."),
     (("met", "unknown"), "가장 잘 맞는 곳은 가상 빵집이에요."),
     (("violated", "violated"), "가상 빵집부터 보여 드려요. 다만 조건에 맞지 않는 점이 있어요."),

@@ -51,13 +51,17 @@ def test_templates_expand_with_particles_and_dedupe():
 
 def test_big_products_are_skipped_and_listed():
     rows = {(r["id"], tuple(r["vars"])): r for r in E.enumerate_sentences(names("spec"), 10, 100)["rows"]}
-    big = rows[("course.preview.via", ("via", "home_via"))]
-    assert big["status"].startswith("건너뜀(조합") and big["combos"] == 17 * len(E.time_labels(10))
+    # 두 값 문장(경유지 × 귀가 시각)은 한 값씩 두 문장으로 나눠 모두 들어온다(2026-12-22)
+    assert ("course.preview.via", ("via", "home_via")) not in rows
+    assert rows[("course.preview.via", ("via",))]["status"] == "ok"
+    assert rows[("course.preview.via_saved", ("home_via",))]["combos"] == len(E.time_labels(10))
     assert rows[("rest.compare", ("drive", "stay", "wait", "eta"))]["status"].startswith("건너뜀")
     assert rows[("ask.time_choice", ("first", "second"))]["status"] == "건너뜀(시각 말 통째)"
     # 상한을 키우면 들어온다
     wide = E.enumerate_sentences(names("spec"), 60, 100000)
-    assert any("에 들르면" in s and "돌아올 예정이에요." in s for s in wide["sentences"])
+    assert "가는 길에 월정교에 들를 수 있어요." in wide["sentences"]
+    assert "그러면 오후 2시에 돌아올 예정이에요." in wide["sentences"]
+    assert "그다음은 월정교예요." in wide["sentences"]
 
 
 def test_new_sentences_exclude_existing_lists_and_fixed_sentences():
@@ -145,7 +149,7 @@ def test_minute_time_sentences_cover_every_minute_in_server_format():
     from tts.sentences import split_sentences
 
     got = set(E.minute_time_sentences())
-    assert len(got) == 3 * 14 * 60                                          # 10:00~23:59, 세 문장 × 840분
+    assert len(got) == 4 * 14 * 60                                          # 10:00~23:59, 네 문장 × 840분
     for hhmm in ("10:00", "10:01", "12:00", "17:54", "23:59"):
         label = times.label(hhmm)
         # 서버가 실제로 렌더링한 글을 문장으로 자르면(서버 캐시와 같은 단위) 시각이 든 문장이 모두 열거에 있다
@@ -161,9 +165,10 @@ def test_minute_sentences_are_part_of_the_enumeration_and_the_range_is_split_abl
     sentences = E.enumerate_sentences(names("spec"), 10, 5000)["sentences"]
     assert set(E.minute_time_sentences()) <= set(sentences)
     part = E.minute_time_sentences("12:00", "13:59")
-    assert len(part) == 3 * 120 and set(part) <= set(E.minute_time_sentences())
+    assert len(part) == 4 * 120 and set(part) <= set(E.minute_time_sentences())
     assert E.minute_time_sentences("10:00", "10:00") == [
-        "지금 코스로는 오전 10시에 돌아와요.", "예상 귀가 시각은 오전 10시예요.", "그런데 지금 코스는 오전 10시에 돌아와서 그 시각을 넘어요."]
+        "지금 코스로는 오전 10시에 돌아와요.", "예상 귀가 시각은 오전 10시예요.", "그런데 지금 코스는 오전 10시에 돌아와서 그 시각을 넘어요.",
+        "그러면 오전 10시에 돌아올 예정이에요."]
 
 
 def test_return_limit_sentences_cover_the_screen_choices():
@@ -180,8 +185,8 @@ def test_return_limit_sentences_cover_the_screen_choices():
 def test_the_committed_all_list_has_the_new_sentences():
     texts = pregen.read_texts(E.SERVER / "tts" / "pregen_texts_all.txt")
     present = {sentence for _, sentence in pregen.text_sentences(texts)}
-    # 시연 대본 목록(pregen_texts_script.txt: 15:37·17:21)에만 있던 두 문장은 열거에서 빠진다(기존 동작). 나머지는 모두 합친 목록에 있다
+    # 시연 대본 목록(pregen_texts_script.txt: 15:37·17:21)에만 있던 세 문장(05 경유 귀가 조각 포함)은 열거에서 빠진다(기존 동작). 나머지는 모두 합친 목록에 있다
     script = {sentence for _, sentence in pregen.text_sentences(pregen.read_texts(E.SERVER / "tts" / "pregen_texts_script.txt"))}
     assert set(E.minute_time_sentences()) <= present | script
-    assert len(set(E.minute_time_sentences()) - present) <= 2
+    assert len(set(E.minute_time_sentences()) - present) <= 3
     assert "돌아오는 시각은 이미 오후 6시까지로 되어 있어요." in present

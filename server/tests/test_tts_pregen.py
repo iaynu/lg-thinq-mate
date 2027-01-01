@@ -495,6 +495,7 @@ def test_demo_texts_file_is_what_the_demo_says(monkeypatch):
     with TestClient(main.app) as http:
         started(http)
     lines = pregen.read_texts(DEMO_TEXTS)
+    said = [one for text in said for one in split_sentences(text)]  # 서버 TTS는 문장마다 소리를 찾는다(두 문장 응답, 2026-12-22)
     assert lines and set(lines) <= set(said), sorted(set(lines) - set(said))
     assert not set(lines) & set(fixed_texts())  # 고정 문장은 목록에 넣지 않는다(이미 대상이다)
 
@@ -604,7 +605,8 @@ def test_script_texts_expand_the_confirmed_script_sentences():
         "당일치기 여행으로 경주는 어때요?",
         "찜해 두셨던 월정교와 여미온을 넣었어요.",
         "지금 코스로는 오후 3시 37분에 돌아와요.",
-        "찜해 두신 대왕암공원에 들르면 오후 5시 21분에 돌아올 예정이에요.",
+        "찜해 두신 대왕암공원에 들를 수 있어요.",
+        "그러면 오후 5시 21분에 돌아올 예정이에요.",
         "첫 번째 추천인 대왕암공원을 경유지로 추가했어요.",
         "예상 귀가 시각은 오후 5시 21분이에요.",
         "첫 목적지인 월정교로 안내할게요.",
@@ -635,4 +637,4 @@ def test_script_texts_dry_run_texts_only_counts_without_calling(monkeypatch, cap
 
     monkeypatch.setattr(engine.OpenAiTtsEngine, "synthesize", boom)
     assert pregen_tts.main(["--texts-only", "--texts", str(SCRIPT_TEXTS), "--out", str(tmp_path)]) == 0
-    assert "대상 7문장" in capsys.readouterr().out
+    assert "대상 8문장" in capsys.readouterr().out
