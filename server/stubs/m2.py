@@ -131,6 +131,15 @@ TEMPLATES["rec.theme"] = "이런 여행은 어때요?"
 TEMPLATES["revise.added.first"] = "첫 번째 추천을 경유지로 추가했어요. 이 코스로 출발할까요?"
 TEMPLATES["ack.approved.course"] = "코스를 확정했어요."
 # 명세 시연 카페·직행·회고·날씨 재확인(nlu/templates.py). stub은 값을 끼우지 않는다.
+# 상태 묻기 코스 답(app/status.py, nlu/templates.py와 같은 뜻의 고정 문장)
+TEMPLATES["status.itinerary.none"] = "아직 확정한 코스가 없어요."
+TEMPLATES["status.itinerary.next_home"] = "다음 방문지와 귀가 예정 시각을 알려 드릴게요."
+TEMPLATES["status.itinerary.next"] = "다음 방문지 도착 예정 시각을 알려 드릴게요."
+TEMPLATES["status.itinerary.next_late_home"] = "다음 방문지와 귀가 예정 시각을 알려 드릴게요."
+TEMPLATES["status.itinerary.next_only"] = "다음 방문지를 알려 드릴게요."
+TEMPLATES["status.itinerary.home"] = "남은 방문지는 없어요. 귀가 예정 시각을 알려 드릴게요."
+TEMPLATES["status.itinerary.done"] = "남은 방문지는 없어요."
+
 TEMPLATES["rest.offer"] = "돌아가는 길에 카페에 들러 볼까요?"
 TEMPLATES["rest.wait_changed"] = "카페 대기가 길어졌어요."
 TEMPLATES["rest.offer.announce"] = "돌아가는 길에 카페에 들를 수 있어요."
