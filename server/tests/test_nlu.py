@@ -270,6 +270,9 @@ KNOWN_NON_RULE_HANDLED = [
     ("U-017", "주차 되는 데로 짜줘", "set_condition"), ("U-022", "주차 조건 빼줘", "set_condition"),  # rules-more(common_rules)
     ("U-088", "휴게소 들렀다 가자", "request_rest"),  # 휴게소 규칙(nlu/rules.py REST). 골든 라벨·장소 값과 같다
     ("U-263", "다음 목적지로 출발하자", "depart"), ("U-294", "이제 출발해", "depart"), ("U-295", "출발해줘", "depart"),
+    # 상태 묻기 코스 답(app/status.py, nlu/rules.py STATUS_ITINERARY_PHRASES): 닫힌 말은 규칙이 처리하고 골든 라벨도 같다
+    ("U-328", "얼마나 남았어", "ask_status"), ("U-329", "몇 시에 도착해", "ask_status"), ("U-330", "언제 도착해", "ask_status"),
+    ("U-331", "다음은 어디야", "ask_status"), ("U-332", "귀가 몇 시야", "ask_status"), ("U-333", "집에 몇 시에 도착해", "ask_status"),
 ]
 
 # 시각 질문(condition_value, arrive_by·return_by)이 걸렸고 발화 전체가 시각인 골든셋 항목: 규칙이 set_condition으로 처리한다.
@@ -523,7 +526,7 @@ def test_render_returns_nonempty_str_for_all_templates():
                                     "readback": "도착은 오후 3시까지", "theme": "D", "home": "오후 3시",
                                     "saved": "E", "via": "F", "home_via": "오후 4시",
                                     "place": "G", "eta": "오후 5시", "direct": "오후 5시", "drive": "10", "stay": "20",
-                                    "wait": "5", "limit": "오후 4시"})
+                                    "wait": "5", "limit": "오후 4시", "arrive": "오후 3시"})
         assert isinstance(text, str) and text and "{" not in text
 
 

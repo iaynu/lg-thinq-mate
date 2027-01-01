@@ -107,8 +107,15 @@ ANSWER_MIDNIGHT = _meridiem_words("자정", "밤", "오전")
 
 # --- 제어: 직전 질문과 무관한 고정 문구 ----------------------------------------------
 
-CONTROLS = _table({
-    # start_travel
+# 코스 상태 묻기(ask_status what=itinerary): 전체 일치하는 닫힌 말만. 다른 뜻이 섞일 수 있는 말은 넣지 않는다(LLM 몫).
+STATUS_ITINERARY_PHRASES = (
+    "얼마나 남았어", "얼마나 남았어요", "얼마나 남았지", "몇 시에 도착해", "몇 시에 도착해요", "몇 시에 도착하지",
+    "언제 도착해", "언제 도착해요", "언제 도착하지", "다음은 어디야", "다음은 어디예요", "다음 어디야",
+    "다음 목적지는 어디야", "다음 목적지는 어디예요", "귀가 몇 시야", "귀가는 몇 시야", "귀가는 몇 시예요",
+    "몇 시에 집에 도착해", "몇 시에 집에 도착해요", "집에 몇 시에 도착해", "집에 몇 시에 도착해요",
+)
+
+CONTROLS = _table({    # start_travel
     "여행 모드": (IntentType.START_TRAVEL, {}),
     "여행 모드 켜줘": (IntentType.START_TRAVEL, {}),
     "여행 모드 시작": (IntentType.START_TRAVEL, {}),
@@ -189,6 +196,7 @@ CONTROLS = _table({
        for verb in ("끝내자", "끝낼래", "끝내", "끝낼게", "끝내줘", "종료하자", "종료해", "종료해줘", "종료할게", "종료할래",
                     "마치자", "마칠게", "마칠래", "그만하자", "그만할래", "그만할게")},
 })
+CONTROLS.update(_table({phrase: (IntentType.ASK_STATUS, {"what": "itinerary"}) for phrase in STATUS_ITINERARY_PHRASES}))
 # request_rest(쉬기·커피, 규칙 놓침 4단계 2026-12-21). CONTROLS와 달리 걸린 질문의 답을 먼저 보고 나서 본다
 # (nlu/understand.py _rest. 준비 질문 "어떤 분위기?"의 "쉬고 싶어"는 relaxed다). app/rest.py가 확정 코스가 있고 열린 변경안이
 # 없을 때만 카페 변경안을 계산해 승인 질문으로 묻는다(그 밖에는 "지금은 할 수 없어요"). 바로 바뀌는 것은 없다.
