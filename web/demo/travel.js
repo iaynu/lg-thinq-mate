@@ -92,6 +92,7 @@
     rest: saved.rest || null,              // S10~S12: 귀가 길 카페 장면 기록(F.restTrack). 서버 값만 담는다
     fastFrom: saved.fastFrom || null,      // S7: [빠른 순서 적용하기]로 연 초안 {to: 새 초안 ID, names: 누르기 전 순서의 이름}
     rating: null,                          // U8: {id: 띄운 회고 질문 ID, sent: 버튼으로 보낸 값, said: 답한 뒤 서버 문장 {saved, text}}
+    fillerIndex: 0, // 즉시 맞장구를 돌려 쓰는 순번
     careSel: "rest", resting: false, playing: -1, // Care·Content 화면 모의 상태(서버에 보내지 않는다)
     airOn: false,                          // U9: ThinQ 모의의 공기청정기 표시(화면 상태만, 서버에 보내지 않는다)
     clock: null,                           // 시연 시계(GET /v1/demo/clock + 받은 때). 없으면 기기 시각
@@ -2277,6 +2278,12 @@
         return false;
       },
       canSpeak: function () { return ui.sound && !(nativeBridge && document.hidden); },
+      // 즉시 맞장구(응답이 0.6초 안에 안 오면 미리 만든 짧은 말을 먼저 튼다). 미리 만든 소리가 없으면 틀지 않는다.
+      filler: function () {
+        var text = F.FILLERS[ui.fillerIndex++ % F.FILLERS.length];
+        return { text: text, url: F.screenVoiceUrl(text, window.MateScreenVoice) };
+      },
+      canFill: function () { return F.fillerAllowed(ui.question); },
       speechUrl: function (id) { return API + "/v1/speech/" + encodeURIComponent(id); },
       observed: function () {
         return {
