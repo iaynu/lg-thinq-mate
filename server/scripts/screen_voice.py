@@ -83,7 +83,9 @@ def copy(source: Path, texts: Sequence[str], voice: Path = VOICE) -> Dict[str, L
 
 
 # ride.js 반응 문장 말고 화면이 직접 읽는 글: 도착 카드("<장소>에 도착했어요.", travel.js announceArrival)와 고정 안내.
-FIXED_TEXTS = ("지금은 버튼으로만 쓰고 있어요.", "지금 보신 게 마지막 추천이에요. 조건을 바꿔 볼까요?")
+# 즉시 맞장구(talk.js FILLERS와 같은 글. 응답이 늦을 때 먼저 튼다. "네"로 시작하지 않는다)
+FILLER_TEXTS = ("잠시만요.", "확인해 볼게요.", "한번 볼게요.", "금방 알아볼게요.")
+FIXED_TEXTS = ("지금은 버튼으로만 쓰고 있어요.", "지금 보신 게 마지막 추천이에요. 조건을 바꿔 볼까요?") + FILLER_TEXTS
 _ARRIVAL = re.compile(r"^\S.*에 도착했어요\.$")
 
 # 값(분)이 정해진 몇 가지뿐인 화면 문장(ride.js). 값이 열린 문장(귀가 시각·장소 이름이 들어가는 것)은 목록으로 못 덮는다 →

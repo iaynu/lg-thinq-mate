@@ -106,3 +106,25 @@ def test_eol_lists_are_in_sync_and_inside_the_combined_list():
     known = known_sentences()
     assert "도착은 오후 3시 30분까지로 할게요." in known and "돌아오는 시각은 오후 8시까지로 할게요." in known
     assert "정오요, 자정이요?" in known and "오전 3시요, 오후 3시요?" in known
+    for sentence in ("열려 있던 변경안은 닫았어요.", "잠시만요.", "확인해 볼게요."):
+        assert sentence in known, sentence
+
+
+def test_filler_sentences_never_start_with_yes():
+    """즉시 맞장구는 "네"로 시작하지 않는다(승인·동의로 들리면 안 된다)."""
+    lines = [x.strip() for x in (SERVER / "tts" / "pregen_texts_eol_fixed.txt").read_text(encoding="utf-8").splitlines()
+             if x.strip() and not x.startswith("#")]
+    fillers = lines[-4:]
+    assert len(fillers) == 4 and all(not x.startswith(("네", "예", "응")) for x in fillers), fillers
+
+
+def test_fixed_and_filler_sentences_are_in_the_combined_list():
+    """손으로 쓴 고정 문장(pregen_texts_eol_fixed.txt)이 합친 목록에 들어 있고, 맞장구는 "네"로 시작하지 않는다."""
+    known = known_sentences()
+    for sentence in ("열려 있던 변경안은 닫았어요.", "남은 일정을 다시 계산했어요.", "잠시만요.", "확인해 볼게요.", "한번 볼게요.", "금방 알아볼게요."):
+        assert sentence in known, sentence
+    lines = [x.strip() for x in (SERVER / "tts" / "pregen_texts_eol_fixed.txt").read_text(encoding="utf-8").splitlines()
+             if x.strip() and not x.startswith("#")]
+    fillers = lines[-4:]
+    assert fillers == ["잠시만요.", "확인해 볼게요.", "한번 볼게요.", "금방 알아볼게요."]
+    assert all(not x.startswith(("네", "예", "응")) for x in fillers)
