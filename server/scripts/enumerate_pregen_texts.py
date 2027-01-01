@@ -48,7 +48,7 @@ DEFAULT_OUT = SERVER / "tts" / "pregen_texts_enumerated.txt"
 TABLE_STEPS = (30, 10, 5, 1)
 ALL_LIMIT = 100000  # 표의 "모두 넣기" 행: 이 한도까지의 조합을 모두 센다
 PLACE_VARS = {"name", "place", "first", "second", "saved", "via"}
-TIME_VARS = {"home", "home_via", "eta", "direct"}
+TIME_VARS = {"home", "home_via", "eta", "direct", "arrive"}
 MINUTE_VARS = {"wait", "drive", "stay"}
 MINUTE_VALUES = {"wait": [5, 10, 15, 20, 25, 30, 40, 50, 60], "drive": [5, 10, 15, 20, 25, 30, 40, 50, 60],
                  "stay": [10, 20, 30, 40, 50, 60]}
@@ -66,7 +66,8 @@ REST_ONE_TIME = ("들르면 {eta}에 도착해요.", "그러면 {eta} 도착이�
 MINUTE_TIME_RANGE = ("10:00", "23:59")
 MINUTE_TIME_SENTENCES = ("지금 코스로는 {home}에 돌아와요.", "예상 귀가 시각은 {home:이에요}.",
                          "그런데 지금 코스는 {eta}에 돌아와서 그 시각을 넘어요.",
-                         "그러면 {home_via}에 돌아올 예정이에요.")  # 05 경유 귀가(2026-12-22 두 문장으로 나눈 뒤 조각)
+                         "그러면 {home_via}에 돌아올 예정이에요.",  # 05 경유 귀가(2026-12-22 두 문장으로 나눈 뒤 조각)
+                         "귀가는 {home} 예정이에요.", "{arrive}에 도착 예정이에요.")  # 마지막 둘은 상태 묻기 답(app/status.py)
 # "돌아오는 시각은 이미 {limit}까지로 되어 있어요."의 {limit}: 화면 귀가 보기(flow.js RETURNS 18:00·21:00·00:00)와 말로 정하는
 # 정각 시각(낮 12시~오후 11시, 자정). 서버는 원장 값(HH:MM)을 times.label로 말한다.
 LIMIT_VALUES = tuple("%02d:00" % h for h in range(12, 24)) + ("00:00",)

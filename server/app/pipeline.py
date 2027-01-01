@@ -51,6 +51,7 @@ from nlu.understand import goes_as_is, goes_with_this_course
 from app.drive import DRIVE_TEMPLATE_IDS, plan as drive_plan
 from app import likely, rest
 from app.rest import REST_TEMPLATE_IDS
+from app.status import STATUS_TEMPLATE_IDS, plan as status_plan
 from nlu.spec_phrases import says_this_way
 from app.screen import SCREEN_TEMPLATE_IDS, plan as screen_plan
 from app.errors import ApiError
@@ -193,7 +194,7 @@ TEMPLATE_IDS = ("rest.service_area_unavailable", CLARIFY_UNKNOWN, NEED_TRIP, NOT
                 ASK_MODE_SWITCH, ACK_TRIP_KEPT,
                 *RESUME_IDS, *LEAVE_ASK.values(), *LEAVE_KEPT.values(), ASK_END_AGAIN, CLARIFY_UNSUPPORTED,
                 QUESTION_GONE, *TIME_TEMPLATE_IDS, *DRIVE_TEMPLATE_IDS, *SCREEN_TEMPLATE_IDS, *REST_TEMPLATE_IDS,
-                *likely.TEMPLATE_IDS,
+                *likely.TEMPLATE_IDS, *STATUS_TEMPLATE_IDS,
                 *importlib.import_module("app.prep").TEMPLATE_IDS)  # 파이프라인이 쓰는 모든 템플릿 ID
 
 # 규칙이 아닌 출처(LLM·폴백)의 의도가 고를 수 있는 되묻기 문장. 이 밖의 ID(ack.end_trip 등)는 clarify.unknown으로 바꾼다
@@ -366,6 +367,8 @@ def route(intent: Intent, ctx: TurnContext) -> Plan:
         return Plan("rest.service_area_unavailable", pending_question=KEEP, outcome="clarified")
     if intent.type == IntentType.REQUEST_REST and rest.on():  # 명세 카페(app/rest.py). 꺼져 있으면 예전처럼 NOT_READY
         return rest.request_rest(intent, ctx)
+    if intent.type == IntentType.ASK_STATUS and intent.slots.get("what") == "itinerary":
+        return status_plan(ctx)  # 얼마나 남았어·몇 시에 도착해: 저장된 확정 일정 값으로 한 문장(읽기)
     if intent.type == IntentType.MORE_DETAILS and rest.on() and rest.detour_proposal(ctx) is not None:
         return rest.compare(ctx)
     if intent.type in (IntentType.SET_CONDITION, IntentType.RECOMMEND):

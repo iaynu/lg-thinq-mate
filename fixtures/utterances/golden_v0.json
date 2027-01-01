@@ -7844,5 +7844,119 @@
       ]
     },
     "split": "tune"
+  },
+  {
+    "id": "U-328",
+    "text": "얼마나 남았어",
+    "expected": {
+      "type": "ask_status",
+      "slots": {
+        "what": "itinerary"
+      },
+      "needs_clarification": false
+    },
+    "note": "상태 묻기: itinerary",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    },
+    "split": "tune"
+  },
+  {
+    "id": "U-329",
+    "text": "몇 시에 도착해",
+    "expected": {
+      "type": "ask_status",
+      "slots": {
+        "what": "itinerary"
+      },
+      "needs_clarification": false
+    },
+    "note": "상태 묻기: itinerary",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    },
+    "split": "tune"
+  },
+  {
+    "id": "U-330",
+    "text": "언제 도착해",
+    "expected": {
+      "type": "ask_status",
+      "slots": {
+        "what": "itinerary"
+      },
+      "needs_clarification": false
+    },
+    "note": "상태 묻기: itinerary",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    },
+    "split": "tune"
+  },
+  {
+    "id": "U-331",
+    "text": "다음은 어디야",
+    "expected": {
+      "type": "ask_status",
+      "slots": {
+        "what": "itinerary"
+      },
+      "needs_clarification": false
+    },
+    "note": "상태 묻기: itinerary",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    },
+    "split": "tune"
+  },
+  {
+    "id": "U-332",
+    "text": "귀가 몇 시야",
+    "expected": {
+      "type": "ask_status",
+      "slots": {
+        "what": "itinerary"
+      },
+      "needs_clarification": false
+    },
+    "note": "상태 묻기: itinerary",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    },
+    "split": "tune"
+  },
+  {
+    "id": "U-333",
+    "text": "집에 몇 시에 도착해",
+    "expected": {
+      "type": "ask_status",
+      "slots": {
+        "what": "itinerary"
+      },
+      "needs_clarification": false
+    },
+    "note": "상태 묻기: itinerary",
+    "context": {
+      "mode": "travel",
+      "pending_question": null,
+      "trip_active": true,
+      "open_proposal_count": 0
+    },
+    "split": "tune"
   }
 ]
