@@ -299,6 +299,16 @@ async def _rest_engine(fn: Callable[..., Maybe], *args: Any, timeout_s: float, r
         raise ApiError(ErrorCode.INTERNAL, "엔진 계산 시간이 초과됐습니다", request_id)
 
 
+class _NotAdvised:
+    """_open_proposal의 advisories 기본값: 엔진 단계에서 안내를 만들지 않은 호출."""
+
+    def __repr__(self) -> str:
+        return "NOT_ADVISED"
+
+
+NOT_ADVISED: Any = _NotAdvised()
+
+
 def _stale(request_id: Optional[str], current: int, what: str) -> ApiError:
     return ApiError(ErrorCode.STALE_VERSION, what + " 버전이 바뀌었습니다", request_id, current_version=current)
 
@@ -1117,12 +1127,13 @@ def _open_proposal(w: Work, record: TripRecord, origin: str, trigger: str, reaso
                    proposal_id: Optional[str] = None, situation_version: Optional[int] = None,
                    via_options: Optional[Sequence[Any]] = None,
                    announce: Optional[Callable[[ChangeProposal, TripRecord], Optional[TurnReply]]] = None,
-                   detour: Optional[Any] = None) -> ChangeProposal:
+                   detour: Optional[Any] = None, advisories: Any = NOT_ADVISED) -> ChangeProposal:
     """situation_version은 계산을 시작할 때 읽은 값. 그 뒤에 상황이 들어왔으면 낡은 판정이라 열지 않는다.
     announce가 있으면 연 변경안을 읽어 주는 한 줄을 proposal.open의 announce로 싣는다(턴 없는 경로만).
     via_options는 사용자 초안의 경유 후보(서버 ⑦). None이면 계산하지 않은 것이다.
     detour는 이 변경안이 더한 경유지의 시간 내역(1.6, M5 값). 사용자 초안(trigger user)에는 승인 전 안내
-    (advisories, 1.6)를 M5로 만들어 싣는다(_advise. 안내는 게이트 조건이 아니다)."""
+    (advisories, 1.6)를 싣는다(안내는 게이트 조건이 아니다). 안내는 날씨를 읽으므로 잠금 밖 엔진 단계에서
+    advise_outside로 만들어 넘긴다. 넘기지 않은 옛 호출만 여기서 _advise를 부른다(잠금 안, 경고 로그)."""
     trip = record.trip
     if record.situation_pending or (situation_version is not None and situation_version != record.situation_version):
         raise ApiError(ErrorCode.STALE_VERSION, "상황이 바뀌었습니다. 다시 만들어 주세요", origin,
@@ -1148,7 +1159,7 @@ def _open_proposal(w: Work, record: TripRecord, origin: str, trigger: str, reaso
         status="open",
         via_options=None if via_options is None else list(via_options),
         detour=None if detour is None else ViaOption.model_validate(detour),
-        advisories=_advise(proposed, record.ledger) if trigger == "user" else None,
+        advisories=_advisories_for(trigger, proposed, record.ledger, advisories),
     )
     w.put_proposal(proposal)
     said = announce(proposal, record) if announce is not None else None
@@ -1172,11 +1183,48 @@ def _advise(proposed: Itinerary, ledger: ConditionLedger) -> Optional[List[Advis
     return found or None
 
 
+def _has_advice() -> bool:
+    return getattr(stubs.load("m5"), "advisories", None) is not None
+
+
+def _advisories_for(trigger: str, proposed: Itinerary, ledger: ConditionLedger, given: Any) -> Optional[List[Advisory]]:
+    """반영(잠금 안)에서 싣는 안내. 사용자 초안만 싣는다. 엔진 단계에서 만든 값(given)을 그대로 쓰고, 만들지 않은
+    호출이면(NOT_ADVISED) 예전처럼 여기서 만든다(안내 함수가 있으면 잠금 안에서 날씨를 읽으므로 경고를 남긴다)."""
+    if trigger != "user":
+        return None
+    if given is not NOT_ADVISED:
+        return None if given is None else list(given)
+    if _has_advice():
+        log.warning("승인 전 안내를 반영 잠금 안에서 만듭니다(엔진 단계에서 advise_outside로 넘겨야 합니다)")
+    return _advise(proposed, ledger)
+
+
+ADVISE_MIN_S = 0.05  # 남은 시간이 이보다 적으면 안내를 부르지 않는다(안내 없음, 변경안은 연다)
+
+
+async def advise_outside(proposed: Itinerary, ledger: ConditionLedger, timeout_s: float) -> Optional[List[Advisory]]:
+    """승인 전 안내(1.6 advisories)를 잠금 밖 엔진 단계에서 만든다(엔진 전용 풀, 제한 시간 timeout_s). 안내는 날씨를
+    읽으므로(실제 날씨 API를 붙이면 외부 호출) 반영 잠금 안에서 부르지 않는다. ledger는 계산에 쓴 원장이다: 반영은
+    proposed.condition_version이 지금 원장 버전과 같을 때만 열므로 잠금 안에서 부르던 때와 같은 원장이다.
+    안내 함수가 없으면(stub) 부르지 않고 None. 실패는 _advise가 None으로 바꾸고, 시간 초과·시간 부족도 None이다
+    (안내는 덧붙이는 값이라 변경안을 막지 않는다)."""
+    if not _has_advice():
+        return None
+    if timeout_s < ADVISE_MIN_S:
+        log.warning("남은 시간이 모자라 승인 전 안내를 만들지 않았습니다(%.2f초)", timeout_s)
+        return None
+    try:
+        return await call_engine(_advise, proposed, ledger, timeout_s=timeout_s)
+    except asyncio.TimeoutError:
+        log.warning("승인 전 안내 계산 시간 초과(%.2f초): 안내 없이 엽니다", timeout_s)
+        return None
+
+
 def _op_open_itinerary(w: Work, trip_id: str, list_version: Optional[int], candidate_ids: Sequence[str],
                        proposed: Itinerary, origin: str, proposal_id: Optional[str] = None,
                        situation_version: Optional[int] = None, via_options: Optional[Sequence[Any]] = None,
-                       announce: Optional[Callable[[ChangeProposal, TripRecord], Optional[TurnReply]]] = None
-                       ) -> ChangeProposal:
+                       announce: Optional[Callable[[ChangeProposal, TripRecord], Optional[TurnReply]]] = None,
+                       advisories: Any = NOT_ADVISED) -> ChangeProposal:
     record = _require_trip(w, trip_id, origin)
     _require_travel(w, record.trip.session_id, origin)
     current = record.trip.list_version
@@ -1185,7 +1233,8 @@ def _op_open_itinerary(w: Work, trip_id: str, list_version: Optional[int], candi
     _require_list_matches_ledger(record, origin)
     _stops(record, candidate_ids, origin)
     return _open_proposal(w, record, origin, "user", "코스 초안", proposed, proposal_id=proposal_id,
-                          situation_version=situation_version, via_options=via_options, announce=announce)
+                          situation_version=situation_version, via_options=via_options, announce=announce,
+                          advisories=advisories)
 
 
 def course_preview_announce(proposal: ChangeProposal, record: TripRecord) -> Optional[TurnReply]:
@@ -1277,14 +1326,15 @@ def _revise_target(w: Work, proposal_id: str, base_version: int, op: str,
 
 def _op_open_revise(w: Work, proposal_id: str, base_version: int, op: str, draft: Dict[str, Any],
                     via_options: Sequence[Any], origin: str, ask: bool, new_id: Optional[str] = None,
-                    situation_version: Optional[int] = None) -> ChangeProposal:
+                    situation_version: Optional[int] = None, advisories: Any = NOT_ADVISED) -> ChangeProposal:
     """draft는 m5.revise_draft의 ProposalDraft. 새 초안을 열고 옛 초안을 stale(replaced_by)로 닫는다. 옛 초안의 승인 질문은
     치운다. ask면(버튼) 새 초안의 승인 질문을 건다. 음성은 응답의 질문(Plan)이 건다."""
     old, record = _revise_target(w, proposal_id, base_version, op, origin)
     new = _open_proposal(w, record, origin, "user", draft.get("reason") or REVISE_REASON,
                          Itinerary.model_validate(draft["proposed"]), draft.get("diff"),
                          [ConditionCheck.model_validate(v) for v in draft.get("violations", [])],
-                         proposal_id=new_id, situation_version=situation_version, via_options=via_options)
+                         proposal_id=new_id, situation_version=situation_version, via_options=via_options,
+                         advisories=advisories)
     _resolve(w, old, "stale", origin, replaced_by=new.id)
     session_id = record.trip.session_id
     _dismiss_question(w, session_id, old.id)
@@ -1387,9 +1437,10 @@ def _pick_via(options: Sequence[ViaOption], place_id: Optional[str], rank: Optio
 async def compute_revision(revise: ReviseFn, via: Optional[ViaFn], op: str, old: ChangeProposal,
                            snapshot: ConditionLedger, timeout_s: float, origin: str, place_id: Optional[str] = None,
                            rank: Optional[int] = None, name: Optional[str] = None, to_rank: Optional[int] = None
-                           ) -> Tuple[Dict[str, Any], List[ViaOption], Optional[ViaOption]]:
-    """(m5.revise_draft 결과, 새 초안의 경유 후보, 더한 곳). 잠금 밖 계산(버튼·음성 공통). 한 제한 시간 안에서 경유 후보
-    (add_stop인데 초안에 없거나 비었으면 다시 찾는다) → 고치기 → 새 초안의 경유 후보 순서로 부른다.
+                           ) -> Tuple[Dict[str, Any], List[ViaOption], Optional[ViaOption], Optional[List[Advisory]]]:
+    """(m5.revise_draft 결과, 새 초안의 경유 후보, 더한 곳, 새 초안의 승인 전 안내). 잠금 밖 계산(버튼·음성 공통).
+    한 제한 시간 안에서 경유 후보 (add_stop인데 초안에 없거나 비었으면 다시 찾는다) → 고치기 → 새 초안의 안내
+    (advise_outside) → 새 초안의 경유 후보 순서로 부른다.
     고치기가 실패하면 ApiError(시간 초과는 INTERNAL)이고 아무것도 쓰지 않았다.
     1.6 move·fastest는 남은 방문지가 둘 이상이어야 하고(INVALID_STATE), move는 옮길 곳(place_id·rank·이름)과 to_rank를
     남은 방문지에서 찾는다(없으면 VALIDATION_ERROR). to_rank는 move일 때만 M5에 키워드로 넘긴다(기존 호출 모양 그대로)."""
@@ -1408,7 +1459,8 @@ async def compute_revision(revise: ReviseFn, via: Optional[ViaFn], op: str, old:
     draft = await _rest_engine(fn, op, old.proposed, snapshot, target,
                                timeout_s=max(0.0, deadline - time.monotonic()), request_id=origin)
     proposed = Itinerary.model_validate(draft["proposed"])
-    return draft, await _via_options(via, proposed, snapshot, deadline), chosen
+    advice = await advise_outside(proposed, snapshot, deadline - time.monotonic())
+    return draft, await _via_options(via, proposed, snapshot, deadline), chosen, advice
 
 
 def _op_open_situation(w: Work, trip_id: str, base_version: int, kind: str, draft: Dict[str, Any],
@@ -2004,20 +2056,21 @@ class TurnOps:
         return response
 
     def open_itinerary(self, candidate_ids: Sequence[str], proposed: Itinerary,
-                       proposal_id: Optional[str] = None) -> ChangeProposal:
-        """proposal_id는 응답의 승인 질문이 가리키도록 미리 정한 ID(new_proposal_id)."""
+                       proposal_id: Optional[str] = None, advisories: Any = NOT_ADVISED) -> ChangeProposal:
+        """proposal_id는 응답의 승인 질문이 가리키도록 미리 정한 ID(new_proposal_id). advisories는 계산 단계에서
+        만든 승인 전 안내(core.advise_outside)."""
         return _op_open_itinerary(self.w, self.basis.trip_id, self.versions["list"], candidate_ids, proposed,
-                                  self.origin, proposal_id, self.basis.situation_version)
+                                  self.origin, proposal_id, self.basis.situation_version, advisories=advisories)
 
     def open_revert(self, draft: Dict[str, Any], target_version: Optional[int] = None) -> ChangeProposal:
         return _op_open_revert(self.w, self.basis.trip_id, self.versions["itinerary"], target_version, draft,
                                self.origin, self.basis.situation_version)
 
     def revise_proposal(self, proposal_id: str, op: str, draft: Dict[str, Any], via_options: Sequence[Any],
-                        new_id: str) -> ChangeProposal:
+                        new_id: str, advisories: Any = NOT_ADVISED) -> ChangeProposal:
         """음성 코스 초안 고치기(서버 ⑦). 버튼과 같은 연산이고, 새 초안의 승인 질문은 응답(Plan)이 건다."""
         return _op_open_revise(self.w, proposal_id, self.versions["itinerary"], op, draft, via_options, self.origin,
-                               False, new_id, self.basis.situation_version)
+                               False, new_id, self.basis.situation_version, advisories=advisories)
 
     def decide(self, proposal_id: str, decision: str) -> DecisionResult:
         """승인 대상은 미리 app/approval.resolve_approval_target으로 정한다."""
@@ -2269,10 +2322,11 @@ class Core:
         deadline = time.monotonic() + self.engine_timeout_s
         proposed = await _rest_engine(plan, stops, snapshot, timeout_s=self.engine_timeout_s,
                                       request_id=body.request_id)  # 잠금 밖(동기 함수는 엔진 스레드)
+        advice = await advise_outside(proposed, snapshot, deadline - time.monotonic())  # 잠금 밖(날씨를 읽는다)
         options = None if via is None else await _via_options(via, proposed, snapshot, deadline)
         return self._run(body.request_id, fp, lambda w: ProposalResult(proposal=_op_open_itinerary(
             w, body.trip_id, body.list_version, body.candidate_ids, proposed, body.request_id,
-            situation_version=seen, via_options=options, announce=course_preview_announce)))
+            situation_version=seen, via_options=options, announce=course_preview_announce, advisories=advice)))
 
     async def revert(self, trip_id: str, body: RevertRequest, replan: ReplanFn) -> ProposalResult:
         """되돌리기안은 지금 조건·시각으로 다시 계산한다(M5 replan). 옛 확정본을 그대로 복사하지 않는다."""
@@ -2312,11 +2366,12 @@ class Core:
         if replayed is not None:
             return replayed
         old, snapshot, seen = value
-        draft, options, _ = await compute_revision(revise, via, body.op, old, snapshot, self.engine_timeout_s,
-                                                   body.request_id, body.place_id, body.rank, to_rank=body.to_rank)
+        draft, options, _, advice = await compute_revision(revise, via, body.op, old, snapshot, self.engine_timeout_s,
+                                                           body.request_id, body.place_id, body.rank,
+                                                           to_rank=body.to_rank)
         return self._run(body.request_id, fp, lambda w: ProposalResult(proposal=_op_open_revise(
             w, proposal_id, body.base_version, body.op, draft, options, body.request_id, True,
-            situation_version=seen)))
+            situation_version=seen, advisories=advice)))
 
     async def inject_situation(self, body: DemoInject, replan: ReplanFn,
                                move_clock: Optional[ReplanFn] = None,
